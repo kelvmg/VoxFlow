@@ -451,11 +451,13 @@ public class RustInputMethodService extends InputMethodService {
                 styleChecks[i].setImageTintList(android.content.res.ColorStateList.valueOf(selectedInk));
             }
         }
-        View header = stylePanel == null ? null : stylePanel.findViewById(R.id.ime_style_switch_label);
-        if (header instanceof TextView) {
-            ((TextView) header).setText(enabled
-                    ? R.string.ime_style_processing
-                    : R.string.ime_style_choose);
+        View switchLabel = stylePanel == null ? null : stylePanel.findViewById(R.id.ime_style_switch_label);
+        if (switchLabel != null) {
+            // At large system fonts the title, the edit icon and the switch
+            // leave no room for a visible label, so hide the word there and let
+            // the switch keep its content description instead.
+            boolean roomForLabel = getResources().getConfiguration().fontScale < 1.15f;
+            switchLabel.setVisibility(roomForLabel ? View.VISIBLE : View.GONE);
         }
     }
 
@@ -1076,6 +1078,16 @@ public class RustInputMethodService extends InputMethodService {
         }
         if (statusChevron != null) {
             statusChevron.setVisibility(chevron ? View.VISIBLE : View.GONE);
+        }
+        if (statusGroup != null) {
+            // The row only opens the style panel when the chevron promises it;
+            // during recording and processing the row is plain status text,
+            // so it must not react to a tap. The description names the action
+            // for TalkBack instead of leaving a bare "double tap to activate".
+            statusGroup.setClickable(chevron);
+            statusGroup.setContentDescription(chevron
+                    ? text + ", " + getString(R.string.ime_style_title)
+                    : null);
         }
         actionKind = action;
         if (actionButton != null) {

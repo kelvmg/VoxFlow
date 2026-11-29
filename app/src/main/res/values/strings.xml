@@ -176,7 +176,6 @@
     <string name="ime_style_title">Text style</string>
     <string name="ime_style_processing">Processing</string>
     <string name="ime_style_edit">Edit custom variant</string>
-    <string name="ime_style_choose">Choose a style</string>
     <string name="style_neutral">Neutral</string>
     <string name="style_neutral_hint">as you said it</string>
     <string name="style_polite">Polite</string>

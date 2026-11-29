@@ -170,7 +170,6 @@
     <string name="ime_style_title">Стиль текста</string>
     <string name="ime_style_processing">Обработка</string>
     <string name="ime_style_edit">Изменить свой вариант</string>
-    <string name="ime_style_choose">Выберите стиль</string>
     <string name="style_neutral">Нейтрально</string>
     <string name="style_neutral_hint">как сказали</string>
     <string name="style_polite">Вежливо</string>
