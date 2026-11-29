@@ -48,8 +48,11 @@ public class VariantsActivity extends AppCompatActivity {
             name.setText(VariantStore.getName(this, i));
             preview.setText(firstLine(VariantStore.getPrompt(this, i)));
             check.setVisibility(i == selected ? View.VISIBLE : View.GONE);
-            check.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                    ContextCompat.getColor(this, R.color.status_ok)));
+            // The drawable is white, so it needs an image tint, not a
+            // background tint, or the mark disappears in the light theme.
+            ((android.widget.ImageView) check).setImageTintList(
+                    android.content.res.ColorStateList.valueOf(
+                            ContextCompat.getColor(this, R.color.status_ok)));
 
             final int index = i;
             row.setOnClickListener(v -> {
