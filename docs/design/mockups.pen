@@ -804,7 +804,7 @@
                       "name": "Переключатель очистки",
                       "width": 50,
                       "height": 30,
-                      "fill": "#D7FF4F",
+                      "fill": "#4A5600",
                       "cornerRadius": 15,
                       "padding": [
                         3,
@@ -2704,7 +2704,7 @@
                       "name": "Переключатель",
                       "width": 50,
                       "height": 30,
-                      "fill": "#D7FF4F",
+                      "fill": "#4A5600",
                       "cornerRadius": 15,
                       "padding": [
                         3,
@@ -4902,7 +4902,7 @@
               "name": "Заполнение",
               "width": 210,
               "height": 6,
-              "fill": "#D7FF4F",
+              "fill": "#4A5600",
               "cornerRadius": 3
             }
           ]
@@ -8494,7 +8494,7 @@
           "id": "PmkTi",
           "name": "Пояснение палитры",
           "fill": "#62655D",
-          "content": "Слева светлая тема, справа тёмная. Акцент один: D7FF4F.",
+          "content": "Слева светлая тема, справа тёмная. Лайм это заливка, акцентный текст на светлом тёмно-оливковый.",
           "lineHeight": 1.35,
           "fontFamily": "Roboto",
           "fontSize": 11
@@ -8622,7 +8622,7 @@
               "cornerRadius": 6,
               "id": "t4Liuq",
               "name": "Карточка тёмный",
-              "fill": "#1D2024",
+              "fill": "#1B1E23",
               "width": 20,
               "height": 20,
               "stroke": "#DCDEE7",
@@ -8636,7 +8636,7 @@
               "fill": "#62655D",
               "textGrowth": "fixed-width",
               "width": 76,
-              "content": "#1D2024",
+              "content": "#1B1E23",
               "lineHeight": 1.35,
               "fontFamily": "Roboto",
               "fontSize": 10
@@ -8742,7 +8742,7 @@
               "cornerRadius": 6,
               "id": "E50bOY",
               "name": "Вторичный светлый",
-              "fill": "#62655D",
+              "fill": "#5E6158",
               "width": 20,
               "height": 20,
               "stroke": "#DCDEE7",
@@ -8756,7 +8756,7 @@
               "fill": "#62655D",
               "textGrowth": "fixed-width",
               "width": 76,
-              "content": "#62655D",
+              "content": "#5E6158",
               "lineHeight": 1.35,
               "fontFamily": "Roboto",
               "fontSize": 10
@@ -8766,7 +8766,7 @@
               "cornerRadius": 6,
               "id": "VLDhu",
               "name": "Вторичный тёмный",
-              "fill": "#A4A79F",
+              "fill": "#B4B8AC",
               "width": 20,
               "height": 20,
               "stroke": "#DCDEE7",
@@ -8780,7 +8780,7 @@
               "fill": "#62655D",
               "textGrowth": "fixed-width",
               "width": 76,
-              "content": "#A4A79F",
+              "content": "#B4B8AC",
               "lineHeight": 1.35,
               "fontFamily": "Roboto",
               "fontSize": 10
@@ -8838,7 +8838,7 @@
               "cornerRadius": 6,
               "id": "DoCdT",
               "name": "Контур тёмный",
-              "fill": "#30343A",
+              "fill": "#3C4148",
               "width": 20,
               "height": 20,
               "stroke": "#DCDEE7",
@@ -8852,7 +8852,7 @@
               "fill": "#62655D",
               "textGrowth": "fixed-width",
               "width": 76,
-              "content": "#30343A",
+              "content": "#3C4148",
               "lineHeight": 1.35,
               "fontFamily": "Roboto",
               "fontSize": 10
@@ -8920,6 +8920,78 @@
             {
               "type": "text",
               "id": "l9Vvz",
+              "name": "Акцент код тьмы",
+              "fill": "#62655D",
+              "textGrowth": "fixed-width",
+              "width": 76,
+              "content": "#D7FF4F",
+              "lineHeight": 1.35,
+              "fontFamily": "Roboto",
+              "fontSize": 10
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "lDbJt",
+          "name": "Акцент текстом",
+          "width": "fill_container",
+          "height": 30,
+          "fill": "#00000000",
+          "gap": 8,
+          "alignItems": "center",
+          "children": [
+            {
+              "type": "text",
+              "id": "nSM2o",
+              "name": "Акцент роль",
+              "fill": "#14161A",
+              "textGrowth": "fixed-width",
+              "width": 120,
+              "content": "Акцент, текст",
+              "lineHeight": 1.35,
+              "fontFamily": "Roboto",
+              "fontSize": 12
+            },
+            {
+              "type": "rectangle",
+              "cornerRadius": 6,
+              "id": "oL1ch",
+              "name": "Акцент светлый",
+              "fill": "#4A5600",
+              "width": 20,
+              "height": 20,
+              "stroke": "#DCDEE7",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner"
+            },
+            {
+              "type": "text",
+              "id": "a0ATPV",
+              "name": "Акцент код света",
+              "fill": "#62655D",
+              "textGrowth": "fixed-width",
+              "width": 76,
+              "content": "#4A5600",
+              "lineHeight": 1.35,
+              "fontFamily": "Roboto",
+              "fontSize": 10
+            },
+            {
+              "type": "rectangle",
+              "cornerRadius": 6,
+              "id": "mt8Ga",
+              "name": "Акцент тёмный",
+              "fill": "#D7FF4F",
+              "width": 20,
+              "height": 20,
+              "stroke": "#DCDEE7",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner"
+            },
+            {
+              "type": "text",
+              "id": "Inxwm",
               "name": "Акцент код тьмы",
               "fill": "#62655D",
               "textGrowth": "fixed-width",
@@ -9031,7 +9103,7 @@
               "cornerRadius": 6,
               "id": "qTqse",
               "name": "Светлый",
-              "fill": "#1E6B45",
+              "fill": "#2E7D32",
               "width": 20,
               "height": 20,
               "stroke": "#DADBD2",
@@ -9045,7 +9117,7 @@
               "fill": "#62655D",
               "textGrowth": "fixed-width",
               "width": 76,
-              "content": "#1E6B45",
+              "content": "#2E7D32",
               "lineHeight": 1.35,
               "fontFamily": "Roboto",
               "fontSize": 10,
@@ -9056,7 +9128,7 @@
               "cornerRadius": 6,
               "id": "ZBYqP",
               "name": "Тёмный",
-              "fill": "#7FD3A2",
+              "fill": "#81C784",
               "width": 20,
               "height": 20,
               "stroke": "#DADBD2",
@@ -9070,7 +9142,7 @@
               "fill": "#62655D",
               "textGrowth": "fixed-width",
               "width": 76,
-              "content": "#7FD3A2",
+              "content": "#81C784",
               "lineHeight": 1.35,
               "fontFamily": "Roboto",
               "fontSize": 10,
@@ -9106,7 +9178,7 @@
               "cornerRadius": 6,
               "id": "nqaL7",
               "name": "Светлый",
-              "fill": "#A8322A",
+              "fill": "#B3261E",
               "width": 20,
               "height": 20,
               "stroke": "#DADBD2",
@@ -9120,7 +9192,7 @@
               "fill": "#62655D",
               "textGrowth": "fixed-width",
               "width": 76,
-              "content": "#A8322A",
+              "content": "#B3261E",
               "lineHeight": 1.35,
               "fontFamily": "Roboto",
               "fontSize": 10,
@@ -9206,7 +9278,7 @@
               "cornerRadius": 6,
               "id": "sC234",
               "name": "Тёмный",
-              "fill": "#FF6B5E",
+              "fill": "#FF5A4E",
               "width": 20,
               "height": 20,
               "stroke": "#DADBD2",
@@ -9220,7 +9292,7 @@
               "fill": "#62655D",
               "textGrowth": "fixed-width",
               "width": 76,
-              "content": "#FF6B5E",
+              "content": "#FF5A4E",
               "lineHeight": 1.35,
               "fontFamily": "Roboto",
               "fontSize": 10,
@@ -9859,13 +9931,12 @@
           "height": 154,
           "fill": "#FCFCF7",
           "cornerRadius": [
-            20,
-            20,
+            28,
+            28,
             0,
             0
           ],
-          "stroke": "#DADBD2",
-          "strokeWidth": 1,
+          "stroke": "#00000000",
           "strokeAlignment": "inner",
           "layout": "vertical",
           "gap": 6,
@@ -10617,13 +10688,12 @@
           "height": 154,
           "fill": "#1D2024",
           "cornerRadius": [
-            20,
-            20,
+            28,
+            28,
             0,
             0
           ],
-          "stroke": "#30343A",
-          "strokeWidth": 1,
+          "stroke": "#00000000",
           "strokeAlignment": "inner",
           "layout": "vertical",
           "gap": 6,
@@ -11375,13 +11445,12 @@
           "height": 154,
           "fill": "#FCFCF7",
           "cornerRadius": [
-            20,
-            20,
+            28,
+            28,
             0,
             0
           ],
-          "stroke": "#DADBD2",
-          "strokeWidth": 1,
+          "stroke": "#00000000",
           "strokeAlignment": "inner",
           "layout": "vertical",
           "gap": 6,
@@ -11406,7 +11475,7 @@
                   "name": "Точка состояния",
                   "width": 7,
                   "height": 7,
-                  "fill": "#D7FF4F",
+                  "fill": "#4A5600",
                   "cornerRadius": 4
                 },
                 {
@@ -12148,13 +12217,12 @@
           "height": 154,
           "fill": "#FCFCF7",
           "cornerRadius": [
-            20,
-            20,
+            28,
+            28,
             0,
             0
           ],
-          "stroke": "#DADBD2",
-          "strokeWidth": 1,
+          "stroke": "#00000000",
           "strokeAlignment": "inner",
           "layout": "vertical",
           "gap": 6,
@@ -12921,13 +12989,12 @@
           "height": 154,
           "fill": "#FCFCF7",
           "cornerRadius": [
-            20,
-            20,
+            28,
+            28,
             0,
             0
           ],
-          "stroke": "#DADBD2",
-          "strokeWidth": 1,
+          "stroke": "#00000000",
           "strokeAlignment": "inner",
           "layout": "vertical",
           "gap": 6,
@@ -12952,7 +13019,7 @@
                   "name": "Точка состояния",
                   "width": 7,
                   "height": 7,
-                  "fill": "#D7FF4F",
+                  "fill": "#4A5600",
                   "cornerRadius": 4
                 },
                 {
@@ -13694,13 +13761,12 @@
           "height": 154,
           "fill": "#FCFCF7",
           "cornerRadius": [
-            20,
-            20,
+            28,
+            28,
             0,
             0
           ],
-          "stroke": "#DADBD2",
-          "strokeWidth": 1,
+          "stroke": "#00000000",
           "strokeAlignment": "inner",
           "layout": "vertical",
           "gap": 6,
@@ -14467,13 +14533,12 @@
           "height": 154,
           "fill": "#FCFCF7",
           "cornerRadius": [
-            20,
-            20,
+            28,
+            28,
             0,
             0
           ],
-          "stroke": "#DADBD2",
-          "strokeWidth": 1,
+          "stroke": "#00000000",
           "strokeAlignment": "inner",
           "layout": "vertical",
           "gap": 6,
@@ -15475,13 +15540,12 @@
           "height": 154,
           "fill": "#FCFCF7",
           "cornerRadius": [
-            16,
-            16,
+            28,
+            28,
             0,
             0
           ],
-          "stroke": "#E6E7DE",
-          "strokeWidth": 1,
+          "stroke": "#00000000",
           "strokeAlignment": "inner",
           "layout": "vertical",
           "gap": 6,
@@ -16235,13 +16299,12 @@
           "height": 154,
           "fill": "#1D2024",
           "cornerRadius": [
-            16,
-            16,
+            28,
+            28,
             0,
             0
           ],
-          "stroke": "#30343A",
-          "strokeWidth": 1,
+          "stroke": "#00000000",
           "strokeAlignment": "inner",
           "layout": "vertical",
           "gap": 6,
@@ -17087,7 +17150,7 @@
                       "name": "Переключатель",
                       "width": 40,
                       "height": 24,
-                      "fill": "#D7FF4F",
+                      "fill": "#4A5600",
                       "cornerRadius": 12,
                       "padding": [
                         2,
@@ -18140,7 +18203,7 @@
                   "name": "Переключатель",
                   "width": 44,
                   "height": 26,
-                  "fill": "#D7FF4F",
+                  "fill": "#4A5600",
                   "cornerRadius": 13,
                   "padding": [
                     3,
@@ -18569,7 +18632,7 @@
               "name": "Кнопка проверки",
               "width": "fill_container",
               "height": 48,
-              "fill": "#EAF3CF",
+              "fill": "#D7FF4F",
               "cornerRadius": 24,
               "gap": 8,
               "justifyContent": "center",
@@ -18583,13 +18646,13 @@
                   "height": 18,
                   "icon": "graphic_eq",
                   "library": "Material Symbols Rounded",
-                  "fill": "#3F5A00"
+                  "fill": "#14161A"
                 },
                 {
                   "type": "text",
                   "id": "lkCtx",
                   "name": "Текст кнопки",
-                  "fill": "#3F5A00",
+                  "fill": "#14161A",
                   "content": "Проверить на своём тексте",
                   "lineHeight": 1.35,
                   "fontFamily": "Roboto",
@@ -18834,7 +18897,7 @@
                   "name": "Переключатель",
                   "width": 44,
                   "height": 26,
-                  "fill": "#D7FF4F",
+                  "fill": "#4A5600",
                   "cornerRadius": 13,
                   "padding": [
                     3,
@@ -18990,7 +19053,7 @@
                           "name": "Точка",
                           "width": 10,
                           "height": 10,
-                          "fill": "#D7FF4F",
+                          "fill": "#4A5600",
                           "cornerRadius": 5
                         }
                       ]
@@ -19682,13 +19745,12 @@
           "height": 154,
           "fill": "#FCFCF7",
           "cornerRadius": [
-            20,
-            20,
+            28,
+            28,
             0,
             0
           ],
-          "stroke": "#DADBD2",
-          "strokeWidth": 1,
+          "stroke": "#00000000",
           "strokeAlignment": "inner",
           "layout": "vertical",
           "gap": 6,
@@ -20538,13 +20600,12 @@
           "height": 154,
           "fill": "#FCFCF7",
           "cornerRadius": [
-            20,
-            20,
+            28,
+            28,
             0,
             0
           ],
-          "stroke": "#DADBD2",
-          "strokeWidth": 1,
+          "stroke": "#00000000",
           "strokeAlignment": "inner",
           "layout": "vertical",
           "gap": 6,
@@ -20569,7 +20630,7 @@
                   "name": "Точка",
                   "width": 7,
                   "height": 7,
-                  "fill": "#D7FF4F",
+                  "fill": "#4A5600",
                   "cornerRadius": 4
                 },
                 {
@@ -21055,13 +21116,12 @@
           "height": 154,
           "fill": "#FCFCF7",
           "cornerRadius": [
-            20,
-            20,
+            28,
+            28,
             0,
             0
           ],
-          "stroke": "#DADBD2",
-          "strokeWidth": 1,
+          "stroke": "#00000000",
           "strokeAlignment": "inner",
           "layout": "vertical",
           "gap": 6,
@@ -21135,7 +21195,7 @@
                   "name": "Переключатель",
                   "width": 38,
                   "height": 22,
-                  "fill": "#D7FF4F",
+                  "fill": "#4A5600",
                   "cornerRadius": 11,
                   "padding": [
                     3,
@@ -21349,10 +21409,9 @@
                       "name": "Пресет С юмором",
                       "width": "fill_container",
                       "height": 48,
-                      "fill": "#EAF3CF",
+                      "fill": "#D7FF4F",
                       "cornerRadius": 12,
-                      "stroke": "#D7FF4F",
-                      "strokeWidth": 1,
+                      "stroke": "#00000000",
                       "strokeAlignment": "inner",
                       "gap": 8,
                       "padding": [
@@ -21374,7 +21433,7 @@
                               "type": "text",
                               "id": "P0zQGM",
                               "name": "Имя С юмором",
-                              "fill": "#3F5A00",
+                              "fill": "#14161A",
                               "content": "С юмором",
                               "lineHeight": 1.3,
                               "fontFamily": "Roboto",
@@ -21385,7 +21444,7 @@
                               "type": "text",
                               "id": "Rrhfk",
                               "name": "Подсказка С юмором",
-                              "fill": "#8A8D85",
+                              "fill": "#3C4148",
                               "content": "шутливо",
                               "lineHeight": 1.3,
                               "fontFamily": "Roboto",
@@ -21402,7 +21461,7 @@
                           "height": 16,
                           "icon": "check",
                           "library": "Material Symbols Rounded",
-                          "fill": "#3F5A00"
+                          "fill": "#14161A"
                         }
                       ]
                     }
@@ -21438,13 +21497,12 @@
           "height": 154,
           "fill": "#FCFCF7",
           "cornerRadius": [
-            20,
-            20,
+            28,
+            28,
             0,
             0
           ],
-          "stroke": "#DADBD2",
-          "strokeWidth": 1,
+          "stroke": "#00000000",
           "strokeAlignment": "inner",
           "layout": "vertical",
           "gap": 6,
@@ -21518,8 +21576,10 @@
                   "name": "Переключатель",
                   "width": 38,
                   "height": 22,
-                  "fill": "#ECEDE4",
+                  "fill": "#E7E7E0",
                   "cornerRadius": 11,
+                  "stroke": "#71746B",
+                  "strokeWidth": 1,
                   "padding": [
                     3,
                     19,
@@ -21533,7 +21593,7 @@
                       "name": "Кружок",
                       "width": 16,
                       "height": 16,
-                      "fill": "#8A8D85",
+                      "fill": "#5E6158",
                       "cornerRadius": 8
                     }
                   ]
@@ -21811,13 +21871,12 @@
           "height": 154,
           "fill": "#1D2024",
           "cornerRadius": [
-            20,
-            20,
+            28,
+            28,
             0,
             0
           ],
-          "stroke": "#2E3238",
-          "strokeWidth": 1,
+          "stroke": "#00000000",
           "strokeAlignment": "inner",
           "layout": "vertical",
           "gap": 6,
@@ -21906,7 +21965,7 @@
                       "name": "Кружок",
                       "width": 16,
                       "height": 16,
-                      "fill": "#FCFCF7",
+                      "fill": "#14161A",
                       "cornerRadius": 8
                     }
                   ]
@@ -22105,10 +22164,9 @@
                       "name": "Пресет С юмором",
                       "width": "fill_container",
                       "height": 48,
-                      "fill": "#24282D",
+                      "fill": "#D7FF4F",
                       "cornerRadius": 12,
-                      "stroke": "#D7FF4F",
-                      "strokeWidth": 1,
+                      "stroke": "#00000000",
                       "strokeAlignment": "inner",
                       "gap": 8,
                       "padding": [
@@ -22130,7 +22188,7 @@
                               "type": "text",
                               "id": "ke2Ws",
                               "name": "Имя С юмором",
-                              "fill": "#D7FF4F",
+                              "fill": "#14161A",
                               "content": "С юмором",
                               "lineHeight": 1.3,
                               "fontFamily": "Roboto",
@@ -22141,7 +22199,7 @@
                               "type": "text",
                               "id": "D3m4w5",
                               "name": "Подсказка С юмором",
-                              "fill": "#777A72",
+                              "fill": "#3C4148",
                               "content": "шутливо",
                               "lineHeight": 1.3,
                               "fontFamily": "Roboto",
@@ -22158,7 +22216,7 @@
                           "height": 16,
                           "icon": "check",
                           "library": "Material Symbols Rounded",
-                          "fill": "#D7FF4F"
+                          "fill": "#14161A"
                         }
                       ]
                     }
@@ -24137,40 +24195,27 @@
               "y": 648,
               "name": "Панель у нижнего края",
               "width": 412,
-              "height": 112,
+              "height": 124,
               "fill": "#FCFCF7",
               "cornerRadius": [
-                20,
-                20,
+                28,
+                28,
                 0,
                 0
               ],
               "layout": "vertical",
               "gap": 4,
               "padding": [
-                6,
-                14,
-                10,
-                14
+                8,
+                16
               ],
               "children": [
-                {
-                  "type": "rectangle",
-                  "id": "FixZ8",
-                  "layoutPosition": "absolute",
-                  "x": 0,
-                  "y": 0,
-                  "name": "Линия сверху",
-                  "fill": "#DADBD2",
-                  "width": 412,
-                  "height": 1
-                },
                 {
                   "type": "frame",
                   "id": "PdODH",
                   "name": "Строка состояния",
                   "width": "fill_container",
-                  "height": 34,
+                  "height": 48,
                   "fill": "#00000000",
                   "gap": 6,
                   "alignItems": "center",
@@ -24180,8 +24225,8 @@
                       "id": "cpZkO",
                       "name": "Точка записи",
                       "fill": "#FF5A4E",
-                      "width": 7,
-                      "height": 7
+                      "width": 8,
+                      "height": 8
                     },
                     {
                       "type": "text",
@@ -24193,8 +24238,8 @@
                       "content": "Слушаю… 0:03",
                       "lineHeight": 1.35,
                       "fontFamily": "Roboto",
-                      "fontSize": 12,
-                      "fontWeight": "600"
+                      "fontSize": 14,
+                      "fontWeight": "500"
                     },
                     {
                       "type": "frame",
@@ -24208,8 +24253,8 @@
                       "type": "icon",
                       "id": "RdKSY",
                       "name": "Закрыть",
-                      "width": 18,
-                      "height": 18,
+                      "width": 24,
+                      "height": 24,
                       "icon": "close",
                       "library": "Material Symbols Rounded",
                       "fill": "#62655D"
@@ -24865,40 +24910,27 @@
               "y": 648,
               "name": "Панель у нижнего края",
               "width": 412,
-              "height": 112,
+              "height": 124,
               "fill": "#1D2024",
               "cornerRadius": [
-                20,
-                20,
+                28,
+                28,
                 0,
                 0
               ],
               "layout": "vertical",
               "gap": 4,
               "padding": [
-                6,
-                14,
-                10,
-                14
+                8,
+                16
               ],
               "children": [
-                {
-                  "type": "rectangle",
-                  "id": "TVlk0",
-                  "layoutPosition": "absolute",
-                  "x": 0,
-                  "y": 0,
-                  "name": "Линия сверху",
-                  "fill": "#30343A",
-                  "width": 412,
-                  "height": 1
-                },
                 {
                   "type": "frame",
                   "id": "D3Ur1Q",
                   "name": "Строка состояния",
                   "width": "fill_container",
-                  "height": 34,
+                  "height": 48,
                   "fill": "#00000000",
                   "gap": 6,
                   "alignItems": "center",
@@ -24921,8 +24953,8 @@
                       "content": "Слушаю… 0:03",
                       "lineHeight": 1.35,
                       "fontFamily": "Roboto",
-                      "fontSize": 12,
-                      "fontWeight": "600"
+                      "fontSize": 14,
+                      "fontWeight": "500"
                     },
                     {
                       "type": "frame",
@@ -24936,8 +24968,8 @@
                       "type": "icon",
                       "id": "s00H8D",
                       "name": "Закрыть",
-                      "width": 18,
-                      "height": 18,
+                      "width": 24,
+                      "height": 24,
                       "icon": "close",
                       "library": "Material Symbols Rounded",
                       "fill": "#A4A79F"
@@ -26053,7 +26085,7 @@
                       "x": 10,
                       "y": 80,
                       "name": "Состояние",
-                      "fill": "#D7FF4F",
+                      "fill": "#4A5600",
                       "width": 5,
                       "height": 5
                     },
@@ -26969,11 +27001,11 @@
               "id": "pVPve",
               "name": "Панель клавиатуры",
               "width": "fill_container",
-              "height": 224,
+              "height": 246,
               "fill": "#FCFCF7",
               "cornerRadius": [
-                20,
-                20,
+                28,
+                28,
                 0,
                 0
               ],
@@ -26985,19 +27017,11 @@
               ],
               "children": [
                 {
-                  "type": "rectangle",
-                  "id": "Z0BfQ",
-                  "name": "Линия сверху",
-                  "fill": "#DADBD2",
-                  "width": 384,
-                  "height": 1
-                },
-                {
                   "type": "frame",
                   "id": "L9GvTA",
                   "name": "Строка состояния",
                   "width": "fill_container",
-                  "height": 30,
+                  "height": 48,
                   "fill": "#00000000",
                   "gap": 6,
                   "alignItems": "center",
@@ -27020,8 +27044,8 @@
                       "content": "Слушаю… 0:03",
                       "lineHeight": 1.35,
                       "fontFamily": "Roboto",
-                      "fontSize": 12,
-                      "fontWeight": "600"
+                      "fontSize": 14,
+                      "fontWeight": "500"
                     },
                     {
                       "type": "frame",
@@ -27377,7 +27401,7 @@
                   "id": "DgsxP",
                   "name": "Клавиши",
                   "width": "fill_container",
-                  "height": 44,
+                  "height": 48,
                   "fill": "#00000000",
                   "gap": 8,
                   "alignItems": "center",
@@ -27387,7 +27411,7 @@
                       "id": "QBMzF",
                       "name": "Сменить клавиатуру",
                       "width": 48,
-                      "height": 44,
+                      "height": 48,
                       "fill": "#ECEDE4",
                       "cornerRadius": 10,
                       "justifyContent": "center",
@@ -27410,7 +27434,7 @@
                       "id": "b7acIj",
                       "name": "Пробел",
                       "width": "fill_container",
-                      "height": 44,
+                      "height": 48,
                       "fill": "#ECEDE4",
                       "cornerRadius": 10,
                       "justifyContent": "center",
@@ -27421,7 +27445,7 @@
                       "id": "oKISn",
                       "name": "Ввод",
                       "width": 60,
-                      "height": 44,
+                      "height": 48,
                       "fill": "#ECEDE4",
                       "cornerRadius": 10,
                       "justifyContent": "center",
@@ -27444,7 +27468,7 @@
                       "id": "Weo9x",
                       "name": "Удалить",
                       "width": 60,
-                      "height": 44,
+                      "height": 48,
                       "fill": "#ECEDE4",
                       "cornerRadius": 10,
                       "justifyContent": "center",
@@ -28396,14 +28420,6 @@
                         14
                       ],
                       "children": [
-                        {
-                          "type": "rectangle",
-                          "id": "Tj7nO",
-                          "name": "Линия сверху",
-                          "fill": "#DADBD2",
-                          "width": 580,
-                          "height": 1
-                        },
                         {
                           "type": "frame",
                           "id": "e1VjC",

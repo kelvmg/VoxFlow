@@ -18,23 +18,23 @@
         android:layout_gravity="bottom"
         android:orientation="vertical"
         android:background="@drawable/bg_voice_panel_bottom"
-        android:paddingStart="14dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="14dp"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
         android:paddingBottom="8dp">
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="34dp"
+            android:layout_height="48dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:baselineAligned="false">
 
             <View
                 android:id="@+id/status_dot"
-                android:layout_width="7dp"
-                android:layout_height="7dp"
-                android:layout_marginEnd="6dp"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_marginEnd="8dp"
                 android:background="@drawable/bg_ime_record"
                 android:backgroundTint="?attr/colorOnSurfaceVariant" />
 
@@ -46,15 +46,14 @@
                 android:maxLines="1"
                 android:ellipsize="end"
                 android:text="@string/voice_listening"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                android:textColor="?attr/colorOnSurface" />
 
             <ImageView
                 android:id="@+id/btn_close"
-                android:layout_width="40dp"
-                android:layout_height="34dp"
-                android:padding="8dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:padding="12dp"
                 android:src="@drawable/ic_close"
                 android:scaleType="fitCenter"
                 android:tint="?attr/colorOnSurfaceVariant"
@@ -67,7 +66,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="56dp"
-            android:layout_marginTop="5dp"
+            android:layout_marginTop="4dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:baselineAligned="false">
@@ -82,9 +81,9 @@
                 android:id="@+id/record_container"
                 android:layout_width="56dp"
                 android:layout_height="56dp"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="8dp"
                 android:background="@drawable/bg_ime_record"
-                android:backgroundTint="?attr/colorPrimary"
+                android:backgroundTint="?attr/colorPrimaryContainer"
                 android:clickable="true"
                 android:focusable="true"
                 android:contentDescription="@string/ime_tap_to_stop">
@@ -96,7 +95,7 @@
                     android:layout_gravity="center"
                     android:src="@drawable/ic_stop"
                     android:scaleType="fitCenter"
-                    android:tint="?attr/colorOnPrimary" />
+                    android:tint="?attr/colorOnPrimaryContainer" />
 
                 <ProgressBar
                     android:id="@+id/record_progress"
@@ -105,7 +104,7 @@
                     android:layout_height="24dp"
                     android:layout_gravity="center"
                     android:indeterminate="true"
-                    android:indeterminateTint="@android:color/white"
+                    android:indeterminateTint="?attr/colorOnPrimaryContainer"
                     android:visibility="gone" />
             </FrameLayout>
         </LinearLayout>
@@ -113,12 +112,11 @@
         <TextView
             android:id="@+id/btn_insert_raw"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
-            android:layout_marginTop="2dp"
+            android:layout_height="48dp"
             android:gravity="center"
             android:text="@string/voice_insert_raw"
-            android:textColor="?attr/colorPrimary"
-            android:textSize="13sp"
+            android:textAppearance="?attr/textAppearanceLabelLarge"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
             android:focusable="true"

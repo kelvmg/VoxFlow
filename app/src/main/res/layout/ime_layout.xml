@@ -19,7 +19,7 @@
         <LinearLayout
             android:id="@+id/ime_status_row"
             android:layout_width="match_parent"
-            android:layout_height="34dp"
+            android:layout_height="48dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:baselineAligned="false">
@@ -52,9 +52,8 @@
                     android:ellipsize="end"
                     android:maxWidth="250dp"
                     android:text="@string/ime_status_off"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="?attr/textAppearanceLabelLarge"
+                    android:textColor="?attr/colorOnSurface" />
 
                 <ImageView
                     android:id="@+id/ime_status_chevron"
@@ -73,12 +72,12 @@
 
             <ImageView
                 android:id="@+id/ime_action"
-                android:layout_width="40dp"
-                android:layout_height="34dp"
-                android:padding="8dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:padding="12dp"
                 android:src="@drawable/ic_close"
                 android:scaleType="fitCenter"
-                android:tint="?attr/colorPrimary"
+                android:tint="?attr/colorOnSurfaceVariant"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:focusable="true"
@@ -86,10 +85,9 @@
 
             <ImageView
                 android:id="@+id/ime_settings"
-                android:layout_width="40dp"
-                android:layout_height="34dp"
-                android:padding="9dp"
-                android:layout_marginStart="4dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:padding="12dp"
                 android:src="@drawable/ic_settings"
                 android:scaleType="fitCenter"
                 android:tint="?attr/colorOnSurfaceVariant"
@@ -102,7 +100,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="56dp"
-            android:layout_marginTop="5dp"
+            android:layout_marginTop="4dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:baselineAligned="false">
@@ -119,7 +117,7 @@
                 android:layout_height="56dp"
                 android:layout_marginStart="10dp"
                 android:background="@drawable/bg_ime_record"
-                android:backgroundTint="?attr/colorPrimary"
+                android:backgroundTint="?attr/colorPrimaryContainer"
                 android:clickable="true"
                 android:focusable="true"
                 android:contentDescription="@string/ime_tap_to_record">
@@ -131,7 +129,7 @@
                     android:layout_gravity="center"
                     android:src="@drawable/ic_mic"
                     android:scaleType="fitCenter"
-                    android:tint="?attr/colorOnPrimary" />
+                    android:tint="?attr/colorOnPrimaryContainer" />
 
                 <ProgressBar
                     android:id="@+id/ime_record_progress"
@@ -140,22 +138,22 @@
                     android:layout_height="24dp"
                     android:layout_gravity="center"
                     android:indeterminate="true"
-                    android:indeterminateTint="@android:color/white"
+                    android:indeterminateTint="?attr/colorOnPrimaryContainer"
                     android:visibility="gone" />
             </FrameLayout>
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:layout_marginTop="5dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="4dp"
             android:orientation="horizontal"
             android:baselineAligned="false">
 
             <ImageView
                 android:id="@+id/ime_switch_keyboard"
                 android:layout_width="52dp"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
                 android:padding="12dp"
                 android:src="@drawable/ic_keyboard_switch"
                 android:scaleType="centerInside"
@@ -169,7 +167,7 @@
             <ImageView
                 android:id="@+id/ime_space"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
                 android:layout_weight="1"
                 android:padding="10dp"
                 android:src="@drawable/ic_space"
@@ -184,7 +182,7 @@
             <ImageView
                 android:id="@+id/ime_enter"
                 android:layout_width="64dp"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
                 android:padding="12dp"
                 android:src="@drawable/ic_enter"
                 android:scaleType="centerInside"
@@ -198,7 +196,7 @@
             <ImageView
                 android:id="@+id/ime_backspace"
                 android:layout_width="64dp"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
                 android:padding="12dp"
                 android:src="@drawable/ic_backspace"
                 android:scaleType="centerInside"
@@ -225,16 +223,16 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="32dp"
+            android:layout_height="48dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:baselineAligned="false">
 
             <ImageView
                 android:id="@+id/ime_style_back"
-                android:layout_width="30dp"
-                android:layout_height="32dp"
-                android:padding="5dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:padding="12dp"
                 android:src="@drawable/ic_arrow_back"
                 android:scaleType="fitCenter"
                 android:tint="?attr/colorOnSurfaceVariant"
@@ -249,16 +247,15 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:text="@string/ime_style_title"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:textColor="?attr/colorOnSurface" />
 
             <ImageView
                 android:id="@+id/ime_style_edit"
-                android:layout_width="30dp"
-                android:layout_height="32dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="4dp"
-                android:padding="6dp"
+                android:padding="12dp"
                 android:src="@drawable/ic_edit"
                 android:scaleType="fitCenter"
                 android:tint="?attr/colorOnSurfaceVariant"
@@ -277,13 +274,13 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/ime_style_processing"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp" />
+                android:textAppearance="?attr/textAppearanceLabelMedium"
+                android:textColor="?attr/colorOnSurfaceVariant" />
 
             <dev.voxflow.app.ImeSwitch
                 android:id="@+id/ime_style_switch"
-                android:layout_width="38dp"
-                android:layout_height="22dp"
+                android:layout_width="52dp"
+                android:layout_height="32dp"
                 android:layout_marginStart="8dp"
                 android:contentDescription="@string/ime_style_processing" />
         </LinearLayout>
@@ -320,8 +317,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/style_neutral"
                         android:textColor="?attr/colorOnSurface"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="?attr/textAppearanceLabelLarge" />
 
                     <TextView
                         android:id="@+id/ime_style_neutral_hint"
@@ -329,7 +325,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/style_neutral_hint"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="11sp" />
+                        android:textAppearance="?attr/textAppearanceLabelMedium" />
                 </LinearLayout>
 
                 <ImageView
@@ -339,7 +335,7 @@
                     android:layout_marginStart="4dp"
                     android:src="@drawable/ic_check"
                     android:scaleType="fitCenter"
-                    android:tint="?attr/colorPrimary"
+                    android:tint="?attr/colorOnPrimaryContainer"
                     android:visibility="gone" />
             </LinearLayout>
 
@@ -369,8 +365,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/style_polite"
                         android:textColor="?attr/colorOnSurface"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="?attr/textAppearanceLabelLarge" />
 
                     <TextView
                         android:id="@+id/ime_style_polite_hint"
@@ -378,7 +373,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/style_polite_hint"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="11sp" />
+                        android:textAppearance="?attr/textAppearanceLabelMedium" />
                 </LinearLayout>
 
                 <ImageView
@@ -388,7 +383,7 @@
                     android:layout_marginStart="4dp"
                     android:src="@drawable/ic_check"
                     android:scaleType="fitCenter"
-                    android:tint="?attr/colorPrimary"
+                    android:tint="?attr/colorOnPrimaryContainer"
                     android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
@@ -425,8 +420,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/style_ironic"
                         android:textColor="?attr/colorOnSurface"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="?attr/textAppearanceLabelLarge" />
 
                     <TextView
                         android:id="@+id/ime_style_ironic_hint"
@@ -434,7 +428,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/style_ironic_hint"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="11sp" />
+                        android:textAppearance="?attr/textAppearanceLabelMedium" />
                 </LinearLayout>
 
                 <ImageView
@@ -444,7 +438,7 @@
                     android:layout_marginStart="4dp"
                     android:src="@drawable/ic_check"
                     android:scaleType="fitCenter"
-                    android:tint="?attr/colorPrimary"
+                    android:tint="?attr/colorOnPrimaryContainer"
                     android:visibility="gone" />
             </LinearLayout>
 
@@ -474,8 +468,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/style_humorous"
                         android:textColor="?attr/colorOnSurface"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="?attr/textAppearanceLabelLarge" />
 
                     <TextView
                         android:id="@+id/ime_style_humorous_hint"
@@ -483,7 +476,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/style_humorous_hint"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="11sp" />
+                        android:textAppearance="?attr/textAppearanceLabelMedium" />
                 </LinearLayout>
 
                 <ImageView
@@ -493,7 +486,7 @@
                     android:layout_marginStart="4dp"
                     android:src="@drawable/ic_check"
                     android:scaleType="fitCenter"
-                    android:tint="?attr/colorPrimary"
+                    android:tint="?attr/colorOnPrimaryContainer"
                     android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>

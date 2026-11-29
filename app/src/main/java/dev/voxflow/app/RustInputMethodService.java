@@ -28,7 +28,6 @@ import android.graphics.Color;
 import java.io.File;
 import java.util.Locale;
 
-import com.google.android.material.color.DynamicColors;
 import com.google.android.material.color.MaterialColors;
 
 public class RustInputMethodService extends InputMethodService {
@@ -177,12 +176,11 @@ public class RustInputMethodService extends InputMethodService {
         try {
             // The IME is a non-AppCompat Service, so AppCompat's delegate can't
             // theme it. Build a context that is night-aware (per the saved
-            // preference), wears the Material 3 theme, and picks up Material
-            // You dynamic color — matching the app.
+            // preference) and wears the same brand theme as the app, so the
+            // keyboard and the app never disagree about colors.
             Context night = ThemePrefs.wrapForNight(this, ThemePrefs.getMode(this));
             viewIsNight = ThemePrefs.isNight(night);
-            Context themed = DynamicColors.wrapContextIfAvailable(
-                    new ContextThemeWrapper(night, R.style.AppTheme));
+            Context themed = new ContextThemeWrapper(night, R.style.AppTheme);
             View view = LayoutInflater.from(themed).inflate(R.layout.ime_layout, null);
             inputView = view;
 
@@ -421,30 +419,36 @@ public class RustInputMethodService extends InputMethodService {
         boolean enabled = PostProcessingSettings.isEnabled(this);
         String current = PostProcessingSettings.getStyle(this);
         styleSwitch.setChecked(enabled);
-        int accent = MaterialColors.getColor(styleSwitch,
-                com.google.android.material.R.attr.colorPrimary, 0xFF2F6BFF);
-        int outline = MaterialColors.getColor(styleSwitch,
-                com.google.android.material.R.attr.colorOutlineVariant, 0xFFC6C6CE);
+        // Selection is a container/on-container pair, not lime text on a light
+        // tile: lime is a fill color and has no readable contrast as text.
+        int selectedFill = MaterialColors.getColor(styleSwitch,
+                com.google.android.material.R.attr.colorPrimaryContainer, 0xFFEAF3CF);
+        int selectedInk = MaterialColors.getColor(styleSwitch,
+                com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF2A3600);
+        int outlineVariant = MaterialColors.getColor(styleSwitch,
+                com.google.android.material.R.attr.colorOutlineVariant, 0xFFDADBD2);
         int onSurface = MaterialColors.getColor(styleSwitch,
-                com.google.android.material.R.attr.colorOnSurface, 0xFF17181C);
+                com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
         int onSurfaceVariant = MaterialColors.getColor(styleSwitch,
-                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5B5D68);
-        int surfaceVariant = MaterialColors.getColor(styleSwitch,
-                com.google.android.material.R.attr.colorSurfaceVariant, 0xFFE3E4E9);
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158);
+        int tileFill = MaterialColors.getColor(styleSwitch,
+                com.google.android.material.R.attr.colorSurfaceContainerLow, 0xFFFCFCF7);
         for (int i = 0; i < styleTiles.length; i++) {
             boolean selected = enabled && styleIds[i].equals(current);
             GradientDrawable background = new GradientDrawable();
             background.setCornerRadius(dp(12));
-            background.setStroke(dp(1), selected ? accent : outline);
-            background.setColor(selected
-                    ? withAlpha(accent, 0.12f)
-                    : withAlpha(surfaceVariant, 0.45f));
+            // Only unselected tiles get a border: the selected one is told
+            // apart by its container fill, and an outline on top of the fill
+            // was the stray line the panel used to show.
+            if (!selected) background.setStroke(dp(1), outlineVariant);
+            background.setColor(selected ? selectedFill : tileFill);
             styleTiles[i].setBackground(background);
             styleTiles[i].setAlpha(enabled ? 1f : 0.55f);
-            styleNames[i].setTextColor(selected ? accent : onSurface);
-            styleHints[i].setTextColor(selected ? accent : onSurfaceVariant);
+            styleNames[i].setTextColor(selected ? selectedInk : onSurface);
+            styleHints[i].setTextColor(selected ? selectedInk : onSurfaceVariant);
             if (styleChecks != null) {
                 styleChecks[i].setVisibility(selected ? View.VISIBLE : View.GONE);
+                styleChecks[i].setImageTintList(android.content.res.ColorStateList.valueOf(selectedInk));
             }
         }
         View header = stylePanel == null ? null : stylePanel.findViewById(R.id.ime_style_switch_label);
@@ -900,9 +904,9 @@ public class RustInputMethodService extends InputMethodService {
             icon = R.drawable.ic_stop;
         } else if (busy) {
             circle = MaterialColors.getColor(recordContainer,
-                    com.google.android.material.R.attr.colorPrimary, 0xFF2F6BFF);
+                    com.google.android.material.R.attr.colorPrimaryContainer, 0xFFD7FF4F);
             iconTint = MaterialColors.getColor(recordContainer,
-                    com.google.android.material.R.attr.colorOnPrimary, 0xFFFFFFFF);
+                    com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF14161A);
             showProgress = true;
         } else if (noticeKind == NOTICE_ERROR) {
             circle = getColor(R.color.status_warn);
@@ -914,9 +918,9 @@ public class RustInputMethodService extends InputMethodService {
             icon = R.drawable.ic_check;
         } else {
             circle = MaterialColors.getColor(recordContainer,
-                    com.google.android.material.R.attr.colorPrimary, 0xFF2F6BFF);
+                    com.google.android.material.R.attr.colorPrimaryContainer, 0xFFD7FF4F);
             iconTint = MaterialColors.getColor(recordContainer,
-                    com.google.android.material.R.attr.colorOnPrimary, 0xFFFFFFFF);
+                    com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF14161A);
         }
         recordContainer.setBackgroundTintList(ColorStateList.valueOf(circle));
         recordContainer.setContentDescription(getString(
@@ -1020,15 +1024,13 @@ public class RustInputMethodService extends InputMethodService {
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
         } else if (postProcessingActive) {
-            dot = MaterialColors.getColor(statusView,
-                    com.google.android.material.R.attr.colorPrimary, 0xFF2F6BFF);
+            dot = getColor(R.color.status_busy);
             text = getString(R.string.ime_processing_text);
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
         } else if (awaitingTranscript) {
-            dot = MaterialColors.getColor(statusView,
-                    com.google.android.material.R.attr.colorPrimary, 0xFF2F6BFF);
+            dot = getColor(R.color.status_busy);
             text = getString(R.string.ime_recognizing);
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
@@ -1050,8 +1052,7 @@ public class RustInputMethodService extends InputMethodService {
                 actionDesc = getString(R.string.ime_retry);
             }
         } else if (noticeKind == NOTICE_INFO) {
-            dot = MaterialColors.getColor(statusView,
-                    com.google.android.material.R.attr.colorPrimary, 0xFF2F6BFF);
+            dot = getColor(R.color.status_busy);
             text = noticeText != null ? noticeText : getString(R.string.ime_done);
         } else if (noModel) {
             dot = getColor(R.color.status_warn);
@@ -1059,8 +1060,7 @@ public class RustInputMethodService extends InputMethodService {
             chevron = true;
         } else {
             dot = enabled
-                    ? MaterialColors.getColor(statusView,
-                            com.google.android.material.R.attr.colorPrimary, 0xFF2F6BFF)
+                    ? getColor(R.color.status_busy)
                     : MaterialColors.getColor(statusView,
                             com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
             text = enabled

@@ -1,27 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="colorPrimary">#2196F3</color>
-    <color name="colorPrimaryDark">#1976D2</color>
-    <color name="colorAccent">#FF4081</color>
+    <!-- Brand scheme, taken from the launcher icon ("Волна"). Values are
+         Material 3 color roles, not loose hex colors: a role says where a color
+         may be used and which foreground pairs with it, so contrast stays the
+         same across screens. Dark values live in values-night/colors.xml.
+         Rules and measured contrasts: docs/design/android-guidelines.md. -->
+    <color name="md_surface">#F4F4EF</color>
+    <color name="md_surface_container_lowest">#FFFFFF</color>
+    <color name="md_surface_container_low">#FCFCF7</color>
+    <color name="md_surface_container">#F7F7F2</color>
+    <color name="md_surface_container_high">#EFEFE9</color>
+    <color name="md_surface_container_highest">#E7E7E0</color>
+    <color name="md_on_surface">#14161A</color>
+    <color name="md_on_surface_variant">#5E6158</color>
+    <color name="md_outline">#71746B</color>
+    <color name="md_outline_variant">#DADBD2</color>
+    <!-- Lime is a fill, never a foreground: on the light surface it reaches
+         only 1.05:1 as text. So primary (text, icons, spinners, links) is a
+         dark olive at 7.3:1, and the bright lime is primary-container with
+         dark ink on it at 15.8:1. -->
+    <color name="md_primary">#4A5600</color>
+    <color name="md_on_primary">#FFFFFF</color>
+    <color name="md_primary_container">#D7FF4F</color>
+    <color name="md_on_primary_container">#14161A</color>
+    <color name="md_error">#B3261E</color>
+    <color name="md_on_error">#FFFFFF</color>
+    <color name="md_error_container">#F9DEDC</color>
+    <color name="md_on_error_container">#410E0B</color>
+
+    <!-- Colours with a fixed meaning, not roles of the scheme. -->
+    <!-- Recording is a state, not an error: its red never means "failed". -->
+    <color name="record_red">#FF5A4E</color>
     <color name="status_ok">#2E7D32</color>
-    <color name="background">#F8F9FA</color>
-    <color name="textPrimary">#212121</color>
-    <color name="textSecondary">#757575</color>
-    <color name="white">#FFFFFF</color>
-    <color name="record_red">#F44336</color>
-    <color name="overlay_bg">#99000000</color>
-    <color name="card_bg">#FFFFFF</color>
+    <color name="status_warn">#B45309</color>
+    <!-- Busy (recognising, processing, enabled) repeats the primary accent, so
+         the dot stays readable in both themes. -->
+    <color name="status_busy">@color/md_primary</color>
 
     <!-- Application icon background (wave mark) -->
     <color name="ic_launcher_background">#14161A</color>
 
-    <!-- Status colours for the keyboard row (overridden in values-night) -->
-    <color name="status_warn">#B45309</color>
-
-    <!-- Keyboard / IME (overridden in values-night) -->
-    <color name="ime_bg">#F0F0F0</color>
-    <color name="ime_card_bg">#FFFFFF</color>
-    <color name="ime_text">#333333</color>
-    <color name="ime_hint">#888888</color>
-    <color name="ime_key_bg">#DDDDDD</color>
+    <!-- Surfaces used through drawables that cannot read theme attributes. -->
+    <color name="card_bg">@color/md_surface_container_low</color>
+    <color name="white">#FFFFFF</color>
 </resources>

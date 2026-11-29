@@ -69,7 +69,7 @@
                             android:layout_height="24dp"
                             android:src="@drawable/ic_mic"
                             android:contentDescription="@string/section_voice"
-                            app:tint="?attr/colorPrimary"
+                            app:tint="?attr/colorOnSurfaceVariant"
                             android:layout_marginEnd="12dp"/>
 
                         <TextView
@@ -155,7 +155,7 @@
                             android:layout_height="24dp"
                             android:src="@drawable/ic_subtitles"
                             android:contentDescription="@string/section_subs"
-                            app:tint="?attr/colorPrimary"
+                            app:tint="?attr/colorOnSurfaceVariant"
                             android:layout_marginEnd="12dp"/>
 
                         <TextView
@@ -214,7 +214,7 @@
                             android:layout_height="24dp"
                             android:src="@drawable/ic_model"
                             android:contentDescription="@string/models_section"
-                            app:tint="?attr/colorPrimary"
+                            app:tint="?attr/colorOnSurfaceVariant"
                             android:layout_marginEnd="12dp"/>
 
                         <TextView
@@ -288,7 +288,7 @@
                             android:layout_height="24dp"
                             android:src="@drawable/ic_palette"
                             android:contentDescription="@string/section_appearance"
-                            app:tint="?attr/colorPrimary"
+                            app:tint="?attr/colorOnSurfaceVariant"
                             android:layout_marginEnd="12dp"/>
 
                         <TextView
@@ -357,7 +357,7 @@
                             android:layout_height="24dp"
                             android:src="@drawable/ic_keyboard_switch"
                             android:contentDescription="@string/section_ime"
-                            app:tint="?attr/colorPrimary"
+                            app:tint="?attr/colorOnSurfaceVariant"
                             android:layout_marginEnd="12dp"/>
 
                         <TextView
@@ -410,7 +410,7 @@
                             android:layout_height="24dp"
                             android:src="@drawable/ic_model"
                             android:contentDescription="@string/pp_section"
-                            app:tint="?attr/colorPrimary"
+                            app:tint="?attr/colorOnSurfaceVariant"
                             android:layout_marginEnd="12dp"/>
 
                         <TextView
@@ -616,7 +616,7 @@
                             android:layout_height="24dp"
                             android:src="@drawable/ic_settings"
                             android:contentDescription="@string/section_settings"
-                            app:tint="?attr/colorPrimary"
+                            app:tint="?attr/colorOnSurfaceVariant"
                             android:layout_marginEnd="12dp"/>
 
                         <TextView
@@ -884,7 +884,7 @@
                             android:layout_height="24dp"
                             android:src="@drawable/ic_mic"
                             android:contentDescription="@string/section_benchmark"
-                            app:tint="?attr/colorPrimary"
+                            app:tint="?attr/colorOnSurfaceVariant"
                             android:layout_marginEnd="12dp"/>
 
                         <TextView

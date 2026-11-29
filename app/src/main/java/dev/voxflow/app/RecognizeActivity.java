@@ -422,11 +422,11 @@ public class RecognizeActivity extends AppCompatActivity {
             icon = R.drawable.ic_stop;
             description = R.string.ime_tap_to_stop;
         } else if (state == STATE_RECOGNIZING || state == STATE_PROCESSING) {
-            dot = MaterialColors.getColor(recordContainer,
-                    com.google.android.material.R.attr.colorPrimary, 0xFF2F6BFF);
-            circle = dot;
+            dot = getColor(R.color.status_busy);
+            circle = MaterialColors.getColor(recordContainer,
+                    com.google.android.material.R.attr.colorPrimaryContainer, 0xFFD7FF4F);
             iconTint = MaterialColors.getColor(recordContainer,
-                    com.google.android.material.R.attr.colorOnPrimary, 0xFFFFFFFF);
+                    com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF14161A);
             showProgress = true;
             enabled = false;
             description = R.string.ime_cancel;

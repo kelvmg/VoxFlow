@@ -42,7 +42,7 @@
                 android:layout_height="48dp"
                 android:layout_marginBottom="12dp"
                 android:indeterminate="true"
-                android:indeterminateTint="?attr/colorPrimary" />
+                android:indeterminateTint="?attr/colorOnSurfaceVariant" />
 
             <TextView
                 android:id="@+id/txt_status"
