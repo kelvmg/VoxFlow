@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Night variant of AppTheme: light status-bar icons on the dark background. -->
-    <style name="AppTheme" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/colorPrimary</item>
-        <item name="colorOnPrimary">@color/white</item>
+    <!-- Night variant of AppTheme: the colors themselves come from
+         values-night/colors.xml, so only the system-bar icon tint flips here. -->
+    <style name="AppTheme" parent="BrandTheme">
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>

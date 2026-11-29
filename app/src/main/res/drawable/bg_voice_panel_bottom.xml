@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Surface of the voice-input bottom sheet.
+     Material 3 spec: container color is surface-container-low, top corners are
+     28dp, and the sheet has no outline, no edge line and no shadow. Separation
+     from the app behind comes from the tonal color alone, so nothing draws a
+     stray line over the caller's screen. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="?attr/colorSurfaceContainerLow" />
+    <corners
+        android:topLeftRadius="28dp"
+        android:topRightRadius="28dp" />
+</shape>
