@@ -2,7 +2,7 @@
 
 ## Проект
 
-T3Code, ветка `feature/handy-post-processing`, база `7abe07a`.
+VoxFlow, ветка `feature/handy-post-processing`, база `7abe07a`.
 
 ## Актуальный capability registry
 
