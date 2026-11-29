@@ -70,7 +70,8 @@ public class ProcessingActivity extends AppCompatActivity {
     private boolean loading;
     /** The key and host as they were loaded; a key never follows a new host. */
     private String loadedKey = "";
-    private String loadedKeyHost = "";
+    /** The host that was current when the key field was last filled by hand. */
+    private String keyEntryHost = "";
     /** Set when the key field was emptied because the host changed. */
     private boolean keyClearedForHostChange;
     private boolean adjustingKey;
@@ -137,7 +138,17 @@ public class ProcessingActivity extends AppCompatActivity {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable s) {
-                if (!adjustingKey && !loading) keyClearedForHostChange = false;
+                if (adjustingKey || loading) return;
+                keyClearedForHostChange = false;
+                String host = PostProcessingSettings.hostOf(
+                        endpointInput.getText().toString());
+                keyEntryHost = host;
+                // Store the key right away: leaving the screen is not the only
+                // way out, and a provider change must not lose a typed key.
+                if (host.isEmpty()) return;
+                String value = s.toString();
+                PostProcessingSettings.setApiKey(ProcessingActivity.this, value);
+                loadedKey = value.trim();
             }
         });
         refreshStatus();
@@ -175,7 +186,7 @@ public class ProcessingActivity extends AppCompatActivity {
             keyInput.setText(key);
         }
         loadedKey = key == null ? "" : key;
-        loadedKeyHost = PostProcessingSettings.hostOf(
+        keyEntryHost = PostProcessingSettings.hostOf(
                 endpointInput.getText().toString());
         keyClearedForHostChange = false;
         modelInput.setText(PostProcessingSettings.getModel(this), false);
@@ -251,8 +262,8 @@ public class ProcessingActivity extends AppCompatActivity {
         }
         String endpoint = PostProcessingSettings.getEndpoint(this);
         String host = PostProcessingSettings.hostOf(endpoint);
-        if (!host.equals(loadedKeyHost) && !loadedKey.isEmpty()
-                && keyInput.getText().toString().equals(loadedKey)) {
+        if (!host.equals(keyEntryHost)
+                && !keyInput.getText().toString().isEmpty()) {
             // The stored key belongs to another server: take it out of the
             // field so it cannot be sent to the new address by accident.
             adjustingKey = true;
