@@ -12,6 +12,9 @@
     <color name="overlay_bg">#99000000</color>
     <color name="card_bg">#FFFFFF</color>
 
+    <!-- Application icon background (wave mark) -->
+    <color name="ic_launcher_background">#14161A</color>
+
     <!-- Status colours for the keyboard row (overridden in values-night) -->
     <color name="status_warn">#B45309</color>
 
