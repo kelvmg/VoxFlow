@@ -156,15 +156,13 @@
     <string name="ime_enter">Enter</string>
     <string name="ime_backspace">Backspace</string>
     <string name="ime_settings">Settings</string>
-    <string name="ime_listening_timer">Listening… %1$s</string>
+    <string name="ime_listening_timer">%1$s</string>
     <string name="ime_recognize_failed">Recognition failed</string>
     <string name="ime_not_configured">Processing is not set up</string>
     <string name="ime_field_changed">The field changed, text not inserted</string>
     <string name="ime_deferred">Text will go into the same field</string>
     <string name="ime_empty">Processing returned empty text</string>
     <string name="ime_style_back_desc">Back to the keyboard</string>
-    <string name="ime_status_off">Processing · Off</string>
-    <string name="ime_status_style">Processing · %1$s</string>
     <string name="ime_recognizing">Recognizing…</string>
     <string name="ime_processing_text">Processing text…</string>
     <string name="ime_done">Text processed</string>

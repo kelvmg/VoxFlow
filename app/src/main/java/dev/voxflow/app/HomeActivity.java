@@ -103,6 +103,10 @@ public class HomeActivity extends AppCompatActivity {
         subtitlesStatus.setText(lines == 0
                 ? getString(R.string.home_subtitles_all)
                 : getString(R.string.home_subtitles_lines, lines));
+        // The raw icon is white, so in the light theme it used to vanish on the
+        // cream card; tint it like the other status marks.
+        paintStatus(findViewById(R.id.img_subtitles_status),
+                LiveSubtitleService.isSupported());
 
         themeStatus.setText(themeLabel());
     }

@@ -56,7 +56,6 @@
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:maxWidth="250dp"
-                    android:text="@string/ime_status_off"
                     android:textAppearance="?attr/textAppearanceLabelLarge"
                     android:textColor="?attr/colorOnSurface" />
 

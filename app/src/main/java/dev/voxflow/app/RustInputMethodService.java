@@ -965,13 +965,14 @@ public class RustInputMethodService extends InputMethodService {
             text = getString(R.string.no_model_title);
             chevron = true;
         } else {
+            // Idle chip: only the dot and the chevron. The variant name is
+            // already on the panel tiles, and a word here made the keyboard
+            // repeat the settings screen.
             dot = enabled
                     ? getColor(R.color.status_busy)
                     : MaterialColors.getColor(statusView,
                             com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
-            text = enabled
-                    ? getString(R.string.ime_status_style, styleName())
-                    : getString(R.string.ime_status_off);
+            text = "";
             chevron = true;
         }
 
@@ -990,7 +991,7 @@ public class RustInputMethodService extends InputMethodService {
             // for TalkBack instead of leaving a bare "double tap to activate".
             statusGroup.setClickable(chevron);
             statusGroup.setContentDescription(chevron
-                    ? text + ", " + getString(R.string.ime_style_title)
+                    ? statusDescription(text)
                     : null);
         }
         actionKind = action;
@@ -1003,9 +1004,15 @@ public class RustInputMethodService extends InputMethodService {
         }
     }
 
-    private String styleName() {
+    /** TalkBack wording for the chip; the chip itself shows no words. */
+    private String statusDescription(String visibleText) {
+        if (!visibleText.isEmpty()) {
+            return visibleText + ", " + getString(R.string.ime_style_title);
+        }
         int index = VariantStore.getSelected(this);
-        return VariantStore.shortLabel(this, index) + " · " + VariantStore.getName(this, index);
+        return getString(R.string.variant_title, index + 1)
+                + ", " + VariantStore.getName(this, index)
+                + ", " + getString(R.string.ime_style_title);
     }
 
     // Called from Rust with the dictation number its capture was started with.

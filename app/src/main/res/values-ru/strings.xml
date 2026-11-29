@@ -150,15 +150,13 @@
     <string name="ime_enter">Ввод</string>
     <string name="ime_backspace">Удалить</string>
     <string name="ime_settings">Настройки</string>
-    <string name="ime_listening_timer">Слушаю… %1$s</string>
+    <string name="ime_listening_timer">%1$s</string>
     <string name="ime_recognize_failed">Сбой распознавания</string>
     <string name="ime_not_configured">Обработка не настроена</string>
     <string name="ime_field_changed">Поле изменилось, текст не вставлен</string>
     <string name="ime_deferred">Текст вставится в то же поле</string>
     <string name="ime_empty">Обработка вернула пустой текст</string>
     <string name="ime_style_back_desc">Вернуться к клавиатуре</string>
-    <string name="ime_status_off">Обработка · Выкл.</string>
-    <string name="ime_status_style">Обработка · %1$s</string>
     <string name="ime_recognizing">Распознаю…</string>
     <string name="ime_processing_text">Обрабатываю текст…</string>
     <string name="ime_done">Текст обработан</string>
