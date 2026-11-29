@@ -8,7 +8,7 @@
 
 | Что | Факт |
 |---|---|
-| Репозиторий | `/Users/e.klimov/.t3/projects/offline-voice-input` |
+| Репозиторий | `/Users/e.klimov/.t3/projects/voxflow` |
 | AEK | 2.2.2, коммит `42994614e1fb8b53754e2840f47355eaca37c37d` |
 | Содержимое кита | `f741bcba9b908e394658b841f84463f31d43d76b8eafa8e0d4c52a85a19ad92f`, 132 файла |
 | `doctor --target .` | `passed: true`, файлы готовы |

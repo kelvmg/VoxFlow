@@ -8,7 +8,7 @@ HEAD на начало задачи: `dd87e6e` (инструментальные
 
 | Что | Факт |
 |---|---|
-| Репозиторий | `/Users/e.klimov/.t3/projects/offline-voice-input` |
+| Репозиторий | `/Users/e.klimov/.t3/projects/voxflow` |
 | JDK | OpenJDK 17, `/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home` |
 | Android SDK | `/opt/homebrew/share/android-commandlinetools` |
 | Платформа | `android-36` |
