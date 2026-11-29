@@ -81,6 +81,7 @@ public class RecognizeActivity extends AppCompatActivity {
     private WaveformView waveform;
     private TextView insertRawButton;
     private View mainPanel;
+    private View btnClose;
     private StylePanelController styleController;
 
     private int state = STATE_ERROR;
@@ -169,7 +170,12 @@ public class RecognizeActivity extends AppCompatActivity {
 
         dictationActive = true;
 
-        findViewById(R.id.btn_close).setOnClickListener(v -> cancelAndFinish());
+        btnClose = findViewById(R.id.btn_close);
+        btnClose.setOnClickListener(v -> cancelAndFinish());
+        findViewById(R.id.btn_settings).setOnClickListener(v -> openMainApp());
+        // The window is a thin sheet over the caller: a tap beside the panel
+        // dismisses it without inserting anything.
+        findViewById(R.id.root).setOnClickListener(v -> cancelAndFinish());
         recordContainer.setOnClickListener(v -> onPrimaryAction());
         insertRawButton.setOnClickListener(v -> {
             if (state == STATE_ERROR && rawForRetry != null) {
@@ -504,6 +510,11 @@ public class RecognizeActivity extends AppCompatActivity {
                     state == STATE_RECORDING || state == STATE_ERROR
                             ? View.VISIBLE : View.GONE);
         }
+        // The cross cancels a capture. While the text is on its way there is
+        // nothing to cancel without losing it, so the cross stays hidden.
+        if (btnClose != null) {
+            btnClose.setVisibility(state == STATE_RECORDING ? View.VISIBLE : View.GONE);
+        }
         updateStatusDescription();
     }
 
@@ -534,7 +545,7 @@ public class RecognizeActivity extends AppCompatActivity {
 
     private void openMainApp() {
         try {
-            startActivity(new Intent(this, MainActivity.class)
+            startActivity(new Intent(this, HomeActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (RuntimeException e) {
             Log.w(TAG, "could not open the app", e);

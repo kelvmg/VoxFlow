@@ -35,9 +35,9 @@
         android:hasCode="true"
         android:usesCleartextTraffic="true">
 
-        <!-- Main Activity -->
+        <!-- Dashboard -->
         <activity
-            android:name=".MainActivity"
+            android:name=".HomeActivity"
             android:label="@string/app_name"
             android:configChanges="orientation|keyboardHidden|screenSize"
             android:launchMode="singleTask"
@@ -47,6 +47,38 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ProcessingActivity"
+            android:label="@string/processing_title"
+            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:exported="false" />
+
+        <activity
+            android:name=".VariantsActivity"
+            android:label="@string/variants_title"
+            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:exported="false" />
+
+        <activity
+            android:name=".VariantEditActivity"
+            android:label="@string/variants_title"
+            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:exported="false" />
+
+        <activity
+            android:name=".SubtitlesActivity"
+            android:label="@string/subtitles_title"
+            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:exported="false" />
+
+        <!-- Legacy all-in-one settings, kept until every section has its own screen -->
+        <activity
+            android:name=".MainActivity"
+            android:label="@string/app_name"
+            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:launchMode="singleTask"
+            android:exported="true" />
 
         <!-- Speech model management -->
         <activity

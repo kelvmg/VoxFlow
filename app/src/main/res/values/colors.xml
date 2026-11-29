@@ -43,4 +43,5 @@
     <!-- Surfaces used through drawables that cannot read theme attributes. -->
     <color name="card_bg">@color/md_surface_container_low</color>
     <color name="white">#FFFFFF</color>
+    <color name="privacy_line_bg">#E7EBDD</color>
 </resources>

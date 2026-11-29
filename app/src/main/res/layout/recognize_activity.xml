@@ -9,7 +9,8 @@
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:focusable="true">
+    android:focusable="true"
+    android:clickable="true">
 
     <LinearLayout
         android:id="@+id/panel"
@@ -18,10 +19,10 @@
         android:layout_gravity="bottom"
         android:orientation="vertical"
         android:background="@drawable/bg_voice_panel_bottom"
-        android:paddingStart="14dp"
-        android:paddingTop="5dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="5dp">
+        android:paddingStart="16dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="14dp">
 
         <LinearLayout
             android:id="@+id/panel_main"
@@ -31,7 +32,7 @@
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="36dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:baselineAligned="false">
@@ -50,8 +51,8 @@
 
                     <View
                         android:id="@+id/status_dot"
-                        android:layout_width="7dp"
-                        android:layout_height="7dp"
+                        android:layout_width="6dp"
+                        android:layout_height="6dp"
                         android:layout_marginEnd="6dp"
                         android:background="@drawable/bg_ime_record"
                         android:backgroundTint="?attr/colorOnSurfaceVariant" />
@@ -64,14 +65,14 @@
                         android:ellipsize="end"
                         android:maxWidth="250dp"
                         android:text="@string/voice_listening"
-                        android:textAppearance="?attr/textAppearanceLabelLarge"
+                        android:textAppearance="?attr/textAppearanceLabelMedium"
                         android:textColor="?attr/colorOnSurface" />
 
                     <ImageView
                         android:id="@+id/status_chevron"
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
-                        android:layout_marginStart="6dp"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginStart="4dp"
                         android:src="@drawable/ic_chevron_down"
                         android:scaleType="centerInside"
                         android:tint="?attr/colorOnSurfaceVariant" />
@@ -83,14 +84,28 @@
                     android:layout_weight="1" />
 
                 <ImageView
-                    android:id="@+id/btn_close"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:padding="12dp"
-                    android:src="@drawable/ic_close"
+                    android:id="@+id/btn_settings"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:padding="9dp"
+                    android:src="@drawable/ic_settings"
                     android:scaleType="fitCenter"
                     android:tint="?attr/colorOnSurfaceVariant"
-                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:background="@drawable/bg_round_button"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/ime_settings" />
+
+                <ImageView
+                    android:id="@+id/btn_close"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="8dp"
+                    android:padding="9dp"
+                    android:src="@drawable/ic_close"
+                    android:scaleType="fitCenter"
+                    android:tint="?attr/colorOnSurface"
+                    android:background="@drawable/bg_round_button"
                     android:clickable="true"
                     android:focusable="true"
                     android:contentDescription="@string/ime_cancel" />
@@ -99,7 +114,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="56dp"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="8dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:baselineAligned="false">
@@ -107,7 +122,7 @@
                 <dev.voxflow.app.WaveformView
                     android:id="@+id/waveform"
                     android:layout_width="0dp"
-                    android:layout_height="40dp"
+                    android:layout_height="48dp"
                     android:layout_weight="1" />
 
                 <FrameLayout

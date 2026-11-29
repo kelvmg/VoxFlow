@@ -29,6 +29,7 @@ final class PostProcessingSettings {
     private static final String KEY_ENABLED = "enabled";
     private static final String KEY_ENDPOINT = "endpoint";
     private static final String KEY_MODEL = "model";
+    private static final String KEY_PROVIDER = "provider";
     private static final String KEY_PROMPT = "prompt";
     private static final String KEY_STYLE = "style";
 
@@ -59,6 +60,15 @@ final class PostProcessingSettings {
 
     static String getModel(Context context) {
         return prefs(context).getString(KEY_MODEL, "").trim();
+    }
+
+    static String getProvider(Context context) {
+        return prefs(context).getString(KEY_PROVIDER, "");
+    }
+
+    static void setProvider(Context context, String provider) {
+        prefs(context).edit().putString(KEY_PROVIDER,
+                provider == null ? "" : provider).apply();
     }
 
     static void setModel(Context context, String model) {
@@ -106,9 +116,7 @@ final class PostProcessingSettings {
      * never bakes the current style into the stored base.
      */
     static String getPrompt(Context context) {
-        String base = getBasePrompt(context);
-        String style = styleInstruction(context);
-        return style.isEmpty() ? base : style + "\n\n" + base;
+        return VariantStore.getSelectedPrompt(context);
     }
 
     /** neutral, polite, ironic, humorous or custom. */

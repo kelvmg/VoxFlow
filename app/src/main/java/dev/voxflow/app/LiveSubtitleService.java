@@ -58,6 +58,13 @@ public class LiveSubtitleService extends Service {
     private TextView mSubtitleText;
     private Handler mMainHandler;
 
+    /** True while the service holds a capture session and shows the overlay. */
+    private static volatile boolean running = false;
+
+    public static boolean isRunning() {
+        return running;
+    }
+
     /** Capturing other apps' audio (AudioPlaybackCapture) needs Android 10. */
     public static boolean isSupported() {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
@@ -66,6 +73,7 @@ public class LiveSubtitleService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        running = true;
         mMainHandler = new Handler(Looper.getMainLooper());
         mProjectionManager = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
         createNotificationChannel();
@@ -458,6 +466,7 @@ public class LiveSubtitleService extends Service {
         // Make sure the overlay and capture are torn down even if the service
         // is killed without an explicit ACTION_STOP.
         stopSubtitleSession();
+        running = false;
         super.onDestroy();
     }
 

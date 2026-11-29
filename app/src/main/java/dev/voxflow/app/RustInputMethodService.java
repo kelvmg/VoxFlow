@@ -215,7 +215,7 @@ public class RustInputMethodService extends InputMethodService {
 
                         @Override
                         public void onEditRequested() {
-                            openAppSettings();
+                            openVariantSettings();
                         }
 
                         @Override
@@ -375,13 +375,27 @@ public class RustInputMethodService extends InputMethodService {
         styleController.open();
     }
 
-    private void openAppSettings() {
+    private void openAppsSettings() {
         try {
-            Intent intent = new Intent(this, MainActivity.class);
+            Intent intent = new Intent(this, HomeActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(intent);
         } catch (RuntimeException e) {
             Log.w(TAG, "could not open app settings", e);
+        }
+    }
+
+    private void openAppSettings() {
+        openAppsSettings();
+    }
+
+    private void openVariantSettings() {
+        try {
+            Intent intent = new Intent(this, VariantsActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "could not open variants", e);
         }
     }
 
@@ -990,18 +1004,8 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private String styleName() {
-        switch (PostProcessingSettings.getStyle(this)) {
-            case PostProcessingSettings.STYLE_POLITE:
-                return getString(R.string.style_polite);
-            case PostProcessingSettings.STYLE_IRONIC:
-                return getString(R.string.style_ironic);
-            case PostProcessingSettings.STYLE_HUMOROUS:
-                return getString(R.string.style_humorous);
-            case PostProcessingSettings.STYLE_CUSTOM:
-                return getString(R.string.style_custom);
-            default:
-                return getString(R.string.style_neutral);
-        }
+        int index = VariantStore.getSelected(this);
+        return VariantStore.shortLabel(this, index) + " · " + VariantStore.getName(this, index);
     }
 
     // Called from Rust with the dictation number its capture was started with.

@@ -4,19 +4,18 @@ import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.google.android.material.color.MaterialColors;
 
 /**
- * Shared style panel: the keyboard and the system recognition window show the
- * same tiles, the same processing switch and the same selection colors.
+ * Shared variant panel: the keyboard and the system recognition window show the
+ * same four tiles, the same processing switch and the same selection colors.
  *
  * <p>The host owns the surrounding state: when the panel may open and what
  * happens after it closes. This class binds the views, paints the selection
- * and stores the chosen style, so the two surfaces cannot drift apart.
+ * and stores the chosen variant, so the two surfaces cannot drift apart.
  */
 final class StylePanelController {
 
@@ -25,10 +24,10 @@ final class StylePanelController {
         /** The processing switch was flipped. */
         void onProcessingChanged();
 
-        /** The pencil next to the title asks for the app settings. */
+        /** "Configure variants" asks for the app settings. */
         void onEditRequested();
 
-        /** The panel was closed by the back arrow or by choosing a style. */
+        /** The panel was closed by the back arrow or by choosing a variant. */
         void onClosed();
     }
 
@@ -38,10 +37,7 @@ final class StylePanelController {
     private final Listener listener;
 
     private final LinearLayout[] tiles;
-    private final TextView[] names;
-    private final TextView[] hints;
-    private final ImageView[] checks;
-    private final String[] styles;
+    private final TextView[] labels;
     private final ImeSwitch processingSwitch;
     private final TextView switchLabel;
 
@@ -52,41 +48,23 @@ final class StylePanelController {
         this.panel = root.findViewById(R.id.ime_panel_style);
 
         tiles = new LinearLayout[]{
-                panel.findViewById(R.id.ime_style_neutral),
-                panel.findViewById(R.id.ime_style_polite),
-                panel.findViewById(R.id.ime_style_ironic),
-                panel.findViewById(R.id.ime_style_humorous)
+                panel.findViewById(R.id.ime_variant_1),
+                panel.findViewById(R.id.ime_variant_2),
+                panel.findViewById(R.id.ime_variant_3),
+                panel.findViewById(R.id.ime_variant_4)
         };
-        names = new TextView[]{
-                panel.findViewById(R.id.ime_style_neutral_name),
-                panel.findViewById(R.id.ime_style_polite_name),
-                panel.findViewById(R.id.ime_style_ironic_name),
-                panel.findViewById(R.id.ime_style_humorous_name)
-        };
-        hints = new TextView[]{
-                panel.findViewById(R.id.ime_style_neutral_hint),
-                panel.findViewById(R.id.ime_style_polite_hint),
-                panel.findViewById(R.id.ime_style_ironic_hint),
-                panel.findViewById(R.id.ime_style_humorous_hint)
-        };
-        checks = new ImageView[]{
-                panel.findViewById(R.id.ime_style_neutral_check),
-                panel.findViewById(R.id.ime_style_polite_check),
-                panel.findViewById(R.id.ime_style_ironic_check),
-                panel.findViewById(R.id.ime_style_humorous_check)
-        };
-        styles = new String[]{
-                PostProcessingSettings.STYLE_NEUTRAL,
-                PostProcessingSettings.STYLE_POLITE,
-                PostProcessingSettings.STYLE_IRONIC,
-                PostProcessingSettings.STYLE_HUMOROUS
+        labels = new TextView[]{
+                panel.findViewById(R.id.ime_variant_1_label),
+                panel.findViewById(R.id.ime_variant_2_label),
+                panel.findViewById(R.id.ime_variant_3_label),
+                panel.findViewById(R.id.ime_variant_4_label)
         };
         processingSwitch = panel.findViewById(R.id.ime_style_switch);
         switchLabel = panel.findViewById(R.id.ime_style_switch_label);
 
         for (int i = 0; i < tiles.length; i++) {
             final int index = i;
-            tiles[i].setOnClickListener(v -> applyStyle(styles[index]));
+            tiles[i].setOnClickListener(v -> applyVariant(index));
         }
         panel.findViewById(R.id.ime_style_back).setOnClickListener(v -> close());
         panel.findViewById(R.id.ime_style_edit)
@@ -109,7 +87,7 @@ final class StylePanelController {
         return panel.getVisibility() == View.VISIBLE;
     }
 
-    /** Shows the style panel in place of the host panel. */
+    /** Shows the variant panel in place of the host panel. */
     void open() {
         refresh();
         mainPanel.setVisibility(View.GONE);
@@ -127,7 +105,7 @@ final class StylePanelController {
     /** Repaints the tiles, the switch and the label for the stored state. */
     void refresh() {
         boolean enabled = PostProcessingSettings.isEnabled(context);
-        String current = PostProcessingSettings.getStyle(context);
+        int current = VariantStore.getSelected(context);
         processingSwitch.setChecked(enabled);
         // Selection is a container/on-container pair, not lime text on a light
         // tile: lime is a fill color and has no readable contrast as text.
@@ -139,35 +117,31 @@ final class StylePanelController {
                 com.google.android.material.R.attr.colorOutlineVariant, 0xFFDADBD2);
         int onSurface = MaterialColors.getColor(processingSwitch,
                 com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
-        int onSurfaceVariant = MaterialColors.getColor(processingSwitch,
-                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158);
         int tileFill = MaterialColors.getColor(processingSwitch,
                 com.google.android.material.R.attr.colorSurfaceContainerLow, 0xFFFCFCF7);
         for (int i = 0; i < tiles.length; i++) {
-            boolean selected = enabled && styles[i].equals(current);
+            boolean selected = enabled && i == current;
             GradientDrawable background = new GradientDrawable();
-            background.setCornerRadius((int) dp(12));
+            background.setCornerRadius(dp(14));
             // Only unselected tiles get a border: the selected one is told
-            // apart by its container fill, and an outline on top of the fill
-            // was the stray line the panel used to show.
+            // apart by its container fill.
             if (!selected) background.setStroke((int) dp(1), outlineVariant);
             background.setColor(selected ? selectedFill : tileFill);
             tiles[i].setBackground(background);
-            tiles[i].setAlpha(enabled ? 1f : 0.55f);
-            names[i].setTextColor(selected ? selectedInk : onSurface);
-            hints[i].setTextColor(selected ? selectedInk : onSurfaceVariant);
-            checks[i].setVisibility(selected ? View.VISIBLE : View.GONE);
-            checks[i].setImageTintList(android.content.res.ColorStateList.valueOf(selectedInk));
+            labels[i].setText(VariantStore.shortLabel(context, i));
+            labels[i].setTextColor(selected ? selectedInk : onSurface);
+            labels[i].setAlpha(enabled ? 1f : 0.55f);
+            tiles[i].setContentDescription(VariantStore.getName(context, i));
         }
-        // At large system fonts the title, the edit icon and the switch leave
-        // no room for a visible label, so hide the word and let the switch keep
-        // its content description.
+        // At large system fonts the title, the label and the switch leave no
+        // room for a visible word, so hide it and let the switch keep its
+        // content description.
         boolean roomForLabel = context.getResources().getConfiguration().fontScale < 1.15f;
         switchLabel.setVisibility(roomForLabel ? View.VISIBLE : View.GONE);
     }
 
-    private void applyStyle(String style) {
-        PostProcessingSettings.setStyle(context, style);
+    private void applyVariant(int index) {
+        VariantStore.setSelected(context, index);
         PostProcessingSettings.setEnabled(context, true);
         refresh();
         close();
@@ -182,7 +156,7 @@ final class StylePanelController {
         group.install(panel);
     }
 
-    private float dp(float value) {
-        return value * context.getResources().getDisplayMetrics().density;
+    private int dp(float value) {
+        return (int) (value * context.getResources().getDisplayMetrics().density);
     }
 }

@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/ime_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:orientation="vertical"
     android:background="?attr/colorSurface">
 
     <!-- Normal keyboard: status row, wave + record button, keys -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
     <LinearLayout
         android:id="@+id/ime_panel_main"
         android:layout_width="match_parent"
@@ -143,71 +148,76 @@
             </FrameLayout>
         </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="4dp"
-            android:orientation="horizontal"
-            android:baselineAligned="false">
-
-            <ImageView
-                android:id="@+id/ime_switch_keyboard"
-                android:layout_width="52dp"
-                android:layout_height="48dp"
-                android:padding="12dp"
-                android:src="@drawable/ic_keyboard_switch"
-                android:scaleType="centerInside"
-                android:background="@drawable/bg_ime_key"
-                android:tint="?attr/colorOnSurfaceVariant"
-                android:clickable="true"
-                android:focusable="true"
-                android:layout_marginEnd="8dp"
-                android:contentDescription="@string/ime_switch_keyboard" />
-
-            <ImageView
-                android:id="@+id/ime_space"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1"
-                android:padding="10dp"
-                android:src="@drawable/ic_space"
-                android:scaleType="centerInside"
-                android:background="@drawable/bg_ime_key"
-                android:tint="?attr/colorOnSurfaceVariant"
-                android:clickable="true"
-                android:focusable="true"
-                android:layout_marginEnd="8dp"
-                android:contentDescription="@string/ime_space" />
-
-            <ImageView
-                android:id="@+id/ime_enter"
-                android:layout_width="64dp"
-                android:layout_height="48dp"
-                android:padding="12dp"
-                android:src="@drawable/ic_enter"
-                android:scaleType="centerInside"
-                android:background="@drawable/bg_ime_key"
-                android:tint="?attr/colorOnSurfaceVariant"
-                android:clickable="true"
-                android:focusable="true"
-                android:layout_marginEnd="8dp"
-                android:contentDescription="@string/ime_enter" />
-
-            <ImageView
-                android:id="@+id/ime_backspace"
-                android:layout_width="64dp"
-                android:layout_height="48dp"
-                android:padding="12dp"
-                android:src="@drawable/ic_backspace"
-                android:scaleType="centerInside"
-                android:background="@drawable/bg_ime_key"
-                android:tint="?attr/colorOnSurfaceVariant"
-                android:clickable="true"
-                android:focusable="true"
-                android:contentDescription="@string/ime_backspace" />
-        </LinearLayout>
     </LinearLayout>
 
-    <!-- Style panel: same height, replaces the keyboard above -->
+    <!-- Style panel: same width, replaces the status row and the wave -->
     <include layout="@layout/style_panel" />
-</FrameLayout>
+
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="4dp"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:orientation="horizontal"
+        android:baselineAligned="false">
+
+        <ImageView
+            android:id="@+id/ime_switch_keyboard"
+            android:layout_width="52dp"
+            android:layout_height="48dp"
+            android:padding="12dp"
+            android:src="@drawable/ic_keyboard_switch"
+            android:scaleType="centerInside"
+            android:background="@drawable/bg_ime_key"
+            android:tint="?attr/colorOnSurfaceVariant"
+            android:clickable="true"
+            android:focusable="true"
+            android:layout_marginEnd="8dp"
+            android:contentDescription="@string/ime_switch_keyboard" />
+
+        <ImageView
+            android:id="@+id/ime_space"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:padding="10dp"
+            android:src="@drawable/ic_space"
+            android:scaleType="centerInside"
+            android:background="@drawable/bg_ime_key"
+            android:tint="?attr/colorOnSurfaceVariant"
+            android:clickable="true"
+            android:focusable="true"
+            android:layout_marginEnd="8dp"
+            android:contentDescription="@string/ime_space" />
+
+        <ImageView
+            android:id="@+id/ime_enter"
+            android:layout_width="64dp"
+            android:layout_height="48dp"
+            android:padding="12dp"
+            android:src="@drawable/ic_enter"
+            android:scaleType="centerInside"
+            android:background="@drawable/bg_ime_key"
+            android:tint="?attr/colorOnSurfaceVariant"
+            android:clickable="true"
+            android:focusable="true"
+            android:layout_marginEnd="8dp"
+            android:contentDescription="@string/ime_enter" />
+
+        <ImageView
+            android:id="@+id/ime_backspace"
+            android:layout_width="64dp"
+            android:layout_height="48dp"
+            android:padding="12dp"
+            android:src="@drawable/ic_backspace"
+            android:scaleType="centerInside"
+            android:background="@drawable/bg_ime_key"
+            android:tint="?attr/colorOnSurfaceVariant"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/ime_backspace" />
+    </LinearLayout>
+</LinearLayout>
