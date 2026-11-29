@@ -1,6 +1,6 @@
-# The build recipe from F-Droid's metadata (fdroiddata: metadata/dev.notune.transcribe.yml),
-# used by build.sh to build the fdroid flavor exactly as F-Droid does. Keep it in sync
-# with the latest build entry there; CI fills in the placeholders.
+# The build recipe for the fdroid flavor, used by build.sh to build it the same way
+# F-Droid's build server does. Adapted from the original project's F-Droid metadata;
+# CI fills in the placeholders.
 
 RepoType: git
 Repo: https://github.com/kelvmg/VoxFlow.git
