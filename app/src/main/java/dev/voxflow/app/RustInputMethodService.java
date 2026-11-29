@@ -59,14 +59,7 @@ public class RustInputMethodService extends InputMethodService {
     private View switchKeyboardButton;
     private View inputView;
     private LinearLayout mainPanel;
-    private LinearLayout stylePanel;
-    private ImeSwitch styleSwitch;
-    private LinearLayout[] styleTiles;
-    private TextView[] styleNames;
-    private TextView[] styleHints;
-    private ImageView[] styleChecks;
-    private String[] styleIds;
-    private boolean stylePanelOpen = false;
+    private StylePanelController styleController;
     // Night flag the current input view was inflated with, so it can be rebuilt
     // if the theme preference changes while this process stays alive.
     private boolean viewIsNight = false;
@@ -213,21 +206,27 @@ public class RustInputMethodService extends InputMethodService {
             enterButton = view.findViewById(R.id.ime_enter);
             switchKeyboardButton = view.findViewById(R.id.ime_switch_keyboard);
             mainPanel = view.findViewById(R.id.ime_panel_main);
-            stylePanel = view.findViewById(R.id.ime_panel_style);
-            styleSwitch = view.findViewById(R.id.ime_style_switch);
-            bindStylePanel(view);
+            styleController = new StylePanelController(this, view, mainPanel,
+                    new StylePanelController.Listener() {
+                        @Override
+                        public void onProcessingChanged() {
+                            updateStatusRow();
+                        }
 
-            stylePanelOpen = false;
+                        @Override
+                        public void onEditRequested() {
+                            openAppSettings();
+                        }
+
+                        @Override
+                        public void onClosed() {
+                            updateUiState();
+                        }
+                    });
+
             statusGroup.setOnClickListener(v -> openStylePanel());
             actionButton.setOnClickListener(v -> onActionClicked());
             settingsButton.setOnClickListener(v -> openAppSettings());
-            view.findViewById(R.id.ime_style_back).setOnClickListener(v -> closeStylePanel());
-            view.findViewById(R.id.ime_style_edit).setOnClickListener(v -> openAppSettings());
-            styleSwitch.setOnCheckedChangeListener((button, checked) -> {
-                PostProcessingSettings.setEnabled(this, checked);
-                refreshStylePanel();
-                updateStatusRow();
-            });
 
             installTouchTargets(view);
 
@@ -358,44 +357,6 @@ public class RustInputMethodService extends InputMethodService {
         }
     }
 
-    private void bindStylePanel(View view) {
-        styleTiles = new LinearLayout[]{
-                view.findViewById(R.id.ime_style_neutral),
-                view.findViewById(R.id.ime_style_polite),
-                view.findViewById(R.id.ime_style_ironic),
-                view.findViewById(R.id.ime_style_humorous)
-        };
-        styleNames = new TextView[]{
-                view.findViewById(R.id.ime_style_neutral_name),
-                view.findViewById(R.id.ime_style_polite_name),
-                view.findViewById(R.id.ime_style_ironic_name),
-                view.findViewById(R.id.ime_style_humorous_name)
-        };
-        styleHints = new TextView[]{
-                view.findViewById(R.id.ime_style_neutral_hint),
-                view.findViewById(R.id.ime_style_polite_hint),
-                view.findViewById(R.id.ime_style_ironic_hint),
-                view.findViewById(R.id.ime_style_humorous_hint)
-        };
-        styleChecks = new ImageView[]{
-                view.findViewById(R.id.ime_style_neutral_check),
-                view.findViewById(R.id.ime_style_polite_check),
-                view.findViewById(R.id.ime_style_ironic_check),
-                view.findViewById(R.id.ime_style_humorous_check)
-        };
-        styleIds = new String[]{
-                PostProcessingSettings.STYLE_NEUTRAL,
-                PostProcessingSettings.STYLE_POLITE,
-                PostProcessingSettings.STYLE_IRONIC,
-                PostProcessingSettings.STYLE_HUMOROUS
-        };
-        for (int i = 0; i < styleTiles.length; i++) {
-            final int index = i;
-            styleTiles[i].setOnClickListener(v -> applyStyle(styleIds[index]));
-        }
-        refreshStylePanel();
-    }
-
     /** Expands the small status and style controls to a 44 dp touch target. */
     private void installTouchTargets(View view) {
         if (mainPanel != null) {
@@ -405,84 +366,13 @@ public class RustInputMethodService extends InputMethodService {
             main.add(mainPanel, settingsButton, 44);
             main.install(mainPanel);
         }
-        if (stylePanel != null) {
-            TouchDelegateGroup style = new TouchDelegateGroup(stylePanel);
-            style.add(stylePanel, view.findViewById(R.id.ime_style_back), 44);
-            style.add(stylePanel, view.findViewById(R.id.ime_style_edit), 44);
-            style.add(stylePanel, styleSwitch, 44);
-            style.install(stylePanel);
-        }
     }
 
-    private void refreshStylePanel() {
-        if (styleTiles == null || styleSwitch == null) return;
-        boolean enabled = PostProcessingSettings.isEnabled(this);
-        String current = PostProcessingSettings.getStyle(this);
-        styleSwitch.setChecked(enabled);
-        // Selection is a container/on-container pair, not lime text on a light
-        // tile: lime is a fill color and has no readable contrast as text.
-        int selectedFill = MaterialColors.getColor(styleSwitch,
-                com.google.android.material.R.attr.colorPrimaryContainer, 0xFFEAF3CF);
-        int selectedInk = MaterialColors.getColor(styleSwitch,
-                com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF2A3600);
-        int outlineVariant = MaterialColors.getColor(styleSwitch,
-                com.google.android.material.R.attr.colorOutlineVariant, 0xFFDADBD2);
-        int onSurface = MaterialColors.getColor(styleSwitch,
-                com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
-        int onSurfaceVariant = MaterialColors.getColor(styleSwitch,
-                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158);
-        int tileFill = MaterialColors.getColor(styleSwitch,
-                com.google.android.material.R.attr.colorSurfaceContainerLow, 0xFFFCFCF7);
-        for (int i = 0; i < styleTiles.length; i++) {
-            boolean selected = enabled && styleIds[i].equals(current);
-            GradientDrawable background = new GradientDrawable();
-            background.setCornerRadius(dp(12));
-            // Only unselected tiles get a border: the selected one is told
-            // apart by its container fill, and an outline on top of the fill
-            // was the stray line the panel used to show.
-            if (!selected) background.setStroke(dp(1), outlineVariant);
-            background.setColor(selected ? selectedFill : tileFill);
-            styleTiles[i].setBackground(background);
-            styleTiles[i].setAlpha(enabled ? 1f : 0.55f);
-            styleNames[i].setTextColor(selected ? selectedInk : onSurface);
-            styleHints[i].setTextColor(selected ? selectedInk : onSurfaceVariant);
-            if (styleChecks != null) {
-                styleChecks[i].setVisibility(selected ? View.VISIBLE : View.GONE);
-                styleChecks[i].setImageTintList(android.content.res.ColorStateList.valueOf(selectedInk));
-            }
-        }
-        View switchLabel = stylePanel == null ? null : stylePanel.findViewById(R.id.ime_style_switch_label);
-        if (switchLabel != null) {
-            // At large system fonts the title, the edit icon and the switch
-            // leave no room for a visible label, so hide the word there and let
-            // the switch keep its content description instead.
-            boolean roomForLabel = getResources().getConfiguration().fontScale < 1.15f;
-            switchLabel.setVisibility(roomForLabel ? View.VISIBLE : View.GONE);
-        }
-    }
-
-    private void applyStyle(String style) {
-        PostProcessingSettings.setStyle(this, style);
-        PostProcessingSettings.setEnabled(this, true);
-        refreshStylePanel();
-        closeStylePanel();
-    }
-
+    /** Opens the style panel, but never in the middle of a dictation. */
     private void openStylePanel() {
-        if (stylePanel == null || mainPanel == null) return;
+        if (styleController == null) return;
         if (isRecording || awaitingTranscript || postProcessingActive) return;
-        stylePanelOpen = true;
-        refreshStylePanel();
-        mainPanel.setVisibility(View.GONE);
-        stylePanel.setVisibility(View.VISIBLE);
-    }
-
-    private void closeStylePanel() {
-        if (stylePanel == null || mainPanel == null) return;
-        stylePanelOpen = false;
-        stylePanel.setVisibility(View.GONE);
-        mainPanel.setVisibility(View.VISIBLE);
-        updateUiState();
+        styleController.open();
     }
 
     private void openAppSettings() {
@@ -877,7 +767,7 @@ public class RustInputMethodService extends InputMethodService {
         mainHandler.removeCallbacks(recordingTick);
         if (recording) {
             if (!wasRecording) recordingStartedAt = SystemClock.elapsedRealtime();
-            if (stylePanelOpen) closeStylePanel();
+            if (styleController != null && styleController.isOpen()) styleController.close();
             if (waveform != null) waveform.reset();
             mainHandler.postDelayed(recordingTick, 1000);
         } else {

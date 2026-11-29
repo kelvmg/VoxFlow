@@ -72,12 +72,16 @@ public class RecognizeActivity extends AppCompatActivity {
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private TextView status;
+    private View statusGroup;
+    private View statusChevron;
     private View statusDot;
     private View recordContainer;
     private ImageView recordIcon;
     private ProgressBar recordProgress;
     private WaveformView waveform;
     private TextView insertRawButton;
+    private View mainPanel;
+    private StylePanelController styleController;
 
     private int state = STATE_ERROR;
     private int errorAction = ACTION_NONE;
@@ -128,12 +132,40 @@ public class RecognizeActivity extends AppCompatActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         status = findViewById(R.id.txt_status);
+        statusGroup = findViewById(R.id.status_group);
+        statusChevron = findViewById(R.id.status_chevron);
         statusDot = findViewById(R.id.status_dot);
         recordContainer = findViewById(R.id.record_container);
         recordIcon = findViewById(R.id.record_icon);
         recordProgress = findViewById(R.id.record_progress);
         waveform = findViewById(R.id.waveform);
         insertRawButton = findViewById(R.id.btn_insert_raw);
+        mainPanel = findViewById(R.id.panel_main);
+
+        // The style panel is the same one the keyboard shows: same tiles, same
+        // processing switch, same colors. The window has no keys, so the panel
+        // replaces the row and the wave while it is open; the capture keeps
+        // running and the chosen style applies to the text being dictated.
+        styleController = new StylePanelController(this, findViewById(R.id.panel), mainPanel,
+                new StylePanelController.Listener() {
+                    @Override
+                    public void onProcessingChanged() {
+                        updateStatusDescription();
+                    }
+
+                    @Override
+                    public void onEditRequested() {
+                        openMainApp();
+                    }
+
+                    @Override
+                    public void onClosed() {
+                        updateStatusDescription();
+                    }
+                });
+        statusGroup.setOnClickListener(v -> {
+            if (state == STATE_RECORDING || state == STATE_ERROR) styleController.open();
+        });
 
         dictationActive = true;
 
@@ -178,7 +210,7 @@ public class RecognizeActivity extends AppCompatActivity {
         errorAction = ACTION_NONE;
         recordingStartedAt = SystemClock.elapsedRealtime();
         waveform.reset();
-        status.setText(getString(R.string.ime_listening_timer, "0:00"));
+        setStatusText(getString(R.string.ime_listening_timer, "0:00"));
         ui.removeCallbacks(recordingTick);
         ui.postDelayed(recordingTick, 1000);
         render();
@@ -197,7 +229,10 @@ public class RecognizeActivity extends AppCompatActivity {
         state = STATE_RECOGNIZING;
         ui.removeCallbacks(recordingTick);
         waveform.reset();
-        status.setText(R.string.ime_recognizing);
+        setStatusText(getString(R.string.ime_recognizing));
+        // Silence may end the capture while the style panel is open. Show the
+        // progress instead of leaving a panel that hides what is happening.
+        if (styleController.isOpen()) styleController.close();
         render();
         stopRecording();
         if (pauseAudioActive) {
@@ -284,9 +319,9 @@ public class RecognizeActivity extends AppCompatActivity {
             if (state == STATE_RECORDING) {
                 updateTimerText();
             } else if (state == STATE_RECOGNIZING) {
-                status.setText(R.string.ime_recognizing);
+                setStatusText(getString(R.string.ime_recognizing));
             } else if (state == STATE_PROCESSING) {
-                status.setText(R.string.ime_processing_text);
+                setStatusText(getString(R.string.ime_processing_text));
             }
         });
     }
@@ -361,7 +396,7 @@ public class RecognizeActivity extends AppCompatActivity {
         state = STATE_PROCESSING;
         awaitingTranscript = false;
         insertRawButton.setVisibility(View.GONE);
-        status.setText(R.string.ime_processing_text);
+        setStatusText(getString(R.string.ime_processing_text));
         render();
 
         postProcessingTask = PostProcessor.run(this, raw, (cleaned, error) -> {
@@ -398,7 +433,8 @@ public class RecognizeActivity extends AppCompatActivity {
             pauseAudioActive = false;
         }
         waveform.reset();
-        status.setText(text);
+        setStatusText(text);
+        if (styleController != null && styleController.isOpen()) styleController.close();
         insertRawButton.setVisibility(
                 action == ACTION_RETRY_PROCESSING && rawForRetry != null
                         ? View.VISIBLE : View.GONE);
@@ -463,13 +499,36 @@ public class RecognizeActivity extends AppCompatActivity {
                 ? getColor(R.color.record_red)
                 : MaterialColors.getColor(waveform,
                         com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96));
+        if (statusChevron != null) {
+            statusChevron.setVisibility(
+                    state == STATE_RECORDING || state == STATE_ERROR
+                            ? View.VISIBLE : View.GONE);
+        }
+        updateStatusDescription();
+    }
+
+    /** Sets the row text and keeps the TalkBack name of the style action. */
+    private void setStatusText(CharSequence text) {
+        status.setText(text);
+        updateStatusDescription();
+    }
+
+    private void updateStatusDescription() {
+        if (statusGroup == null) return;
+        // The row only opens the style panel when the chevron promises it;
+        // while the text is on its way it is plain status text.
+        boolean opensStyle = state == STATE_RECORDING || state == STATE_ERROR;
+        statusGroup.setClickable(opensStyle);
+        statusGroup.setContentDescription(opensStyle
+                ? status.getText() + ", " + getString(R.string.ime_style_title)
+                : null);
     }
 
     private void updateTimerText() {
         if (state != STATE_RECORDING) return;
         long elapsed = Math.max(0,
                 SystemClock.elapsedRealtime() - recordingStartedAt) / 1000;
-        status.setText(getString(R.string.ime_listening_timer,
+        setStatusText(getString(R.string.ime_listening_timer,
                 String.format(Locale.getDefault(), "%d:%02d", elapsed / 60, elapsed % 60)));
     }
 
@@ -480,8 +539,9 @@ public class RecognizeActivity extends AppCompatActivity {
         } catch (RuntimeException e) {
             Log.w(TAG, "could not open the app", e);
         }
-        setResult(Activity.RESULT_CANCELED);
-        finish();
+        // Opening the app leaves this window for good, so the capture must be
+        // stopped here. The style pencil reaches this path while recording.
+        cancelAndFinish();
     }
 
     private void openModels() {
@@ -491,8 +551,7 @@ public class RecognizeActivity extends AppCompatActivity {
         } catch (RuntimeException e) {
             Log.w(TAG, "could not open the model screen", e);
         }
-        setResult(Activity.RESULT_CANCELED);
-        finish();
+        cancelAndFinish();
     }
 
     private void cancelAndFinish() {

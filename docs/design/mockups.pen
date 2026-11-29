@@ -20695,7 +20695,7 @@
                   "fill": "#14161A",
                   "textGrowth": "fixed-width",
                   "width": 348,
-                  "content": "Добрый день! Во сколько встреча? В 15:00, если удобно.",
+                  "content": "Добрый день! Во сколько встреча? В 15:00.",
                   "fontFamily": "Roboto",
                   "fontSize": 13
                 }
@@ -21828,7 +21828,7 @@
           "name": "Переписка",
           "clip": true,
           "width": "fill_container",
-          "height": 662,
+          "height": 699,
           "fill": "#00000000",
           "layout": "none",
           "children": [
@@ -21920,10 +21920,10 @@
           "id": "BfFJv",
           "layoutPosition": "absolute",
           "x": 0,
-          "y": 648,
+          "y": 797,
           "name": "Панель у нижнего края",
           "width": 412,
-          "height": 124,
+          "height": 118,
           "fill": "#FCFCF7",
           "cornerRadius": [
             28,
@@ -21934,8 +21934,8 @@
           "layout": "vertical",
           "gap": 4,
           "padding": [
-            8,
-            16
+            5,
+            14
           ],
           "children": [
             {
@@ -21953,8 +21953,8 @@
                   "id": "v7kDa",
                   "name": "Точка записи",
                   "fill": "#FF5A4E",
-                  "width": 8,
-                  "height": 8
+                  "width": 7,
+                  "height": 7
                 },
                 {
                   "type": "text",
@@ -21962,12 +21962,22 @@
                   "name": "Статус",
                   "fill": "#14161A",
                   "textGrowth": "fixed-width",
-                  "width": 280,
+                  "width": 118,
                   "content": "Слушаю… 0:03",
                   "lineHeight": 1.35,
                   "fontFamily": "Roboto",
                   "fontSize": 14,
                   "fontWeight": "500"
+                },
+                {
+                  "type": "icon",
+                  "id": "yYiQK",
+                  "name": "Раскрыть",
+                  "width": 16,
+                  "height": 16,
+                  "icon": "keyboard_arrow_down",
+                  "library": "Material Symbols Rounded",
+                  "fill": "#5E6158"
                 },
                 {
                   "type": "frame",
@@ -22482,7 +22492,7 @@
           "name": "Переписка",
           "clip": true,
           "width": "fill_container",
-          "height": 662,
+          "height": 699,
           "fill": "#00000000",
           "layout": "none",
           "children": [
@@ -22574,10 +22584,10 @@
           "id": "EbDzH",
           "layoutPosition": "absolute",
           "x": 0,
-          "y": 648,
+          "y": 797,
           "name": "Панель у нижнего края",
           "width": 412,
-          "height": 124,
+          "height": 118,
           "fill": "#1B1E23",
           "cornerRadius": [
             28,
@@ -22588,8 +22598,8 @@
           "layout": "vertical",
           "gap": 4,
           "padding": [
-            8,
-            16
+            5,
+            14
           ],
           "children": [
             {
@@ -22616,12 +22626,22 @@
                   "name": "Статус",
                   "fill": "#F4F4EF",
                   "textGrowth": "fixed-width",
-                  "width": 280,
+                  "width": 118,
                   "content": "Слушаю… 0:03",
                   "lineHeight": 1.35,
                   "fontFamily": "Roboto",
                   "fontSize": 14,
                   "fontWeight": "500"
+                },
+                {
+                  "type": "icon",
+                  "id": "J1S4mp",
+                  "name": "Раскрыть",
+                  "width": 16,
+                  "height": 16,
+                  "icon": "keyboard_arrow_down",
+                  "library": "Material Symbols Rounded",
+                  "fill": "#A4A79F"
                 },
                 {
                   "type": "frame",
@@ -23005,6 +23025,621 @@
       "name": "Метка окно тёмная",
       "fill": "#14161A",
       "content": "07 Окно распознавания · тёмная",
+      "fontFamily": "Roboto",
+      "fontSize": 13,
+      "fontWeight": "500"
+    },
+    {
+      "type": "frame",
+      "id": "PxTFd",
+      "x": 1020,
+      "y": 19200,
+      "name": "07 Окно распознавания · панель стиля",
+      "clip": true,
+      "width": 412,
+      "height": 915,
+      "fill": "#F4F4EF",
+      "stroke": "#DADBD2",
+      "strokeWidth": 1,
+      "strokeAlignment": "inner",
+      "layout": "vertical",
+      "children": [
+        {
+          "type": "frame",
+          "id": "YA1ue",
+          "name": "Статусбар",
+          "width": "fill_container",
+          "height": 42,
+          "padding": [
+            0,
+            16
+          ],
+          "alignItems": "center",
+          "children": [
+            {
+              "type": "text",
+              "id": "cpEoh",
+              "name": "Время",
+              "fill": "#14161A",
+              "content": "13:26",
+              "lineHeight": 1.35,
+              "fontFamily": "Roboto",
+              "fontSize": 13,
+              "fontWeight": "600"
+            },
+            {
+              "type": "frame",
+              "id": "BhCOV",
+              "name": "Распорка",
+              "width": "fill_container",
+              "height": 1,
+              "fill": "#00000000"
+            },
+            {
+              "type": "frame",
+              "id": "T0pghz",
+              "name": "Значки",
+              "fill": "#00000000",
+              "gap": 5,
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "OxLs6",
+                  "name": "Сеть",
+                  "width": 15,
+                  "height": 15,
+                  "icon": "signal_cellular_alt",
+                  "library": "Material Symbols Rounded",
+                  "fill": "#14161A"
+                },
+                {
+                  "type": "icon",
+                  "id": "wb2ID",
+                  "name": "Вайфай",
+                  "width": 15,
+                  "height": 15,
+                  "icon": "wifi",
+                  "library": "Material Symbols Rounded",
+                  "fill": "#14161A"
+                },
+                {
+                  "type": "icon",
+                  "id": "W8Sge",
+                  "name": "Батарея",
+                  "width": 15,
+                  "height": 15,
+                  "icon": "battery_full",
+                  "library": "Material Symbols Rounded",
+                  "fill": "#14161A"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "wgUnB",
+          "name": "Шапка приложения",
+          "width": "fill_container",
+          "height": 56,
+          "fill": "#00000000",
+          "gap": 12,
+          "padding": [
+            0,
+            16
+          ],
+          "alignItems": "center",
+          "children": [
+            {
+              "type": "icon",
+              "id": "Xz5wc",
+              "name": "Назад",
+              "width": 24,
+              "height": 24,
+              "icon": "arrow_back",
+              "library": "Material Symbols Rounded",
+              "fill": "#14161A"
+            },
+            {
+              "type": "text",
+              "id": "CpMpb",
+              "name": "Название приложения",
+              "fill": "#14161A",
+              "textGrowth": "fixed-width",
+              "width": 300,
+              "content": "Сообщение",
+              "lineHeight": 1.35,
+              "fontFamily": "Roboto",
+              "fontSize": 20,
+              "fontWeight": "600"
+            },
+            {
+              "type": "frame",
+              "id": "ewWCR",
+              "name": "Распорка",
+              "width": "fill_container",
+              "height": 1,
+              "fill": "#00000000"
+            },
+            {
+              "type": "icon",
+              "id": "vIRKG",
+              "name": "Меню",
+              "width": 22,
+              "height": 22,
+              "icon": "more_vert",
+              "library": "Material Symbols Rounded",
+              "fill": "#14161A"
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "J7mQh1",
+          "name": "Переписка",
+          "clip": true,
+          "width": "fill_container",
+          "height": 647,
+          "fill": "#00000000",
+          "layout": "none",
+          "children": [
+            {
+              "type": "frame",
+              "id": "k4uXg",
+              "x": 16,
+              "y": 60,
+              "name": "Входящее 1",
+              "width": 260,
+              "fill": "#EFEFE9",
+              "cornerRadius": 16,
+              "layout": "vertical",
+              "padding": 12,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "zf4uY",
+                  "name": "Текст",
+                  "fill": "#14161A",
+                  "textGrowth": "fixed-width",
+                  "width": 236,
+                  "content": "Добрый день! Во сколько встреча?",
+                  "lineHeight": 1.35,
+                  "fontFamily": "Roboto",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "j3uIt",
+              "x": 136,
+              "y": 150,
+              "name": "Исходящее",
+              "width": 260,
+              "fill": "#DADBD2",
+              "cornerRadius": 16,
+              "layout": "vertical",
+              "padding": 12,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "f9OXgC",
+                  "name": "Текст",
+                  "fill": "#14161A",
+                  "textGrowth": "fixed-width",
+                  "width": 236,
+                  "content": "В 15:00, если удобно.",
+                  "lineHeight": 1.35,
+                  "fontFamily": "Roboto",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "bKlXw",
+              "x": 16,
+              "y": 250,
+              "name": "Входящее 2",
+              "width": 260,
+              "fill": "#EFEFE9",
+              "cornerRadius": 16,
+              "layout": "vertical",
+              "padding": 12,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "a1Q4C",
+                  "name": "Текст",
+                  "fill": "#14161A",
+                  "textGrowth": "fixed-width",
+                  "width": 236,
+                  "content": "Подойдёт. Скинь адрес.",
+                  "lineHeight": 1.35,
+                  "fontFamily": "Roboto",
+                  "fontSize": 13,
+                  "fontWeight": "normal"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "pFeI0",
+          "name": "Панель стиля",
+          "width": "fill_container",
+          "height": 170,
+          "fill": "#FCFCF7",
+          "cornerRadius": [
+            28,
+            28,
+            0,
+            0
+          ],
+          "stroke": "#00000000",
+          "strokeAlignment": "inner",
+          "layout": "vertical",
+          "gap": 6,
+          "padding": [
+            7,
+            14
+          ],
+          "children": [
+            {
+              "type": "frame",
+              "id": "u9vYOo",
+              "name": "Шапка стиля",
+              "width": "fill_container",
+              "height": 48,
+              "fill": "#00000000",
+              "gap": 8,
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "Seaqq",
+                  "name": "Назад",
+                  "width": 20,
+                  "height": 20,
+                  "icon": "arrow_back",
+                  "library": "Material Symbols Rounded",
+                  "fill": "#5E6158"
+                },
+                {
+                  "type": "text",
+                  "id": "UgXHl",
+                  "name": "Название",
+                  "fill": "#14161A",
+                  "content": "Стиль текста",
+                  "lineHeight": 1.3,
+                  "fontFamily": "Roboto",
+                  "fontSize": 14,
+                  "fontWeight": "600"
+                },
+                {
+                  "type": "icon",
+                  "id": "lr07g",
+                  "name": "Изменить свой вариант",
+                  "width": 20,
+                  "height": 20,
+                  "icon": "edit_note",
+                  "library": "Material Symbols Rounded",
+                  "fill": "#5E6158"
+                },
+                {
+                  "type": "frame",
+                  "id": "Z61IHp",
+                  "name": "Распорка",
+                  "width": "fill_container",
+                  "height": 1
+                },
+                {
+                  "type": "text",
+                  "id": "cuXpi",
+                  "name": "Метка очистки",
+                  "fill": "#5E6158",
+                  "content": "Обработка",
+                  "lineHeight": 1.3,
+                  "fontFamily": "Roboto",
+                  "fontSize": 11,
+                  "fontWeight": "normal"
+                },
+                {
+                  "type": "frame",
+                  "id": "vY5rV",
+                  "name": "Переключатель",
+                  "width": 52,
+                  "height": 32,
+                  "fill": "#4A5600",
+                  "cornerRadius": 16,
+                  "padding": [
+                    4,
+                    24,
+                    4,
+                    4
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "n2LQiD",
+                      "name": "Кружок",
+                      "width": 24,
+                      "height": 24,
+                      "fill": "#FCFCF7",
+                      "cornerRadius": 12
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "g0T9k",
+              "name": "Сетка стилей",
+              "width": "fill_container",
+              "fill": "#00000000",
+              "layout": "vertical",
+              "gap": 6,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "ikLXp",
+                  "name": "Ряд 1",
+                  "width": "fill_container",
+                  "fill": "#00000000",
+                  "gap": 8,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "JqKu2",
+                      "name": "Пресет Нейтрально",
+                      "width": "fill_container",
+                      "height": 48,
+                      "fill": "#FCFCF7",
+                      "cornerRadius": 12,
+                      "stroke": "#DADBD2",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "gap": 8,
+                      "padding": [
+                        0,
+                        12
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "AjxvZ",
+                          "name": "Текст Нейтрально",
+                          "width": "fill_container",
+                          "fill": "#00000000",
+                          "layout": "vertical",
+                          "gap": 1,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "S2GAsm",
+                              "name": "Имя Нейтрально",
+                              "fill": "#14161A",
+                              "content": "Нейтрально",
+                              "lineHeight": 1.3,
+                              "fontFamily": "Roboto",
+                              "fontSize": 13,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "text",
+                              "id": "I3O0L",
+                              "name": "Подсказка Нейтрально",
+                              "fill": "#8A8D85",
+                              "content": "как сказали",
+                              "lineHeight": 1.3,
+                              "fontFamily": "Roboto",
+                              "fontSize": 10,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "o1jGA",
+                      "name": "Пресет Вежливо",
+                      "width": "fill_container",
+                      "height": 48,
+                      "fill": "#FCFCF7",
+                      "cornerRadius": 12,
+                      "stroke": "#DADBD2",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "gap": 8,
+                      "padding": [
+                        0,
+                        12
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "VhZgC",
+                          "name": "Текст Вежливо",
+                          "width": "fill_container",
+                          "fill": "#00000000",
+                          "layout": "vertical",
+                          "gap": 1,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "EmuZP",
+                              "name": "Имя Вежливо",
+                              "fill": "#14161A",
+                              "content": "Вежливо",
+                              "lineHeight": 1.3,
+                              "fontFamily": "Roboto",
+                              "fontSize": 13,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "text",
+                              "id": "DbscQ",
+                              "name": "Подсказка Вежливо",
+                              "fill": "#8A8D85",
+                              "content": "на «вы»",
+                              "lineHeight": 1.3,
+                              "fontFamily": "Roboto",
+                              "fontSize": 10,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "NDkV1",
+                  "name": "Ряд 2",
+                  "width": "fill_container",
+                  "fill": "#00000000",
+                  "gap": 8,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "IKa02",
+                      "name": "Пресет Иронично",
+                      "width": "fill_container",
+                      "height": 48,
+                      "fill": "#FCFCF7",
+                      "cornerRadius": 12,
+                      "stroke": "#DADBD2",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "gap": 8,
+                      "padding": [
+                        0,
+                        12
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "EeKTo",
+                          "name": "Текст Иронично",
+                          "width": "fill_container",
+                          "fill": "#00000000",
+                          "layout": "vertical",
+                          "gap": 1,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "SFLr0",
+                              "name": "Имя Иронично",
+                              "fill": "#14161A",
+                              "content": "Иронично",
+                              "lineHeight": 1.3,
+                              "fontFamily": "Roboto",
+                              "fontSize": 13,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "text",
+                              "id": "GcOc9",
+                              "name": "Подсказка Иронично",
+                              "fill": "#8A8D85",
+                              "content": "с насмешкой",
+                              "lineHeight": 1.3,
+                              "fontFamily": "Roboto",
+                              "fontSize": 10,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "eK6i8",
+                      "name": "Пресет С юмором",
+                      "width": "fill_container",
+                      "height": 48,
+                      "fill": "#D7FF4F",
+                      "cornerRadius": 12,
+                      "stroke": "#00000000",
+                      "strokeAlignment": "inner",
+                      "gap": 8,
+                      "padding": [
+                        0,
+                        12
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "PQP88",
+                          "name": "Текст С юмором",
+                          "width": "fill_container",
+                          "fill": "#00000000",
+                          "layout": "vertical",
+                          "gap": 1,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "ZQ0fN",
+                              "name": "Имя С юмором",
+                              "fill": "#14161A",
+                              "content": "С юмором",
+                              "lineHeight": 1.3,
+                              "fontFamily": "Roboto",
+                              "fontSize": 13,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "text",
+                              "id": "Goz1S",
+                              "name": "Подсказка С юмором",
+                              "fill": "#3C4148",
+                              "content": "шутливо",
+                              "lineHeight": 1.3,
+                              "fontFamily": "Roboto",
+                              "fontSize": 10,
+                              "fontWeight": "normal"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "icon",
+                          "id": "eKqjR",
+                          "name": "Выбрано С юмором",
+                          "width": 16,
+                          "height": 16,
+                          "icon": "check",
+                          "library": "Material Symbols Rounded",
+                          "fill": "#14161A"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "id": "T9o8p",
+      "x": 1020,
+      "y": 19166,
+      "name": "Метка окно стиль",
+      "fill": "#14161A",
+      "content": "07 Окно распознавания · панель стиля",
       "fontFamily": "Roboto",
       "fontSize": 13,
       "fontWeight": "500"
