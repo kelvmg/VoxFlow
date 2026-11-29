@@ -28279,7 +28279,7 @@
                           "id": "QjXXi",
                           "name": "Совет текст",
                           "fill": "#3F5A00",
-                          "content": "советую",
+                          "content": "выбрано",
                           "lineHeight": 1.35,
                           "fontFamily": "Roboto",
                           "fontSize": 11,
@@ -28885,6 +28885,1334 @@
               "fontFamily": "Roboto",
               "fontSize": 13,
               "fontWeight": "normal"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "oyPSn",
+      "x": 60,
+      "y": 15120,
+      "name": "Что где остаётся",
+      "width": 1320,
+      "fill": "#F4F4EF",
+      "cornerRadius": 24,
+      "layout": "vertical",
+      "gap": 14,
+      "padding": 24,
+      "children": [
+        {
+          "type": "text",
+          "id": "LKRoh",
+          "name": "Заголовок",
+          "fill": "#14161A",
+          "content": "Что где остаётся",
+          "lineHeight": 1.35,
+          "fontFamily": "Roboto",
+          "fontSize": 28,
+          "fontWeight": "700"
+        },
+        {
+          "type": "text",
+          "id": "QS32c",
+          "name": "Подзаголовок",
+          "fill": "#62655D",
+          "textGrowth": "fixed-width",
+          "width": 1200,
+          "content": "Вариант 2 выбран. Нижние клавиши и выбор обработки это клавиатура, в окне их не было и нет. Ниже видно, что в каком месте.",
+          "lineHeight": 1.35,
+          "fontFamily": "Roboto",
+          "fontSize": 14,
+          "fontWeight": "normal"
+        },
+        {
+          "type": "frame",
+          "id": "zYNN6",
+          "name": "Две панели",
+          "width": "fill_container",
+          "gap": 24,
+          "children": [
+            {
+              "type": "frame",
+              "id": "bwRRA",
+              "name": "Окно поверх приложения",
+              "width": 620,
+              "fill": "#FCFCF7",
+              "cornerRadius": 20,
+              "stroke": "#DADBD2",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "layout": "vertical",
+              "gap": 12,
+              "padding": 20,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "HeCrU",
+                  "name": "Шапка",
+                  "width": "fill_container",
+                  "fill": "#00000000",
+                  "layout": "vertical",
+                  "gap": 1,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "mfZiJ",
+                      "name": "Заголовок",
+                      "fill": "#14161A",
+                      "content": "Окно поверх приложения",
+                      "lineHeight": 1.35,
+                      "fontFamily": "Roboto",
+                      "fontSize": 18,
+                      "fontWeight": "700"
+                    },
+                    {
+                      "type": "text",
+                      "id": "TpHaQ",
+                      "name": "Подпись",
+                      "fill": "#62655D",
+                      "content": "открывается по микрофону на чужой клавиатуре",
+                      "lineHeight": 1.35,
+                      "fontFamily": "Roboto",
+                      "fontSize": 12,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "BQrxl",
+                  "name": "Как выглядит",
+                  "clip": true,
+                  "width": 580,
+                  "height": 300,
+                  "fill": "#F4F4EF",
+                  "cornerRadius": 14,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "z6bpD",
+                      "x": 18,
+                      "y": 24,
+                      "name": "Поле ввода",
+                      "width": 544,
+                      "height": 44,
+                      "fill": "#ECEDE4",
+                      "cornerRadius": 22,
+                      "gap": 8,
+                      "padding": [
+                        0,
+                        14
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "UV79q",
+                          "name": "Текст поля",
+                          "fill": "#62655D",
+                          "textGrowth": "fixed-width",
+                          "width": 420,
+                          "content": "Введите сообщение",
+                          "lineHeight": 1.35,
+                          "fontFamily": "Roboto",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "u25Nc",
+                          "name": "Распорка",
+                          "width": "fill_container",
+                          "height": 1,
+                          "fill": "#00000000"
+                        },
+                        {
+                          "type": "icon",
+                          "id": "lPb8p",
+                          "name": "Значок поля",
+                          "width": 16,
+                          "height": 16,
+                          "icon": "graphic_eq",
+                          "library": "Material Symbols Rounded",
+                          "fill": "#62655D"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "QHjRe",
+                      "x": 18,
+                      "y": 92,
+                      "name": "Сообщение",
+                      "width": 260,
+                      "height": 50,
+                      "fill": "#ECEDE4",
+                      "cornerRadius": 14
+                    },
+                    {
+                      "type": "frame",
+                      "id": "bLpu2",
+                      "x": 332,
+                      "y": 160,
+                      "name": "Ответ",
+                      "width": 230,
+                      "height": 50,
+                      "fill": "#DADBD2",
+                      "cornerRadius": 14
+                    },
+                    {
+                      "type": "frame",
+                      "id": "KhAA4",
+                      "x": 0,
+                      "y": 198,
+                      "name": "Панель",
+                      "width": 580,
+                      "height": 102,
+                      "fill": "#FCFCF7",
+                      "cornerRadius": [
+                        16,
+                        16,
+                        0,
+                        0
+                      ],
+                      "stroke": "#DADBD2",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "layout": "vertical",
+                      "gap": 4,
+                      "padding": [
+                        8,
+                        14
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "TOwZS",
+                          "name": "Строка состояния",
+                          "width": "fill_container",
+                          "height": 26,
+                          "fill": "#00000000",
+                          "gap": 6,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "ellipse",
+                              "id": "FXXLV",
+                              "name": "Точка",
+                              "fill": "#FF5A4E",
+                              "width": 6,
+                              "height": 6
+                            },
+                            {
+                              "type": "text",
+                              "id": "YxBVB",
+                              "name": "Статус",
+                              "fill": "#14161A",
+                              "textGrowth": "fixed-width",
+                              "width": 210,
+                              "content": "Слушаю… 0:03",
+                              "lineHeight": 1.35,
+                              "fontFamily": "Roboto",
+                              "fontSize": 11,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "pcc5q",
+                              "name": "Распорка",
+                              "width": "fill_container",
+                              "height": 1,
+                              "fill": "#00000000"
+                            },
+                            {
+                              "type": "icon",
+                              "id": "lBwuo",
+                              "name": "Правая иконка",
+                              "width": 15,
+                              "height": 15,
+                              "icon": "close",
+                              "library": "Material Symbols Rounded",
+                              "fill": "#62655D"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "iRId7",
+                          "name": "Волна и кнопка",
+                          "width": "fill_container",
+                          "height": 56,
+                          "fill": "#00000000",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "H3umi",
+                              "name": "Волна",
+                              "width": "fill_container",
+                              "height": 32,
+                              "fill": "#00000000",
+                              "gap": 5,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "jCxSk",
+                                  "name": "Полоса 0",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "DEYBa",
+                                  "name": "Полоса 1",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 21
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "ot7wA",
+                                  "name": "Полоса 2",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 8
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "nVrYN",
+                                  "name": "Полоса 3",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 20
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "yfzMe",
+                                  "name": "Полоса 4",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 12
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "nqFkv",
+                                  "name": "Полоса 5",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 17
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "RhPyn",
+                                  "name": "Полоса 6",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 16
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "yY6ki",
+                                  "name": "Полоса 7",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 14
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "GTlBq",
+                                  "name": "Полоса 8",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 18
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "iI5Za",
+                                  "name": "Полоса 9",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 10
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "RNdBB",
+                                  "name": "Полоса 10",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 20
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "ek7hg",
+                                  "name": "Полоса 11",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 6
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "yy9jV",
+                                  "name": "Полоса 12",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 21
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "cSjhg",
+                                  "name": "Полоса 13",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 5
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "ZauL2",
+                                  "name": "Полоса 14",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 20
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "Mf7d6",
+                                  "name": "Полоса 15",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 9
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "VV8Mk",
+                                  "name": "Полоса 16",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 19
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "Y8lp00",
+                                  "name": "Полоса 17",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 14
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "eqTJs",
+                                  "name": "Полоса 18",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 16
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "uyJRI",
+                                  "name": "Полоса 19",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 17
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "eBUFj",
+                                  "name": "Полоса 20",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 13
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "z1Xmr",
+                                  "name": "Полоса 21",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 19
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "P4wTM",
+                                  "name": "Полоса 22",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 8
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "xmOQW",
+                                  "name": "Полоса 23",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 21
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "VGPAL",
+                                  "name": "Полоса 24",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 4
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "HJqzd",
+                                  "name": "Полоса 25",
+                                  "fill": "#FF5A4E",
+                                  "width": 3,
+                                  "height": 21
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "WucqK",
+                              "name": "Кнопка",
+                              "width": 48,
+                              "height": 48,
+                              "fill": "#FF5A4E",
+                              "cornerRadius": 24,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "km30q",
+                                  "layoutPosition": "absolute",
+                                  "x": 14,
+                                  "y": 14,
+                                  "name": "Значок",
+                                  "width": 20,
+                                  "height": 20,
+                                  "icon": "stop",
+                                  "library": "Material Symbols Rounded",
+                                  "fill": "#FFFFFF"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "oANp6",
+                  "name": "Что в окне",
+                  "width": "fill_container",
+                  "fill": "#00000000",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "V1v8C",
+                      "name": "Пункт",
+                      "width": "fill_container",
+                      "fill": "#00000000",
+                      "gap": 8,
+                      "children": [
+                        {
+                          "type": "ellipse",
+                          "id": "x28iR",
+                          "name": "Точка пункта",
+                          "fill": "#3F5A00",
+                          "width": 5,
+                          "height": 5
+                        },
+                        {
+                          "type": "text",
+                          "id": "XAIgk",
+                          "name": "Текст пункта",
+                          "fill": "#14161A",
+                          "textGrowth": "fixed-width",
+                          "width": 540,
+                          "content": "Строка состояния, волна, кнопка записи.",
+                          "lineHeight": 1.35,
+                          "fontFamily": "Roboto",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "tfvho",
+                      "name": "Пункт",
+                      "width": "fill_container",
+                      "fill": "#00000000",
+                      "gap": 8,
+                      "children": [
+                        {
+                          "type": "ellipse",
+                          "id": "HetOa",
+                          "name": "Точка пункта",
+                          "fill": "#3F5A00",
+                          "width": 5,
+                          "height": 5
+                        },
+                        {
+                          "type": "text",
+                          "id": "ycNmh",
+                          "name": "Текст пункта",
+                          "fill": "#14161A",
+                          "textGrowth": "fixed-width",
+                          "width": 540,
+                          "content": "Крестик закрывает окно.",
+                          "lineHeight": 1.35,
+                          "fontFamily": "Roboto",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "lyTNK",
+                      "name": "Пункт",
+                      "width": "fill_container",
+                      "fill": "#00000000",
+                      "gap": 8,
+                      "children": [
+                        {
+                          "type": "ellipse",
+                          "id": "EecO8",
+                          "name": "Точка пункта",
+                          "fill": "#3F5A00",
+                          "width": 5,
+                          "height": 5
+                        },
+                        {
+                          "type": "text",
+                          "id": "GmoJj",
+                          "name": "Текст пункта",
+                          "fill": "#14161A",
+                          "textGrowth": "fixed-width",
+                          "width": 540,
+                          "content": "Нижних клавиш нет. Выбора обработки нет.",
+                          "lineHeight": 1.35,
+                          "fontFamily": "Roboto",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "r1YPg",
+              "name": "Клавиатура VoxFlow",
+              "width": 620,
+              "fill": "#FCFCF7",
+              "cornerRadius": 20,
+              "stroke": "#DADBD2",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "layout": "vertical",
+              "gap": 12,
+              "padding": 20,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "S3C7F",
+                  "name": "Шапка",
+                  "width": "fill_container",
+                  "fill": "#00000000",
+                  "layout": "vertical",
+                  "gap": 1,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "AuAm2",
+                      "name": "Заголовок",
+                      "fill": "#14161A",
+                      "content": "Клавиатура VoxFlow",
+                      "lineHeight": 1.35,
+                      "fontFamily": "Roboto",
+                      "fontSize": 18,
+                      "fontWeight": "700"
+                    },
+                    {
+                      "type": "text",
+                      "id": "I01zk",
+                      "name": "Подпись",
+                      "fill": "#62655D",
+                      "content": "включается вместо чужой клавиатуры",
+                      "lineHeight": 1.35,
+                      "fontFamily": "Roboto",
+                      "fontSize": 12,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "Opr1K",
+                  "name": "Как выглядит",
+                  "clip": true,
+                  "width": 580,
+                  "height": 300,
+                  "fill": "#F4F4EF",
+                  "cornerRadius": 14,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "IDVcj",
+                      "x": 18,
+                      "y": 24,
+                      "name": "Поле ввода",
+                      "width": 544,
+                      "height": 44,
+                      "fill": "#ECEDE4",
+                      "cornerRadius": 22,
+                      "gap": 8,
+                      "padding": [
+                        0,
+                        14
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "I4vt3v",
+                          "name": "Текст поля",
+                          "fill": "#62655D",
+                          "textGrowth": "fixed-width",
+                          "width": 420,
+                          "content": "Введите сообщение",
+                          "lineHeight": 1.35,
+                          "fontFamily": "Roboto",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Dw1uf",
+                          "name": "Распорка",
+                          "width": "fill_container",
+                          "height": 1,
+                          "fill": "#00000000"
+                        },
+                        {
+                          "type": "icon",
+                          "id": "lnN19",
+                          "name": "Значок поля",
+                          "width": 16,
+                          "height": 16,
+                          "icon": "graphic_eq",
+                          "library": "Material Symbols Rounded",
+                          "fill": "#62655D"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "gD4Mf",
+                      "x": 0,
+                      "y": 150,
+                      "name": "Панель",
+                      "width": 580,
+                      "height": 150,
+                      "fill": "#FCFCF7",
+                      "cornerRadius": [
+                        16,
+                        16,
+                        0,
+                        0
+                      ],
+                      "stroke": "#DADBD2",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "layout": "vertical",
+                      "gap": 4,
+                      "padding": [
+                        8,
+                        14
+                      ],
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "jVqIl",
+                          "name": "Строка состояния",
+                          "width": "fill_container",
+                          "height": 26,
+                          "fill": "#00000000",
+                          "gap": 6,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "ellipse",
+                              "id": "f2yzd",
+                              "name": "Точка",
+                              "fill": "#FF5A4E",
+                              "width": 6,
+                              "height": 6
+                            },
+                            {
+                              "type": "text",
+                              "id": "qmhGE",
+                              "name": "Статус",
+                              "fill": "#14161A",
+                              "textGrowth": "fixed-width",
+                              "width": 150,
+                              "content": "Обработка · Нейтрально",
+                              "lineHeight": 1.35,
+                              "fontFamily": "Roboto",
+                              "fontSize": 11,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "icon",
+                              "id": "ne9ei",
+                              "name": "Шеврон",
+                              "width": 13,
+                              "height": 13,
+                              "icon": "keyboard_arrow_down",
+                              "library": "Material Symbols Rounded",
+                              "fill": "#62655D"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "ujQHC",
+                              "name": "Распорка",
+                              "width": "fill_container",
+                              "height": 1,
+                              "fill": "#00000000"
+                            },
+                            {
+                              "type": "icon",
+                              "id": "ijz0t",
+                              "name": "Правая иконка",
+                              "width": 15,
+                              "height": 15,
+                              "icon": "settings",
+                              "library": "Material Symbols Rounded",
+                              "fill": "#62655D"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "E2yqhT",
+                          "name": "Волна и кнопка",
+                          "width": "fill_container",
+                          "height": 56,
+                          "fill": "#00000000",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "FYNwq",
+                              "name": "Волна",
+                              "width": "fill_container",
+                              "height": 32,
+                              "fill": "#00000000",
+                              "gap": 5,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "OQTJt",
+                                  "name": "Полоса 0",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 3
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "o2CGM",
+                                  "name": "Полоса 1",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 21
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "E47Bf",
+                                  "name": "Полоса 2",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 8
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "u9QE0T",
+                                  "name": "Полоса 3",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 20
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "Dpx36",
+                                  "name": "Полоса 4",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 12
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "pbM3k",
+                                  "name": "Полоса 5",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 17
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "vsBL9",
+                                  "name": "Полоса 6",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 16
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "XE1o3",
+                                  "name": "Полоса 7",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 14
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "fk8Kb",
+                                  "name": "Полоса 8",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 18
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "zj2ZR",
+                                  "name": "Полоса 9",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 10
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "Z8XXSA",
+                                  "name": "Полоса 10",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 20
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "y2rOE",
+                                  "name": "Полоса 11",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 6
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "wqsiC",
+                                  "name": "Полоса 12",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 21
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "W6HYca",
+                                  "name": "Полоса 13",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 5
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "fcMrt",
+                                  "name": "Полоса 14",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 20
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "lZdUo",
+                                  "name": "Полоса 15",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 9
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "CPigK",
+                                  "name": "Полоса 16",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 19
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "nTXFk",
+                                  "name": "Полоса 17",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 14
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "B6IIb",
+                                  "name": "Полоса 18",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 16
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "U9IoM",
+                                  "name": "Полоса 19",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 17
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "CLt0A",
+                                  "name": "Полоса 20",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 13
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "JCAb9",
+                                  "name": "Полоса 21",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 19
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "fLA7P",
+                                  "name": "Полоса 22",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 8
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "Mgyab",
+                                  "name": "Полоса 23",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 21
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "fZIp2",
+                                  "name": "Полоса 24",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 4
+                                },
+                                {
+                                  "type": "rectangle",
+                                  "cornerRadius": 1.5,
+                                  "id": "xlqqT",
+                                  "name": "Полоса 25",
+                                  "fill": "#14161A",
+                                  "width": 3,
+                                  "height": 21
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "fWoQs",
+                              "name": "Кнопка",
+                              "width": 48,
+                              "height": 48,
+                              "fill": "#D7FF4F",
+                              "cornerRadius": 24,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "CejBC",
+                                  "layoutPosition": "absolute",
+                                  "x": 14,
+                                  "y": 14,
+                                  "name": "Значок",
+                                  "width": 20,
+                                  "height": 20,
+                                  "icon": "mic",
+                                  "library": "Material Symbols Rounded",
+                                  "fill": "#14161A"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "OuvAs",
+                          "name": "Клавиши",
+                          "width": "fill_container",
+                          "height": 36,
+                          "fill": "#00000000",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "v9Irw9",
+                              "name": "Сменить клавиатуру",
+                              "width": 44,
+                              "height": 36,
+                              "fill": "#ECEDE4",
+                              "cornerRadius": 9,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "o1UZpR",
+                                  "name": "Сменить клавиатуру значок",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "keyboard",
+                                  "library": "Material Symbols Rounded",
+                                  "fill": "#14161A"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "tpQem",
+                              "name": "Пробел",
+                              "width": "fill_container",
+                              "height": 36,
+                              "fill": "#ECEDE4",
+                              "cornerRadius": 9,
+                              "justifyContent": "center",
+                              "alignItems": "center"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "naxjX",
+                              "name": "Ввод",
+                              "width": 52,
+                              "height": 36,
+                              "fill": "#ECEDE4",
+                              "cornerRadius": 9,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "gbOrb",
+                                  "name": "Ввод значок",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "keyboard_return",
+                                  "library": "Material Symbols Rounded",
+                                  "fill": "#14161A"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "kfEYh",
+                              "name": "Удалить",
+                              "width": 52,
+                              "height": 36,
+                              "fill": "#ECEDE4",
+                              "cornerRadius": 9,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "gSG1I",
+                                  "name": "Удалить значок",
+                                  "width": 15,
+                                  "height": 15,
+                                  "icon": "backspace",
+                                  "library": "Material Symbols Rounded",
+                                  "fill": "#14161A"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "O2kpQ",
+                  "name": "Что в клавиатуре",
+                  "width": "fill_container",
+                  "fill": "#00000000",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "Ldrn5",
+                      "name": "Пункт",
+                      "width": "fill_container",
+                      "fill": "#00000000",
+                      "gap": 8,
+                      "children": [
+                        {
+                          "type": "ellipse",
+                          "id": "EHKOP",
+                          "name": "Точка пункта",
+                          "fill": "#62655D",
+                          "width": 5,
+                          "height": 5
+                        },
+                        {
+                          "type": "text",
+                          "id": "bu5xW",
+                          "name": "Текст пункта",
+                          "fill": "#14161A",
+                          "textGrowth": "fixed-width",
+                          "width": 540,
+                          "content": "Строка состояния это выбор обработки и стиля.",
+                          "lineHeight": 1.35,
+                          "fontFamily": "Roboto",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "bgMI8",
+                      "name": "Пункт",
+                      "width": "fill_container",
+                      "fill": "#00000000",
+                      "gap": 8,
+                      "children": [
+                        {
+                          "type": "ellipse",
+                          "id": "O4GCDl",
+                          "name": "Точка пункта",
+                          "fill": "#62655D",
+                          "width": 5,
+                          "height": 5
+                        },
+                        {
+                          "type": "text",
+                          "id": "f4QUh",
+                          "name": "Текст пункта",
+                          "fill": "#14161A",
+                          "textGrowth": "fixed-width",
+                          "width": 540,
+                          "content": "Четыре клавиши внизу: смена, пробел, ввод, удаление.",
+                          "lineHeight": 1.35,
+                          "fontFamily": "Roboto",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Ku6tX",
+                      "name": "Пункт",
+                      "width": "fill_container",
+                      "fill": "#00000000",
+                      "gap": 8,
+                      "children": [
+                        {
+                          "type": "ellipse",
+                          "id": "r0tCq",
+                          "name": "Точка пункта",
+                          "fill": "#62655D",
+                          "width": 5,
+                          "height": 5
+                        },
+                        {
+                          "type": "text",
+                          "id": "y5uFH",
+                          "name": "Текст пункта",
+                          "fill": "#14161A",
+                          "textGrowth": "fixed-width",
+                          "width": 540,
+                          "content": "Всё это остаётся как есть.",
+                          "lineHeight": 1.35,
+                          "fontFamily": "Roboto",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
             }
           ]
         }

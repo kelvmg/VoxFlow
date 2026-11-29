@@ -25,6 +25,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.color.MaterialColors;
 
@@ -107,6 +110,18 @@ public class RecognizeActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.recognize_activity);
+
+        // The panel is a bottom sheet: its surface must reach the screen edge,
+        // while its content stays above the navigation bar. Pad only the
+        // content, not the background.
+        View panel = findViewById(R.id.panel);
+        final int panelPaddingBottom = panel.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(panel, (v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+            v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(),
+                    panelPaddingBottom + bars.bottom);
+            return insets;
+        });
 
         // Keep the screen awake for the lifetime of this recording screen so it
         // never sleeps mid-capture and cuts the recording short.
