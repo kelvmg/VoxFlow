@@ -2,7 +2,7 @@
 
 ## Проект
 
-`offline-voice-input`, ветка `feature/handy-post-processing`, база `7abe07a`.
+T3Code, ветка `feature/handy-post-processing`, база `7abe07a`.
 
 ## Актуальный capability registry
 
