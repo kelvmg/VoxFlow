@@ -173,6 +173,7 @@
     <string name="ime_undo_done">Original text restored</string>
     <string name="ime_style_title">Processing variant</string>
     <string name="ime_style_processing">Processing</string>
+    <string name="ime_style_processing_locked">Processing is fixed until the dictation ends</string>
     <string name="ime_style_edit">Edit custom variant</string>
     <string name="style_neutral">Neutral</string>
     <string name="style_neutral_hint">as you said it</string>
@@ -202,6 +203,7 @@
     <string name="subs_notification_title">Live subtitles active</string>
     <string name="subs_notification_text">Captioning audio played on this device</string>
     <string name="subs_stop">Stop</string>
+    <string name="subs_stopping">Stopping…</string>
     <string name="subs_grant_overlay">Please allow “Display over other apps”</string>
     <string name="subs_overlay_required">Live subtitles need the “Display over other apps” permission</string>
     <string name="subs_capture_denied">Screen capture was denied</string>
@@ -272,6 +274,10 @@
     <string name="home_processing_off">Off · raw transcript</string>
     <string name="home_processing_unconfigured">On · %1$s, server missing</string>
     <string name="home_settings">Settings</string>
+    <string name="home_recording">Recording</string>
+    <string name="home_recording_value">Auto-start, background, silence</string>
+    <string name="recording_title">Recording settings</string>
+    <string name="recording_intro">These options apply to the next dictation. The settings used by a running capture do not change.</string>
     <string name="home_subtitles">Live subtitles</string>
     <string name="home_subtitles_value">2 lines</string>
     <string name="home_subtitles_lines">%1$d lines</string>
@@ -310,6 +316,8 @@
     <string name="processing_variants">Processing variants</string>
     <string name="processing_variants_value">%1$s · %2$s</string>
     <string name="variants_title">Processing variants</string>
+    <string name="variants_selected">Selected</string>
+    <string name="variants_not_selected">Not selected</string>
     <string name="variants_intro">Four numbered variants. Tap one to use it for the next dictation; the arrow opens the editor. The keyboard shows the same numbers.</string>
     <string name="variants_footer">Each variant keeps its own full instruction. The transcript is inserted where ${output} is; common rules preserve meaning, numbers, names and commands.</string>
     <string name="variant_title">Variant %1$d</string>

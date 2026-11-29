@@ -49,6 +49,8 @@ public class SubtitlesActivity extends AppCompatActivity {
     /** True between asking for overlay access and coming back from settings. */
     private boolean waitingForOverlay = false;
     private boolean captureDenied = false;
+    /** True after a stop request until the service has actually stopped. */
+    private boolean stopping = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -110,6 +112,7 @@ public class SubtitlesActivity extends AppCompatActivity {
     }
 
     private void refresh() {
+        if (!LiveSubtitleService.isRunning()) stopping = false;
         int lines = SubtitlePrefs.getMaxLines(this);
         lengthValue.setText(lines == 0
                 ? getString(R.string.home_subtitles_all)
@@ -141,7 +144,10 @@ public class SubtitlesActivity extends AppCompatActivity {
                     getString(R.string.subs_state_running),
                     getString(R.string.subs_state_running_desc),
                     true, false, 0);
-            primaryButton.setText(R.string.subs_stop);
+            // While the service is stopping, a second tap must not fall into
+            // the start branch and open a new capture request.
+            primaryButton.setText(stopping ? R.string.subs_stopping : R.string.subs_stop);
+            primaryButton.setEnabled(!stopping);
             return;
         }
         if (captureDenied) {
@@ -175,6 +181,8 @@ public class SubtitlesActivity extends AppCompatActivity {
 
     private void onPrimaryAction() {
         if (LiveSubtitleService.isRunning()) {
+            if (stopping) return;
+            stopping = true;
             Intent stop = new Intent(this, LiveSubtitleService.class);
             stop.setAction(LiveSubtitleService.ACTION_STOP);
             startService(stop);

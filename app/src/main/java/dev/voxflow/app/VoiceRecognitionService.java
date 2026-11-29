@@ -200,7 +200,11 @@ public class VoiceRecognitionService extends RecognitionService {
         /** Main thread only. */
         private void handleResultsOnMain(String text) {
             if (callback == null) return;
-            if (!config.enabled || !config.isConfigured()) {
+            // A session started with processing on must also honour the switch
+            // being turned off before the transcript arrives.
+            if (!config.enabled
+                    || !PostProcessingSettings.isEnabled(VoiceRecognitionService.this)
+                    || !config.isConfigured()) {
                 deliverResults(text);
                 return;
             }

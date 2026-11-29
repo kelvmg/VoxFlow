@@ -167,6 +167,7 @@
     <string name="ime_undo_done">Возвращён исходный текст</string>
     <string name="ime_style_title">Вариант обработки</string>
     <string name="ime_style_processing">Обработка</string>
+    <string name="ime_style_processing_locked">Обработка зафиксирована до конца диктовки</string>
     <string name="ime_style_edit">Изменить свой вариант</string>
     <string name="style_neutral">Нейтрально</string>
     <string name="style_neutral_hint">как сказали</string>
@@ -196,6 +197,7 @@
     <string name="subs_notification_title">Живые субтитры включены</string>
     <string name="subs_notification_text">Субтитры для звука на этом устройстве</string>
     <string name="subs_stop">Остановить</string>
+    <string name="subs_stopping">Останавливаю…</string>
     <string name="subs_grant_overlay">Разрешите «Поверх других приложений»</string>
     <string name="subs_overlay_required">Для живых субтитров нужно разрешение «Поверх других приложений»</string>
     <string name="subs_capture_denied">Запись экрана запрещена</string>
@@ -266,6 +268,10 @@
     <string name="home_processing_off">Выключена · только текст</string>
     <string name="home_processing_unconfigured">Включена · %1$s, нет сервера</string>
     <string name="home_settings">Настройки</string>
+    <string name="home_recording">Запись</string>
+    <string name="home_recording_value">Автозапуск, фон, тишина</string>
+    <string name="recording_title">Параметры записи</string>
+    <string name="recording_intro">Параметры действуют со следующей диктовки. Настройки уже начатой записи не меняются.</string>
     <string name="home_subtitles">Субтитры поверх экрана</string>
     <string name="home_subtitles_value">2 строки</string>
     <string name="home_subtitles_lines">%1$d строки</string>
@@ -304,6 +310,8 @@
     <string name="processing_variants">Варианты обработки</string>
     <string name="processing_variants_value">%1$s · %2$s</string>
     <string name="variants_title">Варианты обработки</string>
+    <string name="variants_selected">Выбран</string>
+    <string name="variants_not_selected">Не выбран</string>
     <string name="variants_intro">Четыре пронумерованных варианта. Нажмите на вариант, чтобы применить его к следующей диктовке; стрелка открывает редактор. В клавиатуре те же номера.</string>
     <string name="variants_footer">У каждого варианта своя полная инструкция. Расшифровка подставляется на место ${output}, а общие правила сохраняют смысл, числа, имена и команды.</string>
     <string name="variant_title">Вариант %1$d</string>

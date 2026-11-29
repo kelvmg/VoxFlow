@@ -158,7 +158,7 @@ public class RecognizeActivity extends AppCompatActivity {
 
                     @Override
                     public void onEditRequested() {
-                        openMainApp();
+                        openVariants();
                     }
 
                     @Override
@@ -219,6 +219,9 @@ public class RecognizeActivity extends AppCompatActivity {
         // the moment the answer arrives: changing them in the panel must not
         // rewrite a request that has already been started.
         sessionConfig = PostProcessor.Config.freeze(this);
+        // The request uses this frozen state, so the switch must not move
+        // while the capture is running.
+        if (styleController != null) styleController.setProcessingLocked(true);
 
         isRecording = true;
         awaitingTranscript = false;
@@ -241,6 +244,7 @@ public class RecognizeActivity extends AppCompatActivity {
     private void finishRecording() {
         if (!isRecording) return;
         isRecording = false;
+        if (styleController != null) styleController.setProcessingLocked(false);
         awaitingTranscript = true;
         state = STATE_RECOGNIZING;
         ui.removeCallbacks(recordingTick);
@@ -397,7 +401,9 @@ public class RecognizeActivity extends AppCompatActivity {
             String raw = text.trim();
             PostProcessor.Config config = sessionConfig != null
                     ? sessionConfig : PostProcessor.Config.freeze(this);
-            if (!config.enabled) {
+            // The switch is locked while recording; this second check covers a
+            // setting changed from another screen in the meantime.
+            if (!config.enabled || !PostProcessingSettings.isEnabled(this)) {
                 deliverResult(raw);
                 return;
             }
@@ -412,6 +418,10 @@ public class RecognizeActivity extends AppCompatActivity {
     }
 
     private void startProcessing(String raw, PostProcessor.Config config) {
+        if (!config.enabled || !PostProcessingSettings.isEnabled(this)) {
+            deliverResult(raw);
+            return;
+        }
         rawForRetry = raw;
         state = STATE_PROCESSING;
         awaitingTranscript = false;
@@ -571,6 +581,17 @@ public class RecognizeActivity extends AppCompatActivity {
         }
         // Opening the app leaves this window for good, so the capture must be
         // stopped here. The style pencil reaches this path while recording.
+        cancelAndFinish();
+    }
+
+    /** "Configure variants" opens the variant list itself, as the keyboard does. */
+    private void openVariants() {
+        try {
+            startActivity(new Intent(this, VariantsActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "could not open variants", e);
+        }
         cancelAndFinish();
     }
 

@@ -776,6 +776,7 @@ public class RustInputMethodService extends InputMethodService {
     private void updateRecordButtonUI(boolean recording) {
         boolean wasRecording = isRecording;
         isRecording = recording;
+        if (styleController != null) styleController.setProcessingLocked(recording);
         // Keep the screen awake while recording so it never sleeps mid-capture
         // and cuts the recording short. Cleared automatically once we stop.
         if (inputView != null) {
@@ -1062,7 +1063,9 @@ public class RustInputMethodService extends InputMethodService {
 
             PostProcessor.Config config = dictationConfig != null
                     ? dictationConfig : PostProcessor.Config.freeze(this);
-            if (!config.enabled) {
+            // The switch is locked during a capture; this also covers a change
+            // made from another screen while the text was being recognised.
+            if (!config.enabled || !PostProcessingSettings.isEnabled(this)) {
                 deliverDictationText(text, seq, targetEditor);
                 return;
             }
@@ -1117,6 +1120,16 @@ public class RustInputMethodService extends InputMethodService {
 
     private void startPostProcessing(String rawText, int seq, EditorTarget target,
                                      String replaceInserted, PostProcessor.Config config) {
+        if (!config.enabled || !PostProcessingSettings.isEnabled(this)) {
+            // Consent was withdrawn before the request started: keep the raw
+            // transcript and never open a connection.
+            postProcessingActive = false;
+            clearRetry();
+            setNotice(NOTICE_NONE, null, 0);
+            if (replaceInserted == null) deliverDictationText(rawText, seq, target);
+            updateUiState();
+            return;
+        }
         postProcessingActive = true;
         clearRetry();
         setNotice(NOTICE_NONE, null, 0);

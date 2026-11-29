@@ -68,13 +68,9 @@ public class ProcessingActivity extends AppCompatActivity {
     private String[] providerNames;
     /** True while the form is filled from storage, so watchers stay quiet. */
     private boolean loading;
-    /** The key and host as they were loaded; a key never follows a new host. */
-    private String loadedKey = "";
-    /** The host that was current when the key field was last filled by hand. */
-    private String keyEntryHost = "";
-    /** Set when the key field was emptied because the host changed. */
-    private boolean keyClearedForHostChange;
     private boolean adjustingKey;
+    /** Bumped by every edit, so an answer for the previous settings is dropped. */
+    private int testGeneration;
 
     private PostProcessor.Task testTask;
     /** Result of the last check; null means it has not run in this session. */
@@ -132,25 +128,45 @@ public class ProcessingActivity extends AppCompatActivity {
         // Fill the form before the watchers exist: writing the endpoint used
         // to fire the watcher and save an empty model over the stored one.
         loadFields();
-        endpointInput.addTextChangedListener(saveWatcher());
-        modelInput.addTextChangedListener(saveWatcher());
+        endpointInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) {
+                if (loading) return;
+                saveEndpointAndModel();
+                syncKeyFieldToHost();
+                invalidateTest(true);
+                refreshStatus();
+            }
+        });
+        modelInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) {
+                if (loading) return;
+                saveEndpointAndModel();
+                invalidateTest(false);
+                refreshStatus();
+            }
+        });
         keyInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable s) {
                 if (adjustingKey || loading) return;
-                keyClearedForHostChange = false;
                 String host = PostProcessingSettings.hostOf(
                         endpointInput.getText().toString());
-                keyEntryHost = host;
+                // Without a host the key cannot be bound, and a key bound to
+                // one server must never be stored for another.
+                if (host.isEmpty()) return;
                 // Store the key right away: leaving the screen is not the only
                 // way out, and a provider change must not lose a typed key.
-                if (host.isEmpty()) return;
-                String value = s.toString();
-                PostProcessingSettings.setApiKey(ProcessingActivity.this, value);
-                loadedKey = value.trim();
+                PostProcessingSettings.setApiKey(ProcessingActivity.this, s.toString());
+                invalidateTest(false);
+                refreshStatus();
             }
         });
+        syncKeyFieldToHost();
         refreshStatus();
     }
 
@@ -182,42 +198,45 @@ public class ProcessingActivity extends AppCompatActivity {
         providerInput.setText(provider, false);
         endpointInput.setText(PostProcessingSettings.getEndpoint(this));
         String key = PostProcessingSettings.getApiKey(this);
-        if (key != null && !key.isEmpty()) {
-            keyInput.setText(key);
-        }
-        loadedKey = key == null ? "" : key;
-        keyEntryHost = PostProcessingSettings.hostOf(
-                endpointInput.getText().toString());
-        keyClearedForHostChange = false;
+        keyInput.setText(key == null ? "" : key);
         modelInput.setText(PostProcessingSettings.getModel(this), false);
         loading = false;
     }
 
-    private TextWatcher saveWatcher() {
-        return new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void afterTextChanged(Editable s) {
-                if (loading) return;
-                PostProcessingSettings.setEndpoint(ProcessingActivity.this,
-                        endpointInput.getText().toString());
-                PostProcessingSettings.setModel(ProcessingActivity.this,
-                        modelInput.getText().toString());
-                refreshStatus();
-            }
-        };
+    private void saveEndpointAndModel() {
+        PostProcessingSettings.setEndpoint(this, endpointInput.getText().toString());
+        PostProcessingSettings.setModel(this, modelInput.getText().toString());
+    }
+
+    /**
+     * Shows the key that belongs to the host in the address field: the stored
+     * one when the host owns it, an empty field when the key belongs to another
+     * server. The field is disabled until the address names a host at all.
+     */
+    private void syncKeyFieldToHost() {
+        String host = PostProcessingSettings.hostOf(endpointInput.getText().toString());
+        boolean hasHost = !host.isEmpty();
+        keyInput.setEnabled(hasHost);
+        // getApiKey also adopts a legacy key for the current host once.
+        String ownedKey = hasHost ? PostProcessingSettings.getApiKey(this) : "";
+        if (!keyInput.getText().toString().equals(ownedKey)) {
+            adjustingKey = true;
+            keyInput.setText(ownedKey);
+            adjustingKey = false;
+        }
+        keyHint.setText(PostProcessingSettings.isKeyBoundToOtherHost(this)
+                ? R.string.processing_key_other_host : R.string.processing_key_hint);
     }
 
     private void saveFields() {
-        PostProcessingSettings.setEndpoint(this, endpointInput.getText().toString());
-        PostProcessingSettings.setModel(this, modelInput.getText().toString());
+        saveEndpointAndModel();
         PostProcessingSettings.setProvider(this, providerInput.getText().toString());
+        String endpoint = endpointInput.getText().toString();
+        if (PostProcessingSettings.hostOf(endpoint).isEmpty()) return;
         String key = keyInput.getText().toString();
-        // A key that was loaded here is never written back under another host.
-        // The field clears on a host change; leaving it empty must not erase a
-        // key that still belongs to the previous server.
-        boolean keepOldKey = keyClearedForHostChange && key.isEmpty();
-        if (!keepOldKey && !key.equals(loadedKey)) {
+        // The field shows exactly the key usable for this host. Writing it back
+        // only when it differs keeps a key for another server intact.
+        if (!key.equals(PostProcessingSettings.getApiKeyFor(this, endpoint))) {
             PostProcessingSettings.setApiKey(this, key);
         }
     }
@@ -235,9 +254,11 @@ public class ProcessingActivity extends AppCompatActivity {
 
         connectionGroup.setAlpha(enabled ? 1f : 0.5f);
         for (int id : new int[]{R.id.layout_provider, R.id.layout_endpoint, R.id.layout_key,
-                R.id.layout_model, R.id.btn_test}) {
+                R.id.layout_model}) {
             findViewById(id).setEnabled(enabled);
         }
+        // Stay disabled while a check runs, so a second tap cannot race it.
+        testButton.setEnabled(enabled && testTask == null);
 
         String title;
         String desc;
@@ -261,16 +282,6 @@ public class ProcessingActivity extends AppCompatActivity {
             ok = true;
         }
         String endpoint = PostProcessingSettings.getEndpoint(this);
-        String host = PostProcessingSettings.hostOf(endpoint);
-        if (!host.equals(keyEntryHost)
-                && !keyInput.getText().toString().isEmpty()) {
-            // The stored key belongs to another server: take it out of the
-            // field so it cannot be sent to the new address by accident.
-            adjustingKey = true;
-            keyInput.setText("");
-            adjustingKey = false;
-            keyClearedForHostChange = true;
-        }
         cleartextWarning.setVisibility(
                 endpoint.toLowerCase(java.util.Locale.ROOT).startsWith("http://")
                         ? View.VISIBLE : View.GONE);
@@ -293,14 +304,22 @@ public class ProcessingActivity extends AppCompatActivity {
             showTestResult(false, getString(R.string.processing_test_no_endpoint));
             return;
         }
+        if (testTask != null) testTask.cancel();
+        final int generation = ++testGeneration;
+        final String testedEndpoint = endpoint;
         testButton.setEnabled(false);
         testResult.setVisibility(View.VISIBLE);
         testResult.setText(R.string.processing_test_running);
         testResult.setTextColor(ContextCompat.getColor(this, R.color.md_on_surface_variant));
 
         testTask = PostProcessor.listModels(this, (models, error) -> {
+            // The address, model or key changed while the request was running:
+            // this answer describes another server and must not be applied.
+            if (generation != testGeneration
+                    || !testedEndpoint.equals(PostProcessingSettings.getEndpoint(this))) {
+                return;
+            }
             testTask = null;
-            testButton.setEnabled(true);
             if (error != null) {
                 lastTestOk = false;
                 lastTestMessage = describeError(error);
@@ -314,6 +333,19 @@ public class ProcessingActivity extends AppCompatActivity {
             }
             refreshStatus();
         });
+    }
+
+    /** Drops the previous answer and cancels the check that produced it. */
+    private void invalidateTest(boolean clearModels) {
+        testGeneration++;
+        if (testTask != null) {
+            testTask.cancel();
+            testTask = null;
+        }
+        lastTestOk = null;
+        lastTestMessage = null;
+        testResult.setVisibility(View.GONE);
+        if (clearModels) modelInput.setAdapter(null);
     }
 
     private void populateModels(List<String> models) {
@@ -336,17 +368,20 @@ public class ProcessingActivity extends AppCompatActivity {
     }
 
     private String describeError(String error) {
-        switch (error) {
-            case "timeout":
-                return getString(R.string.processing_error_timeout);
-            case "unauthorized":
-                return getString(R.string.processing_error_key);
-            case "not found":
-                return getString(R.string.processing_error_address);
-            case "not configured":
-                return getString(R.string.processing_test_no_endpoint);
-            default:
-                return getString(R.string.processing_error_network);
+        if (error == null) return getString(R.string.processing_error_network);
+        // The client prefixes HTTP failures with the status, so match the
+        // status rather than the whole string.
+        if (error.equals("timeout")) return getString(R.string.processing_error_timeout);
+        if (error.equals("not configured")) {
+            return getString(R.string.processing_test_no_endpoint);
         }
+        if (error.equals("unauthorized") || error.startsWith("HTTP 401")
+                || error.startsWith("HTTP 403")) {
+            return getString(R.string.processing_error_key);
+        }
+        if (error.equals("not found") || error.startsWith("HTTP 404")) {
+            return getString(R.string.processing_error_address);
+        }
+        return getString(R.string.processing_error_network);
     }
 }

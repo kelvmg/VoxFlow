@@ -83,17 +83,34 @@ final class PostProcessingSettings {
      * different server.
      */
     static String getApiKey(Context context) {
+        return getApiKeyFor(context, getEndpoint(context));
+    }
+
+    /**
+     * The key that belongs to {@code endpoint}. A request freezes its address
+     * before the call, so it must get the key for that address even if the
+     * settings now point at another host.
+     */
+    static String getApiKeyFor(Context context, String endpoint) {
         String key = SecretStore.get(context);
         if (key == null || key.isEmpty()) return "";
-        String host = hostOf(getEndpoint(context));
         String bound = prefs(context).getString(KEY_KEY_HOST, "");
         if (bound.isEmpty()) {
             // A key stored before the binding existed: adopt the current host
-            // once, then it behaves like every other key.
+            // once, then it behaves like every other key. Do not adopt it for
+            // an address that is no longer the current one.
+            String host = hostOf(endpoint);
+            if (host.isEmpty() || !host.equals(hostOf(getEndpoint(context)))) return "";
             bindKeyToCurrentHost(context);
-            return host.isEmpty() ? "" : key;
+            return key;
         }
-        return (!host.isEmpty() && host.equals(bound)) ? key : "";
+        return hostMatches(endpoint, bound) ? key : "";
+    }
+
+    /** True when the endpoint points at exactly the bound host. */
+    static boolean hostMatches(String endpoint, String bound) {
+        String host = hostOf(endpoint);
+        return !bound.isEmpty() && !host.isEmpty() && host.equals(bound);
     }
 
     /** True when a key is stored but belongs to another server. */

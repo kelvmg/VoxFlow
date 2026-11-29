@@ -58,6 +58,8 @@ public class HomeActivity extends AppCompatActivity {
                 startActivity(new Intent(this, ModelsActivity.class)));
         findViewById(R.id.row_processing).setOnClickListener(v ->
                 startActivity(new Intent(this, ProcessingActivity.class)));
+        findViewById(R.id.row_recording).setOnClickListener(v ->
+                startActivity(new Intent(this, RecordingSettingsActivity.class)));
         findViewById(R.id.row_subtitles).setOnClickListener(v ->
                 startActivity(new Intent(this, SubtitlesActivity.class)));
         findViewById(R.id.row_theme).setOnClickListener(v -> showTheme());

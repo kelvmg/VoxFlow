@@ -38,7 +38,6 @@ import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
-import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -93,6 +92,9 @@ public class MainActivity extends AppCompatActivity {
     private Button ppModelsButton;
     private PostProcessor.Task ppTestTask;
     private PostProcessor.Task ppModelsTask;
+    /** Key and host as loaded, so a host edit cannot rebind it silently. */
+    private String ppLoadedKey = "";
+    private String ppKeyHost = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -405,7 +407,9 @@ public class MainActivity extends AppCompatActivity {
         ppEndpoint.setText(PostProcessingSettings.getEndpoint(this));
         ppModel.setText(PostProcessingSettings.getModel(this));
         String key = PostProcessingSettings.getApiKey(this);
-        ppKey.setText(key == null ? "" : key);
+        ppLoadedKey = key == null ? "" : key;
+        ppKey.setText(ppLoadedKey);
+        ppKeyHost = PostProcessingSettings.getKeyHost(this);
 
         postProcessingSwitch.setChecked(PostProcessingSettings.isEnabled(this));
         postProcessingSwitch.setOnCheckedChangeListener((button, checked) -> {
@@ -441,12 +445,22 @@ public class MainActivity extends AppCompatActivity {
     /** Persists the fields. The API key goes to the Keystore, not to prefs. */
     private boolean savePostProcessingSettings() {
         if (ppEndpoint == null) return true;
-        PostProcessingSettings.setEndpoint(this, ppEndpoint.getText() == null
-                ? "" : ppEndpoint.getText().toString());
+        String endpoint = ppEndpoint.getText() == null
+                ? "" : ppEndpoint.getText().toString();
+        String keyText = ppKey.getText() == null ? "" : ppKey.getText().toString();
+        String newHost = PostProcessingSettings.hostOf(endpoint);
+        // A key loaded for one host must not be rebound to another one just
+        // because the address field changed before this save.
+        boolean keyBelongsHere = newHost.equals(ppKeyHost);
+        PostProcessingSettings.setEndpoint(this, endpoint);
         PostProcessingSettings.setModel(this, ppModel.getText() == null
                 ? "" : ppModel.getText().toString());
-        int keyState = PostProcessingSettings.setApiKey(this, ppKey.getText() == null
-                ? "" : ppKey.getText().toString());
+        int keyState = PostProcessingSettings.KEY_SAVED;
+        if (keyBelongsHere || !keyText.equals(ppLoadedKey)) {
+            keyState = PostProcessingSettings.setApiKey(this, keyText);
+            ppLoadedKey = keyText.trim();
+            ppKeyHost = PostProcessingSettings.getKeyHost(this);
+        }
         if (ppKeyLayout != null) {
             if (keyState == PostProcessingSettings.KEY_INVALID) {
                 ppKeyLayout.setError(getString(R.string.pp_key_invalid));
@@ -762,20 +776,9 @@ public class MainActivity extends AppCompatActivity {
      */
     private void bindMarkerSwitch(int switchId, String fileName, boolean inverted) {
         CompoundButton sw = findViewById(switchId);
-        File marker = new File(getFilesDir(), fileName);
-        sw.setChecked(marker.exists() != inverted);
-        sw.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            boolean shouldExist = isChecked != inverted;
-            if (shouldExist) {
-                try {
-                    marker.createNewFile();
-                } catch (IOException e) {
-                    Log.e(TAG, "Failed to create " + fileName + " file", e);
-                }
-            } else {
-                marker.delete();
-            }
-        });
+        sw.setChecked(MarkerPrefs.isEnabled(this, fileName, inverted));
+        sw.setOnCheckedChangeListener((buttonView, isChecked) ->
+                MarkerPrefs.setEnabled(this, fileName, inverted, isChecked));
     }
 
     private void checkAndRequestPermissions() {

@@ -44,6 +44,19 @@ public class PostProcessingSettingsHostTest {
     }
 
     @Test
+    public void hostedKeyMatchesOnlyItsOwnHost() {
+        assertEquals(true, PostProcessingSettings.hostMatches(
+                "https://api.openai.com/v1", "api.openai.com"));
+        assertEquals(true, PostProcessingSettings.hostMatches(
+                "https://API.OPENAI.COM/v1/chat", "api.openai.com"));
+        assertEquals(false, PostProcessingSettings.hostMatches(
+                "https://openrouter.ai/api/v1", "api.openai.com"));
+        assertEquals(false, PostProcessingSettings.hostMatches(
+                "https://api.openai.com/v1", ""));
+        assertEquals(false, PostProcessingSettings.hostMatches("", "api.openai.com"));
+    }
+
+    @Test
     public void emptyAddressHasNoHost() {
         assertEquals("", PostProcessingSettings.hostOf(""));
         assertEquals("", PostProcessingSettings.hostOf(null));

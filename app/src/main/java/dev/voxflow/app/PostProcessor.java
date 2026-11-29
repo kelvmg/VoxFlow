@@ -140,7 +140,9 @@ final class PostProcessor {
             if (task.isUserCancelled()) return;
 
             String endpoint = PostProcessingSettings.getEndpoint(app);
-            String apiKey = PostProcessingSettings.getApiKey(app);
+            // Resolve the key for this exact address, not for whatever the
+            // settings point at by the time the key is read.
+            String apiKey = PostProcessingSettings.getApiKeyFor(app, endpoint);
             int timeoutMs = PostProcessingSettings.getTimeoutMs(app);
 
             if (endpoint.isEmpty()) {
@@ -230,11 +232,12 @@ final class PostProcessor {
 
         static Config freeze(Context context) {
             Context app = context.getApplicationContext();
+            String endpoint = PostProcessingSettings.getEndpoint(app);
             return new Config(
                     PostProcessingSettings.isEnabled(app),
-                    PostProcessingSettings.getEndpoint(app),
+                    endpoint,
                     PostProcessingSettings.getModel(app),
-                    PostProcessingSettings.getApiKey(app),
+                    PostProcessingSettings.getApiKeyFor(app, endpoint),
                     PostProcessingSettings.getPrompt(app),
                     PostProcessingSettings.getTimeoutMs(app));
         }
