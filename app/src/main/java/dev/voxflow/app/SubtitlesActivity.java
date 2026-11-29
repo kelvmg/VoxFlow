@@ -37,6 +37,15 @@ public class SubtitlesActivity extends AppCompatActivity {
     private View settingsButton;
 
     private MediaProjectionManager projectionManager;
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    /** Re-checks the service after a stop, which happens off this screen. */
+    private final Runnable stopWatch = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || isDestroyed()) return;
+            refresh();
+            if (LiveSubtitleService.isRunning()) ui.postDelayed(this, 400);
+        }
+    };
     /** True between asking for overlay access and coming back from settings. */
     private boolean waitingForOverlay = false;
     private boolean captureDenied = false;
@@ -71,6 +80,12 @@ public class SubtitlesActivity extends AppCompatActivity {
             if (Settings.canDrawOverlays(this)) captureDenied = false;
         }
         refresh();
+    }
+
+    @Override
+    protected void onPause() {
+        ui.removeCallbacks(stopWatch);
+        super.onPause();
     }
 
     @Override
@@ -164,6 +179,10 @@ public class SubtitlesActivity extends AppCompatActivity {
             stop.setAction(LiveSubtitleService.ACTION_STOP);
             startService(stop);
             refresh();
+            // The service finishes the capture in its own thread; refresh once
+            // it has stopped so the button cannot stay on "Stop".
+            ui.removeCallbacks(stopWatch);
+            ui.postDelayed(stopWatch, 300);
             return;
         }
         if (!ModelStore.hasAnyModel(this)) {

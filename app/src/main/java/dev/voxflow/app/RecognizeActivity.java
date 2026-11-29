@@ -73,6 +73,8 @@ public class RecognizeActivity extends AppCompatActivity {
 
     private TextView status;
     private View statusGroup;
+    /** Settings captured when the capture starts; a retry freezes new ones. */
+    private PostProcessor.Config sessionConfig;
     private View statusChevron;
     private View statusDot;
     private View recordContainer;
@@ -174,8 +176,12 @@ public class RecognizeActivity extends AppCompatActivity {
         btnClose.setOnClickListener(v -> cancelAndFinish());
         findViewById(R.id.btn_settings).setOnClickListener(v -> openMainApp());
         // The window is a thin sheet over the caller: a tap beside the panel
-        // dismisses it without inserting anything.
+        // dismisses it without inserting anything. The panel itself must eat
+        // its own taps, otherwise a tap on its padding would close the window
+        // and throw the dictation away.
         findViewById(R.id.root).setOnClickListener(v -> cancelAndFinish());
+        panel.setClickable(true);
+        panel.setOnClickListener(v -> { });
         recordContainer.setOnClickListener(v -> onPrimaryAction());
         insertRawButton.setOnClickListener(v -> {
             if (state == STATE_ERROR && rawForRetry != null) {
@@ -209,6 +215,10 @@ public class RecognizeActivity extends AppCompatActivity {
         }
         rawForRetry = null;
         insertRawButton.setVisibility(View.GONE);
+        // The variant and the server settings belong to the dictation, not to
+        // the moment the answer arrives: changing them in the panel must not
+        // rewrite a request that has already been started.
+        sessionConfig = PostProcessor.Config.freeze(this);
 
         isRecording = true;
         awaitingTranscript = false;
@@ -263,7 +273,9 @@ public class RecognizeActivity extends AppCompatActivity {
                 beginRecording();
                 break;
             case ACTION_RETRY_PROCESSING:
-                if (rawForRetry != null) startProcessing(rawForRetry);
+                if (rawForRetry != null) {
+                    startProcessing(rawForRetry, PostProcessor.Config.freeze(this));
+                }
                 break;
             case ACTION_OPEN_APP:
                 openMainApp();
@@ -383,21 +395,23 @@ public class RecognizeActivity extends AppCompatActivity {
             }
 
             String raw = text.trim();
-            if (!PostProcessingSettings.isEnabled(this)) {
+            PostProcessor.Config config = sessionConfig != null
+                    ? sessionConfig : PostProcessor.Config.freeze(this);
+            if (!config.enabled) {
                 deliverResult(raw);
                 return;
             }
-            if (!PostProcessingSettings.isConfigured(this)) {
+            if (!config.isConfigured()) {
                 Toast.makeText(getApplicationContext(), R.string.pp_not_configured,
                         Toast.LENGTH_LONG).show();
                 deliverResult(raw);
                 return;
             }
-            startProcessing(raw);
+            startProcessing(raw, config);
         });
     }
 
-    private void startProcessing(String raw) {
+    private void startProcessing(String raw, PostProcessor.Config config) {
         rawForRetry = raw;
         state = STATE_PROCESSING;
         awaitingTranscript = false;
@@ -405,7 +419,7 @@ public class RecognizeActivity extends AppCompatActivity {
         setStatusText(getString(R.string.ime_processing_text));
         render();
 
-        postProcessingTask = PostProcessor.run(this, raw, (cleaned, error) -> {
+        postProcessingTask = PostProcessor.run(raw, config, (cleaned, error) -> {
             postProcessingTask = null;
             if (!dictationActive || isFinishing() || isDestroyed() || resultDelivered) return;
 
@@ -545,8 +559,13 @@ public class RecognizeActivity extends AppCompatActivity {
 
     private void openMainApp() {
         try {
-            startActivity(new Intent(this, HomeActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            Intent intent = new Intent(this, HomeActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED) {
+                intent.putExtra(HomeActivity.EXTRA_REQUEST_MIC, true);
+            }
+            startActivity(intent);
         } catch (RuntimeException e) {
             Log.w(TAG, "could not open the app", e);
         }

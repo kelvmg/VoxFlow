@@ -28,17 +28,6 @@ import java.util.List;
  */
 public class ProcessingActivity extends AppCompatActivity {
 
-    private static final String[] PROVIDER_NAMES = {
-            "Свой сервер",
-            "OpenAI (ChatGPT)",
-            "OpenRouter",
-            "DeepSeek",
-            "Qwen (QwenCloud)",
-            "Kimi (Moonshot)",
-            "Google Gemini",
-            "Groq",
-            "GLM (Z.ai)"
-    };
     private static final String[] PROVIDER_ENDPOINTS = {
             "",
             "https://api.openai.com/v1",
@@ -74,6 +63,17 @@ public class ProcessingActivity extends AppCompatActivity {
     private TextView statusDesc;
     private ImageView statusIcon;
     private TextView variantsValue;
+    private TextView cleartextWarning;
+    private TextView keyHint;
+    private String[] providerNames;
+    /** True while the form is filled from storage, so watchers stay quiet. */
+    private boolean loading;
+    /** The key and host as they were loaded; a key never follows a new host. */
+    private String loadedKey = "";
+    private String loadedKeyHost = "";
+    /** Set when the key field was emptied because the host changed. */
+    private boolean keyClearedForHostChange;
+    private boolean adjustingKey;
 
     private PostProcessor.Task testTask;
     /** Result of the last check; null means it has not run in this session. */
@@ -97,15 +97,18 @@ public class ProcessingActivity extends AppCompatActivity {
         statusDesc = findViewById(R.id.text_status_desc);
         statusIcon = findViewById(R.id.img_status);
         variantsValue = findViewById(R.id.text_variants_value);
+        cleartextWarning = findViewById(R.id.text_cleartext_warning);
+        keyHint = findViewById(R.id.text_key_hint);
+        providerNames = getResources().getStringArray(R.array.processing_providers);
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         findViewById(R.id.row_variants).setOnClickListener(v ->
                 startActivity(new android.content.Intent(this, VariantsActivity.class)));
 
         providerInput.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_list_item_1, PROVIDER_NAMES));
+                android.R.layout.simple_list_item_1, providerNames));
         providerInput.setOnItemClickListener((parent, view, position, id) -> {
-            PostProcessingSettings.setProvider(this, PROVIDER_NAMES[position]);
+            PostProcessingSettings.setProvider(this, providerNames[position]);
             String endpoint = PROVIDER_ENDPOINTS[position];
             if (!endpoint.isEmpty()) {
                 endpointInput.setText(endpoint);
@@ -117,9 +120,6 @@ public class ProcessingActivity extends AppCompatActivity {
             refreshStatus();
         });
 
-        endpointInput.addTextChangedListener(saveWatcher());
-        modelInput.addTextChangedListener(saveWatcher());
-
         processingSwitch.setChecked(PostProcessingSettings.isEnabled(this));
         processingSwitch.setOnCheckedChangeListener((b, checked) -> {
             PostProcessingSettings.setEnabled(this, checked);
@@ -128,7 +128,18 @@ public class ProcessingActivity extends AppCompatActivity {
 
         testButton.setOnClickListener(v -> runTest());
 
+        // Fill the form before the watchers exist: writing the endpoint used
+        // to fire the watcher and save an empty model over the stored one.
         loadFields();
+        endpointInput.addTextChangedListener(saveWatcher());
+        modelInput.addTextChangedListener(saveWatcher());
+        keyInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) {
+                if (!adjustingKey && !loading) keyClearedForHostChange = false;
+            }
+        });
         refreshStatus();
     }
 
@@ -155,6 +166,7 @@ public class ProcessingActivity extends AppCompatActivity {
     }
 
     private void loadFields() {
+        loading = true;
         String provider = PostProcessingSettings.getProvider(this);
         providerInput.setText(provider, false);
         endpointInput.setText(PostProcessingSettings.getEndpoint(this));
@@ -162,7 +174,12 @@ public class ProcessingActivity extends AppCompatActivity {
         if (key != null && !key.isEmpty()) {
             keyInput.setText(key);
         }
+        loadedKey = key == null ? "" : key;
+        loadedKeyHost = PostProcessingSettings.hostOf(
+                endpointInput.getText().toString());
+        keyClearedForHostChange = false;
         modelInput.setText(PostProcessingSettings.getModel(this), false);
+        loading = false;
     }
 
     private TextWatcher saveWatcher() {
@@ -170,6 +187,7 @@ public class ProcessingActivity extends AppCompatActivity {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable s) {
+                if (loading) return;
                 PostProcessingSettings.setEndpoint(ProcessingActivity.this,
                         endpointInput.getText().toString());
                 PostProcessingSettings.setModel(ProcessingActivity.this,
@@ -184,7 +202,11 @@ public class ProcessingActivity extends AppCompatActivity {
         PostProcessingSettings.setModel(this, modelInput.getText().toString());
         PostProcessingSettings.setProvider(this, providerInput.getText().toString());
         String key = keyInput.getText().toString();
-        if (!key.equals(PostProcessingSettings.getApiKey(this))) {
+        // A key that was loaded here is never written back under another host.
+        // The field clears on a host change; leaving it empty must not erase a
+        // key that still belongs to the previous server.
+        boolean keepOldKey = keyClearedForHostChange && key.isEmpty();
+        if (!keepOldKey && !key.equals(loadedKey)) {
             PostProcessingSettings.setApiKey(this, key);
         }
     }
@@ -227,6 +249,23 @@ public class ProcessingActivity extends AppCompatActivity {
             desc = getString(R.string.processing_status_ready_desc);
             ok = true;
         }
+        String endpoint = PostProcessingSettings.getEndpoint(this);
+        String host = PostProcessingSettings.hostOf(endpoint);
+        if (!host.equals(loadedKeyHost) && !loadedKey.isEmpty()
+                && keyInput.getText().toString().equals(loadedKey)) {
+            // The stored key belongs to another server: take it out of the
+            // field so it cannot be sent to the new address by accident.
+            adjustingKey = true;
+            keyInput.setText("");
+            adjustingKey = false;
+            keyClearedForHostChange = true;
+        }
+        cleartextWarning.setVisibility(
+                endpoint.toLowerCase(java.util.Locale.ROOT).startsWith("http://")
+                        ? View.VISIBLE : View.GONE);
+        keyHint.setText(PostProcessingSettings.isKeyBoundToOtherHost(this)
+                ? R.string.processing_key_other_host : R.string.processing_key_hint);
+
         statusTitle.setText(title);
         statusDesc.setText(desc);
         statusIcon.setImageResource(ok ? R.drawable.ic_check_circle : R.drawable.ic_error);

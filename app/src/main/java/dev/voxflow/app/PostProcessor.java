@@ -223,6 +223,11 @@ final class PostProcessor {
             this.timeoutMs = timeoutMs;
         }
 
+        /** True when the capture holds enough to send a request. */
+        boolean isConfigured() {
+            return !endpoint.isEmpty() && !model.isEmpty();
+        }
+
         static Config freeze(Context context) {
             Context app = context.getApplicationContext();
             return new Config(

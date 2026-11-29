@@ -32,6 +32,8 @@ final class PostProcessingSettings {
     private static final String KEY_PROVIDER = "provider";
     private static final String KEY_PROMPT = "prompt";
     private static final String KEY_STYLE = "style";
+    /** The host the stored key was entered for; a key never moves to another host. */
+    private static final String KEY_KEY_HOST = "key_host";
 
     private static volatile String cachedDefaultPrompt;
 
@@ -75,8 +77,66 @@ final class PostProcessingSettings {
         prefs(context).edit().putString(KEY_MODEL, model == null ? "" : model.trim()).apply();
     }
 
+    /**
+     * The stored key, but only while the endpoint still points at the host the
+     * key was entered for. A provider change must never carry the key to a
+     * different server.
+     */
     static String getApiKey(Context context) {
-        return SecretStore.get(context);
+        String key = SecretStore.get(context);
+        if (key == null || key.isEmpty()) return "";
+        String host = hostOf(getEndpoint(context));
+        String bound = prefs(context).getString(KEY_KEY_HOST, "");
+        if (bound.isEmpty()) {
+            // A key stored before the binding existed: adopt the current host
+            // once, then it behaves like every other key.
+            bindKeyToCurrentHost(context);
+            return host.isEmpty() ? "" : key;
+        }
+        return (!host.isEmpty() && host.equals(bound)) ? key : "";
+    }
+
+    /** True when a key is stored but belongs to another server. */
+    static boolean isKeyBoundToOtherHost(Context context) {
+        String key = SecretStore.get(context);
+        if (key == null || key.isEmpty()) return false;
+        String host = hostOf(getEndpoint(context));
+        String bound = prefs(context).getString(KEY_KEY_HOST, "");
+        if (bound.isEmpty()) return false;
+        return !host.isEmpty() && !host.equals(bound);
+    }
+
+    /** The host the stored key belongs to, or an empty string. */
+    static String getKeyHost(Context context) {
+        return prefs(context).getString(KEY_KEY_HOST, "");
+    }
+
+    private static void bindKeyToCurrentHost(Context context) {
+        prefs(context).edit()
+                .putString(KEY_KEY_HOST, hostOf(getEndpoint(context)))
+                .apply();
+    }
+
+    /** Host part of an endpoint, lower case, without port, or empty. */
+    static String hostOf(String endpoint) {
+        if (endpoint == null) return "";
+        String value = endpoint.trim();
+        try {
+            java.net.URI uri = new java.net.URI(value);
+            String host = uri.getHost();
+            if (host != null) return host.toLowerCase(java.util.Locale.ROOT);
+        } catch (java.net.URISyntaxException ignored) {
+            // Fall through to the manual parser for half-typed input.
+        }
+        int scheme = value.indexOf("://");
+        String rest = scheme >= 0 ? value.substring(scheme + 3) : value;
+        int slash = rest.indexOf('/');
+        if (slash >= 0) rest = rest.substring(0, slash);
+        int at = rest.lastIndexOf('@');
+        if (at >= 0) rest = rest.substring(at + 1);
+        int colon = rest.indexOf(':');
+        if (colon >= 0) rest = rest.substring(0, colon);
+        return rest.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     static final int KEY_SAVED = 0;
@@ -94,7 +154,11 @@ final class PostProcessingSettings {
         if (!PostProcessingLogic.isValidHeaderValue(raw)) {
             return KEY_INVALID;
         }
-        return SecretStore.put(context, raw.trim()) ? KEY_SAVED : KEY_STORE_FAILED;
+        if (!SecretStore.put(context, raw.trim())) return KEY_STORE_FAILED;
+        prefs(context).edit()
+                .putString(KEY_KEY_HOST, hostOf(getEndpoint(context)))
+                .apply();
+        return KEY_SAVED;
     }
 
     static boolean hasApiKey(Context context) {

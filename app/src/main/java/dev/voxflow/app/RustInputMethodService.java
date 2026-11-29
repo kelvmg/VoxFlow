@@ -131,6 +131,8 @@ public class RustInputMethodService extends InputMethodService {
     // "stop on hide", or starting a new recording increments it, which makes
     // every late recognition or post-processing result stale and unusable.
     private int dictationSeq = 0;
+    /** Server settings and the chosen variant captured when the capture starts. */
+    private PostProcessor.Config dictationConfig;
     private int pendingTranscriptSeq = -1;
     private EditorTarget targetEditor = null;
     // Incremented on every onStartInput. When a field exposes no stable view id
@@ -323,9 +325,10 @@ public class RustInputMethodService extends InputMethodService {
                 if (!recordContainer.isEnabled()) return;
 
                 // Check microphone permission
-                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
-                        != PackageManager.PERMISSION_GRANTED) {
-                    showNotice(getString(R.string.ime_need_mic));
+                if (!hasMicPermission()) {
+                    // An IME cannot show the permission dialog itself. Open the
+                    // app, which asks for the microphone right away.
+                    openAppForMicPermission();
                     return;
                 }
 
@@ -796,6 +799,19 @@ public class RustInputMethodService extends InputMethodService {
      * idle, red stop while recording, spinner while text is on its way, green
      * check after a processed insert, amber warning after a failure.
      */
+    private boolean hasMicPermission() {
+        return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Opens the app with a request to ask for the microphone permission. */
+    private void openAppForMicPermission() {
+        android.content.Intent intent = new android.content.Intent(this, HomeActivity.class);
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        intent.putExtra(HomeActivity.EXTRA_REQUEST_MIC, true);
+        startActivity(intent);
+    }
+
     private void updateRecordVisual() {
         if (recordContainer == null || micIcon == null) return;
         boolean busy = awaitingTranscript || postProcessingActive;
@@ -822,6 +838,12 @@ public class RustInputMethodService extends InputMethodService {
             circle = getColor(R.color.status_ok);
             iconTint = onStatusColor;
             icon = R.drawable.ic_check;
+        } else if (!hasMicPermission()) {
+            circle = MaterialColors.getColor(recordContainer,
+                    com.google.android.material.R.attr.colorSurfaceContainerHighest, 0xFFE4E4DC);
+            iconTint = MaterialColors.getColor(recordContainer,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5C5F66);
+            icon = R.drawable.ic_mic_off;
         } else {
             circle = MaterialColors.getColor(recordContainer,
                     com.google.android.material.R.attr.colorPrimaryContainer, 0xFFD7FF4F);
@@ -830,7 +852,9 @@ public class RustInputMethodService extends InputMethodService {
         }
         recordContainer.setBackgroundTintList(ColorStateList.valueOf(circle));
         recordContainer.setContentDescription(getString(
-                isRecording ? R.string.ime_tap_to_stop : R.string.ime_tap_to_record));
+                isRecording ? R.string.ime_tap_to_stop
+                        : hasMicPermission() ? R.string.ime_tap_to_record
+                        : R.string.ime_need_mic));
         micIcon.setImageResource(icon);
         micIcon.setColorFilter(iconTint);
         micIcon.setVisibility(showProgress ? View.GONE : View.VISIBLE);
@@ -1036,16 +1060,18 @@ public class RustInputMethodService extends InputMethodService {
                 return;
             }
 
-            if (!PostProcessingSettings.isEnabled(this)) {
+            PostProcessor.Config config = dictationConfig != null
+                    ? dictationConfig : PostProcessor.Config.freeze(this);
+            if (!config.enabled) {
                 deliverDictationText(text, seq, targetEditor);
                 return;
             }
-            if (!PostProcessingSettings.isConfigured(this)) {
+            if (!config.isConfigured()) {
                 deliverDictationText(text, seq, targetEditor);
                 showNotice(getString(R.string.ime_not_configured));
                 return;
             }
-            startPostProcessing(text, seq, targetEditor);
+            startPostProcessing(text, seq, targetEditor, null, config);
         });
     }
 
@@ -1085,12 +1111,18 @@ public class RustInputMethodService extends InputMethodService {
      */
     private void startPostProcessing(String rawText, int seq, EditorTarget target,
                                      String replaceInserted) {
+        startPostProcessing(rawText, seq, target, replaceInserted,
+                PostProcessor.Config.freeze(this));
+    }
+
+    private void startPostProcessing(String rawText, int seq, EditorTarget target,
+                                     String replaceInserted, PostProcessor.Config config) {
         postProcessingActive = true;
         clearRetry();
         setNotice(NOTICE_NONE, null, 0);
         updateUiState();
 
-        postProcessingTask = PostProcessor.run(this, rawText, (cleaned, error) -> {
+        postProcessingTask = PostProcessor.run(rawText, config, (cleaned, error) -> {
             // The callback is on the main thread already.
             if (seq != dictationSeq) {
                 // Post-processing was cancelled or a new dictation started;
@@ -1295,6 +1327,9 @@ public class RustInputMethodService extends InputMethodService {
         cancelPostProcessing();
         targetEditor = EditorTarget.from(getCurrentInputEditorInfo());
         targetInputSession = inputSession;
+        // The variant and the server settings belong to this dictation. A
+        // change made in the panel while it runs must not rewrite the request.
+        dictationConfig = PostProcessor.Config.freeze(this);
     }
 
     /** Cancels the current dictation and every late result it could produce. */

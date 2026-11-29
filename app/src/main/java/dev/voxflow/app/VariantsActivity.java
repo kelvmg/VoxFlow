@@ -11,8 +11,9 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
 /**
- * The four numbered processing variants. A tap opens the editor; the selected
- * one is marked, but selection itself happens on the keyboard.
+ * The four numbered processing variants. A tap selects the variant for the next
+ * dictation, so the screen and the keyboard panel choose the same thing; the
+ * arrow opens the editor.
  */
 public class VariantsActivity extends AppCompatActivity {
 
@@ -56,6 +57,10 @@ public class VariantsActivity extends AppCompatActivity {
 
             final int index = i;
             row.setOnClickListener(v -> {
+                VariantStore.setSelected(this, index);
+                render();
+            });
+            row.findViewById(R.id.row_edit).setOnClickListener(v -> {
                 Intent intent = new Intent(this, VariantEditActivity.class);
                 intent.putExtra(VariantEditActivity.EXTRA_INDEX, index);
                 startActivity(intent);

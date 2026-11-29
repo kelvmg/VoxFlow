@@ -139,9 +139,12 @@ public class VoiceRecognitionService extends RecognitionService {
         // thread can cancel the session at any moment.
         private volatile Callback callback;
         private volatile PostProcessor.Task postProcessingTask;
+        /** Frozen when the session starts, so a settings change cannot rewrite it. */
+        private final PostProcessor.Config config;
 
         Session(Callback callback) {
             this.callback = callback;
+            this.config = PostProcessor.Config.freeze(VoiceRecognitionService.this);
         }
 
         /** Main thread only. */
@@ -197,8 +200,7 @@ public class VoiceRecognitionService extends RecognitionService {
         /** Main thread only. */
         private void handleResultsOnMain(String text) {
             if (callback == null) return;
-            if (!PostProcessingSettings.isEnabled(VoiceRecognitionService.this)
-                    || !PostProcessingSettings.isConfigured(VoiceRecognitionService.this)) {
+            if (!config.enabled || !config.isConfigured()) {
                 deliverResults(text);
                 return;
             }
@@ -206,7 +208,7 @@ public class VoiceRecognitionService extends RecognitionService {
             if (postProcessingTask != null) {
                 postProcessingTask.cancel();
             }
-            postProcessingTask = PostProcessor.run(VoiceRecognitionService.this, text,
+            postProcessingTask = PostProcessor.run(text, config,
                     (cleaned, error) -> {
                         postProcessingTask = null;
                         if (callback == null) return; // cancelled or replaced session
