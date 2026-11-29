@@ -965,14 +965,14 @@ public class RustInputMethodService extends InputMethodService {
             text = getString(R.string.no_model_title);
             chevron = true;
         } else {
-            // Idle chip: only the dot and the chevron. The variant name is
-            // already on the panel tiles, and a word here made the keyboard
-            // repeat the settings screen.
+            // Idle chip: the variant number and emoji, no words. The name is
+            // already on the panel tiles; a word here made the keyboard repeat
+            // the settings screen. The dot shows whether processing is on.
             dot = enabled
                     ? getColor(R.color.status_busy)
                     : MaterialColors.getColor(statusView,
                             com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
-            text = "";
+            text = VariantStore.shortLabel(this, VariantStore.getSelected(this));
             chevron = true;
         }
 
