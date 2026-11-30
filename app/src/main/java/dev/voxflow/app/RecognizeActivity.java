@@ -40,8 +40,11 @@ import java.util.Locale;
  * <p>Keeps the original contract (the text is returned through the activity
  * result and the caller inserts it) but uses the same compact layout as the
  * keyboard: a status row, a live wave, one round action button and cancel.
- * The panel never inserts text itself, so a failed network request can be
- * retried or answered with the raw transcript instead of being dropped.
+ * The states follow the keyboard one for one: the round button stays a
+ * microphone (stop while recording, progress while busy), the dot answers
+ * "is this text going to be processed" rather than "did the last attempt
+ * fail", and a failed clean-up request still delivers the raw transcript.
+ * The reason is named in a toast, because the panel closes on delivery.
  */
 public class RecognizeActivity extends AppCompatActivity {
 
@@ -56,9 +59,8 @@ public class RecognizeActivity extends AppCompatActivity {
 
     private static final int ACTION_NONE = 0;
     private static final int ACTION_RECORD = 1;
-    private static final int ACTION_RETRY_PROCESSING = 2;
-    private static final int ACTION_OPEN_APP = 3;
-    private static final int ACTION_OPEN_MODELS = 4;
+    private static final int ACTION_OPEN_APP = 2;
+    private static final int ACTION_OPEN_MODELS = 3;
 
     static {
         try {
@@ -77,11 +79,13 @@ public class RecognizeActivity extends AppCompatActivity {
     private PostProcessor.Config sessionConfig;
     private View statusChevron;
     private View statusDot;
+    private ImageView statusIcon;
+    private TextView styleChip;
+    private View stateGroup;
     private View recordContainer;
     private ImageView recordIcon;
     private ProgressBar recordProgress;
     private WaveformView waveform;
-    private TextView insertRawButton;
     private View mainPanel;
     private View btnClose;
     private StylePanelController styleController;
@@ -101,7 +105,6 @@ public class RecognizeActivity extends AppCompatActivity {
     private boolean pauseAudioActive = false;
     private PostProcessor.Task postProcessingTask;
     private boolean resultDelivered = false;
-    private String rawForRetry;
     private long recordingStartedAt;
 
     private final Runnable recordingTick = new Runnable() {
@@ -138,11 +141,13 @@ public class RecognizeActivity extends AppCompatActivity {
         statusGroup = findViewById(R.id.status_group);
         statusChevron = findViewById(R.id.status_chevron);
         statusDot = findViewById(R.id.status_dot);
+        statusIcon = findViewById(R.id.status_icon);
+        styleChip = findViewById(R.id.txt_chip);
+        stateGroup = findViewById(R.id.state_group);
         recordContainer = findViewById(R.id.record_container);
         recordIcon = findViewById(R.id.record_icon);
         recordProgress = findViewById(R.id.record_progress);
         waveform = findViewById(R.id.waveform);
-        insertRawButton = findViewById(R.id.btn_insert_raw);
         mainPanel = findViewById(R.id.panel_main);
 
         // The style panel is the same one the keyboard shows: same tiles, same
@@ -171,6 +176,11 @@ public class RecognizeActivity extends AppCompatActivity {
         });
 
         dictationActive = true;
+        // The panel only returns the text: the calling app or keyboard inserts
+        // it. The package is logged so a lost result can be traced to the
+        // caller that did not take it (no user text is logged).
+        Log.i(TAG, "Recognize request from "
+                + (getCallingPackage() == null ? "unknown" : getCallingPackage()));
 
         btnClose = findViewById(R.id.btn_close);
         btnClose.setOnClickListener(v -> cancelAndFinish());
@@ -183,11 +193,6 @@ public class RecognizeActivity extends AppCompatActivity {
         panel.setClickable(true);
         panel.setOnClickListener(v -> { });
         recordContainer.setOnClickListener(v -> onPrimaryAction());
-        insertRawButton.setOnClickListener(v -> {
-            if (state == STATE_ERROR && rawForRetry != null) {
-                deliverResult(rawForRetry);
-            }
-        });
 
         // Permission check
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
@@ -196,7 +201,8 @@ public class RecognizeActivity extends AppCompatActivity {
             return;
         }
 
-        // Nothing to transcribe with yet: the action button opens the screen
+        // Nothing to transcribe with yet: the same grey microphone the
+        // keyboard shows without a permission, and a tap opens the screen
         // that adds a model.
         if (!ModelStore.hasAnyModel(this)) {
             showError(getString(R.string.no_model_title), ACTION_OPEN_MODELS);
@@ -213,8 +219,6 @@ public class RecognizeActivity extends AppCompatActivity {
             postProcessingTask.cancel();
             postProcessingTask = null;
         }
-        rawForRetry = null;
-        insertRawButton.setVisibility(View.GONE);
         // The variant and the server settings belong to the dictation, not to
         // the moment the answer arrives: changing them in the panel must not
         // rewrite a request that has already been started.
@@ -249,7 +253,9 @@ public class RecognizeActivity extends AppCompatActivity {
         state = STATE_RECOGNIZING;
         ui.removeCallbacks(recordingTick);
         waveform.reset();
-        setStatusText(getString(R.string.ime_recognizing));
+        // The icon says what is happening; the words stay for TalkBack only,
+        // exactly as in the keyboard.
+        setStatusText("");
         // Silence may end the capture while the style panel is open. Show the
         // progress instead of leaving a panel that hides what is happening.
         if (styleController.isOpen()) styleController.close();
@@ -275,11 +281,6 @@ public class RecognizeActivity extends AppCompatActivity {
         switch (errorAction) {
             case ACTION_RECORD:
                 beginRecording();
-                break;
-            case ACTION_RETRY_PROCESSING:
-                if (rawForRetry != null) {
-                    startProcessing(rawForRetry, PostProcessor.Config.freeze(this));
-                }
                 break;
             case ACTION_OPEN_APP:
                 openMainApp();
@@ -341,9 +342,9 @@ public class RecognizeActivity extends AppCompatActivity {
             if (state == STATE_RECORDING) {
                 updateTimerText();
             } else if (state == STATE_RECOGNIZING) {
-                setStatusText(getString(R.string.ime_recognizing));
+                setStatusText("");
             } else if (state == STATE_PROCESSING) {
-                setStatusText(getString(R.string.ime_processing_text));
+                setStatusText("");
             }
         });
     }
@@ -424,11 +425,9 @@ public class RecognizeActivity extends AppCompatActivity {
             deliverResult(raw);
             return;
         }
-        rawForRetry = raw;
         state = STATE_PROCESSING;
         awaitingTranscript = false;
-        insertRawButton.setVisibility(View.GONE);
-        setStatusText(getString(R.string.ime_processing_text));
+        setStatusText("");
         render();
 
         postProcessingTask = PostProcessor.run(raw, config, (cleaned, error) -> {
@@ -443,8 +442,15 @@ public class RecognizeActivity extends AppCompatActivity {
                 return;
             }
 
+            // The keyboard inserts the raw transcript on every failure and
+            // names the reason in its status row. The panel closes on delivery,
+            // so the reason comes as a toast, but the text is treated the same
+            // way: a failed or empty answer never costs the user a dictation.
             if (error != null) {
-                showError(getString(R.string.ime_failed), ACTION_RETRY_PROCESSING);
+                Toast.makeText(getApplicationContext(),
+                        PostProcessingFailure.describe(this, error, config.timeoutMs),
+                        Toast.LENGTH_LONG).show();
+                deliverResult(raw);
                 return;
             }
             boolean usable = cleaned != null && !cleaned.trim().isEmpty()
@@ -453,7 +459,9 @@ public class RecognizeActivity extends AppCompatActivity {
                 if (PostProcessingLogic.isFillerOnly(raw)) {
                     showError(getString(R.string.voice_no_speech), ACTION_RECORD);
                 } else {
-                    showError(getString(R.string.ime_empty), ACTION_RETRY_PROCESSING);
+                    Toast.makeText(getApplicationContext(), R.string.ime_empty,
+                            Toast.LENGTH_LONG).show();
+                    deliverResult(raw);
                 }
                 return;
             }
@@ -478,15 +486,12 @@ public class RecognizeActivity extends AppCompatActivity {
         waveform.reset();
         setStatusText(text);
         if (styleController != null && styleController.isOpen()) styleController.close();
-        insertRawButton.setVisibility(
-                action == ACTION_RETRY_PROCESSING && rawForRetry != null
-                        ? View.VISIBLE : View.GONE);
         render();
     }
 
-    /** Paints the dot, the action button and the wave for the current state. */
+    /** Paints the readiness dot, the state icon, the action button and the wave. */
     private void render() {
-        int dot;
+        int dot = readinessDot();
         int circle;
         int iconTint;
         int icon = R.drawable.ic_mic;
@@ -495,36 +500,43 @@ public class RecognizeActivity extends AppCompatActivity {
         int description = R.string.ime_tap_to_record;
 
         if (state == STATE_RECORDING) {
-            dot = getColor(R.color.record_red);
-            circle = dot;
-            iconTint = getColor(android.R.color.white);
+            circle = uiColor(R.color.record_red);
+            iconTint = uiColor(android.R.color.white);
             icon = R.drawable.ic_stop;
             description = R.string.ime_tap_to_stop;
         } else if (state == STATE_RECOGNIZING || state == STATE_PROCESSING) {
-            dot = getColor(R.color.status_busy);
-            circle = MaterialColors.getColor(recordContainer,
-                    com.google.android.material.R.attr.colorPrimaryContainer, 0xFFD7FF4F);
-            iconTint = MaterialColors.getColor(recordContainer,
-                    com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF14161A);
+            circle = panelColor(com.google.android.material.R.attr.colorPrimaryContainer,
+                    0xFFD7FF4F);
+            iconTint = panelColor(com.google.android.material.R.attr.colorOnPrimaryContainer,
+                    0xFF14161A);
             showProgress = true;
             enabled = false;
             description = R.string.ime_cancel;
+        } else if (!hasMicPermission()) {
+            // Same as the keyboard without a permission: a grey crossed-out
+            // microphone that leads to the screen which fixes it.
+            circle = panelColor(
+                    com.google.android.material.R.attr.colorSurfaceContainerHighest, 0xFFE4E4DC);
+            iconTint = panelColor(com.google.android.material.R.attr.colorOnSurfaceVariant,
+                    0xFF5C5F66);
+            icon = R.drawable.ic_mic_off;
+            description = R.string.ime_need_mic;
+        } else if (errorAction == ACTION_OPEN_MODELS) {
+            // Recording is impossible without a model, so the button does not
+            // promise a capture; a tap leads to the model screen instead.
+            circle = panelColor(
+                    com.google.android.material.R.attr.colorSurfaceContainerHighest, 0xFFE4E4DC);
+            iconTint = panelColor(com.google.android.material.R.attr.colorOnSurfaceVariant,
+                    0xFF5C5F66);
+            icon = R.drawable.ic_mic_off;
+            description = R.string.no_model_title;
         } else {
-            dot = getColor(R.color.status_warn);
-            circle = dot;
-            iconTint = getColor(android.R.color.white);
-            if (errorAction == ACTION_RETRY_PROCESSING) {
-                icon = R.drawable.ic_refresh;
-                description = R.string.ime_retry;
-            } else if (errorAction == ACTION_OPEN_APP
-                    || errorAction == ACTION_OPEN_MODELS) {
-                icon = R.drawable.ic_settings;
-                description = R.string.ime_settings;
-            } else {
-                icon = R.drawable.ic_mic;
-                description = R.string.voice_retry_record;
-                enabled = errorAction != ACTION_NONE;
-            }
+            circle = panelColor(com.google.android.material.R.attr.colorPrimaryContainer,
+                    0xFFD7FF4F);
+            iconTint = panelColor(com.google.android.material.R.attr.colorOnPrimaryContainer,
+                    0xFF14161A);
+            description = R.string.voice_retry_record;
+            enabled = errorAction != ACTION_NONE;
         }
 
         statusDot.setBackgroundTintList(ColorStateList.valueOf(dot));
@@ -538,10 +550,11 @@ public class RecognizeActivity extends AppCompatActivity {
         if (showProgress) {
             recordProgress.setIndeterminateTintList(ColorStateList.valueOf(iconTint));
         }
+        renderStatusIcon();
         waveform.setBarColor(state == STATE_RECORDING
-                ? getColor(R.color.record_red)
-                : MaterialColors.getColor(waveform,
-                        com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96));
+                ? uiColor(R.color.record_red)
+                : panelColor(com.google.android.material.R.attr.colorOnSurfaceVariant,
+                        0xFF8A8C96));
         if (statusChevron != null) {
             statusChevron.setVisibility(
                     state == STATE_RECORDING || state == STATE_ERROR
@@ -555,21 +568,113 @@ public class RecognizeActivity extends AppCompatActivity {
         updateStatusDescription();
     }
 
+    /** The state icon of the row, the same set the keyboard uses. */
+    private void renderStatusIcon() {
+        if (statusIcon == null) return;
+        int icon;
+        int color;
+        if (state == STATE_RECORDING) {
+            icon = R.drawable.ic_mic;
+            color = uiColor(R.color.record_red);
+        } else if (state == STATE_RECOGNIZING) {
+            icon = R.drawable.ic_waveform;
+            color = uiColor(R.color.status_busy);
+        } else if (state == STATE_PROCESSING) {
+            icon = R.drawable.ic_sparkles;
+            color = uiColor(R.color.status_busy);
+        } else if (state == STATE_ERROR) {
+            if (errorAction == ACTION_OPEN_APP || errorAction == ACTION_OPEN_MODELS) {
+                // The button already explains this state and leads to the fix;
+                // the keyboard's row adds no icon there either.
+                statusIcon.setVisibility(View.GONE);
+                return;
+            }
+            icon = R.drawable.ic_error;
+            color = uiColor(R.color.status_warn);
+        } else {
+            statusIcon.setVisibility(View.GONE);
+            return;
+        }
+        statusIcon.setImageResource(icon);
+        statusIcon.setColorFilter(color);
+        statusIcon.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * The dot answers the keyboard's question, not "did the last attempt
+     * fail": will this text be processed, and is the server ready?
+     */
+    private int readinessDot() {
+        boolean enabled = PostProcessingSettings.isEnabled(this);
+        boolean noModel = !ModelStore.hasAnyModel(this);
+        if (noModel || (enabled && !PostProcessingSettings.isConfigured(this))) {
+            return uiColor(R.color.status_warn);
+        }
+        if (!enabled) {
+            return panelColor(com.google.android.material.R.attr.colorOnSurfaceVariant,
+                    0xFF8A8C96);
+        }
+        return uiColor(R.color.status_ok);
+    }
+
+    private boolean hasMicPermission() {
+        return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /**
+     * Fixed-meaning colors (recording red, ready green, busy accent) come from
+     * the panel's own context, not the application context. The application
+     * context follows the system theme, while this activity may be light by the
+     * user's choice: on a dark phone with a light panel the dot turned pale
+     * green and the waveform and sparkles lime. The keyboard resolves the same
+     * colors through its view for the same reason.
+     */
+    private int uiColor(int res) {
+        Context context = status != null ? status.getContext() : this;
+        return androidx.core.content.ContextCompat.getColor(context, res);
+    }
+
+    private int panelColor(int attr, int fallback) {
+        return MaterialColors.getColor(status, attr, fallback);
+    }
+
     /** Sets the row text and keeps the TalkBack name of the style action. */
     private void setStatusText(CharSequence text) {
         status.setText(text);
+        boolean hasText = text != null && text.length() > 0;
+        // While the text is on its way the row shows only the icon. The words
+        // are not repeated on screen; TalkBack still announces them.
+        boolean busy = state == STATE_RECOGNIZING || state == STATE_PROCESSING;
+        if (stateGroup != null) {
+            stateGroup.setVisibility(hasText || busy ? View.VISIBLE : View.GONE);
+            stateGroup.setContentDescription(busy
+                    ? getString(state == STATE_RECOGNIZING
+                            ? R.string.ime_recognizing : R.string.ime_processing_text)
+                    : null);
+        }
         updateStatusDescription();
     }
 
+    /**
+     * Paints the variant chip and keeps the TalkBack name of the style action.
+     * The chip carries the same label as the keyboard's (number and emoji), so
+     * one glance at the panel tells which style will be applied.
+     */
     private void updateStatusDescription() {
         if (statusGroup == null) return;
-        // The row only opens the style panel when the chevron promises it;
-        // while the text is on its way it is plain status text.
+        int index = VariantStore.getSelected(this);
+        String chip = VariantStore.shortLabel(this, index);
+        if (styleChip != null) styleChip.setText(chip);
+        // The chip only opens the style panel when the chevron promises it;
+        // while the text is on its way the style no longer changes the request.
         boolean opensStyle = state == STATE_RECORDING || state == STATE_ERROR;
         statusGroup.setClickable(opensStyle);
         statusGroup.setContentDescription(opensStyle
-                ? status.getText() + ", " + getString(R.string.ime_style_title)
-                : null);
+                ? getString(R.string.variant_title, index + 1) + ", "
+                        + VariantStore.getName(this, index) + ", "
+                        + getString(R.string.ime_style_title)
+                : chip);
     }
 
     private void updateTimerText() {
@@ -702,7 +807,8 @@ public class RecognizeActivity extends AppCompatActivity {
         // still be pasted, but only after the keyboard had its chance:
         // Android 13+ shows a clipboard preview on copy, which would
         // otherwise pop up in the middle of that handover.
-        if (isKeyboard(getCallingPackage())) {
+        final String caller = getCallingPackage();
+        if (isKeyboard(caller)) {
             final String delivered = text;
             final String raw = rawFallback;
             Context app = getApplicationContext();
@@ -711,6 +817,7 @@ public class RecognizeActivity extends AppCompatActivity {
                 String copy = raw != null
                         && !PostProcessingSettings.isConsentCurrent(app, consentEpoch)
                         ? raw : delivered;
+                Log.i(TAG, "Keeping a copy on the clipboard for " + caller);
                 copyToClipboard(app, copy);
             }, CLIPBOARD_DELAY_MS);
         }

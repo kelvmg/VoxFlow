@@ -1,0 +1,1 @@
+The recognition panel now follows the keyboard: a failed clean-up still inserts the raw transcript and names the reason, the round button stays a microphone, and the status row shows the same state icons.

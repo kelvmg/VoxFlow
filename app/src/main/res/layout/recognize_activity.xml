@@ -3,7 +3,8 @@
      The calling app stays visible behind it (the activity is translucent), so
      the target text field keeps its state while the user speaks. The panel is
      the keyboard panel without the keys: the same status row with the style
-     chevron, the same live wave and round action button, the same style panel.
+     chip and chevron, the same live wave and round action button, the same
+     style panel.
      Keys stay in the keyboard; the result goes back to the caller. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
@@ -57,16 +58,16 @@
                         android:background="@drawable/bg_ime_record"
                         android:backgroundTint="?attr/colorOnSurfaceVariant" />
 
+                    <!-- The chosen variant never hides, exactly as in the
+                         keyboard: the style chip stays left of the state. -->
                     <TextView
-                        android:id="@+id/txt_status"
+                        android:id="@+id/txt_chip"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:maxLines="1"
-                        android:ellipsize="end"
-                        android:maxWidth="250dp"
-                        android:text="@string/voice_listening"
-                        android:textAppearance="?attr/textAppearanceLabelMedium"
-                        android:textColor="?attr/colorOnSurface" />
+                        android:textAppearance="?attr/textAppearanceLabelLarge"
+                        android:textColor="?attr/colorOnSurface"
+                        android:importantForAccessibility="no" />
 
                     <ImageView
                         android:id="@+id/status_chevron"
@@ -76,6 +77,35 @@
                         android:src="@drawable/ic_chevron_down"
                         android:scaleType="centerInside"
                         android:tint="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/state_group"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="10dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <ImageView
+                        android:id="@+id/status_icon"
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:scaleType="centerInside"
+                        android:importantForAccessibility="no"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/txt_status"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:maxWidth="170dp"
+                        android:text="@string/voice_listening"
+                        android:textAppearance="?attr/textAppearanceLabelMedium"
+                        android:textColor="?attr/colorOnSurface" />
                 </LinearLayout>
 
                 <View
@@ -156,19 +186,6 @@
                         android:visibility="gone" />
                 </FrameLayout>
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/btn_insert_raw"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:gravity="center"
-                android:text="@string/voice_insert_raw"
-                android:textAppearance="?attr/textAppearanceLabelLarge"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:clickable="true"
-                android:focusable="true"
-                android:visibility="gone" />
         </LinearLayout>
 
         <include layout="@layout/style_panel" />
