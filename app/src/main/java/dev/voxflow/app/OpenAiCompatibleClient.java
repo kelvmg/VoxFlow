@@ -9,6 +9,15 @@ import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Minimal, dependency-light client for an OpenAI-compatible
@@ -81,6 +90,31 @@ final class OpenAiCompatibleClient {
     /** Small enough that a consent change is noticed during the body write. */
     private static final int BODY_CHUNK_BYTES = 4096;
     private static final int MAX_ERROR_CHARS = 300;
+    /**
+     * A blocking socket call cannot notice the switch by itself. A watcher
+     * drops the request soon after consent is withdrawn, so a wait for
+     * response headers or for body data does not outlive the switch.
+     */
+    private static final long CONSENT_POLL_MS = 100;
+    private static final ScheduledExecutorService CONSENT_WATCH =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread thread = new Thread(r, "consent-watch");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private static final ExecutorService RESPONSE_READERS =
+            Executors.newCachedThreadPool(r -> {
+                Thread thread = new Thread(r, "response-reader");
+                thread.setDaemon(true);
+                return thread;
+            });
+    /** Dropping a socket can wait for a blocked reader, so it runs apart. */
+    private static final ExecutorService ABORTS =
+            Executors.newCachedThreadPool(r -> {
+                Thread thread = new Thread(r, "request-abort");
+                thread.setDaemon(true);
+                return thread;
+            });
 
     private OpenAiCompatibleClient() {
     }
@@ -103,6 +137,10 @@ final class OpenAiCompatibleClient {
         }
 
         HttpURLConnection connection = null;
+        ScheduledFuture<?> watch = null;
+        // Written by the request thread, read by the watcher and the abort
+        // task, so the hand-off must be safe across threads.
+        AtomicReference<InputStream> responseStream = new AtomicReference<>();
         try {
             connection = (HttpURLConnection) new URL(url).openConnection();
             connection.setRequestMethod("POST");
@@ -117,6 +155,7 @@ final class OpenAiCompatibleClient {
             if (!applyAuthorization(connection, apiKey)) {
                 return Result.error("invalid API key");
             }
+            watch = watchConsent(connection, sink, responseStream);
             if (sink != null) {
                 sink.onOpen(connection);
                 if (sink.isCancelled()) {
@@ -136,6 +175,9 @@ final class OpenAiCompatibleClient {
             }
             try (OutputStream out = connection.getOutputStream()) {
                 if (!writeBody(out, payload, sink)) {
+                    // Drop the socket before the buffered stream is closed:
+                    // closing alone could still flush the rest of the body.
+                    connection.disconnect();
                     return Result.cancelled();
                 }
             }
@@ -144,6 +186,8 @@ final class OpenAiCompatibleClient {
                 return Result.cancelled();
             }
 
+            long deadline = System.currentTimeMillis()
+                    + Math.max(1000, timeoutMs);
             int status = connection.getResponseCode();
             // Consent may have been withdrawn while the client waited for the
             // response. Do not read the body in that case.
@@ -153,7 +197,8 @@ final class OpenAiCompatibleClient {
             InputStream stream = status >= 200 && status < 300
                     ? connection.getInputStream()
                     : connection.getErrorStream();
-            String response = readLimited(stream, sink);
+            responseStream.set(stream);
+            String response = readLimited(stream, sink, connection, deadline);
             if (sink != null && sink.isCancelled()) {
                 return Result.cancelled();
             }
@@ -185,8 +230,13 @@ final class OpenAiCompatibleClient {
             }
             return Result.error("network error");
         } finally {
+            if (watch != null) watch.cancel(false);
             if (connection != null) {
-                connection.disconnect();
+                if (sink != null && sink.isCancelled()) {
+                    abort(connection, responseStream.get());
+                } else {
+                    connection.disconnect();
+                }
             }
         }
     }
@@ -210,6 +260,10 @@ final class OpenAiCompatibleClient {
         }
 
         HttpURLConnection connection = null;
+        ScheduledFuture<?> watch = null;
+        // Written by the request thread, read by the watcher and the abort
+        // task, so the hand-off must be safe across threads.
+        AtomicReference<InputStream> responseStream = new AtomicReference<>();
         try {
             connection = (HttpURLConnection) new URL(url).openConnection();
             connection.setRequestMethod("GET");
@@ -221,6 +275,7 @@ final class OpenAiCompatibleClient {
             if (!applyAuthorization(connection, apiKey)) {
                 return Models.error("invalid API key");
             }
+            watch = watchConsent(connection, sink, responseStream);
             if (sink != null) {
                 sink.onOpen(connection);
                 if (sink.isCancelled()) {
@@ -228,6 +283,8 @@ final class OpenAiCompatibleClient {
                 }
             }
 
+            long deadline = System.currentTimeMillis()
+                    + Math.max(1000, timeoutMs);
             int status = connection.getResponseCode();
             // Consent may have been withdrawn while the client waited for the
             // response. Do not read the body in that case.
@@ -237,7 +294,8 @@ final class OpenAiCompatibleClient {
             InputStream stream = status >= 200 && status < 300
                     ? connection.getInputStream()
                     : connection.getErrorStream();
-            String response = readLimited(stream, sink);
+            responseStream.set(stream);
+            String response = readLimited(stream, sink, connection, deadline);
             if (sink != null && sink.isCancelled()) {
                 return Models.cancelled();
             }
@@ -263,8 +321,13 @@ final class OpenAiCompatibleClient {
             }
             return Models.error("network error");
         } finally {
+            if (watch != null) watch.cancel(false);
             if (connection != null) {
-                connection.disconnect();
+                if (sink != null && sink.isCancelled()) {
+                    abort(connection, responseStream.get());
+                } else {
+                    connection.disconnect();
+                }
             }
         }
     }
@@ -317,6 +380,20 @@ final class OpenAiCompatibleClient {
     }
 
     /**
+     * Disconnects the request as soon as the sink reports a withdrawn
+     * consent. A blocking read or a wait for response headers would otherwise
+     * keep the connection open until data arrives or the timeout expires.
+     */
+    private static ScheduledFuture<?> watchConsent(HttpURLConnection connection,
+                                                   ConnectionSink sink,
+                                                   AtomicReference<InputStream> responseStream) {
+        if (sink == null) return null;
+        return CONSENT_WATCH.scheduleWithFixedDelay(() -> {
+            if (sink.isCancelled()) abort(connection, responseStream.get());
+        }, CONSENT_POLL_MS, CONSENT_POLL_MS, TimeUnit.MILLISECONDS);
+    }
+
+    /**
      * Writes the body in small parts and stops between them when consent is
      * withdrawn. The text is small, but a single large write could already be
      * in flight when the switch changes.
@@ -338,18 +415,90 @@ final class OpenAiCompatibleClient {
      * server that sends headers and then trickles the body cannot keep the
      * request alive after the switch was turned off. A null result also means
      * the answer exceeded the size limit; the caller distinguishes the two by
-     * asking {@link ConnectionSink#isCancelled()} again.
+     * asking {@link ConnectionSink#isCancelled()} again. The read itself runs
+     * on a helper thread: a read already waiting for data cannot be
+     * interrupted on every runtime, so the caller stops waiting and drops the
+     * connection instead of holding the request until the timeout.
      */
-    private static String readLimited(InputStream stream, ConnectionSink sink)
+    private static String readLimited(InputStream stream, ConnectionSink sink,
+                                      HttpURLConnection connection, long deadline)
             throws IOException {
         if (stream == null) return "";
+        Future<String> reader = RESPONSE_READERS.submit(() -> readAll(stream, sink));
+        while (true) {
+            try {
+                return reader.get(CONSENT_POLL_MS, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException e) {
+                if (sink != null && sink.isCancelled()) {
+                    stopRead(reader, stream, connection);
+                    return null;
+                }
+                if (System.currentTimeMillis() >= deadline) {
+                    stopRead(reader, stream, connection);
+                    throw new SocketTimeoutException("read timed out");
+                }
+            } catch (ExecutionException e) {
+                Throwable cause = e.getCause();
+                if (cause instanceof IOException) throw (IOException) cause;
+                if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+                throw new IOException("read failed");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("interrupted");
+            }
+        }
+    }
+
+    private static void stopRead(Future<String> reader, InputStream stream,
+                                 HttpURLConnection connection) {
+        reader.cancel(true);
+        abort(connection, stream);
+    }
+
+    /**
+     * Closes the body and the socket on a helper thread. A reader that is
+     * already waiting for data can make both calls wait, and the caller must
+     * not be held by them after consent was withdrawn.
+     */
+    private static void abort(HttpURLConnection connection, InputStream stream) {
+        ABORTS.execute(() -> {
+            if (stream != null) {
+                try {
+                    stream.close();
+                } catch (IOException ignored) {
+                    // The connection is being dropped anyway.
+                }
+            }
+            connection.disconnect();
+        });
+    }
+
+    /** A read stopped because consent was withdrawn during the answer. */
+    private static final class ConsentWithdrawnException extends IOException {
+        ConsentWithdrawnException() {
+            super("consent withdrawn");
+        }
+    }
+
+    /**
+     * Reads until end of stream, refusing an oversized answer. Consent is
+     * read again before every single read, so no further bytes are copied
+     * once the switch is off; the caller's poll ends the wait even when a
+     * read is already blocked.
+     */
+    private static String readAll(InputStream stream, ConnectionSink sink)
+            throws IOException {
         try (InputStream in = stream) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
             int total = 0;
             int read;
-            while ((read = in.read(buffer)) != -1) {
-                if (sink != null && sink.isCancelled()) return null;
+            while (true) {
+                if (sink != null && sink.isCancelled()) {
+                    throw new ConsentWithdrawnException();
+                }
+                read = in.read(buffer);
+                if (read == -1) break;
                 total += read;
                 if (total > MAX_RESPONSE_BYTES) {
                     return null;

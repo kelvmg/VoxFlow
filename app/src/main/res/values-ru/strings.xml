@@ -248,6 +248,7 @@
     <string name="pp_deferred">Текст будет вставлен, когда то же поле снова станет активным.</string>
     <string name="pp_invalid_address">Укажите полный адрес http:// или https://</string>
     <string name="pp_endpoint_not_saved">Адрес не сохранён: ключ прежней версии не удалось удалить</string>
+    <string name="pp_key_unsettled">Ключ не удалось удалить из хранилища. Повторите сохранение.</string>
     <string name="pp_model_required">Укажите имя модели</string>
     <string name="pp_test_sample">эээ, значит, проверка обработки: нужно два сервера, нет, три сервера, версия 0.10.2.</string>
 

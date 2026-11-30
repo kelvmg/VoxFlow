@@ -416,6 +416,11 @@ public class MainActivity extends AppCompatActivity {
         ppKeyHost = PostProcessingSettings.getKeyHost(this);
         ppFieldHost = PostProcessingSettings.hostOf(
                 PostProcessingSettings.getEndpoint(this));
+        if (PostProcessingSettings.hasUnsettledKeyRemoval(this)) {
+            // An earlier removal may not have reached the disk. Say so now
+            // instead of showing an ordinary empty field.
+            ppKeyLayout.setError(getString(R.string.pp_key_unsettled));
+        }
 
         postProcessingSwitch.setChecked(PostProcessingSettings.isEnabled(this));
         postProcessingSwitch.setOnCheckedChangeListener((button, checked) -> {
@@ -499,7 +504,9 @@ public class MainActivity extends AppCompatActivity {
         ppFieldHost = host;
         String current = ppKey.getText() == null
                 ? "" : ppKey.getText().toString();
-        if (!current.equals(ppLoadedKey)) {
+        // Compare the stored form: a trailing space left in the field must
+        // not look like a new key that still has to be saved.
+        if (!current.trim().equals(ppLoadedKey)) {
             // The user typed a key while the address had no host, so the key
             // watcher could not store it. Save it now for the host just typed
             // and keep the field as entered.
@@ -560,15 +567,22 @@ public class MainActivity extends AppCompatActivity {
         PostProcessingSettings.setModel(this, ppModel.getText() == null
                 ? "" : ppModel.getText().toString());
         int keyState = PostProcessingSettings.KEY_SAVED;
-        if (keyBelongsHere || !keyText.equals(ppLoadedKey)) {
+        // A failed removal makes an empty field indistinguishable from a
+        // confirmed one, so the field is written once more to retry it.
+        boolean retryRemoval = PostProcessingSettings.hasUnsettledKeyRemoval(this);
+        if (keyBelongsHere || retryRemoval || !keyText.trim().equals(ppLoadedKey)) {
             // A non-empty key cannot be bound without a host; store nothing
             // and let the user finish the address instead.
             if (newHost.isEmpty() && !keyText.trim().isEmpty()) {
                 keyState = PostProcessingSettings.KEY_NO_HOST;
             } else {
                 keyState = PostProcessingSettings.setApiKey(this, keyText);
-                ppLoadedKey = keyText.trim();
-                ppKeyHost = PostProcessingSettings.getKeyHost(this);
+                if (keyState == PostProcessingSettings.KEY_SAVED) {
+                    // Do not mark a value that failed to save as loaded: the
+                    // next save would then skip it.
+                    ppLoadedKey = keyText.trim();
+                    ppKeyHost = PostProcessingSettings.getKeyHost(this);
+                }
             }
         }
         if (ppKeyLayout != null) {

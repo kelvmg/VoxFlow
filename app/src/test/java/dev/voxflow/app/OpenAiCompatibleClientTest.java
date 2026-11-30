@@ -271,14 +271,26 @@ public class OpenAiCompatibleClientTest {
     }
 
     @Test
-    public void consentWithdrawnWhileTheAnswerArrivesStopsReading() {
+    public void consentWithdrawnWhileTheAnswerArrivesStopsReading() throws Exception {
         status = 200;
         response = "{\"choices\":[{\"message\":{\"content\":\"готово\"},"
                 + "\"finish_reason\":\"stop\"}]}";
-        trickleMs = 700;
-        // The first read of the body happens while consent is still on; every
-        // later check reports the switch as turned off.
-        AtomicInteger checks = new AtomicInteger();
+        // Headers and the first half arrive at once, then the server waits.
+        trickleMs = 3000;
+        // Consent is withdrawn only after the request has been sent and the
+        // client is already blocked in a read of the body. A check that runs
+        // only between reads or before the body cannot end this wait.
+        final AtomicReference<Boolean> withdrawn = new AtomicReference<>(false);
+        Thread withdraw = new Thread(() -> {
+            try {
+                Thread.sleep(400);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            withdrawn.set(true);
+        }, "test-withdraw");
+        withdraw.setDaemon(true);
+        withdraw.start();
         OpenAiCompatibleClient.ConnectionSink sink =
                 new OpenAiCompatibleClient.ConnectionSink() {
                     @Override
@@ -287,7 +299,7 @@ public class OpenAiCompatibleClientTest {
 
                     @Override
                     public boolean isCancelled() {
-                        return checks.incrementAndGet() > 1;
+                        return withdrawn.get();
                     }
                 };
         long started = System.currentTimeMillis();
@@ -297,8 +309,10 @@ public class OpenAiCompatibleClientTest {
 
         assertTrue(result.cancelled);
         assertNull(result.text);
+        // The read timeout is 5 s and the server keeps the body open for 3 s;
+        // only the consent watcher can end this request this early.
         assertTrue("must not wait for the rest of the body, took " + elapsed,
-                elapsed < 3000);
+                elapsed < 2000);
     }
 
     @Test

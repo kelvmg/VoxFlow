@@ -248,6 +248,11 @@ public class ProcessingActivity extends AppCompatActivity {
         findViewById(R.id.layout_key).setEnabled(enabled);
         // An error from a failed save belongs to the previous address.
         showKeyError(PostProcessingSettings.KEY_SAVED);
+        if (PostProcessingSettings.hasUnsettledKeyRemoval(this)) {
+            // The old key may still be on disk. Do not show it and do not let
+            // the screen look ready until a new key is written.
+            showKeyError(PostProcessingSettings.KEY_UNSETTLED);
+        }
         // An address change already settled a key inherited from 0.5.0 in
         // PostProcessingSettings.setEndpoint: the key is bound to the original
         // host or dropped before the new address is stored. Here the field
@@ -292,9 +297,14 @@ public class ProcessingActivity extends AppCompatActivity {
                     && lastKeyState == PostProcessingSettings.KEY_SAVED;
         }
         String key = keyInput.getText().toString();
+        // A failed removal makes an empty field indistinguishable from a
+        // confirmed one. Write the field once more so the removal is retried
+        // instead of being taken for done.
+        boolean retryRemoval = PostProcessingSettings.hasUnsettledKeyRemoval(this);
         // The field shows exactly the key usable for this host. Writing it back
         // only when it differs keeps a key for another server intact.
-        if (!key.equals(PostProcessingSettings.getApiKeyFor(this, endpoint))) {
+        if (retryRemoval
+                || !key.equals(PostProcessingSettings.getApiKeyFor(this, endpoint))) {
             showKeyError(PostProcessingSettings.setApiKeyForEndpoint(this, endpoint, key));
         } else {
             showKeyError(PostProcessingSettings.KEY_SAVED);
@@ -317,6 +327,9 @@ public class ProcessingActivity extends AppCompatActivity {
                 break;
             case PostProcessingSettings.KEY_NO_HOST:
                 keyLayout.setError(getString(R.string.processing_key_no_host));
+                break;
+            case PostProcessingSettings.KEY_UNSETTLED:
+                keyLayout.setError(getString(R.string.pp_key_unsettled));
                 break;
             default:
                 keyLayout.setError(null);

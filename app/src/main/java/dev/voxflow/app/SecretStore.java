@@ -27,6 +27,13 @@ final class SecretStore {
     private static final String KEY_ALIAS = "voxflow_post_processing_key_v1";
     private static final String PREFS = "post_processing_secrets";
     private static final String KEY_CIPHERTEXT = "api_key_ciphertext";
+    /**
+     * Set when a removal may not have reached the disk. It lives in the same
+     * preferences file as the ciphertext, so a later write of a key can drop
+     * the mark in the same commit. While it is set the stored value is not
+     * read at all: it may be the key the user asked to remove.
+     */
+    private static final String KEY_REMOVAL_UNSETTLED = "key_removal_unsettled";
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final int GCM_TAG_BITS = 128;
 
@@ -60,9 +67,15 @@ final class SecretStore {
             System.arraycopy(iv, 0, packed, 1, iv.length);
             System.arraycopy(encrypted, 0, packed, 1 + iv.length, encrypted.length);
 
-            return prefs(context).edit()
+            // The new value and the end of an earlier failed removal are one
+            // commit: after a restart the stored key cannot be mistaken for an
+            // old one that was meant to be gone.
+            boolean stored = prefs(context).edit()
                     .putString(KEY_CIPHERTEXT, Base64.encodeToString(packed, Base64.NO_WRAP))
+                    .remove(KEY_REMOVAL_UNSETTLED)
                     .commit();
+            if (!stored) markUnsettled(context);
+            return stored;
         } catch (Exception e) {
             // Never log the value itself, and not the exception text either:
             // it is produced while handling the value.
@@ -78,6 +91,7 @@ final class SecretStore {
      * existed has an empty host.
      */
     static synchronized String[] getBound(Context context) {
+        if (isRemovalUnsettled(context)) return null;
         String packedText = prefs(context).getString(KEY_CIPHERTEXT, null);
         if (packedText == null || packedText.isEmpty()) return null;
         try {
@@ -115,7 +129,31 @@ final class SecretStore {
      * that may be lost on restart: the same key could reappear unbound.
      */
     static synchronized boolean clear(Context context) {
-        return prefs(context).edit().remove(KEY_CIPHERTEXT).commit();
+        if (prefs(context).edit()
+                .remove(KEY_CIPHERTEXT)
+                .remove(KEY_REMOVAL_UNSETTLED)
+                .commit()) {
+            return true;
+        }
+        // The in-memory value is gone even though the disk may still hold it.
+        // Record that separately, so an empty setting is not taken for a
+        // confirmed removal after a restart. This mark can only be dropped by
+        // a later write that also replaces the stored value.
+        markUnsettled(context);
+        return false;
+    }
+
+    /**
+     * Records that the value on disk is no longer known to match the value in
+     * memory. Reads stop until a later commit replaces both together.
+     */
+    private static void markUnsettled(Context context) {
+        prefs(context).edit().putBoolean(KEY_REMOVAL_UNSETTLED, true).commit();
+    }
+
+    /** True while a removed key may still be on disk. */
+    static synchronized boolean isRemovalUnsettled(Context context) {
+        return prefs(context).getBoolean(KEY_REMOVAL_UNSETTLED, false);
     }
 
     private static SharedPreferences prefs(Context context) {
