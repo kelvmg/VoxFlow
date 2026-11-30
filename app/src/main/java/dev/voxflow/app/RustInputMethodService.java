@@ -124,6 +124,9 @@ public class RustInputMethodService extends InputMethodService {
     // process audio. Flushed from onStartInputView once the *same* field is
     // focused again so text is never lost and never lands in another field.
     private String pendingCommitText = null;
+    // The raw transcript behind pendingCommitText. If processing is turned off
+    // before the text is flushed, the raw text is inserted instead.
+    private String pendingCommitRaw = null;
     private EditorTarget pendingCommitTarget = null;
     private int pendingCommitSession = -1;
 
@@ -717,6 +720,7 @@ public class RustInputMethodService extends InputMethodService {
         if (inputActive && pendingCommitText != null && pendingCommitTarget != null
                 && !isSameField(pendingCommitTarget, attribute, pendingCommitSession)) {
             pendingCommitText = null;
+            pendingCommitRaw = null;
             pendingCommitTarget = null;
             pendingCommitSession = -1;
             showNotice(getString(R.string.ime_field_changed));
@@ -1174,7 +1178,7 @@ public class RustInputMethodService extends InputMethodService {
                 return;
             }
             boolean delivered = replaceInserted == null
-                    ? deliverDictationText(cleaned, seq, target)
+                    ? deliverDictationText(cleaned, seq, target, rawText)
                     : replaceDictationText(cleaned, seq, target, replaceInserted);
             if (delivered) {
                 rememberUndo(cleaned, rawText, target);
@@ -1230,6 +1234,16 @@ public class RustInputMethodService extends InputMethodService {
      * into the wrong place.
      */
     private boolean deliverDictationText(String text, int seq, EditorTarget target) {
+        return deliverDictationText(text, seq, target, null);
+    }
+
+    /**
+     * @param rawFallback the unprocessed transcript behind {@code text}, kept
+     *     with deferred text so withdrawing processing before it is flushed
+     *     inserts the raw text instead of the processed answer.
+     */
+    private boolean deliverDictationText(String text, int seq, EditorTarget target,
+                                         String rawFallback) {
         if (seq != dictationSeq) return false;
         if (text == null || text.trim().isEmpty()) {
             handleNoSpeech();
@@ -1256,6 +1270,7 @@ public class RustInputMethodService extends InputMethodService {
         // web field in Firefox/Gemini dropped focus while we processed audio).
         // Hold the text for the same field instead of losing it.
         pendingCommitText = text + " ";
+        pendingCommitRaw = rawFallback == null ? null : rawFallback + " ";
         pendingCommitTarget = target;
         pendingCommitSession = targetInputSession;
         finishDictationUi();
@@ -1404,13 +1419,20 @@ public class RustInputMethodService extends InputMethodService {
         EditorInfo info = getCurrentInputEditorInfo();
         if (!isSameField(pendingCommitTarget, info, pendingCommitSession)) {
             pendingCommitText = null;
+            pendingCommitRaw = null;
             pendingCommitTarget = null;
             pendingCommitSession = -1;
             showNotice(getString(R.string.ime_field_changed));
             return;
         }
-        commitTranscribedText(ic, pendingCommitText);
+        // Processing may have been turned off while the text waited for the
+        // field. In that case the raw transcript is inserted, not the answer.
+        String text = pendingCommitRaw != null
+                && !PostProcessingSettings.isEnabled(this)
+                ? pendingCommitRaw : pendingCommitText;
+        commitTranscribedText(ic, text);
         pendingCommitText = null;
+        pendingCommitRaw = null;
         pendingCommitTarget = null;
         pendingCommitSession = -1;
     }

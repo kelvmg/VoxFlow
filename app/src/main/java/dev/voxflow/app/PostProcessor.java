@@ -82,7 +82,8 @@ final class PostProcessor {
         int timeoutMs = config.timeoutMs;
 
         if (!config.isConfigured()) {
-            deliver(task, callback, null, "not configured");
+            deliver(task, callback, config, reportSkipped, transcript,
+                    null, "not configured");
             return;
         }
         // Consent is checked once more on the worker, right before the socket
@@ -91,9 +92,7 @@ final class PostProcessor {
         // and never sends a request.
         if (!config.enabled
                 || (config.app != null && !PostProcessingSettings.isEnabled(config.app))) {
-            deliver(task, callback,
-                    reportSkipped ? null : transcript,
-                    reportSkipped ? "disabled" : null);
+            deliverSkipped(task, callback, reportSkipped, transcript);
             return;
         }
 
@@ -102,7 +101,8 @@ final class PostProcessor {
             task.disconnect();
             // The blocked socket may not notice the disconnect promptly.
             // Report the timeout here so the caller never waits forever.
-            deliver(task, callback, null, "timeout");
+            deliver(task, callback, config, reportSkipped, transcript,
+                    null, "timeout");
         }, timeoutMs, TimeUnit.MILLISECONDS);
         task.watchdog = watchdog;
 
@@ -122,44 +122,62 @@ final class PostProcessor {
         if (task.isUserCancelled()) return;
 
         if (task.timedOut) {
-            deliver(task, callback, null, "timeout");
+            deliver(task, callback, config, reportSkipped, transcript,
+                    null, "timeout");
             return;
         }
         if (result.cancelled) {
             if (task.consentRevoked) {
-                deliver(task, callback,
-                        reportSkipped ? null : transcript,
-                        reportSkipped ? "disabled" : null);
+                deliverSkipped(task, callback, reportSkipped, transcript);
             }
-            return;
-        }
-        if (result.error != null) {
-            deliver(task, callback, null, result.error);
             return;
         }
         // The switch can be turned off while the answer is on its way. A result
         // nobody asks for any more must not reach the dictation: the raw
         // transcript goes in instead, and a screen that shows a processed
-        // result is told the request was skipped.
+        // result is told the request was skipped. This is checked before the
+        // error, so a failed request after withdrawal is not offered as a
+        // result to keep either.
         if (isConsentWithdrawn(config)) {
-            deliver(task, callback,
-                    reportSkipped ? null : transcript,
-                    reportSkipped ? "disabled" : null);
+            deliverSkipped(task, callback, reportSkipped, transcript);
             return;
         }
-        deliver(task, callback, result.text, null);
+        deliver(task, callback, config, reportSkipped, transcript,
+                result.text, result.error);
     }
 
-    /** True when the switch was turned off after the request had started. */
+    /** True when the switch is off now, whatever it was when the task began. */
     private static boolean isConsentWithdrawn(Config config) {
-        return config.app != null && !PostProcessingSettings.isEnabled(config.app);
+        return !config.enabled
+                || (config.app != null && !PostProcessingSettings.isEnabled(config.app));
     }
 
-    private static void deliver(Task task, Callback callback, String text, String error) {
+    private static void deliverSkipped(Task task, Callback callback,
+                                       boolean reportSkipped, String transcript) {
+        deliver(task, callback, null, reportSkipped, transcript,
+                reportSkipped ? null : transcript,
+                reportSkipped ? "disabled" : null);
+    }
+
+    /**
+     * Hands one result to the main thread.
+     *
+     * <p>Consent is checked again inside the posted runnable: the switch can
+     * be turned off between the worker's check and the moment the callback
+     * runs, and a processed answer must not be inserted after that.
+     */
+    private static void deliver(Task task, Callback callback, Config config,
+                                boolean reportSkipped, String transcript,
+                                String text, String error) {
         // One result per task: a late answer after a timeout or cancel is dropped.
         if (!task.delivered.compareAndSet(false, true)) return;
         MAIN.post(() -> {
             if (task.isUserCancelled()) return;
+            if (config != null && isConsentWithdrawn(config)) {
+                callback.onResult(reportSkipped ? null : transcript,
+                        reportSkipped ? "disabled" : null);
+                return;
+            }
             callback.onResult(text, error);
         });
     }
@@ -243,6 +261,12 @@ final class PostProcessor {
         if (!task.delivered.compareAndSet(false, true)) return;
         MAIN.post(() -> {
             if (task.isUserCancelled()) return;
+            // The switch can be turned off between the worker's check and this
+            // runnable: do not apply a list fetched for a switch that is off.
+            if (task.app != null && !PostProcessingSettings.isEnabled(task.app)) {
+                callback.onResult(null, "disabled");
+                return;
+            }
             callback.onResult(models, error);
         });
     }

@@ -232,14 +232,27 @@ public class VoiceRecognitionService extends RecognitionService {
                             }
                             return;
                         }
-                        deliverResults(cleaned.trim());
+                        deliverResults(cleaned.trim(), text);
                     });
         }
 
         private void deliverResults(String text) {
+            deliverResults(text, null);
+        }
+
+        /**
+         * @param rawFallback the unprocessed transcript behind {@code text}.
+         *     The answer is queued on the main thread, so the switch can still
+         *     be turned off before this runnable runs. In that case the raw
+         *     text is returned instead of the processed answer.
+         */
+        private void deliverResults(String text, String rawFallback) {
             post(cb -> {
+                String result = rawFallback != null
+                        && !PostProcessingSettings.isEnabled(VoiceRecognitionService.this)
+                        ? rawFallback : text;
                 ArrayList<String> hypotheses = new ArrayList<>();
-                hypotheses.add(text);
+                hypotheses.add(result);
                 Bundle bundle = new Bundle();
                 bundle.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, hypotheses);
                 // Some clients drop results without a score per hypothesis.

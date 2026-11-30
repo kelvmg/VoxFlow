@@ -112,6 +112,31 @@ public class PostProcessingSettingsHostTest {
     }
 
     @Test
+    public void keepsAFullIpv6HostWithAPort() {
+        // The brackets keep the inner colons, so a full address is not cut at
+        // its last colon and mistaken for a port.
+        assertEquals("[2001:db8::1]",
+                PostProcessingSettings.hostOf("http://[2001:db8::1]:443/v1"));
+        assertEquals("[::1]", PostProcessingSettings.hostOf("[::1]"));
+    }
+
+    @Test
+    public void rejectsAHostWithAnEmptyLabel() {
+        // URI has no host for these, and the key field must not open for a
+        // string that only looks like a name.
+        assertEquals("", PostProcessingSettings.hostOf("example..org:443"));
+        assertEquals("", PostProcessingSettings.hostOf("http://example..org:443/v1"));
+        assertEquals("", PostProcessingSettings.hostOf(".example.org:443"));
+    }
+
+    @Test
+    public void rejectsABracketedNameThatIsNotAnAddress() {
+        assertEquals("", PostProcessingSettings.hostOf("[a]:8080"));
+        assertEquals("", PostProcessingSettings.hostOf("http://[a]/v1"));
+        assertEquals("", PostProcessingSettings.hostOf("[a]"));
+    }
+
+    @Test
     public void boundPairYieldsTheKeyOnlyForItsHost() {
         String[] pair = {"api.openai.com", "sample-value"};
         assertEquals("sample-value", PostProcessingSettings.keyFor(

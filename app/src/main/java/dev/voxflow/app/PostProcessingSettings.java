@@ -124,6 +124,23 @@ final class PostProcessingSettings {
         return hostMatches(endpoint, boundHost) ? key : "";
     }
 
+    /**
+     * Binds a key inherited from 0.5.0 to {@code host}. The inherited value has
+     * no host of its own, so it is offered only for the address the settings
+     * screen was opened with. Once the address changes, this fixes the key to
+     * that original host: it stays available there and is never offered for
+     * the new server, also not after the screen is opened again.
+     */
+    static void bindInheritedKey(Context context, String host) {
+        if (host == null || host.isEmpty()) return;
+        String[] pair = SecretStore.getBound(context);
+        if (pair == null || pair.length < 2) return;
+        if (!pair[0].isEmpty() || pair[1] == null || pair[1].isEmpty()) return;
+        if (SecretStore.putBound(context, host, pair[1])) {
+            prefs(context).edit().putString(KEY_KEY_HOST, host).apply();
+        }
+    }
+
     /** True when the endpoint points at exactly the bound host. */
     static boolean hostMatches(String endpoint, String bound) {
         String host = hostOf(endpoint);
@@ -157,8 +174,7 @@ final class PostProcessingSettings {
             // A scheme without an authority ("https:/") has no host. URI
             // reports it as null, and the manual parser must not invent one.
             try {
-                java.net.URI uri = new java.net.URI(value);
-                return normalizeHost(uri.getHost());
+                return normalizeHost(new java.net.URI(value).getHost());
             } catch (java.net.URISyntaxException e) {
                 return "";
             }
@@ -166,22 +182,45 @@ final class PostProcessingSettings {
         // Half-typed input without a scheme: host or host:port. Anything that
         // looks like a cut-off URL ("https:", "https:443") is rejected instead
         // of being treated as a host name.
-        String rest = value;
-        int slash = rest.indexOf('/');
-        if (slash >= 0) rest = rest.substring(0, slash);
-        int at = rest.lastIndexOf('@');
-        if (at >= 0) rest = rest.substring(at + 1);
-        int colon = rest.lastIndexOf(':');
-        if (colon >= 0) {
-            String name = rest.substring(0, colon);
-            // "https:443" has no authority part; "https" is the scheme, not a
-            // host. A plain "localhost:8080" is unaffected.
-            if (isSchemeName(name)) return "";
-            String port = rest.substring(colon + 1);
-            if (!port.matches("\\d{1,5}")) return "";
-            rest = name;
+        String authority = value;
+        int slash = authority.indexOf('/');
+        if (slash >= 0) authority = authority.substring(0, slash);
+        int at = authority.lastIndexOf('@');
+        if (at >= 0) authority = authority.substring(at + 1);
+        String name = authority;
+        String port = "";
+        if (authority.startsWith("[")) {
+            // A bracketed IPv6 host keeps its colons; only the part after the
+            // closing bracket can be a port.
+            int close = authority.indexOf(']');
+            if (close < 0) return "";
+            name = authority.substring(0, close + 1);
+            String rest = authority.substring(close + 1);
+            if (!rest.isEmpty()) {
+                if (!rest.startsWith(":") || rest.length() == 1) return "";
+                port = rest.substring(1);
+            }
+        } else {
+            int colon = authority.lastIndexOf(':');
+            if (colon >= 0) {
+                name = authority.substring(0, colon);
+                port = authority.substring(colon + 1);
+                // A trailing colon means a port was started and not finished.
+                if (port.isEmpty()) return "";
+                // "https:443" has no authority part; "https" is the scheme,
+                // not a host. A plain "localhost:8080" is unaffected.
+                if (isSchemeName(name)) return "";
+            }
         }
-        return normalizeHost(rest);
+        if (!port.isEmpty() && !port.matches("\\d{1,5}")) return "";
+        try {
+            // The same parser the request uses decides whether the authority
+            // names a host at all: it rejects "https:/", "https:///v1",
+            // "[a]" and a name with an empty label such as "example..org".
+            return normalizeHost(new java.net.URI("http://" + name + "/").getHost());
+        } catch (java.net.URISyntaxException e) {
+            return "";
+        }
     }
 
     private static final java.util.Set<String> SCHEMES = new java.util.HashSet<>(
@@ -195,14 +234,20 @@ final class PostProcessingSettings {
     private static String normalizeHost(String host) {
         if (host == null) return "";
         String value = host.trim().toLowerCase(java.util.Locale.ROOT);
-        if (value.startsWith("[") && value.endsWith("]") && value.length() > 2) {
-            String inside = value.substring(1, value.length() - 1);
-            return inside.matches("[0-9a-f:.]+") ? value : "";
+        if (value.isEmpty()) return "";
+        if (value.startsWith("[") && value.endsWith("]")) {
+            // URI has already validated the literal; require an address, not
+            // a bare name in brackets.
+            return value.indexOf(':') >= 0 ? value : "";
         }
-        if (value.isEmpty() || value.length() > 253) return "";
-        // Only letters, digits, dots and hyphens, and not at the edges. This
-        // rejects stray input such as "?" that is not an address at all.
-        if (!value.matches("[a-z0-9]([a-z0-9.-]*[a-z0-9])?")) return "";
+        if (value.length() > 253) return "";
+        // Letters, digits, dots and hyphens, in nonempty labels that start and
+        // end with a letter or digit. URI has already refused empty labels,
+        // but the per-label limit and the edges are still checked here.
+        for (String label : value.split("\\.", -1)) {
+            if (label.isEmpty() || label.length() > 63) return "";
+            if (!label.matches("[a-z0-9]([a-z0-9-]*[a-z0-9])?")) return "";
+        }
         return value;
     }
 
