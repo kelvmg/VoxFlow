@@ -1198,27 +1198,8 @@ public class RustInputMethodService extends InputMethodService {
      * words.
      */
     private String postProcessingFailure(String error, int timeoutMs) {
-        String code = PostProcessingLogic.failureCode(error);
-        Log.w(TAG, "Post-processing failed: " + code);
-        switch (code) {
-            case "timeout":
-                return getString(R.string.ime_failed_timeout, Math.max(1, timeoutMs / 1000));
-            case "network":
-                return getString(R.string.ime_failed_network);
-            case "auth":
-                return getString(R.string.ime_failed_auth);
-            case "settings":
-                return getString(R.string.ime_failed_settings);
-            case "too-large":
-                return getString(R.string.ime_failed_too_large);
-            case "truncated":
-                return getString(R.string.ime_failed_truncated);
-            case "http":
-                return getString(R.string.ime_failed_http,
-                        PostProcessingLogic.httpStatus(error));
-            default:
-                return getString(R.string.ime_failed);
-        }
+        Log.w(TAG, "Post-processing failed: " + PostProcessingLogic.failureCode(error));
+        return PostProcessingFailure.describe(this, error, timeoutMs);
     }
 
     /**
