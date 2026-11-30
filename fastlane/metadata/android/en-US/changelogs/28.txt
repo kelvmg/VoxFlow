@@ -1,0 +1,1 @@
+Fix release. The chosen model is no longer erased when the processing screen opens. Withdrawing consent during a request cancels it without crashing the app. A key removal that failed is retried before the server address can change, and an unsaved key never moves to another host.
