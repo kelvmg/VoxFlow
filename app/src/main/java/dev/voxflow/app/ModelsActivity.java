@@ -1,5 +1,6 @@
 package dev.voxflow.app;
 
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
@@ -37,11 +38,11 @@ import java.util.Locale;
 
 /**
  * Lets the user pick the speech model: the built-in GigaAM model (not in
- * F-Droid builds), or any transcribe.cpp GGUF model imported from a locally
- * downloaded file. Import goes through the system file picker (SAF), so the
- * app itself needs no internet or storage permission — download links are
- * only *shown* here and open in the browser. Without any model, the screen
- * leads through downloading the recommended one and importing it.
+ * F-Droid builds), a model downloaded from the bundled catalog, or any
+ * transcribe.cpp GGUF model imported from a local file. Catalog downloads go
+ * straight into the app's storage and are verified against the size and
+ * SHA-256 shipped in {@code assets/models.json}; no audio or text is involved.
+ * Import still goes through the system file picker (SAF).
  *
  * The selection is stored as marker files in filesDir (same pattern as the
  * other settings), read by the Rust engine loader:
@@ -63,39 +64,6 @@ public class ModelsActivity extends AppCompatActivity {
         System.loadLibrary("voxflow");
     }
 
-    /** One entry in the curated download list. Names are proper nouns and stay
-     *  untranslated; descriptions are string resources so they localize. */
-    private static final class ModelLink {
-        final String name;
-        final int descRes;
-        final String size;
-        final String url;
-
-        ModelLink(String name, int descRes, String size, String url) {
-            this.name = name;
-            this.descRes = descRes;
-            this.size = size;
-            this.url = url;
-        }
-    }
-
-    private static final ModelLink[] MODEL_LINKS = {
-            new ModelLink("Parakeet TDT 110M", R.string.model_desc_parakeet110m, "135 MB",
-                    "https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/main/parakeet-tdt_ctc-110m-Q8_0.gguf"),
-            new ModelLink("SenseVoice Small", R.string.model_desc_sensevoice, "241 MB",
-                    "https://huggingface.co/handy-computer/SenseVoiceSmall-gguf/resolve/main/SenseVoiceSmall-Q8_0.gguf"),
-            new ModelLink("Whisper Small", R.string.model_desc_whisper_small, "257 MB",
-                    "https://huggingface.co/handy-computer/whisper-small-gguf/resolve/main/whisper-small-Q8_0.gguf"),
-            new ModelLink("Nemotron 3.5 Streaming 0.6B", R.string.model_desc_nemotron, "473 MB",
-                    "https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf/resolve/main/nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf"),
-            new ModelLink("Parakeet TDT 0.6B v3 Q8", R.string.model_desc_parakeet_v3_q8, "740 MB",
-                    "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/main/parakeet-tdt-0.6b-v3-Q8_0.gguf"),
-            new ModelLink("Whisper Large-v3-Turbo", R.string.model_desc_whisper_turbo, "845 MB",
-                    "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/resolve/main/whisper-large-v3-turbo-Q8_0.gguf"),
-            new ModelLink("huggingface.co/handy-computer", R.string.model_desc_browse, "",
-                    "https://huggingface.co/handy-computer"),
-    };
-
     private LinearLayout modelList;
     private TextView statusText;
     private View importArea;
@@ -103,6 +71,18 @@ public class ModelsActivity extends AppCompatActivity {
     private TextView importText;
     private Button importButton;
     private Spinner languageSpinner;
+
+    private LinearLayout catalogList;
+    private TextView catalogErrorText;
+    private List<ModelCatalog.Entry> catalog = new ArrayList<>();
+    private String catalogError;
+    private final java.util.Map<String, String> downloadErrors = new java.util.HashMap<>();
+
+    private ModelDownloader downloader;
+    private String downloadingId;
+    private ProgressBar downloadingBar;
+    private TextView downloadingSub;
+    private Button downloadingButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -116,6 +96,16 @@ public class ModelsActivity extends AppCompatActivity {
         importText = findViewById(R.id.txt_import);
         importButton = findViewById(R.id.btn_import);
         languageSpinner = findViewById(R.id.spinner_language);
+        catalogList = findViewById(R.id.catalog_list);
+        catalogErrorText = findViewById(R.id.txt_catalog_error);
+
+        try {
+            catalog = ModelCatalog.load(this);
+        } catch (Exception e) {
+            Log.e(TAG, "Model catalog is unusable", e);
+            catalogError = String.valueOf(e.getMessage());
+        }
+        cleanupPartialDownloads();
 
         importButton.setOnClickListener(v -> {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -124,9 +114,8 @@ public class ModelsActivity extends AppCompatActivity {
             startActivityForResult(intent, REQ_PICK_MODEL);
         });
 
-        findViewById(R.id.btn_model_links).setOnClickListener(v -> showLinksDialog());
-        findViewById(R.id.btn_download_recommended).setOnClickListener(v ->
-                openInBrowser(ModelStore.RECOMMENDED_URL));
+        findViewById(R.id.btn_browse_models).setOnClickListener(v ->
+                openInBrowser("https://huggingface.co/handy-computer"));
         if (!ModelStore.hasBuiltinModel(this)) {
             ((TextView) findViewById(R.id.txt_models_desc)).setText(R.string.models_desc_no_builtin);
         }
@@ -285,8 +274,17 @@ public class ModelsActivity extends AppCompatActivity {
         for (String name : names) {
             String size = Formatter.formatShortFileSize(
                     this, new File(ModelStore.modelsDir(this), name).length());
-            addModelRow(name, size, name, name.equals(active));
+            addModelRow(catalogName(name), size, name, name.equals(active));
         }
+        refreshCatalog();
+    }
+
+    /** Shows a catalog name for a downloaded file instead of its file name. */
+    private String catalogName(String fileName) {
+        for (ModelCatalog.Entry entry : catalog) {
+            if (entry.file.equals(fileName)) return entry.name;
+        }
+        return fileName;
     }
 
     /** Adds one selectable row; {@code fileName} is null for the built-in model. */
@@ -324,6 +322,7 @@ public class ModelsActivity extends AppCompatActivity {
                 .setMessage(getString(R.string.models_delete_confirm, fileName))
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
                     new File(ModelStore.modelsDir(this), fileName).delete();
+                    ModelStore.forgetVerified(this, fileName);
                     if (fileName.equals(ModelStore.activeModel(this))) {
                         selectModel(null);
                     } else {
@@ -334,35 +333,227 @@ public class ModelsActivity extends AppCompatActivity {
                 .show();
     }
 
-    // --- Download links ----------------------------------------------------
+    // --- Model catalog -----------------------------------------------------
 
-    private void showLinksDialog() {
-        // Without a bundled model, the model other builds bundle comes first.
-        List<ModelLink> links = new ArrayList<>();
-        if (!ModelStore.hasBuiltinModel(this)) {
-            links.add(new ModelLink(ModelStore.RECOMMENDED_NAME, R.string.model_desc_recommended,
-                    ModelStore.RECOMMENDED_SIZE, ModelStore.RECOMMENDED_URL));
+    private void refreshCatalog() {
+        if (catalogList == null) return;
+        catalogList.removeAllViews();
+        if (catalogError != null) {
+            catalogErrorText.setText(getString(R.string.models_catalog_broken, catalogError));
+            catalogErrorText.setVisibility(View.VISIBLE);
+            return;
         }
-        links.addAll(Arrays.asList(MODEL_LINKS));
+        catalogErrorText.setVisibility(View.GONE);
 
-        ArrayAdapter<ModelLink> adapter = new ArrayAdapter<ModelLink>(
-                this, R.layout.item_model_link, links) {
-            @Override
-            public View getView(int position, View convertView, android.view.ViewGroup parent) {
-                View row = convertView != null ? convertView
-                        : getLayoutInflater().inflate(R.layout.item_model_link, parent, false);
-                ModelLink link = links.get(position);
-                ((TextView) row.findViewById(R.id.txt_link_name)).setText(link.name);
-                ((TextView) row.findViewById(R.id.txt_link_size)).setText(link.size);
-                ((TextView) row.findViewById(R.id.txt_link_desc)).setText(link.descRes);
-                return row;
+        boolean builtin = ModelStore.hasBuiltinModel(this);
+        String active = ModelStore.activeModel(this);
+        for (ModelCatalog.Entry entry : catalog) {
+            // Standard builds already ship this file; no reason to download it.
+            if (entry.builtin && builtin) continue;
+            File file = new File(ModelStore.modelsDir(this), entry.file);
+            boolean installed = file.exists();
+            addCatalogRow(entry, installed, installed && entry.file.equals(active));
+        }
+    }
+
+    private void addCatalogRow(ModelCatalog.Entry entry, boolean installed, boolean active) {
+        View row = getLayoutInflater().inflate(R.layout.item_model_catalog, catalogList, false);
+        TextView name = row.findViewById(R.id.txt_catalog_name);
+        TextView sub = row.findViewById(R.id.txt_catalog_sub);
+        Button action = row.findViewById(R.id.btn_catalog_action);
+        ProgressBar progress = row.findViewById(R.id.catalog_progress);
+
+        name.setText(entry.name);
+        row.findViewById(R.id.catalog_info)
+                .setOnClickListener(v -> showCatalogDetails(entry));
+
+        String languages = languagesLabel(entry.languages);
+        String size = formattedSize(entry.bytes);
+
+        if (entry.id.equals(downloadingId)) {
+            sub.setText(getString(R.string.models_catalog_progress, 0, size, size));
+            action.setText(R.string.models_catalog_cancel);
+            action.setOnClickListener(v -> cancelDownload());
+            progress.setVisibility(View.VISIBLE);
+            progress.setMax(1000);
+            downloadingBar = progress;
+            downloadingSub = sub;
+            downloadingButton = action;
+        } else if (installed) {
+            boolean verified = ModelStore.isVerified(this, entry.file, entry.sha256);
+            sub.setText(verified
+                    ? getString(R.string.models_catalog_sub_installed, languages, entry.license)
+                    : getString(R.string.models_catalog_sub_unverified, languages, entry.license));
+            if (active) {
+                action.setText(R.string.models_catalog_active);
+                action.setEnabled(false);
+            } else {
+                action.setText(R.string.models_catalog_use);
+                action.setOnClickListener(v -> selectModel(entry.file));
             }
-        };
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.models_links_title)
-                .setAdapter(adapter, (d, which) -> openInBrowser(links.get(which).url))
-                .setPositiveButton(android.R.string.ok, null)
-                .show();
+        } else if (downloadErrors.containsKey(entry.id)) {
+            sub.setText(getString(R.string.models_catalog_sub_error,
+                    downloadErrors.get(entry.id)));
+            action.setText(R.string.models_catalog_retry);
+            action.setOnClickListener(v -> startDownload(entry));
+        } else {
+            sub.setText(getString(R.string.models_catalog_sub, languages, entry.license, size));
+            action.setText(R.string.models_catalog_download);
+            action.setOnClickListener(v -> startDownload(entry));
+        }
+        catalogList.addView(row);
+    }
+
+    private String languagesLabel(String key) {
+        switch (key) {
+            case "ru": return getString(R.string.models_lang_ru);
+            case "en": return getString(R.string.models_lang_en);
+            case "asia": return getString(R.string.models_lang_asia);
+            case "whisper": return getString(R.string.models_lang_whisper);
+            case "multi40": return getString(R.string.models_lang_multi40);
+            case "euro": return getString(R.string.models_lang_euro);
+            default: return key;
+        }
+    }
+
+    private String formattedSize(long bytes) {
+        return Formatter.formatShortFileSize(this, bytes);
+    }
+
+    private void startDownload(ModelCatalog.Entry entry) {
+        if (downloadingId != null) {
+            snackbar(getString(R.string.models_catalog_busy));
+            return;
+        }
+        long needed = entry.bytes + FREE_SPACE_MARGIN;
+        if (getFilesDir().getUsableSpace() < needed) {
+            downloadErrors.put(entry.id, getString(R.string.models_catalog_failed_space,
+                    formattedSize(needed)));
+            refreshCatalog();
+            return;
+        }
+
+        File dest = new File(ModelStore.modelsDir(this), entry.file);
+        downloadErrors.remove(entry.id);
+        downloadingId = entry.id;
+        refreshCatalog();
+
+        ModelDownloader d = new ModelDownloader();
+        downloader = d;
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            ModelDownloader.Result result = d.download(
+                    entry.url, dest, entry.bytes, entry.sha256, FREE_SPACE_MARGIN,
+                    (received, total) -> runOnUiThread(
+                            () -> onDownloadProgress(entry.id, received, total)));
+            // Record the check here, not in the UI callback: the screen may be
+            // gone by the time a long download ends, and the marker belongs to
+            // the file, not to this instance.
+            if (result.failure == ModelDownloader.Failure.NONE) {
+                ModelStore.markVerified(app, entry.file, entry.sha256);
+            }
+            runOnUiThread(() -> onDownloadFinished(entry, result));
+        }, "model-download").start();
+    }
+
+    private void cancelDownload() {
+        if (downloadingButton != null) downloadingButton.setEnabled(false);
+        if (downloader != null) downloader.cancel();
+    }
+
+    private void onDownloadProgress(String id, long received, long total) {
+        if (isDestroyed() || !id.equals(downloadingId)) return;
+        if (downloadingBar == null || downloadingSub == null) return;
+        long safeTotal = Math.max(1, total);
+        int permille = (int) Math.min(1000, received * 1000 / safeTotal);
+        downloadingBar.setProgress(permille);
+        downloadingSub.setText(getString(R.string.models_catalog_progress,
+                permille / 10, formattedSize(received), formattedSize(safeTotal)));
+    }
+
+    private void onDownloadFinished(ModelCatalog.Entry entry, ModelDownloader.Result result) {
+        if (isDestroyed()) return;
+        downloadingId = null;
+        downloadingBar = null;
+        downloadingSub = null;
+        downloadingButton = null;
+        downloader = null;
+
+        switch (result.failure) {
+            case NONE:
+                snackbar(getString(R.string.models_catalog_done, entry.name));
+                break;
+            case CANCELLED:
+                snackbar(getString(R.string.models_catalog_cancelled));
+                break;
+            default:
+                String message = getString(R.string.models_catalog_failed,
+                        failureText(entry, result));
+                downloadErrors.put(entry.id, message);
+                snackbar(message);
+                break;
+        }
+
+        // Without a bundled model the first download becomes active, so the
+        // engine has to reload just like after an import.
+        String before = ModelStore.activeModel(this);
+        refreshList();
+        if (!before.equals(ModelStore.activeModel(this))) {
+            setStatus(getString(R.string.models_loading));
+            reloadModelNative(this);
+        }
+    }
+
+    private String failureText(ModelCatalog.Entry entry, ModelDownloader.Result result) {
+        switch (result.failure) {
+            case SPACE:
+                return getString(R.string.models_catalog_failed_space,
+                        formattedSize(entry.bytes + FREE_SPACE_MARGIN));
+            case NETWORK:
+                return getString(R.string.models_catalog_failed_network);
+            case HTTP:
+                return getString(R.string.models_catalog_failed_http, result.detail);
+            case SIZE:
+                return getString(R.string.models_catalog_failed_size, result.detail);
+            case CHECKSUM:
+                return getString(R.string.models_catalog_failed_checksum);
+            case SAVE:
+                return getString(R.string.models_catalog_failed_save);
+            default:
+                return getString(R.string.models_catalog_failed_unknown);
+        }
+    }
+
+    private void showCatalogDetails(ModelCatalog.Entry entry) {
+        String message = getString(R.string.models_catalog_details,
+                formattedSize(entry.bytes), entry.license, entry.source);
+        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(entry.name)
+                .setMessage(message)
+                .setNegativeButton(R.string.models_catalog_close, null)
+                .setPositiveButton(R.string.models_catalog_source,
+                        (d, w) -> openInBrowser(entry.source));
+        if (!entry.licenseUrl.isEmpty()) {
+            dialog.setNeutralButton(R.string.models_catalog_license,
+                    (d, w) -> openInBrowser(entry.licenseUrl));
+        }
+        dialog.show();
+    }
+
+    /** Removes leftovers of a download that was killed with the process. */
+    private void cleanupPartialDownloads() {
+        File[] parts = ModelStore.modelsDir(this).listFiles(
+                (dir, name) -> name.endsWith(".part"));
+        if (parts == null) return;
+        for (File part : parts) {
+            if (!part.delete()) Log.w(TAG, "Failed to delete " + part.getName());
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (downloader != null) downloader.cancel();
+        super.onDestroy();
     }
 
     private void openInBrowser(String url) {

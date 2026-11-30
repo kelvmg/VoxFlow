@@ -26,11 +26,8 @@ public final class ModelStore {
     /** Engine status when there is nothing to load (NO_MODEL_STATUS in src/engine.rs). */
     public static final String NO_MODEL_STATUS = "Error: no speech model installed";
 
-    /** The bundled model, offered as the first download when it isn't bundled. */
-    public static final String RECOMMENDED_NAME = "GigaAM v3 E2E RNNT";
-    public static final String RECOMMENDED_SIZE = "228 MB";
-    public static final String RECOMMENDED_URL =
-            "https://huggingface.co/handy-computer/gigaam-v3-e2e-rnnt-gguf/resolve/main/gigaam-v3-e2e-rnnt-Q6_K.gguf";
+    /** Marks files that the in-app download verified against the catalog. */
+    private static final String VERIFIED_DIR = "model_checksums";
 
     private static Boolean builtin;
 
@@ -103,6 +100,43 @@ public final class ModelStore {
         } catch (IOException e) {
             Log.e(TAG, "Failed to write " + ACTIVE_MODEL_FILE, e);
         }
+    }
+
+    /**
+     * Remembers that the file was downloaded by the app and matched the
+     * catalog checksum. Files imported by the user get no marker, so the UI
+     * can say that their checksum was not verified.
+     */
+    public static void markVerified(Context ctx, String fileName, String sha256) {
+        File dir = verifiedDir(ctx);
+        try {
+            Files.write(new File(dir, fileName + ".sha256").toPath(),
+                    sha256.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            Log.e(TAG, "Failed to write checksum marker for " + fileName, e);
+        }
+    }
+
+    public static boolean isVerified(Context ctx, String fileName, String sha256) {
+        File f = new File(verifiedDir(ctx), fileName + ".sha256");
+        if (!f.exists()) return false;
+        try {
+            String stored = new String(Files.readAllBytes(f.toPath()),
+                    StandardCharsets.UTF_8).trim();
+            return stored.equalsIgnoreCase(sha256);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    public static void forgetVerified(Context ctx, String fileName) {
+        new File(verifiedDir(ctx), fileName + ".sha256").delete();
+    }
+
+    private static File verifiedDir(Context ctx) {
+        File dir = new File(ctx.getFilesDir(), VERIFIED_DIR);
+        dir.mkdirs();
+        return dir;
     }
 
     /**

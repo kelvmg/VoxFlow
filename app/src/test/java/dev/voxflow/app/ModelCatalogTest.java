@@ -1,0 +1,175 @@
+package dev.voxflow.app;
+
+import org.json.JSONException;
+import org.junit.Test;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+public class ModelCatalogTest {
+    private static final String SHA =
+            "7dd44c74a331d788a4e5f8b16913b3feb29ced22cf5613aad0e0f6cd30516296";
+
+    private static String json(String file, long bytes, String sha, String url) {
+        return "{\"models\":[{"
+                + "\"id\":\"m\","
+                + "\"name\":\"Model\","
+                + "\"file\":\"" + file + "\","
+                + "\"bytes\":" + bytes + ","
+                + "\"sha256\":\"" + sha + "\","
+                + "\"url\":\"" + url + "\","
+                + "\"source\":\"https://example.org/model\","
+                + "\"license\":\"MIT\","
+                + "\"languages\":\"ru\""
+                + "}]}";
+    }
+
+    @Test
+    public void parsesEntry() throws Exception {
+        List<ModelCatalog.Entry> entries = ModelCatalog.parse(
+                json("model.gguf", 123, SHA, "https://example.org/model.gguf"));
+        assertEquals(1, entries.size());
+        ModelCatalog.Entry e = entries.get(0);
+        assertEquals("m", e.id);
+        assertEquals("Model", e.name);
+        assertEquals("model.gguf", e.file);
+        assertEquals(123, e.bytes);
+        assertEquals(SHA, e.sha256);
+        assertEquals("MIT", e.license);
+        assertEquals("ru", e.languages);
+        assertFalse(e.builtin);
+    }
+
+    @Test
+    public void acceptsUppercaseSha() throws Exception {
+        List<ModelCatalog.Entry> entries = ModelCatalog.parse(
+                json("model.gguf", 1, SHA.toUpperCase(), "https://example.org/m.gguf"));
+        assertEquals(SHA, entries.get(0).sha256);
+    }
+
+    @Test
+    public void rejectsUnsafeFileNames() {
+        String[] names = {"../model.gguf", "dir/model.gguf", ".model.gguf", "model.bin"};
+        for (String name : names) {
+            try {
+                ModelCatalog.parse(json(name, 1, SHA, "https://example.org/m.gguf"));
+                fail("accepted " + name);
+            } catch (JSONException expected) {
+                assertTrue(expected.getMessage(), expected.getMessage().contains("file"));
+            }
+        }
+    }
+
+    @Test
+    public void rejectsBadSize() {
+        try {
+            ModelCatalog.parse(json("model.gguf", 0, SHA, "https://example.org/m.gguf"));
+            fail("accepted zero size");
+        } catch (JSONException expected) {
+            assertTrue(expected.getMessage().contains("bytes"));
+        }
+    }
+
+    @Test
+    public void rejectsBadChecksum() {
+        try {
+            ModelCatalog.parse(json("model.gguf", 1, "abc", "https://example.org/m.gguf"));
+            fail("accepted short checksum");
+        } catch (JSONException expected) {
+            assertTrue(expected.getMessage().contains("sha256"));
+        }
+    }
+
+    @Test
+    public void rejectsPlainHttp() {
+        try {
+            ModelCatalog.parse(json("model.gguf", 1, SHA, "http://example.org/m.gguf"));
+            fail("accepted http");
+        } catch (JSONException expected) {
+            assertTrue(expected.getMessage().contains("https"));
+        }
+    }
+
+    @Test
+    public void rejectsDuplicateFiles() throws Exception {
+        String one = json("model.gguf", 1, SHA, "https://example.org/m.gguf");
+        String two = one.replace("\"id\":\"m\"", "\"id\":\"other\"");
+        String both = "{\"models\":["
+                + one.substring(one.indexOf('[') + 1, one.lastIndexOf(']')) + ","
+                + two.substring(two.indexOf('[') + 1, two.lastIndexOf(']'))
+                + "]}";
+        try {
+            ModelCatalog.parse(both);
+            fail("accepted duplicate file");
+        } catch (JSONException expected) {
+            assertTrue(expected.getMessage().contains("duplicate"));
+        }
+    }
+
+    @Test
+    public void safeFileNameChecks() {
+        assertTrue(ModelCatalog.safeFileName("model.gguf"));
+        assertFalse(ModelCatalog.safeFileName("/model.gguf"));
+        assertFalse(ModelCatalog.safeFileName("dir\\model.gguf"));
+        assertFalse(ModelCatalog.safeFileName("model.gguf "));
+        assertFalse(ModelCatalog.safeFileName(".."));
+    }
+
+    /** The catalog shipped in the APK must be valid, not only hand-written samples. */
+    @Test
+    public void bundledCatalogIsValid() throws Exception {
+        File asset = new File("src/main/assets/models.json");
+        if (!asset.isFile()) asset = new File("app/src/main/assets/models.json");
+        assertTrue("models.json not found at " + asset.getAbsolutePath(), asset.isFile());
+
+        String text = new String(Files.readAllBytes(asset.toPath()), StandardCharsets.UTF_8);
+        List<ModelCatalog.Entry> entries = ModelCatalog.parse(text);
+        assertEquals(7, entries.size());
+
+        Set<String> ids = new HashSet<>();
+        Set<String> files = new HashSet<>();
+        int builtin = 0;
+        for (ModelCatalog.Entry e : entries) {
+            assertNotNull(e.id);
+            assertTrue(e.bytes > 0);
+            assertTrue(e.sha256.matches("[0-9a-f]{64}"));
+            assertTrue(e.url.startsWith("https://"));
+            assertTrue(e.source.startsWith("https://"));
+            assertFalse(e.license.isEmpty());
+            assertTrue(ids.add(e.id));
+            assertTrue(files.add(e.file));
+            if (e.builtin) builtin++;
+        }
+        assertEquals("exactly the bundled GigaAM model is marked builtin", 1, builtin);
+
+        // The catalog's own entry for the bundled model must match the download
+        // link the app used before the catalog existed.
+        for (ModelCatalog.Entry e : entries) {
+            if (e.builtin) {
+                assertEquals("gigaam-v3-e2e-rnnt-Q6_K.gguf", e.file);
+                assertEquals(227953952, e.bytes);
+            }
+        }
+    }
+
+    @Test
+    public void sha256HelperMatchesKnownVector() throws Exception {
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                ModelDownloader.sha256Hex("abc".getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    public void hexPadsEachByte() {
+        assertEquals("000f10ff", ModelDownloader.hex(new byte[]{0, 15, 16, (byte) 255}));
+    }
+}

@@ -63,7 +63,7 @@
                         android:layout_marginBottom="8dp"/>
 
                     <!-- Shown while no model is available (F-Droid builds start
-                         without one): download in the browser, then import. -->
+                         without one): the catalog below offers the recommended one. -->
                     <LinearLayout
                         android:id="@+id/no_model_area"
                         android:layout_width="match_parent"
@@ -87,12 +87,6 @@
                             android:textAppearance="?attr/textAppearanceBodyMedium"
                             android:textColor="?attr/colorError"
                             android:layout_marginBottom="8dp"/>
-
-                        <Button
-                            android:id="@+id/btn_download_recommended"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/btn_download_recommended"/>
                     </LinearLayout>
 
                     <LinearLayout
@@ -137,13 +131,57 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/models_import"/>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- In-app catalog: downloads are verified against the size and
+                 SHA-256 shipped in assets/models.json. -->
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                app:contentPadding="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/models_catalog_section"
+                        android:textAppearance="?attr/textAppearanceTitleLarge"
+                        android:layout_marginBottom="8dp"/>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/models_catalog_desc"
+                        android:textAppearance="?attr/textAppearanceBodyMedium"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:layout_marginBottom="8dp"/>
+
+                    <LinearLayout
+                        android:id="@+id/catalog_list"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"/>
+
+                    <TextView
+                        android:id="@+id/txt_catalog_error"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="?attr/textAppearanceBodyMedium"
+                        android:textColor="?attr/colorError"
+                        android:visibility="gone"/>
 
                     <Button
-                        android:id="@+id/btn_model_links"
+                        android:id="@+id/btn_browse_models"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/models_links"/>
+                        android:text="@string/models_catalog_browse"/>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

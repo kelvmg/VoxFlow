@@ -16,12 +16,12 @@ height="80">](https://github.com/kelvmg/VoxFlow/releases/latest)
 ## Features
 
 - **Voice input in any app:** Tap the microphone on the keyboard you already use (SwiftKey, etc.) or a website's voice search, and your speech is transcribed straight into the text field. The app registers as your device's speech-to-text provider.
-- **100% offline & private:** The built-in GigaAM model runs entirely on-device — no audio ever leaves your phone, and no network is required.
+- **Offline by default & private:** The built-in GigaAM model runs entirely on-device. Audio never leaves your phone and dictation needs no network. The app uses the network only when you download a model or turn on text processing.
 - **Optional text processing:** Recognised text can be sent to your own OpenAI-compatible server for cleanup. Off by default; audio is never sent.
 - **Live Subtitles:** Real-time captions for any audio/video playing on your device.
 - **Optional voice keyboard:** A built-in keyboard you can switch to for voice input wherever you prefer it.
-- **Supported Languages:** Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Slovak, Slovenian, Spanish, Swedish, Russian, Ukrainian. The built-in GigaAM model covers Russian; other languages need an additional model from the in-app list.
-- **Custom models:** Import any [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) GGUF model (Whisper, Nemotron streaming, Canary, more Parakeet variants, …) from a downloaded file — the app stays fully offline; downloads happen in your browser.
+- **Supported Languages:** Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Slovak, Slovenian, Spanish, Swedish, Russian, Ukrainian. The built-in GigaAM model covers Russian; other languages need an additional model from the in-app catalog.
+- **Model catalog:** Download Whisper, Parakeet, SenseVoice or Nemotron models in the app. Every file is checked against its size and SHA-256 before it can be selected. You can still import any [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) GGUF file you already have.
 - **Efficient native backend:** All models run through [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (ggml), wrapped in a safe Rust core.
 
 ## Screenshots
@@ -79,9 +79,15 @@ adb shell appops set --user 0 dev.voxflow.app PROJECT_MEDIA default
 
 This relies on the undocumented `PROJECT_MEDIA` app-op; on some OEM builds it may not work or may get reset by the system — the normal dialog remains the fallback. The same instructions are shown in-app under *Skip the permission dialog (advanced)*.
 
-### Custom speech models
+### Speech models
 
-The built-in GigaAM model transcribes Russian with punctuation and casing out of the box. (The `fdroid` flavor has no built-in model because it is built from source only: on first start, the app shows how to download the same model in your browser and import it.) For other languages, open **Manage speech models** and import any [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) GGUF model: download a `.gguf` file in your browser (the in-app *Where to get models* dialog lists direct links, e.g. the multilingual Parakeet TDT 0.6B v3, the multilingual Nemotron 3.5 streaming model with punctuation, or Whisper large-v3-turbo), then import it via the system file picker and select it. Model files are simply copied into the app's private storage. An optional language hint (e.g. `en-US`, or `auto`) can be set for imported models.
+The built-in GigaAM model transcribes Russian with punctuation and casing out of the box. The `fdroid` flavor has no built-in model because it is built from source only: the catalog offers the same GigaAM model as a download, and the first downloaded model becomes active.
+
+Open **Manage speech models** to download another model. The catalog is bundled with the app, so the list cannot change without an app update. Each row shows size, languages and licence. Downloads go into the app's private storage, and the file must match the size and SHA-256 from the catalog before it appears in the model list; a partial or damaged file is deleted. Tapping a model opens its source page and licence.
+
+You can also import a `.gguf` file you already have through the system file picker. Imported files are copied as is, so their checksum is not verified and the row says so. An optional language hint (e.g. `en-US`, or automatic) can be set for imported models.
+
+GigaAM v4 is not offered yet: it uses a Zapformer encoder that the current transcribe.cpp release cannot load. The catalog entry will appear together with engine support. The list currently covers Parakeet TDT 110M and 0.6B v3, SenseVoice Small, Whisper Small and Large-v3-Turbo, and Nemotron 3.5 Streaming 0.6B.
 
 ### Обработка текста
 
@@ -190,7 +196,7 @@ The built-in GigaAM v3 GGUF model (~228 MB) is automatically downloaded from Hug
 - **Speech Model:** [GigaAM v3](https://huggingface.co/ai-sage/GigaAM-v3) by Sber.
     - GGUF conversion by [handy-computer](https://huggingface.co/handy-computer/gigaam-v3-e2e-rnnt-gguf).
     - Licensed under [MIT](https://opensource.org/licenses/MIT).
-- **Optional alternate model:** [Parakeet TDT 0.6b v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA, CC-BY 4.0, also available through the in-app model list.
+- **Downloadable models:** [Parakeet TDT](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA (CC BY 4.0), [SenseVoice](https://github.com/FunAudioLLM/SenseVoice) by FunAudioLLM (FunAudioLLM model licence), [Whisper](https://github.com/openai/whisper) by OpenAI (MIT or Apache 2.0), [Nemotron 3.5 Streaming](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) by NVIDIA (OpenMDW 1.1). GGUF conversions by [handy-computer](https://huggingface.co/handy-computer). The app shows the exact licence and source for every entry.
 - **Inference Backend:** [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) by CJ Pais / Handy Computer.
 
 ## License

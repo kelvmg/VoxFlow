@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "models": [
+    {
+      "id": "gigaam-v3-e2e-rnnt",
+      "name": "GigaAM v3 E2E RNNT",
+      "file": "gigaam-v3-e2e-rnnt-Q6_K.gguf",
+      "bytes": 227953952,
+      "sha256": "1ef0f771d9ab0b0675c45ce67a3e5b79ac7497fe35ebb08a51704c4ee423edce",
+      "url": "https://huggingface.co/handy-computer/gigaam-v3-e2e-rnnt-gguf/resolve/main/gigaam-v3-e2e-rnnt-Q6_K.gguf",
+      "source": "https://huggingface.co/handy-computer/gigaam-v3-e2e-rnnt-gguf",
+      "license": "MIT",
+      "license_url": "https://opensource.org/license/mit",
+      "languages": "ru",
+      "builtin": true
+    },
+    {
+      "id": "parakeet-tdt-110m",
+      "name": "Parakeet TDT 110M",
+      "file": "parakeet-tdt_ctc-110m-Q8_0.gguf",
+      "bytes": 135373280,
+      "sha256": "7dd44c74a331d788a4e5f8b16913b3feb29ced22cf5613aad0e0f6cd30516296",
+      "url": "https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/main/parakeet-tdt_ctc-110m-Q8_0.gguf",
+      "source": "https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "languages": "en"
+    },
+    {
+      "id": "sensevoice-small",
+      "name": "SenseVoice Small",
+      "file": "SenseVoiceSmall-Q8_0.gguf",
+      "bytes": 252684608,
+      "sha256": "6c759ee4c9748c9b3f7a5a60ca74f0f7e685fb9d45d1378fce7cfd62f59adf29",
+      "url": "https://huggingface.co/handy-computer/SenseVoiceSmall-gguf/resolve/main/SenseVoiceSmall-Q8_0.gguf",
+      "source": "https://huggingface.co/handy-computer/SenseVoiceSmall-gguf",
+      "license": "FunAudioLLM",
+      "license_url": "https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE",
+      "languages": "asia"
+    },
+    {
+      "id": "whisper-small",
+      "name": "Whisper Small",
+      "file": "whisper-small-Q8_0.gguf",
+      "bytes": 269751136,
+      "sha256": "9b9c8811bbcc82a7766f0fb0925614bdacb0923b2cc630daeac17108b655b860",
+      "url": "https://huggingface.co/handy-computer/whisper-small-gguf/resolve/main/whisper-small-Q8_0.gguf",
+      "source": "https://huggingface.co/handy-computer/whisper-small-gguf",
+      "license": "Apache 2.0",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+      "languages": "whisper"
+    },
+    {
+      "id": "nemotron-streaming-0.6b",
+      "name": "Nemotron 3.5 Streaming 0.6B",
+      "file": "nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf",
+      "bytes": 495831520,
+      "sha256": "41c99fa5fb6f3d35f68e79adc3e755eca2232a8d921178bd647b71194792b8fd",
+      "url": "https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf/resolve/main/nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf",
+      "source": "https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf",
+      "license": "OpenMDW 1.1",
+      "license_url": "https://openmdw.ai/license/1-1/",
+      "languages": "multi40"
+    },
+    {
+      "id": "parakeet-tdt-0.6b-v3",
+      "name": "Parakeet TDT 0.6B v3",
+      "file": "parakeet-tdt-0.6b-v3-Q8_0.gguf",
+      "bytes": 739508576,
+      "sha256": "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7",
+      "url": "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/main/parakeet-tdt-0.6b-v3-Q8_0.gguf",
+      "source": "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "languages": "euro"
+    },
+    {
+      "id": "whisper-large-v3-turbo",
+      "name": "Whisper Large-v3-Turbo",
+      "file": "whisper-large-v3-turbo-Q8_0.gguf",
+      "bytes": 886381728,
+      "sha256": "257aa7ec9121c22c167d5e2c49e3e76b4ba0e6e27ebc13074eba0a80f8190220",
+      "url": "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/resolve/main/whisper-large-v3-turbo-Q8_0.gguf",
+      "source": "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf",
+      "license": "MIT",
+      "license_url": "https://opensource.org/license/mit",
+      "languages": "whisper"
+    }
+  ]
+}

@@ -1,0 +1,147 @@
+package dev.voxflow.app;
+
+import android.content.Context;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * The models the app offers for download, read from the bundled
+ * {@code assets/models.json}. Every entry carries the exact size and SHA-256
+ * of the file at {@code url}, so a download can be verified before it is
+ * offered as a model. The file is bundled instead of fetched so the list
+ * cannot be changed by the server without an app update.
+ *
+ * <p>{@link #parse(String)} is plain Java and covered by JVM tests; the tests
+ * also read the real asset file, so a typo in it fails the build.
+ */
+public final class ModelCatalog {
+    static final String ASSET = "models.json";
+
+    /** One download entry. {@code builtin} marks the model that standard
+     *  builds bundle, which is not offered again there. */
+    public static final class Entry {
+        public final String id;
+        public final String name;
+        public final String file;
+        public final long bytes;
+        public final String sha256;
+        public final String url;
+        public final String source;
+        public final String license;
+        public final String licenseUrl;
+        public final String languages;
+        public final boolean builtin;
+
+        Entry(String id, String name, String file, long bytes, String sha256,
+              String url, String source, String license, String licenseUrl,
+              String languages, boolean builtin) {
+            this.id = id;
+            this.name = name;
+            this.file = file;
+            this.bytes = bytes;
+            this.sha256 = sha256;
+            this.url = url;
+            this.source = source;
+            this.license = license;
+            this.licenseUrl = licenseUrl;
+            this.languages = languages;
+            this.builtin = builtin;
+        }
+    }
+
+    private ModelCatalog() {}
+
+    public static List<Entry> load(Context ctx) throws IOException, JSONException {
+        try (InputStream in = ctx.getAssets().open(ASSET)) {
+            return parse(readUtf8(in));
+        }
+    }
+
+    static List<Entry> parse(String json) throws JSONException {
+        JSONObject root = new JSONObject(json);
+        JSONArray array = root.optJSONArray("models");
+        if (array == null || array.length() == 0) {
+            throw new JSONException("models: array is missing or empty");
+        }
+
+        List<Entry> entries = new ArrayList<>(array.length());
+        Set<String> ids = new HashSet<>();
+        Set<String> files = new HashSet<>();
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject o = array.getJSONObject(i);
+            String where = "models[" + i + "]";
+
+            String id = required(o, "id", where);
+            String name = required(o, "name", where);
+            String file = required(o, "file", where);
+            String sha256 = required(o, "sha256", where).toLowerCase(Locale.ROOT);
+            String url = required(o, "url", where);
+            String source = required(o, "source", where);
+            String license = required(o, "license", where);
+            String licenseUrl = o.optString("license_url", "").trim();
+            String languages = required(o, "languages", where);
+            long bytes = o.optLong("bytes", -1);
+            boolean builtin = o.optBoolean("builtin", false);
+
+            if (!ids.add(id)) throw new JSONException(where + ": duplicate id " + id);
+            if (!files.add(file)) throw new JSONException(where + ": duplicate file " + file);
+            if (!safeFileName(file)) {
+                throw new JSONException(where + ": unsafe file name " + file);
+            }
+            if (bytes <= 0) throw new JSONException(where + ": bytes must be positive");
+            if (!sha256.matches("[0-9a-f]{64}")) {
+                throw new JSONException(where + ": sha256 must be 64 hex characters");
+            }
+            if (!url.startsWith("https://")) {
+                throw new JSONException(where + ": url must use https");
+            }
+            if (!source.startsWith("https://")) {
+                throw new JSONException(where + ": source must use https");
+            }
+            if (!licenseUrl.isEmpty() && !licenseUrl.startsWith("https://")) {
+                throw new JSONException(where + ": license_url must use https");
+            }
+
+            entries.add(new Entry(id, name, file, bytes, sha256, url, source,
+                    license, licenseUrl, languages, builtin));
+        }
+        return entries;
+    }
+
+    private static String required(JSONObject o, String key, String where)
+            throws JSONException {
+        String value = o.optString(key, "").trim();
+        if (value.isEmpty()) throw new JSONException(where + ": " + key + " is empty");
+        return value;
+    }
+
+    /** Only a plain file name in the models directory: no path separators. */
+    static boolean safeFileName(String name) {
+        return name.length() <= 128
+                && name.toLowerCase(Locale.ROOT).endsWith(".gguf")
+                && !name.startsWith(".")
+                && name.indexOf('/') < 0
+                && name.indexOf('\\') < 0
+                && !name.contains("..");
+    }
+
+    private static String readUtf8(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[16 * 1024];
+        int read;
+        while ((read = in.read(buf)) != -1) out.write(buf, 0, read);
+        return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    }
+}
