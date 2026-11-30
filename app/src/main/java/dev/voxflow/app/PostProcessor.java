@@ -79,6 +79,15 @@ final class PostProcessor {
             deliver(task, callback, null, "not configured");
             return;
         }
+        // Consent is checked once more on the worker, right before the socket
+        // opens: the switch may have been turned off while this task waited in
+        // the queue. Returning the transcript unchanged inserts the raw text
+        // and never sends a request.
+        if (!config.enabled
+                || (config.app != null && !PostProcessingSettings.isEnabled(config.app))) {
+            deliver(task, callback, transcript, null);
+            return;
+        }
 
         ScheduledFuture<?> watchdog = WATCHDOG.schedule(() -> {
             task.timedOut = true;
@@ -138,6 +147,13 @@ final class PostProcessor {
         Task task = new Task();
         EXECUTOR.execute(() -> {
             if (task.isUserCancelled()) return;
+
+            // The switch may have been turned off while this task waited in
+            // the queue: do not open a socket for a check nobody consented to.
+            if (!PostProcessingSettings.isEnabled(app)) {
+                deliverModels(task, callback, null, "disabled");
+                return;
+            }
 
             String endpoint = PostProcessingSettings.getEndpoint(app);
             // Resolve the key for this exact address, not for whatever the
@@ -208,6 +224,8 @@ final class PostProcessor {
      * could pair a new address with an old key.
      */
     static final class Config {
+        /** Application context, used only to re-check consent on the worker. */
+        final Context app;
         final boolean enabled;
         final String endpoint;
         final String model;
@@ -215,8 +233,9 @@ final class PostProcessor {
         final String prompt;
         final int timeoutMs;
 
-        private Config(boolean enabled, String endpoint, String model, String apiKey,
-                       String prompt, int timeoutMs) {
+        private Config(Context app, boolean enabled, String endpoint, String model,
+                       String apiKey, String prompt, int timeoutMs) {
+            this.app = app;
             this.enabled = enabled;
             this.endpoint = endpoint;
             this.model = model;
@@ -234,6 +253,7 @@ final class PostProcessor {
             Context app = context.getApplicationContext();
             String endpoint = PostProcessingSettings.getEndpoint(app);
             return new Config(
+                    app,
                     PostProcessingSettings.isEnabled(app),
                     endpoint,
                     PostProcessingSettings.getModel(app),

@@ -457,15 +457,23 @@ public class MainActivity extends AppCompatActivity {
                 ? "" : ppModel.getText().toString());
         int keyState = PostProcessingSettings.KEY_SAVED;
         if (keyBelongsHere || !keyText.equals(ppLoadedKey)) {
-            keyState = PostProcessingSettings.setApiKey(this, keyText);
-            ppLoadedKey = keyText.trim();
-            ppKeyHost = PostProcessingSettings.getKeyHost(this);
+            // A non-empty key cannot be bound without a host; store nothing
+            // and let the user finish the address instead.
+            if (newHost.isEmpty() && !keyText.trim().isEmpty()) {
+                keyState = PostProcessingSettings.KEY_NO_HOST;
+            } else {
+                keyState = PostProcessingSettings.setApiKey(this, keyText);
+                ppLoadedKey = keyText.trim();
+                ppKeyHost = PostProcessingSettings.getKeyHost(this);
+            }
         }
         if (ppKeyLayout != null) {
             if (keyState == PostProcessingSettings.KEY_INVALID) {
                 ppKeyLayout.setError(getString(R.string.pp_key_invalid));
             } else if (keyState == PostProcessingSettings.KEY_STORE_FAILED) {
                 ppKeyLayout.setError(getString(R.string.pp_key_store_failed));
+            } else if (keyState == PostProcessingSettings.KEY_NO_HOST) {
+                ppKeyLayout.setError(getString(R.string.processing_key_no_host));
             } else {
                 ppKeyLayout.setError(null);
             }
@@ -542,6 +550,11 @@ public class MainActivity extends AppCompatActivity {
      * address, key and model work without dictating into someone's field.
      */
     private void testPostProcessing() {
+        // The same rule as everywhere else: no consent, no network request.
+        if (!PostProcessingSettings.isEnabled(this)) {
+            showPostProcessingDialog(getString(R.string.processing_request_disabled));
+            return;
+        }
         if (!savePostProcessingSettings()) {
             return;
         }
@@ -608,8 +621,10 @@ public class MainActivity extends AppCompatActivity {
             ppModelsButton.setText(R.string.pp_models_fetch);
             updatePostProcessingUi();
             if (error != null) {
-                showPostProcessingDialog(getString(R.string.pp_models_failed,
-                        PostProcessingLogic.shortError(error)));
+                showPostProcessingDialog("disabled".equals(error)
+                        ? getString(R.string.processing_request_disabled)
+                        : getString(R.string.pp_models_failed,
+                                PostProcessingLogic.shortError(error)));
                 return;
             }
             if (models == null || models.isEmpty()) {

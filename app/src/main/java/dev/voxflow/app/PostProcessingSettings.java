@@ -92,19 +92,28 @@ final class PostProcessingSettings {
      * settings now point at another host.
      */
     static String getApiKeyFor(Context context, String endpoint) {
-        String key = SecretStore.get(context);
+        // The host travels inside the encrypted value, so both halves of the
+        // pair come from one write. There is no window where a new key could
+        // be seen with the previous host.
+        String[] bound = SecretStore.getBound(context);
+        if (bound == null) return "";
+        String boundHost = bound[0];
+        String key = bound[1];
         if (key == null || key.isEmpty()) return "";
-        String bound = prefs(context).getString(KEY_KEY_HOST, "");
-        if (bound.isEmpty()) {
-            // A key stored before the binding existed: adopt the current host
-            // once, then it behaves like every other key. Do not adopt it for
-            // an address that is no longer the current one.
-            String host = hostOf(endpoint);
-            if (host.isEmpty() || !host.equals(hostOf(getEndpoint(context)))) return "";
-            bindKeyToCurrentHost(context);
-            return key;
+        if (!boundHost.isEmpty()) {
+            return hostMatches(endpoint, boundHost) ? key : "";
         }
-        return hostMatches(endpoint, bound) ? key : "";
+        // A key stored before the binding lived inside the secret: adopt the
+        // current host once, then it behaves like every other key. Do not
+        // adopt it for an address that is no longer the current one.
+        String marker = prefs(context).getString(KEY_KEY_HOST, "");
+        if (!marker.isEmpty()) {
+            return hostMatches(endpoint, marker) ? key : "";
+        }
+        String host = hostOf(endpoint);
+        if (host.isEmpty() || !host.equals(hostOf(getEndpoint(context)))) return "";
+        prefs(context).edit().putString(KEY_KEY_HOST, host).apply();
+        return key;
     }
 
     /** True when the endpoint points at exactly the bound host. */
@@ -115,23 +124,20 @@ final class PostProcessingSettings {
 
     /** True when a key is stored but belongs to another server. */
     static boolean isKeyBoundToOtherHost(Context context) {
-        String key = SecretStore.get(context);
-        if (key == null || key.isEmpty()) return false;
+        String[] bound = SecretStore.getBound(context);
+        if (bound == null || bound[1] == null || bound[1].isEmpty()) return false;
+        String boundHost = bound[0].isEmpty()
+                ? prefs(context).getString(KEY_KEY_HOST, "") : bound[0];
+        if (boundHost.isEmpty()) return false;
         String host = hostOf(getEndpoint(context));
-        String bound = prefs(context).getString(KEY_KEY_HOST, "");
-        if (bound.isEmpty()) return false;
-        return !host.isEmpty() && !host.equals(bound);
+        return !host.isEmpty() && !host.equals(boundHost);
     }
 
     /** The host the stored key belongs to, or an empty string. */
     static String getKeyHost(Context context) {
+        String[] bound = SecretStore.getBound(context);
+        if (bound != null && !bound[0].isEmpty()) return bound[0];
         return prefs(context).getString(KEY_KEY_HOST, "");
-    }
-
-    private static void bindKeyToCurrentHost(Context context) {
-        prefs(context).edit()
-                .putString(KEY_KEY_HOST, hostOf(getEndpoint(context)))
-                .apply();
     }
 
     /** Host part of an endpoint, lower case, without port, or empty. */
@@ -159,11 +165,14 @@ final class PostProcessingSettings {
     static final int KEY_SAVED = 0;
     static final int KEY_INVALID = 1;
     static final int KEY_STORE_FAILED = 2;
+    /** A non-empty key without a host cannot be bound to a server. */
+    static final int KEY_NO_HOST = 3;
 
     /**
-     * Stores the key. The raw value is validated before trimming: a key with
-     * a control character anywhere (also at the edges, which {@link String#trim()}
-     * would silently remove) is rejected instead of being quietly altered.
+     * Stores the key for the host of the current endpoint as one encrypted
+     * value. The raw value is validated before trimming: a key with a control
+     * character anywhere (also at the edges, which {@link String#trim()} would
+     * silently remove) is rejected instead of being quietly altered.
      * An empty or blank value clears the stored key.
      */
     static int setApiKey(Context context, String apiKey) {
@@ -171,10 +180,13 @@ final class PostProcessingSettings {
         if (!PostProcessingLogic.isValidHeaderValue(raw)) {
             return KEY_INVALID;
         }
-        if (!SecretStore.put(context, raw.trim())) return KEY_STORE_FAILED;
-        prefs(context).edit()
-                .putString(KEY_KEY_HOST, hostOf(getEndpoint(context)))
-                .apply();
+        String key = raw.trim();
+        String host = hostOf(getEndpoint(context));
+        if (!key.isEmpty() && host.isEmpty()) return KEY_NO_HOST;
+        if (!SecretStore.putBound(context, host, key)) return KEY_STORE_FAILED;
+        // Kept as a marker for a key stored before the host lived inside the
+        // secret; new readers take the host from the encrypted value itself.
+        prefs(context).edit().putString(KEY_KEY_HOST, host).apply();
         return KEY_SAVED;
     }
 

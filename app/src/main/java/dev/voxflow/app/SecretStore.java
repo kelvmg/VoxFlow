@@ -34,12 +34,14 @@ final class SecretStore {
     }
 
     /**
-     * Stores the key and reports whether it was written. The Keystore requires
-     * the cipher to choose the GCM IV when randomized encryption is on, so the
-     * IV must be read back from the cipher instead of being supplied by us.
+     * Stores the key and the host it belongs to as one encrypted value, so a
+     * reader can never pair a new key with the previous host. The Keystore
+     * requires the cipher to choose the GCM IV when randomized encryption is
+     * on, so the IV must be read back from the cipher instead of being supplied
+     * by us.
      */
-    static synchronized boolean put(Context context, String value) {
-        if (value == null || value.isEmpty()) {
+    static synchronized boolean putBound(Context context, String host, String key) {
+        if (key == null || key.isEmpty()) {
             clear(context);
             return true;
         }
@@ -51,7 +53,8 @@ final class SecretStore {
                 Log.e(TAG, "Keystore returned an unusable GCM IV");
                 return false;
             }
-            byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+            byte[] encrypted = cipher.doFinal(
+                    KeyBinding.pack(host, key).getBytes(StandardCharsets.UTF_8));
 
             byte[] packed = new byte[1 + iv.length + encrypted.length];
             packed[0] = (byte) iv.length;
@@ -70,8 +73,12 @@ final class SecretStore {
         }
     }
 
-    /** Returns the key, or null when none is stored or it can no longer be decrypted. */
-    static synchronized String get(Context context) {
+    /**
+     * Returns {@code {host, key}} from one decryption, or null when no key is
+     * stored or it can no longer be decrypted. A key stored before the binding
+     * existed has an empty host.
+     */
+    static synchronized String[] getBound(Context context) {
         String packedText = prefs(context).getString(KEY_CIPHERTEXT, null);
         if (packedText == null || packedText.isEmpty()) return null;
         try {
@@ -92,7 +99,8 @@ final class SecretStore {
 
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), new GCMParameterSpec(GCM_TAG_BITS, iv));
-            return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
+            return KeyBinding.split(
+                    new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8));
         } catch (Exception e) {
             // A reset lock screen, a restored backup or a wiped Keystore leaves
             // an undecryptable blob. Drop it so the user can enter a new key.

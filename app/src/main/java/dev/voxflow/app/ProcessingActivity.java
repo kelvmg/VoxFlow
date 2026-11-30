@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -157,11 +158,14 @@ public class ProcessingActivity extends AppCompatActivity {
                 String host = PostProcessingSettings.hostOf(
                         endpointInput.getText().toString());
                 // Without a host the key cannot be bound, and a key bound to
-                // one server must never be stored for another.
+                // one server must never be stored for another. The field is
+                // disabled in that state, so this is a defensive check.
                 if (host.isEmpty()) return;
                 // Store the key right away: leaving the screen is not the only
                 // way out, and a provider change must not lose a typed key.
-                PostProcessingSettings.setApiKey(ProcessingActivity.this, s.toString());
+                int keyState = PostProcessingSettings.setApiKey(
+                        ProcessingActivity.this, s.toString());
+                showKeyError(keyState);
                 invalidateTest(false);
                 refreshStatus();
             }
@@ -216,7 +220,13 @@ public class ProcessingActivity extends AppCompatActivity {
     private void syncKeyFieldToHost() {
         String host = PostProcessingSettings.hostOf(endpointInput.getText().toString());
         boolean hasHost = !host.isEmpty();
-        keyInput.setEnabled(hasHost);
+        // The layout also owns the enabled state of the field; keep the two in
+        // step so a typed key is never accepted while processing is off.
+        boolean enabled = hasHost && PostProcessingSettings.isEnabled(this);
+        keyInput.setEnabled(enabled);
+        findViewById(R.id.layout_key).setEnabled(enabled);
+        // An error from a failed save belongs to the previous address.
+        showKeyError(PostProcessingSettings.KEY_SAVED);
         // getApiKey also adopts a legacy key for the current host once.
         String ownedKey = hasHost ? PostProcessingSettings.getApiKey(this) : "";
         if (!keyInput.getText().toString().equals(ownedKey)) {
@@ -237,7 +247,28 @@ public class ProcessingActivity extends AppCompatActivity {
         // The field shows exactly the key usable for this host. Writing it back
         // only when it differs keeps a key for another server intact.
         if (!key.equals(PostProcessingSettings.getApiKeyFor(this, endpoint))) {
-            PostProcessingSettings.setApiKey(this, key);
+            showKeyError(PostProcessingSettings.setApiKey(this, key));
+        }
+    }
+
+    /** Explains why the key field could not be stored; clears the error. */
+    private void showKeyError(int keyState) {
+        View layout = findViewById(R.id.layout_key);
+        if (!(layout instanceof TextInputLayout)) return;
+        TextInputLayout keyLayout = (TextInputLayout) layout;
+        switch (keyState) {
+            case PostProcessingSettings.KEY_INVALID:
+                keyLayout.setError(getString(R.string.pp_key_invalid));
+                break;
+            case PostProcessingSettings.KEY_STORE_FAILED:
+                keyLayout.setError(getString(R.string.pp_key_store_failed));
+                break;
+            case PostProcessingSettings.KEY_NO_HOST:
+                keyLayout.setError(getString(R.string.processing_key_no_host));
+                break;
+            default:
+                keyLayout.setError(null);
+                break;
         }
     }
 
@@ -253,10 +284,16 @@ public class ProcessingActivity extends AppCompatActivity {
         boolean configured = PostProcessingSettings.isConfigured(this);
 
         connectionGroup.setAlpha(enabled ? 1f : 0.5f);
-        for (int id : new int[]{R.id.layout_provider, R.id.layout_endpoint, R.id.layout_key,
+        for (int id : new int[]{R.id.layout_provider, R.id.layout_endpoint,
                 R.id.layout_model}) {
             findViewById(id).setEnabled(enabled);
         }
+        // A key without a host cannot be bound to a server. TextInputLayout
+        // disables its child field recursively, so this also locks the input
+        // instead of letting the user type a value that would be dropped.
+        boolean hasHost = !PostProcessingSettings.hostOf(
+                endpointInput.getText().toString()).isEmpty();
+        findViewById(R.id.layout_key).setEnabled(enabled && hasHost);
         // Stay disabled while a check runs, so a second tap cannot race it.
         testButton.setEnabled(enabled && testTask == null);
 
@@ -372,6 +409,9 @@ public class ProcessingActivity extends AppCompatActivity {
         // The client prefixes HTTP failures with the status, so match the
         // status rather than the whole string.
         if (error.equals("timeout")) return getString(R.string.processing_error_timeout);
+        if (error.equals("disabled")) {
+            return getString(R.string.processing_request_disabled);
+        }
         if (error.equals("not configured")) {
             return getString(R.string.processing_test_no_endpoint);
         }

@@ -167,6 +167,10 @@ public class SubtitlesActivity extends AppCompatActivity {
 
     private void showState(int icon, int tint, String title, String desc,
                            boolean showPrimary, boolean showSettings, int settingsLabel) {
+        // A stop request disables the button until the service has actually
+        // stopped. Every other state must bring it back, otherwise the screen
+        // stays locked on "Start" after the service ends.
+        primaryButton.setEnabled(true);
         statusIcon.setImageResource(icon);
         statusIcon.setImageTintList(android.content.res.ColorStateList.valueOf(
                 ContextCompat.getColor(this, tint)));

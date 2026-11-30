@@ -271,7 +271,7 @@
     <string name="home_recording">Запись</string>
     <string name="home_recording_value">Автозапуск, фон, тишина</string>
     <string name="recording_title">Параметры записи</string>
-    <string name="recording_intro">Параметры действуют со следующей диктовки. Настройки уже начатой записи не меняются.</string>
+    <string name="recording_intro">Изменения применяются сразу, но часть из них вступит в силу только со следующей диктовки.</string>
     <string name="home_subtitles">Субтитры поверх экрана</string>
     <string name="home_subtitles_value">2 строки</string>
     <string name="home_subtitles_lines">%1$d строки</string>
@@ -297,6 +297,8 @@
     <string name="processing_endpoint">Адрес сервера</string>
     <string name="processing_key">Ключ API</string>
     <string name="processing_key_hint">Хранится в Android Keystore. Локальному серверу ключ может не понадобиться.</string>
+    <string name="processing_key_no_host">Сначала укажите адрес сервера, затем ключ.</string>
+    <string name="processing_request_disabled">Обработка выключена, запрос не отправлен.</string>
     <string name="processing_model">Модель</string>
     <string name="processing_test">Проверить связь</string>
     <string name="processing_test_no_endpoint">Сначала укажите адрес сервера</string>

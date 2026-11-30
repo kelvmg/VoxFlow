@@ -161,7 +161,10 @@ final class StylePanelController {
 
     private void applyVariant(int index) {
         VariantStore.setSelected(context, index);
-        PostProcessingSettings.setEnabled(context, true);
+        // While a capture runs the switch is locked, and the request uses the
+        // settings frozen at its start. A tile must not turn processing on
+        // behind the locked switch and suggest the running dictation uses it.
+        if (!processingLocked) PostProcessingSettings.setEnabled(context, true);
         refresh();
         close();
     }

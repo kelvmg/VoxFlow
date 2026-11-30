@@ -277,7 +277,7 @@
     <string name="home_recording">Recording</string>
     <string name="home_recording_value">Auto-start, background, silence</string>
     <string name="recording_title">Recording settings</string>
-    <string name="recording_intro">These options apply to the next dictation. The settings used by a running capture do not change.</string>
+    <string name="recording_intro">Changes apply immediately, but some of them take effect only from the next dictation.</string>
     <string name="home_subtitles">Live subtitles</string>
     <string name="home_subtitles_value">2 lines</string>
     <string name="home_subtitles_lines">%1$d lines</string>
@@ -303,6 +303,8 @@
     <string name="processing_endpoint">Server address</string>
     <string name="processing_key">API key</string>
     <string name="processing_key_hint">Stored in the Android Keystore. A local server may not need one.</string>
+    <string name="processing_key_no_host">Set the server address before the key.</string>
+    <string name="processing_request_disabled">Processing is off, no request was sent.</string>
     <string name="processing_model">Model</string>
     <string name="processing_test">Check connection</string>
     <string name="processing_test_no_endpoint">Set the server address first</string>

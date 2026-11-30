@@ -456,6 +456,9 @@ public class RecognizeActivity extends AppCompatActivity {
         state = STATE_ERROR;
         errorAction = action;
         isRecording = false;
+        // beginRecording locks the switch before the microphone starts. A
+        // failure on that path never reaches finishRecording, so unlock here.
+        if (styleController != null) styleController.setProcessingLocked(false);
         awaitingTranscript = false;
         ui.removeCallbacks(recordingTick);
         if (pauseAudioActive) {
