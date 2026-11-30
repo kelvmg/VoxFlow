@@ -34,6 +34,8 @@ final class PostProcessingSettings {
     private static final String KEY_STYLE = "style";
     /** The host the stored key was entered for; a key never moves to another host. */
     private static final String KEY_KEY_HOST = "key_host";
+    /** Bumped on every change of the processing switch, on and off again. */
+    private static final String KEY_CONSENT_EPOCH = "consent_epoch";
 
     private static volatile String cachedDefaultPrompt;
 
@@ -49,7 +51,31 @@ final class PostProcessingSettings {
     }
 
     static void setEnabled(Context context, boolean enabled) {
-        prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply();
+        SharedPreferences prefs = prefs(context);
+        SharedPreferences.Editor editor = prefs.edit().putBoolean(KEY_ENABLED, enabled);
+        // Every change of the switch starts a new consent period, including
+        // off and back on. A request that began in the previous period must
+        // not deliver its answer, otherwise a quick toggle would hide the
+        // withdrawal from a check that only reads the current value.
+        if (prefs.getBoolean(KEY_ENABLED, false) != enabled) {
+            editor.putLong(KEY_CONSENT_EPOCH,
+                    prefs.getLong(KEY_CONSENT_EPOCH, 0L) + 1L);
+        }
+        editor.apply();
+    }
+
+    /** The consent period this switch change belongs to. */
+    static long getConsentEpoch(Context context) {
+        return prefs(context).getLong(KEY_CONSENT_EPOCH, 0L);
+    }
+
+    /**
+     * True while processing is on and the switch has not been changed since
+     * {@code epoch}. A toggle off and back on counts as a change: the user
+     * withdrew consent for work already in flight.
+     */
+    static boolean isConsentCurrent(Context context, long epoch) {
+        return isEnabled(context) && getConsentEpoch(context) == epoch;
     }
 
     static String getEndpoint(Context context) {
@@ -125,19 +151,24 @@ final class PostProcessingSettings {
     }
 
     /**
-     * Binds a key inherited from 0.5.0 to {@code host}. The inherited value has
-     * no host of its own, so it is offered only for the address the settings
-     * screen was opened with. Once the address changes, this fixes the key to
-     * that original host: it stays available there and is never offered for
-     * the new server, also not after the screen is opened again.
+     * Settles a key inherited from 0.5.0 when the address moves away from the
+     * one the settings screen was opened with. A usable original host binds
+     * the key there: it stays available for that server and is never offered
+     * for the new one, also not after the screen is opened again. Without a
+     * usable original host the app cannot tell which server the key belongs
+     * to, so the unbound key is dropped instead of following the new address.
      */
-    static void bindInheritedKey(Context context, String host) {
-        if (host == null || host.isEmpty()) return;
+    static void settleInheritedKey(Context context, String originalHost) {
         String[] pair = SecretStore.getBound(context);
         if (pair == null || pair.length < 2) return;
         if (!pair[0].isEmpty() || pair[1] == null || pair[1].isEmpty()) return;
-        if (SecretStore.putBound(context, host, pair[1])) {
-            prefs(context).edit().putString(KEY_KEY_HOST, host).apply();
+        if (originalHost == null || originalHost.isEmpty()) {
+            SecretStore.clear(context);
+            prefs(context).edit().remove(KEY_KEY_HOST).apply();
+            return;
+        }
+        if (SecretStore.putBound(context, originalHost, pair[1])) {
+            prefs(context).edit().putString(KEY_KEY_HOST, originalHost).apply();
         }
     }
 
@@ -170,24 +201,32 @@ final class PostProcessingSettings {
         if (endpoint == null) return "";
         String value = endpoint.trim();
         if (value.isEmpty()) return "";
-        if (value.contains("://")) {
-            // A scheme without an authority ("https:/") has no host. URI
-            // reports it as null, and the manual parser must not invent one.
-            try {
-                return normalizeHost(new java.net.URI(value).getHost());
-            } catch (java.net.URISyntaxException e) {
-                return "";
+        boolean hasScheme = false;
+        String authority;
+        int schemeEnd = value.indexOf("://");
+        if (schemeEnd >= 0) {
+            hasScheme = true;
+            authority = value.substring(schemeEnd + 3);
+            // The authority ends at the first path, query or fragment.
+            int end = authority.length();
+            for (char stop : new char[]{'/', '?', '#'}) {
+                int at = authority.indexOf(stop);
+                if (at >= 0 && at < end) end = at;
             }
+            authority = authority.substring(0, end);
+        } else {
+            // Half-typed input without a scheme: host or host:port. Anything
+            // that looks like a cut-off URL ("https:", "https:443") is
+            // rejected instead of being treated as a host name.
+            authority = value;
+            int slash = authority.indexOf('/');
+            if (slash >= 0) authority = authority.substring(0, slash);
         }
-        // Half-typed input without a scheme: host or host:port. Anything that
-        // looks like a cut-off URL ("https:", "https:443") is rejected instead
-        // of being treated as a host name.
-        String authority = value;
-        int slash = authority.indexOf('/');
-        if (slash >= 0) authority = authority.substring(0, slash);
         int at = authority.lastIndexOf('@');
         if (at >= 0) authority = authority.substring(at + 1);
-        String name = authority;
+        if (authority.isEmpty()) return "";
+
+        String name;
         String port = "";
         if (authority.startsWith("[")) {
             // A bracketed IPv6 host keeps its colons; only the part after the
@@ -209,15 +248,19 @@ final class PostProcessingSettings {
                 if (port.isEmpty()) return "";
                 // "https:443" has no authority part; "https" is the scheme,
                 // not a host. A plain "localhost:8080" is unaffected.
-                if (isSchemeName(name)) return "";
+                if (!hasScheme && isSchemeName(name)) return "";
+            } else {
+                name = authority;
             }
         }
+        if (name.isEmpty()) return "";
         if (!port.isEmpty() && !port.matches("\\d{1,5}")) return "";
         try {
             // The same parser the request uses decides whether the authority
             // names a host at all: it rejects "https:/", "https:///v1",
             // "[a]" and a name with an empty label such as "example..org".
-            return normalizeHost(new java.net.URI("http://" + name + "/").getHost());
+            return normalizeHost(new java.net.URI(
+                    "http://" + name + (port.isEmpty() ? "" : ":" + port) + "/").getHost());
         } catch (java.net.URISyntaxException e) {
             return "";
         }

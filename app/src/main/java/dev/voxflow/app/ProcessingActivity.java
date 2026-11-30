@@ -241,12 +241,13 @@ public class ProcessingActivity extends AppCompatActivity {
         // An error from a failed save belongs to the previous address.
         showKeyError(PostProcessingSettings.KEY_SAVED);
         // A key inherited from 0.5.0 has no host of its own. As soon as the
-        // address moves away from the one this screen was opened with, bind
-        // the key to that original host. Otherwise the unbound key would stay
-        // in storage and be offered again for the new address after the screen
-        // is opened once more.
+        // address moves away from the one this screen was opened with, settle
+        // that key: bind it to the original host when it is usable, drop it
+        // when the original address was empty or invalid. Otherwise the
+        // unbound key would stay in storage and be offered again for the new
+        // address after the screen is opened once more.
         if (!host.equals(loadedKeyHost)) {
-            PostProcessingSettings.bindInheritedKey(this, loadedKeyHost);
+            PostProcessingSettings.settleInheritedKey(this, loadedKeyHost);
         }
         // The field shows only a key stored for this host. An inherited key
         // from 0.5.0 has no host, so it is shown only while the address is the

@@ -203,7 +203,8 @@ public class VoiceRecognitionService extends RecognitionService {
             // A session started with processing on must also honour the switch
             // being turned off before the transcript arrives.
             if (!config.enabled
-                    || !PostProcessingSettings.isEnabled(VoiceRecognitionService.this)
+                    || !PostProcessingSettings.isConsentCurrent(
+                            VoiceRecognitionService.this, config.consentEpoch)
                     || !config.isConfigured()) {
                 deliverResults(text);
                 return;
@@ -247,9 +248,12 @@ public class VoiceRecognitionService extends RecognitionService {
          *     text is returned instead of the processed answer.
          */
         private void deliverResults(String text, String rawFallback) {
+            long consentEpoch = PostProcessingSettings.getConsentEpoch(
+                    VoiceRecognitionService.this);
             post(cb -> {
                 String result = rawFallback != null
-                        && !PostProcessingSettings.isEnabled(VoiceRecognitionService.this)
+                        && !PostProcessingSettings.isConsentCurrent(
+                            VoiceRecognitionService.this, consentEpoch)
                         ? rawFallback : text;
                 ArrayList<String> hypotheses = new ArrayList<>();
                 hypotheses.add(result);

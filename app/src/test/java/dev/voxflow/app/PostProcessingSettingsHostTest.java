@@ -90,6 +90,17 @@ public class PostProcessingSettingsHostTest {
     }
 
     @Test
+    public void schemeWithAnUnfinishedPortIsNotAHost() {
+        // A full address with a colon but no port number still names no
+        // server: opening the key field for it would accept a key that can
+        // never be used.
+        assertEquals("", PostProcessingSettings.hostOf("https://example.org:"));
+        assertEquals("", PostProcessingSettings.hostOf("https://example.org:/v1"));
+        assertEquals("example.org",
+                PostProcessingSettings.hostOf("https://example.org:443/v1"));
+    }
+
+    @Test
     public void junkIsNotAHost() {
         assertEquals("", PostProcessingSettings.hostOf("?"));
         assertEquals("", PostProcessingSettings.hostOf("..."));

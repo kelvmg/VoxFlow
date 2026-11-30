@@ -127,6 +127,10 @@ public class RustInputMethodService extends InputMethodService {
     // The raw transcript behind pendingCommitText. If processing is turned off
     // before the text is flushed, the raw text is inserted instead.
     private String pendingCommitRaw = null;
+    // Consent period the pending answer was produced in. Toggling processing
+    // off and back on before the field returns ends that period, so the answer
+    // must not be inserted any more.
+    private long pendingCommitEpoch = -1L;
     private EditorTarget pendingCommitTarget = null;
     private int pendingCommitSession = -1;
 
@@ -721,6 +725,7 @@ public class RustInputMethodService extends InputMethodService {
                 && !isSameField(pendingCommitTarget, attribute, pendingCommitSession)) {
             pendingCommitText = null;
             pendingCommitRaw = null;
+            pendingCommitEpoch = -1L;
             pendingCommitTarget = null;
             pendingCommitSession = -1;
             showNotice(getString(R.string.ime_field_changed));
@@ -1124,9 +1129,11 @@ public class RustInputMethodService extends InputMethodService {
 
     private void startPostProcessing(String rawText, int seq, EditorTarget target,
                                      String replaceInserted, PostProcessor.Config config) {
-        if (!config.enabled || !PostProcessingSettings.isEnabled(this)) {
-            // Consent was withdrawn before the request started: keep the raw
-            // transcript and never open a connection.
+        if (!config.enabled
+                || !PostProcessingSettings.isConsentCurrent(this, config.consentEpoch)) {
+            // Consent was withdrawn before the request started, even if the
+            // switch was turned back on: keep the raw transcript and never
+            // open a connection.
             postProcessingActive = false;
             clearRetry();
             setNotice(NOTICE_NONE, null, 0);
@@ -1271,6 +1278,7 @@ public class RustInputMethodService extends InputMethodService {
         // Hold the text for the same field instead of losing it.
         pendingCommitText = text + " ";
         pendingCommitRaw = rawFallback == null ? null : rawFallback + " ";
+        pendingCommitEpoch = PostProcessingSettings.getConsentEpoch(this);
         pendingCommitTarget = target;
         pendingCommitSession = targetInputSession;
         finishDictationUi();
@@ -1420,19 +1428,22 @@ public class RustInputMethodService extends InputMethodService {
         if (!isSameField(pendingCommitTarget, info, pendingCommitSession)) {
             pendingCommitText = null;
             pendingCommitRaw = null;
+            pendingCommitEpoch = -1L;
             pendingCommitTarget = null;
             pendingCommitSession = -1;
             showNotice(getString(R.string.ime_field_changed));
             return;
         }
-        // Processing may have been turned off while the text waited for the
-        // field. In that case the raw transcript is inserted, not the answer.
+        // Consent may have changed while the text waited for the field, also
+        // off and back on. In that case the raw transcript is inserted, not
+        // the answer.
         String text = pendingCommitRaw != null
-                && !PostProcessingSettings.isEnabled(this)
+                && !PostProcessingSettings.isConsentCurrent(this, pendingCommitEpoch)
                 ? pendingCommitRaw : pendingCommitText;
         commitTranscribedText(ic, text);
         pendingCommitText = null;
         pendingCommitRaw = null;
+        pendingCommitEpoch = -1L;
         pendingCommitTarget = null;
         pendingCommitSession = -1;
     }
