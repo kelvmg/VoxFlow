@@ -105,7 +105,7 @@ public class ModelsActivity extends AppCompatActivity {
             Log.e(TAG, "Model catalog is unusable", e);
             catalogError = String.valueOf(e.getMessage());
         }
-        cleanupPartialDownloads();
+        ModelStore.cleanupPartialDownloads(this);
 
         importButton.setOnClickListener(v -> {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -371,7 +371,7 @@ public class ModelsActivity extends AppCompatActivity {
         String size = formattedSize(entry.bytes);
 
         if (entry.id.equals(downloadingId)) {
-            sub.setText(getString(R.string.models_catalog_progress, 0, size, size));
+            sub.setText(getString(R.string.models_catalog_progress, 0, formattedSize(0), size));
             action.setText(R.string.models_catalog_cancel);
             action.setOnClickListener(v -> cancelDownload());
             progress.setVisibility(View.VISIBLE);
@@ -382,8 +382,10 @@ public class ModelsActivity extends AppCompatActivity {
         } else if (installed) {
             boolean verified = ModelStore.isVerified(this, entry.file, entry.sha256);
             sub.setText(verified
-                    ? getString(R.string.models_catalog_sub_installed, languages, entry.license)
-                    : getString(R.string.models_catalog_sub_unverified, languages, entry.license));
+                    ? getString(R.string.models_catalog_sub_installed,
+                            languages, entry.license, size)
+                    : getString(R.string.models_catalog_sub_unverified,
+                            languages, entry.license, size));
             if (active) {
                 action.setText(R.string.models_catalog_active);
                 action.setEnabled(false);
@@ -393,7 +395,7 @@ public class ModelsActivity extends AppCompatActivity {
             }
         } else if (downloadErrors.containsKey(entry.id)) {
             sub.setText(getString(R.string.models_catalog_sub_error,
-                    downloadErrors.get(entry.id)));
+                    downloadErrors.get(entry.id), size));
             action.setText(R.string.models_catalog_retry);
             action.setOnClickListener(v -> startDownload(entry));
         } else {
@@ -410,7 +412,8 @@ public class ModelsActivity extends AppCompatActivity {
             case "en": return getString(R.string.models_lang_en);
             case "asia": return getString(R.string.models_lang_asia);
             case "whisper": return getString(R.string.models_lang_whisper);
-            case "multi40": return getString(R.string.models_lang_multi40);
+            case "whisper100": return getString(R.string.models_lang_whisper100);
+            case "nemotron": return getString(R.string.models_lang_nemotron);
             case "euro": return getString(R.string.models_lang_euro);
             default: return key;
         }
@@ -420,20 +423,30 @@ public class ModelsActivity extends AppCompatActivity {
         return Formatter.formatShortFileSize(this, bytes);
     }
 
+    private static long parseLong(String value, long fallback) {
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
     private void startDownload(ModelCatalog.Entry entry) {
         if (downloadingId != null) {
             snackbar(getString(R.string.models_catalog_busy));
             return;
         }
-        long needed = entry.bytes + FREE_SPACE_MARGIN;
-        if (getFilesDir().getUsableSpace() < needed) {
+        long usable = getFilesDir().getUsableSpace();
+        long shortfall = ModelDownloader.freeSpaceShortfall(usable, entry.bytes, FREE_SPACE_MARGIN);
+        if (shortfall > 0) {
             downloadErrors.put(entry.id, getString(R.string.models_catalog_failed_space,
-                    formattedSize(needed)));
+                    formattedSize(shortfall)));
             refreshCatalog();
             return;
         }
 
         File dest = new File(ModelStore.modelsDir(this), entry.file);
+        File part = ModelStore.newPartFile(dest);
         downloadErrors.remove(entry.id);
         downloadingId = entry.id;
         refreshCatalog();
@@ -442,10 +455,15 @@ public class ModelsActivity extends AppCompatActivity {
         downloader = d;
         Context app = getApplicationContext();
         new Thread(() -> {
-            ModelDownloader.Result result = d.download(
-                    entry.url, dest, entry.bytes, entry.sha256, FREE_SPACE_MARGIN,
-                    (received, total) -> runOnUiThread(
-                            () -> onDownloadProgress(entry.id, received, total)));
+            ModelDownloader.Result result;
+            try {
+                result = d.download(
+                        entry.url, dest, part, entry.bytes, entry.sha256, FREE_SPACE_MARGIN,
+                        (received, total) -> runOnUiThread(
+                                () -> onDownloadProgress(entry.id, received, total)));
+            } finally {
+                ModelStore.releasePart(part);
+            }
             // Record the check here, not in the UI callback: the screen may be
             // gone by the time a long download ends, and the marker belongs to
             // the file, not to this instance.
@@ -507,8 +525,10 @@ public class ModelsActivity extends AppCompatActivity {
     private String failureText(ModelCatalog.Entry entry, ModelDownloader.Result result) {
         switch (result.failure) {
             case SPACE:
+                long shortfall = parseLong(result.detail,
+                        entry.bytes + FREE_SPACE_MARGIN);
                 return getString(R.string.models_catalog_failed_space,
-                        formattedSize(entry.bytes + FREE_SPACE_MARGIN));
+                        formattedSize(shortfall));
             case NETWORK:
                 return getString(R.string.models_catalog_failed_network);
             case HTTP:
@@ -516,7 +536,7 @@ public class ModelsActivity extends AppCompatActivity {
             case SIZE:
                 return getString(R.string.models_catalog_failed_size, result.detail);
             case CHECKSUM:
-                return getString(R.string.models_catalog_failed_checksum);
+                return getString(R.string.models_catalog_failed_checksum, result.detail);
             case SAVE:
                 return getString(R.string.models_catalog_failed_save);
             default:
@@ -540,14 +560,12 @@ public class ModelsActivity extends AppCompatActivity {
         dialog.show();
     }
 
-    /** Removes leftovers of a download that was killed with the process. */
-    private void cleanupPartialDownloads() {
-        File[] parts = ModelStore.modelsDir(this).listFiles(
-                (dir, name) -> name.endsWith(".part"));
-        if (parts == null) return;
-        for (File part : parts) {
-            if (!part.delete()) Log.w(TAG, "Failed to delete " + part.getName());
-        }
+    @Override
+    protected void onStop() {
+        // Leaving the screen cancels the download: the design promises that no
+        // partial file survives a departure, not only a destroyed activity.
+        if (downloader != null) downloader.cancel();
+        super.onStop();
     }
 
     @Override
@@ -601,7 +619,8 @@ public class ModelsActivity extends AppCompatActivity {
         importText.setText(getString(R.string.models_importing, name));
 
         File dest = new File(ModelStore.modelsDir(this), name);
-        File tmp = new File(ModelStore.modelsDir(this), name + ".part");
+        File tmp = ModelStore.newPartFile(dest);
+        Context app = getApplicationContext();
 
         new Thread(() -> {
             boolean ok = false;
@@ -623,17 +642,22 @@ public class ModelsActivity extends AppCompatActivity {
                 Log.e(TAG, "Model import failed", e);
             }
 
-            boolean success = ok && tmp.renameTo(dest);
-            if (!success) tmp.delete();
+            boolean success = false;
+            try {
+                // Drop the marker before replacing the bytes. A crash between
+                // the two steps then leaves an unverified file, never a
+                // verified marker on someone else's bytes.
+                if (ok) ModelStore.forgetVerified(app, name);
+                success = ok && tmp.renameTo(dest);
+                if (!success) tmp.delete();
+            } finally {
+                ModelStore.releasePart(tmp);
+            }
+            boolean imported = success;
             runOnUiThread(() -> {
                 importButton.setEnabled(true);
                 importArea.setVisibility(View.GONE);
-                if (success) {
-                    // The picker file was not verified against the catalog, so
-                    // an older marker for the same file name must not claim it
-                    // was. Importing under a downloaded model's name replaces
-                    // the bytes.
-                    ModelStore.forgetVerified(this, name);
+                if (imported) {
                     snackbar(getString(R.string.models_import_done, name));
                     String before = ModelStore.activeModel(this);
                     refreshList();

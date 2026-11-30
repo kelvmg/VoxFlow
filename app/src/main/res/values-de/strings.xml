@@ -48,7 +48,7 @@
     <string name="models_section">Sprachmodell</string>
     <string name="models_active_section">Aktives Modell</string>
     <string name="models_builtin_sub">In der App enthalten · Russisch mit Zeichensetzung</string>
-    <string name="models_desc">Das integrierte Modell funktioniert sofort. Du kannst unten ein weiteres Modell herunterladen oder eine vorhandene GGUF-Datei importieren. Heruntergeladen werden nur Modelldateien; Sprache und Text bleiben auf dem Telefon.</string>
+    <string name="models_desc">Das integrierte Modell funktioniert sofort. Du kannst unten ein weiteres Modell herunterladen oder eine vorhandene GGUF-Datei importieren. Heruntergeladen wird nur die Modelldatei; Audio wird nie gesendet. Erkannter Text geht nur bei aktivierter Textverarbeitung an deinen Server.</string>
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
     <string name="models_catalog_section">Verfügbare Modelle</string>
@@ -60,19 +60,19 @@
     <string name="models_catalog_use">Verwenden</string>
     <string name="models_catalog_active">Aktiv</string>
     <string name="models_catalog_sub">%1$s · %2$s · %3$s</string>
-    <string name="models_catalog_sub_installed">Heruntergeladen · %1$s · %2$s</string>
-    <string name="models_catalog_sub_unverified">Prüfsumme nicht geprüft · %1$s · %2$s</string>
-    <string name="models_catalog_sub_error">%1$s</string>
+    <string name="models_catalog_sub_installed">Heruntergeladen · %1$s · %2$s · %3$s</string>
+    <string name="models_catalog_sub_unverified">Prüfsumme nicht geprüft · %1$s · %2$s · %3$s</string>
+    <string name="models_catalog_sub_error">%1$s · %2$s</string>
     <string name="models_catalog_progress">%1$d%% · %2$s von %3$s</string>
     <string name="models_catalog_done">%1$s heruntergeladen</string>
     <string name="models_catalog_cancelled">Download abgebrochen</string>
     <string name="models_catalog_busy">Ein anderes Modell wird bereits heruntergeladen</string>
     <string name="models_catalog_failed">Download fehlgeschlagen: %1$s</string>
-    <string name="models_catalog_failed_space">nicht genug freier Speicher (%1$s nötig)</string>
+    <string name="models_catalog_failed_space">nicht genug freier Speicher (%1$s freigeben)</string>
     <string name="models_catalog_failed_network">prüfe die Verbindung</string>
     <string name="models_catalog_failed_http">Server antwortete %1$s</string>
     <string name="models_catalog_failed_size">unvollständige Datei (%1$s)</string>
-    <string name="models_catalog_failed_checksum">die Datei ist beschädigt (SHA-256 stimmt nicht)</string>
+    <string name="models_catalog_failed_checksum">die Datei ist beschädigt (SHA-256 stimmt nicht: %1$s)</string>
     <string name="models_catalog_failed_save">die Datei konnte nicht gespeichert werden</string>
     <string name="models_catalog_failed_unknown">unbekannter Fehler</string>
     <string name="models_catalog_broken">Der Modellkatalog ist beschädigt: %1$s</string>
@@ -84,7 +84,8 @@
     <string name="models_lang_en">Englisch</string>
     <string name="models_lang_asia">Chinesisch, Kantonesisch, Englisch, Japanisch, Koreanisch</string>
     <string name="models_lang_whisper">99 Sprachen</string>
-    <string name="models_lang_multi40">40 Sprachen</string>
+    <string name="models_lang_whisper100">100 Sprachen</string>
+    <string name="models_lang_nemotron">32 Sprachen, 8 weitere nach Feinabstimmung</string>
     <string name="models_lang_euro">25 europäische Sprachen</string>
     <string name="models_loading">Modell wird geladen…</string>
     <string name="models_import">Modelldatei importieren (.gguf)</string>
@@ -93,7 +94,7 @@
     <string name="models_import_failed">Import fehlgeschlagen: Die Datei konnte nicht kopiert werden.</string>
     <string name="models_import_no_space">Nicht genug freier Speicher, um dieses Modell zu importieren.</string>
     <string name="models_import_bad_title">Kein GGUF-Modell</string>
-    <string name="models_import_bad_body">Bitte wähle eine .gguf-Modelldatei für transcribe.cpp. Modelle kannst du in der Liste oben herunterladen.</string>
+    <string name="models_import_bad_body">Bitte wähle eine .gguf-Modelldatei für transcribe.cpp. Modelle kannst du unten im Bereich „Verfügbare Modelle“ herunterladen.</string>
     <string name="models_no_browser">Kein Browser gefunden, um den Link zu öffnen.</string>
     <string name="models_delete">Modell löschen</string>
     <string name="models_delete_confirm">%1$s aus dem Speicher der App löschen?</string>
@@ -110,9 +111,9 @@
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_model_title">Kein Sprachmodell installiert</string>
     <string name="no_model_main">Spracheingabe, Live-Untertitel und Dateitranskription brauchen ein Sprachmodell. Lade eines in der App herunter oder füge eine vorhandene .gguf-Datei hinzu.</string>
-    <string name="no_model_steps">1. Tippe unten unter „Verfügbare Modelle“ neben einem Modell auf „Herunterladen“. Die App lädt die Datei und prüft Größe und SHA-256.\n2. Wenn der Download fertig ist, tippe auf „Verwenden“.\n\nEin Konto ist nicht nötig. Nur die Modelldatei wird heruntergeladen; Sprache und Text bleiben auf dem Telefon.</string>
+    <string name="no_model_steps">1. Tippe unten unter „Verfügbare Modelle“ neben einem Modell auf „Herunterladen“. Die App lädt die Datei und prüft Größe und SHA-256.\n2. Das erste heruntergeladene Modell wird automatisch aktiv.\n\nEin Konto ist nicht nötig. Heruntergeladen wird nur die Modelldatei; Audio wird nie gesendet. Erkannter Text geht nur bei aktivierter Textverarbeitung an deinen Server.</string>
     <string name="btn_add_model">Sprachmodell hinzufügen</string>
-    <string name="models_desc_no_builtin">Lade unten ein Modell herunter oder importiere eine vorhandene GGUF-Datei. Heruntergeladen werden nur Modelldateien; Sprache und Text bleiben auf dem Telefon.</string>
+    <string name="models_desc_no_builtin">Lade unten ein Modell herunter oder importiere eine vorhandene GGUF-Datei. Heruntergeladen wird nur die Modelldatei; Audio wird nie gesendet. Erkannter Text geht nur bei aktivierter Textverarbeitung an deinen Server.</string>
     <string name="voice_status_need_model">Für die Spracheingabe wird ein Sprachmodell benötigt.</string>
     <string name="no_model_short">Kein Sprachmodell installiert. Öffne VoxFlow, um eines hinzuzufügen.</string>
     <string name="voice_no_model">Noch kein Sprachmodell installiert. Tippe hier, um eines hinzuzufügen.</string>

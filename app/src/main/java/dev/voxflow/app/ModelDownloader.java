@@ -8,17 +8,19 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 
 /**
  * Downloads one model file into {@code files/models/} and verifies it before
  * it becomes visible as a model.
  *
- * <p>The file is written as {@code <name>.part} while the SHA-256 is computed
- * on the fly. Only a complete file with the expected size and digest is
- * renamed to its final name; every other outcome deletes the partial file.
- * There is no resume: a broken connection starts over, which keeps the state
- * on disk either absent or valid.
+ * <p>The caller supplies a unique temporary file (see
+ * {@link ModelStore#newPartFile(File)}) so an import and a download never write
+ * to the same path. The SHA-256 is computed on the fly. Only a complete file
+ * with the expected size and digest is renamed to its final name; every other
+ * outcome deletes the partial file. There is no resume: a broken connection
+ * starts over, which keeps the state on disk either absent or valid.
  *
  * <p>Runs on a worker thread. {@link #cancel()} may be called from any thread.
  */
@@ -27,6 +29,7 @@ public final class ModelDownloader {
     private static final int READ_TIMEOUT_MS = 30_000;
     private static final long REPORT_INTERVAL_NS = 100_000_000L;
     private static final int BUFFER_BYTES = 64 * 1024;
+    private static final int SHA_PREFIX = 12;
 
     public enum Failure { NONE, CANCELLED, SPACE, NETWORK, HTTP, SIZE, CHECKSUM, SAVE }
 
@@ -46,6 +49,32 @@ public final class ModelDownloader {
         void onProgress(long received, long total);
     }
 
+    /** Lets the transfer stop between any two buffers. */
+    public interface CancelCheck {
+        boolean isCancelled();
+    }
+
+    static final class CopyResult {
+        final long bytes;
+        final String sha256;
+
+        CopyResult(long bytes, String sha256) {
+            this.bytes = bytes;
+            this.sha256 = sha256;
+        }
+    }
+
+    /** A failure detected while copying bytes, carrying the user-facing kind. */
+    static final class TransferException extends Exception {
+        final Failure failure;
+        final String detail;
+
+        TransferException(Failure failure, String detail) {
+            this.failure = failure;
+            this.detail = detail == null ? "" : detail;
+        }
+    }
+
     private volatile boolean cancelled;
     private volatile HttpURLConnection connection;
 
@@ -60,19 +89,24 @@ public final class ModelDownloader {
     }
 
     /**
-     * Downloads {@code url} to {@code dest} and checks it against
-     * {@code expectedBytes} and {@code expectedSha256}. {@code freeSpaceMargin}
-     * is extra room kept free beyond the file itself.
+     * Downloads {@code url} into {@code part} and moves it to {@code dest}
+     * after checking it against {@code expectedBytes} and
+     * {@code expectedSha256}. {@code freeSpaceMargin} is extra room kept free
+     * beyond the file itself.
      */
-    public Result download(String url, File dest, long expectedBytes,
+    public Result download(String url, File dest, File part, long expectedBytes,
                            String expectedSha256, long freeSpaceMargin,
                            Listener listener) {
         File dir = dest.getParentFile();
-        File part = new File(dir, dest.getName() + ".part");
+        if (dir == null) {
+            return new Result(Failure.SAVE, "no parent directory");
+        }
         part.delete();
 
-        if (dir.getUsableSpace() < expectedBytes + freeSpaceMargin) {
-            return new Result(Failure.SPACE, "");
+        long required = requiredFreeSpace(expectedBytes, freeSpaceMargin);
+        long usable = dir.getUsableSpace();
+        if (usable < required) {
+            return new Result(Failure.SPACE, Long.toString(required - usable));
         }
 
         Failure failure = Failure.NONE;
@@ -106,31 +140,32 @@ public final class ModelDownloader {
             long total = c.getContentLengthLong();
             if (total <= 0) total = expectedBytes;
 
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            long received = 0;
-            long lastReport = System.nanoTime();
-            try (InputStream in = c.getInputStream();
-                 OutputStream out = new FileOutputStream(part)) {
-                byte[] buf = new byte[BUFFER_BYTES];
-                int read;
-                while ((read = in.read(buf)) != -1) {
-                    if (cancelled) throw new DownloadException(Failure.CANCELLED, "");
-                    out.write(buf, 0, read);
-                    digest.update(buf, 0, read);
-                    received += read;
-                    long now = System.nanoTime();
-                    if (now - lastReport >= REPORT_INTERVAL_NS) {
-                        lastReport = now;
-                        listener.onProgress(received, total);
-                    }
+            CopyResult copy;
+            try (InputStream in = c.getInputStream()) {
+                OutputStream out;
+                try {
+                    out = new FileOutputStream(part);
+                } catch (IOException e) {
+                    throw new DownloadException(Failure.SPACE, String.valueOf(e.getMessage()));
                 }
+                try (OutputStream closeOut = out) {
+                    copy = copyHashing(in, closeOut, total, expectedBytes, listener, this::isCancelled);
+                }
+            } catch (TransferException e) {
+                throw new DownloadException(e.failure, e.detail);
             }
-            listener.onProgress(received, total);
-
-            Failure outcome = finish(part, dest, received, hex(digest.digest()),
+            if (listener != null) listener.onProgress(copy.bytes, total);
+            // A cancel may arrive after the last buffer was read. Do not rename
+            // a file the user asked to abandon.
+            if (cancelled) throw new DownloadException(Failure.CANCELLED, "");
+            if (!copy.sha256.equalsIgnoreCase(expectedSha256)) {
+                throw new DownloadException(Failure.CHECKSUM,
+                        checksumDetail(expectedSha256, copy.sha256));
+            }
+            Failure outcome = finish(part, dest, copy.bytes, copy.sha256,
                     expectedBytes, expectedSha256);
             if (outcome == Failure.SIZE) {
-                throw new DownloadException(Failure.SIZE, received + "/" + expectedBytes);
+                throw new DownloadException(Failure.SIZE, copy.bytes + "/" + expectedBytes);
             }
             if (outcome != Failure.NONE) {
                 throw new DownloadException(outcome, "");
@@ -152,6 +187,50 @@ public final class ModelDownloader {
         return new Result(failure, detail);
     }
 
+    /**
+     * Copies the stream while hashing it and stops on cancel or when the body
+     * grows past {@code maxBytes}. A write error is reported as {@link
+     * Failure#SPACE}: the network delivered the bytes, the disk could not keep
+     * them. The returned digest is computed from the bytes actually read, so
+     * the caller never compares an expected value with itself.
+     */
+    static CopyResult copyHashing(InputStream in, OutputStream out,
+                                  long totalForProgress, long maxBytes,
+                                  Listener listener, CancelCheck cancel)
+            throws IOException, TransferException {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException("SHA-256 is unavailable", e);
+        }
+        long received = 0;
+        long lastReport = System.nanoTime();
+        byte[] buf = new byte[BUFFER_BYTES];
+        int read;
+        while ((read = in.read(buf)) != -1) {
+            if (cancel != null && cancel.isCancelled()) {
+                throw new TransferException(Failure.CANCELLED, "");
+            }
+            if (received + read > maxBytes) {
+                throw new TransferException(Failure.SIZE, received + read + "/" + maxBytes);
+            }
+            try {
+                out.write(buf, 0, read);
+            } catch (IOException e) {
+                throw new TransferException(Failure.SPACE, String.valueOf(e.getMessage()));
+            }
+            digest.update(buf, 0, read);
+            received += read;
+            long now = System.nanoTime();
+            if (listener != null && now - lastReport >= REPORT_INTERVAL_NS) {
+                lastReport = now;
+                listener.onProgress(received, totalForProgress);
+            }
+        }
+        return new CopyResult(received, hex(digest.digest()));
+    }
+
     /** Finishes a downloaded file: size, digest, then the rename. Deletes the
      *  partial file on any mismatch, so a model is either absent or valid. */
     static Failure finish(File part, File dest, long received, String actualSha256,
@@ -169,6 +248,26 @@ public final class ModelDownloader {
             return Failure.SAVE;
         }
         return Failure.NONE;
+    }
+
+    /** Free space the download needs: the file plus the safety margin. */
+    static long requiredFreeSpace(long expectedBytes, long freeSpaceMargin) {
+        return expectedBytes + freeSpaceMargin;
+    }
+
+    /** How much more space the user has to free, or zero when it fits. */
+    static long freeSpaceShortfall(long usable, long expectedBytes, long freeSpaceMargin) {
+        return Math.max(0, requiredFreeSpace(expectedBytes, freeSpaceMargin) - usable);
+    }
+
+    /** Start of the expected and received digests, for the error message. */
+    static String checksumDetail(String expected, String actual) {
+        return shaPrefix(expected) + " != " + shaPrefix(actual);
+    }
+
+    private static String shaPrefix(String value) {
+        if (value == null) return "?";
+        return value.length() > SHA_PREFIX ? value.substring(0, SHA_PREFIX) : value;
     }
 
     /** Lowercase hex, the form used by the catalog and by SHA-256 tools. */

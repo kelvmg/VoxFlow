@@ -60,7 +60,7 @@
       "source": "https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf",
       "license": "OpenMDW 1.1",
       "license_url": "https://openmdw.ai/license/1-1/",
-      "languages": "multi40"
+      "languages": "nemotron"
     },
     {
       "id": "parakeet-tdt-0.6b-v3",
@@ -84,7 +84,7 @@
       "source": "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf",
       "license": "MIT",
       "license_url": "https://opensource.org/license/mit",
-      "languages": "whisper"
+      "languages": "whisper100"
     }
   ]
 }

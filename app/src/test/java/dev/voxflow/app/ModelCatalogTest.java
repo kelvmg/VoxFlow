@@ -1,6 +1,8 @@
 package dev.voxflow.app;
 
+import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
 import org.junit.Test;
 
 import java.io.File;
@@ -55,6 +57,33 @@ public class ModelCatalogTest {
         List<ModelCatalog.Entry> entries = ModelCatalog.parse(
                 json("model.gguf", 1, SHA.toUpperCase(), "https://example.org/m.gguf"));
         assertEquals(SHA, entries.get(0).sha256);
+    }
+
+    /** Every field the downloader depends on must be present, not defaulted. */
+    @Test
+    public void rejectsMissingRequiredFields() throws Exception {
+        String[] fields = {"id", "name", "file", "bytes", "sha256", "url", "source",
+                "license", "languages"};
+        for (String field : fields) {
+            JSONObject o = new JSONObject();
+            o.put("id", "m");
+            o.put("name", "Model");
+            o.put("file", "model.gguf");
+            o.put("bytes", 1);
+            o.put("sha256", SHA);
+            o.put("url", "https://example.org/model.gguf");
+            o.put("source", "https://example.org/model");
+            o.put("license", "MIT");
+            o.put("languages", "ru");
+            o.remove(field);
+            JSONObject root = new JSONObject().put("models", new JSONArray().put(o));
+            try {
+                ModelCatalog.parse(root.toString());
+                fail("accepted missing " + field);
+            } catch (JSONException expected) {
+                assertTrue(expected.getMessage(), expected.getMessage().contains(field));
+            }
+        }
     }
 
     @Test

@@ -48,7 +48,7 @@
     <string name="models_section">Modelo de voz</string>
     <string name="models_active_section">Modelo ativo</string>
     <string name="models_builtin_sub">Incluído no app · russo com pontuação</string>
-    <string name="models_desc">O modelo integrado funciona imediatamente. Você pode baixar outro modelo abaixo ou importar um arquivo GGUF que já tenha. Apenas os arquivos dos modelos são baixados; a voz e o texto ficam no telefone.</string>
+    <string name="models_desc">O modelo integrado funciona imediatamente. Você pode baixar outro modelo abaixo ou importar um arquivo GGUF que já tenha. Apenas o arquivo do modelo é baixado; o áudio nunca é enviado. O texto reconhecido vai para o seu servidor apenas se o processamento de texto estiver ativado.</string>
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
     <string name="models_catalog_section">Modelos disponíveis</string>
@@ -60,19 +60,19 @@
     <string name="models_catalog_use">Usar</string>
     <string name="models_catalog_active">Em uso</string>
     <string name="models_catalog_sub">%1$s · %2$s · %3$s</string>
-    <string name="models_catalog_sub_installed">Baixado · %1$s · %2$s</string>
-    <string name="models_catalog_sub_unverified">Soma não verificada · %1$s · %2$s</string>
-    <string name="models_catalog_sub_error">%1$s</string>
+    <string name="models_catalog_sub_installed">Baixado · %1$s · %2$s · %3$s</string>
+    <string name="models_catalog_sub_unverified">Soma não verificada · %1$s · %2$s · %3$s</string>
+    <string name="models_catalog_sub_error">%1$s · %2$s</string>
     <string name="models_catalog_progress">%1$d%% · %2$s de %3$s</string>
     <string name="models_catalog_done">%1$s baixado</string>
     <string name="models_catalog_cancelled">Download cancelado</string>
     <string name="models_catalog_busy">Outro modelo já está sendo baixado</string>
     <string name="models_catalog_failed">Falha no download: %1$s</string>
-    <string name="models_catalog_failed_space">espaço livre insuficiente (são necessários %1$s)</string>
+    <string name="models_catalog_failed_space">espaço livre insuficiente (libere %1$s)</string>
     <string name="models_catalog_failed_network">verifique a conexão</string>
     <string name="models_catalog_failed_http">o servidor respondeu %1$s</string>
     <string name="models_catalog_failed_size">arquivo incompleto (%1$s)</string>
-    <string name="models_catalog_failed_checksum">o arquivo está danificado (SHA-256 não confere)</string>
+    <string name="models_catalog_failed_checksum">o arquivo está danificado (SHA-256 não confere: %1$s)</string>
     <string name="models_catalog_failed_save">não foi possível salvar o arquivo</string>
     <string name="models_catalog_failed_unknown">erro desconhecido</string>
     <string name="models_catalog_broken">O catálogo de modelos está danificado: %1$s</string>
@@ -84,7 +84,8 @@
     <string name="models_lang_en">Inglês</string>
     <string name="models_lang_asia">Chinês, cantonês, inglês, japonês, coreano</string>
     <string name="models_lang_whisper">99 idiomas</string>
-    <string name="models_lang_multi40">40 idiomas</string>
+    <string name="models_lang_whisper100">100 idiomas</string>
+    <string name="models_lang_nemotron">32 idiomas, 8 a mais após ajuste fino</string>
     <string name="models_lang_euro">25 idiomas europeus</string>
     <string name="models_loading">Carregando modelo…</string>
     <string name="models_import">Importar arquivo de modelo (.gguf)</string>
@@ -93,7 +94,7 @@
     <string name="models_import_failed">Falha na importação: não foi possível copiar o arquivo.</string>
     <string name="models_import_no_space">Armazenamento livre insuficiente para importar este modelo.</string>
     <string name="models_import_bad_title">Não é um modelo GGUF</string>
-    <string name="models_import_bad_body">Selecione um arquivo de modelo .gguf para o transcribe.cpp. Você pode baixar modelos na lista acima.</string>
+    <string name="models_import_bad_body">Selecione um arquivo de modelo .gguf para o transcribe.cpp. Você pode baixar modelos na seção «Modelos disponíveis» abaixo.</string>
     <string name="models_no_browser">Nenhum navegador encontrado para abrir o link.</string>
     <string name="models_delete">Excluir modelo</string>
     <string name="models_delete_confirm">Excluir %1$s do armazenamento do app?</string>
@@ -110,9 +111,9 @@
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_model_title">Nenhum modelo de voz instalado</string>
     <string name="no_model_main">A entrada de voz, as legendas ao vivo e a transcrição de arquivos precisam de um modelo de voz. Baixe um no app ou adicione um arquivo .gguf que já tenha.</string>
-    <string name="no_model_steps">1. Em «Modelos disponíveis» abaixo, toque em «Baixar» ao lado de um modelo. O app baixa o arquivo e confere o tamanho e o SHA-256.\n2. Quando o download terminar, toque em «Usar».\n\nNão é preciso conta. Apenas o arquivo do modelo é baixado; a voz e o texto ficam no telefone.</string>
+    <string name="no_model_steps">1. Em «Modelos disponíveis» abaixo, toque em «Baixar» ao lado de um modelo. O app baixa o arquivo e confere o tamanho e o SHA-256.\n2. O primeiro modelo baixado fica ativo automaticamente.\n\nNão é preciso conta. Apenas o arquivo do modelo é baixado; o áudio nunca é enviado. O texto reconhecido vai para o seu servidor apenas se o processamento de texto estiver ativado.</string>
     <string name="btn_add_model">Adicionar um modelo de voz</string>
-    <string name="models_desc_no_builtin">Baixe um modelo abaixo ou importe um arquivo GGUF que já tenha. Apenas os arquivos dos modelos são baixados; a voz e o texto ficam no telefone.</string>
+    <string name="models_desc_no_builtin">Baixe um modelo abaixo ou importe um arquivo GGUF que já tenha. Apenas o arquivo do modelo é baixado; o áudio nunca é enviado. O texto reconhecido vai para o seu servidor apenas se o processamento de texto estiver ativado.</string>
     <string name="voice_status_need_model">É necessário um modelo de voz para a entrada de voz.</string>
     <string name="no_model_short">Nenhum modelo de voz instalado. Abra o VoxFlow para adicionar um.</string>
     <string name="voice_no_model">Ainda não há modelo de voz instalado. Toque aqui para adicionar um.</string>

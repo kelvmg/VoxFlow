@@ -8,8 +8,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * Which speech models the app can use: the bundled GigaAM model (absent in
@@ -28,6 +32,9 @@ public final class ModelStore {
 
     /** Marks files that the in-app download verified against the catalog. */
     private static final String VERIFIED_DIR = "model_checksums";
+    /** Temporary files of downloads and imports running in this process. */
+    private static final Set<String> ACTIVE_PARTS =
+            Collections.synchronizedSet(new HashSet<>());
 
     private static Boolean builtin;
 
@@ -75,6 +82,40 @@ public final class ModelStore {
 
     static boolean isGguf(String name) {
         return name.toLowerCase(Locale.ROOT).endsWith(".gguf");
+    }
+
+    /**
+     * A temporary path unique to one download or import. A shared
+     * {@code <file>.part} let two operations overwrite each other and let one
+     * rename bytes the other wrote.
+     */
+    public static File newPartFile(File dest) {
+        File dir = dest.getParentFile();
+        File part = new File(dir, dest.getName() + "."
+                + UUID.randomUUID().toString().replace("-", "") + ".part");
+        ACTIVE_PARTS.add(part.getAbsolutePath());
+        return part;
+    }
+
+    /** Stops treating a temporary path as in use. */
+    public static void releasePart(File part) {
+        if (part != null) ACTIVE_PARTS.remove(part.getAbsolutePath());
+    }
+
+    /**
+     * Removes leftovers of downloads and imports killed with the process.
+     * Temporary files of operations still running in this process are kept, so
+     * opening a second screen does not delete an active download.
+     */
+    public static void cleanupPartialDownloads(Context ctx) {
+        File[] parts = modelsDir(ctx).listFiles((dir, name) -> name.endsWith(".part"));
+        if (parts == null) return;
+        synchronized (ACTIVE_PARTS) {
+            for (File part : parts) {
+                if (ACTIVE_PARTS.contains(part.getAbsolutePath())) continue;
+                if (!part.delete()) Log.w(TAG, "Failed to delete " + part.getName());
+            }
+        }
     }
 
     /** The selected imported model, or "" for the bundled one. */
@@ -129,8 +170,12 @@ public final class ModelStore {
         }
     }
 
+    /** Drops the marker; a failed delete is logged instead of silently kept. */
     public static void forgetVerified(Context ctx, String fileName) {
-        new File(verifiedDir(ctx), fileName + ".sha256").delete();
+        File marker = new File(verifiedDir(ctx), fileName + ".sha256");
+        if (marker.exists() && !marker.delete()) {
+            Log.w(TAG, "Failed to delete checksum marker for " + fileName);
+        }
     }
 
     private static File verifiedDir(Context ctx) {

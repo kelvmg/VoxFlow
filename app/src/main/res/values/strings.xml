@@ -51,7 +51,7 @@
     <string name="models_title">Speech models</string>
     <string name="models_section">Speech model</string>
     <string name="models_active_section">Active model</string>
-    <string name="models_desc">The built-in model works out of the box. You can download another model below or import a GGUF file you already have. Only model files are downloaded; speech and text stay on the phone.</string>
+    <string name="models_desc">The built-in model works out of the box. You can download another model below or import a GGUF file you already have. Only the model file is downloaded; audio is never sent. Recognized text goes to your server only when text processing is enabled.</string>
     <string name="models_builtin" translatable="false">GigaAM v3 E2E RNNT</string>
     <string name="models_builtin_sub">Included in the app · Russian with punctuation</string>
     <string name="models_loading">Loading model…</string>
@@ -61,7 +61,7 @@
     <string name="models_import_failed">Import failed: the file could not be copied.</string>
     <string name="models_import_no_space">Not enough free storage to import this model.</string>
     <string name="models_import_bad_title">Not a GGUF model</string>
-    <string name="models_import_bad_body">Please select a .gguf model file for transcribe.cpp. You can download models in the list above.</string>
+    <string name="models_import_bad_body">Please select a .gguf model file for transcribe.cpp. You can download models in the “Available models” section below.</string>
     <string name="models_no_browser">No browser found to open the link.</string>
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
@@ -74,19 +74,19 @@
     <string name="models_catalog_use">Use</string>
     <string name="models_catalog_active">In use</string>
     <string name="models_catalog_sub">%1$s · %2$s · %3$s</string>
-    <string name="models_catalog_sub_installed">Downloaded · %1$s · %2$s</string>
-    <string name="models_catalog_sub_unverified">Checksum not verified · %1$s · %2$s</string>
-    <string name="models_catalog_sub_error">%1$s</string>
+    <string name="models_catalog_sub_installed">Downloaded · %1$s · %2$s · %3$s</string>
+    <string name="models_catalog_sub_unverified">Checksum not verified · %1$s · %2$s · %3$s</string>
+    <string name="models_catalog_sub_error">%1$s · %2$s</string>
     <string name="models_catalog_progress">%1$d%% · %2$s of %3$s</string>
     <string name="models_catalog_done">%1$s downloaded</string>
     <string name="models_catalog_cancelled">Download cancelled</string>
     <string name="models_catalog_busy">Another model is downloading</string>
     <string name="models_catalog_failed">Download failed: %1$s</string>
-    <string name="models_catalog_failed_space">not enough free space (%1$s needed)</string>
+    <string name="models_catalog_failed_space">not enough free space (free %1$s)</string>
     <string name="models_catalog_failed_network">check the connection</string>
     <string name="models_catalog_failed_http">server answered %1$s</string>
     <string name="models_catalog_failed_size">incomplete file (%1$s)</string>
-    <string name="models_catalog_failed_checksum">the file is damaged (SHA-256 mismatch)</string>
+    <string name="models_catalog_failed_checksum">the file is damaged (SHA-256 mismatch: %1$s)</string>
     <string name="models_catalog_failed_save">the file could not be saved</string>
     <string name="models_catalog_failed_unknown">unknown error</string>
     <string name="models_catalog_broken">The model catalog is damaged: %1$s</string>
@@ -98,7 +98,8 @@
     <string name="models_lang_en">English</string>
     <string name="models_lang_asia">Chinese, Cantonese, English, Japanese, Korean</string>
     <string name="models_lang_whisper">99 languages</string>
-    <string name="models_lang_multi40">40 languages</string>
+    <string name="models_lang_whisper100">100 languages</string>
+    <string name="models_lang_nemotron">32 languages, 8 more need fine-tuning</string>
     <string name="models_lang_euro">25 European languages</string>
 
     <string name="models_delete">Delete model</string>
@@ -116,9 +117,9 @@
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_model_title">No speech model installed</string>
     <string name="no_model_main">Voice input, live subtitles and file transcription need a speech model. Download one in the app or add a .gguf file you already have.</string>
-    <string name="no_model_steps">1. In “Available models” below, tap “Download” next to a model. The app downloads the file and checks its size and SHA-256.\n2. When the download finishes, tap “Use”.\n\nNo account is needed. Only the model file is downloaded; speech and text stay on the phone.</string>
+    <string name="no_model_steps">1. In “Available models” below, tap “Download” next to a model. The app downloads the file and checks its size and SHA-256.\n2. The first downloaded model becomes active automatically.\n\nNo account is needed. Only the model file is downloaded; audio is never sent. Recognized text goes to your server only when text processing is enabled.</string>
     <string name="btn_add_model">Add a speech model</string>
-    <string name="models_desc_no_builtin">Download a model below or import a GGUF file you already have. Only model files are downloaded; speech and text stay on the phone.</string>
+    <string name="models_desc_no_builtin">Download a model below or import a GGUF file you already have. Only the model file is downloaded; audio is never sent. Recognized text goes to your server only when text processing is enabled.</string>
     <string name="voice_status_need_model">A speech model is needed before voice input can work.</string>
     <string name="no_model_short">No speech model installed. Open VoxFlow to add one.</string>
     <string name="voice_no_model">No speech model installed yet. Tap here to add one.</string>

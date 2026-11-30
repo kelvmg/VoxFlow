@@ -48,7 +48,7 @@
     <string name="models_section">Речевая модель</string>
     <string name="models_active_section">Активная модель</string>
     <string name="models_builtin_sub">Встроена в приложение · русский язык, пунктуация и регистр</string>
-    <string name="models_desc">Встроенная модель работает сразу. Другую модель можно скачать ниже или импортировать файл GGUF, который уже есть на телефоне. Скачиваются только файлы моделей, речь и текст остаются на телефоне.</string>
+    <string name="models_desc">Встроенная модель работает сразу. Другую модель можно скачать ниже или импортировать файл GGUF, который уже есть на телефоне. Скачивается только файл модели, звук не отправляется. Распознанный текст уходит на ваш сервер только при включённой обработке текста.</string>
 
     <!-- Каталог моделей: загрузка в приложении с проверкой размера и SHA-256 -->
     <string name="models_catalog_section">Доступные модели</string>
@@ -60,19 +60,19 @@
     <string name="models_catalog_use">Выбрать</string>
     <string name="models_catalog_active">Выбрана</string>
     <string name="models_catalog_sub">%1$s · %2$s · %3$s</string>
-    <string name="models_catalog_sub_installed">Скачана · %1$s · %2$s</string>
-    <string name="models_catalog_sub_unverified">Сумма не проверена · %1$s · %2$s</string>
-    <string name="models_catalog_sub_error">%1$s</string>
+    <string name="models_catalog_sub_installed">Скачана · %1$s · %2$s · %3$s</string>
+    <string name="models_catalog_sub_unverified">Сумма не проверена · %1$s · %2$s · %3$s</string>
+    <string name="models_catalog_sub_error">%1$s · %2$s</string>
     <string name="models_catalog_progress">%1$d%% · %2$s из %3$s</string>
     <string name="models_catalog_done">%1$s скачана</string>
     <string name="models_catalog_cancelled">Загрузка отменена</string>
     <string name="models_catalog_busy">Другая модель уже скачивается</string>
     <string name="models_catalog_failed">Не удалось скачать: %1$s</string>
-    <string name="models_catalog_failed_space">не хватает места (нужно %1$s)</string>
+    <string name="models_catalog_failed_space">не хватает места: освободите %1$s</string>
     <string name="models_catalog_failed_network">проверьте соединение</string>
     <string name="models_catalog_failed_http">сервер ответил %1$s</string>
     <string name="models_catalog_failed_size">файл неполный (%1$s)</string>
-    <string name="models_catalog_failed_checksum">файл повреждён, сумма SHA-256 не совпала</string>
+    <string name="models_catalog_failed_checksum">файл повреждён, сумма SHA-256 не совпала (%1$s)</string>
     <string name="models_catalog_failed_save">не удалось сохранить файл</string>
     <string name="models_catalog_failed_unknown">неизвестная ошибка</string>
     <string name="models_catalog_broken">Каталог моделей повреждён: %1$s</string>
@@ -84,7 +84,8 @@
     <string name="models_lang_en">Английский</string>
     <string name="models_lang_asia">Китайский, кантонский, английский, японский, корейский</string>
     <string name="models_lang_whisper">99 языков</string>
-    <string name="models_lang_multi40">40 языков</string>
+    <string name="models_lang_whisper100">100 языков</string>
+    <string name="models_lang_nemotron">32 языка, ещё 8 после дообучения</string>
     <string name="models_lang_euro">25 европейских языков</string>
     <string name="models_loading">Загрузка модели…</string>
     <string name="models_import">Импортировать файл модели (.gguf)</string>
@@ -93,7 +94,7 @@
     <string name="models_import_failed">Сбой импорта: не удалось скопировать файл.</string>
     <string name="models_import_no_space">Недостаточно свободной памяти для импорта этой модели.</string>
     <string name="models_import_bad_title">Это не модель GGUF</string>
-    <string name="models_import_bad_body">Выберите файл модели .gguf для transcribe.cpp. Модели можно скачать в списке выше.</string>
+    <string name="models_import_bad_body">Выберите файл модели .gguf для transcribe.cpp. Модели можно скачать в разделе «Доступные модели» ниже.</string>
     <string name="models_no_browser">Не найден браузер для открытия ссылки.</string>
     <string name="models_delete">Удалить модель</string>
     <string name="models_delete_confirm">Удалить %1$s из хранилища приложения?</string>
@@ -110,9 +111,9 @@
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_model_title">Речевая модель не установлена</string>
     <string name="no_model_main">Для голосового ввода, субтитров в реальном времени и расшифровки файлов нужна речевая модель. Скачайте её в приложении или добавьте файл .gguf, который уже есть на телефоне.</string>
-    <string name="no_model_steps">1. В разделе «Доступные модели» ниже нажмите «Скачать» рядом с моделью. Приложение скачает файл и проверит размер и сумму SHA-256.\n2. Когда загрузка завершится, нажмите «Выбрать».\n\nУчётная запись не нужна. Скачивается только файл модели, речь и текст остаются на телефоне.</string>
+    <string name="no_model_steps">1. В разделе «Доступные модели» ниже нажмите «Скачать» рядом с моделью. Приложение скачает файл и проверит размер и сумму SHA-256.\n2. Первая скачанная модель станет активной автоматически.\n\nУчётная запись не нужна. Скачивается только файл модели, звук не отправляется. Распознанный текст уходит на ваш сервер только при включённой обработке текста.</string>
     <string name="btn_add_model">Добавить речевую модель</string>
-    <string name="models_desc_no_builtin">Скачайте модель ниже или импортируйте файл GGUF, который уже есть на телефоне. Скачиваются только файлы моделей, речь и текст остаются на телефоне.</string>
+    <string name="models_desc_no_builtin">Скачайте модель ниже или импортируйте файл GGUF, который уже есть на телефоне. Скачивается только файл модели, звук не отправляется. Распознанный текст уходит на ваш сервер только при включённой обработке текста.</string>
     <string name="voice_status_need_model">Для голосового ввода нужна речевая модель.</string>
     <string name="no_model_short">Речевая модель не установлена. Откройте VoxFlow, чтобы добавить её.</string>
     <string name="voice_no_model">Речевая модель ещё не установлена. Нажмите здесь, чтобы добавить её.</string>
