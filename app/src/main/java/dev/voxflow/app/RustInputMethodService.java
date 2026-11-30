@@ -82,7 +82,7 @@ public class RustInputMethodService extends InputMethodService {
     private static final int NOTICE_ERROR = 3;
     private int noticeKind = NOTICE_NONE;
     private String noticeText;
-    private static final long SUCCESS_NOTICE_MS = 15000;
+    private static final long SUCCESS_NOTICE_MS = 2000;
     private String committedText;
     private boolean retryAvailable = false;
     private String retryRaw;
@@ -957,14 +957,18 @@ public class RustInputMethodService extends InputMethodService {
             stateDescription = getString(R.string.ime_recognizing);
         } else if (noticeKind == NOTICE_SUCCESS) {
             // The green check is the receipt; the chip next to it names the
-            // variant, so no extra word is needed.
+            // variant, so no extra word is needed. The receipt never locks
+            // the style list: choosing a style for the next dictation is
+            // valid again as soon as the text is inserted.
             icon = R.drawable.ic_check_circle;
             iconColor = getColor(R.color.status_ok);
+            chevron = true;
             stateDescription = getString(R.string.ime_done);
         } else if (noticeKind == NOTICE_ERROR) {
             text = noticeText != null ? noticeText : getString(R.string.ime_failed);
             icon = R.drawable.ic_error;
             iconColor = getColor(R.color.status_warn);
+            chevron = true;
             if (retryAvailable) {
                 action = ACTION_RETRY;
                 actionIcon = R.drawable.ic_refresh;
@@ -973,6 +977,7 @@ public class RustInputMethodService extends InputMethodService {
             stateDescription = text;
         } else if (noticeKind == NOTICE_INFO) {
             text = noticeText != null ? noticeText : getString(R.string.ime_done);
+            chevron = true;
             stateDescription = text;
         } else if (noModel) {
             text = getString(R.string.no_model_title);
@@ -1008,9 +1013,10 @@ public class RustInputMethodService extends InputMethodService {
             statusChevron.setVisibility(chevron ? View.VISIBLE : View.GONE);
         }
         if (statusGroup != null) {
-            // The chip only opens the style panel when the chevron promises
-            // it. During recording and processing the style is locked, so the
-            // chip stays readable but does not react to a tap.
+            // The chip opens the style panel whenever the chevron promises
+            // it. Recording, recognition and processing lock the style, so the
+            // chip stays readable but does not react to a tap. After insertion,
+            // a failure or a message the list is available again.
             statusGroup.setClickable(chevron);
             statusGroup.setContentDescription(chipDescription());
         }

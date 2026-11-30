@@ -1,0 +1,1 @@
+Status row fix. The green check after inserting now lasts two seconds instead of fifteen and no longer blocks the style list. The style chip opens the variant panel right after inserting, after a failure and during messages; while recording or processing the style stays locked.
