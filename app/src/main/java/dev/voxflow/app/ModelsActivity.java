@@ -629,6 +629,11 @@ public class ModelsActivity extends AppCompatActivity {
                 importButton.setEnabled(true);
                 importArea.setVisibility(View.GONE);
                 if (success) {
+                    // The picker file was not verified against the catalog, so
+                    // an older marker for the same file name must not claim it
+                    // was. Importing under a downloaded model's name replaces
+                    // the bytes.
+                    ModelStore.forgetVerified(this, name);
                     snackbar(getString(R.string.models_import_done, name));
                     String before = ModelStore.activeModel(this);
                     refreshList();
