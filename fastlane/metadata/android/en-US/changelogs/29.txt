@@ -1,0 +1,1 @@
+Keyboard fixes. The processing style stays visible while text is recognized and processed, and the microphone returns right after inserting. The success check stays in the status row, and the dot shows whether text processing is ready. Restoring the original text now tolerates a missing edge space and a moved cursor.
