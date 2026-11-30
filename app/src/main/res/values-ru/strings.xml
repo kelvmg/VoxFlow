@@ -152,8 +152,6 @@
     <string name="ime_settings">Настройки</string>
     <string name="ime_listening_timer">%1$s</string>
     <string name="ime_status_recording">Идёт запись, %1$s</string>
-    <string name="ime_undo_field">Поле изменилось, вернуть текст нельзя</string>
-    <string name="ime_undo_cursor">Поставьте курсор после вставленного текста</string>
     <string name="ime_recognize_failed">Сбой распознавания</string>
     <string name="ime_not_configured">Обработка не настроена</string>
     <string name="ime_field_changed">Поле изменилось, текст не вставлен</string>
@@ -165,9 +163,7 @@
     <string name="ime_done">Текст обработан</string>
     <string name="ime_failed">Сбой обработки</string>
     <string name="ime_cancel">Отменить</string>
-    <string name="ime_undo">Вернуть исходный текст</string>
     <string name="ime_retry">Повторить обработку</string>
-    <string name="ime_undo_done">Возвращён исходный текст</string>
     <string name="ime_style_title">Вариант обработки</string>
     <string name="ime_style_processing">Обработка</string>
     <string name="ime_style_processing_locked">Обработка зафиксирована до конца диктовки</string>

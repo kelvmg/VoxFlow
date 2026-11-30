@@ -6,9 +6,9 @@ import static org.junit.Assert.assertNull;
 import org.junit.Test;
 
 /**
- * Undo removes exactly the processed fragment the keyboard put before the
- * cursor. Editors disagree about the separator space, so the match must
- * tolerate a missing edge space but never delete anything else.
+ * Retry removes exactly the fragment the keyboard put before the cursor.
+ * Editors disagree about the separator space, so the match must tolerate a
+ * missing edge space but never delete anything else.
  */
 public class InsertedFragmentTest {
 

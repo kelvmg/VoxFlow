@@ -158,8 +158,6 @@
     <string name="ime_settings">Settings</string>
     <string name="ime_listening_timer">%1$s</string>
     <string name="ime_status_recording">Recording, %1$s</string>
-    <string name="ime_undo_field">The field changed, the text cannot be restored</string>
-    <string name="ime_undo_cursor">Place the cursor right after the inserted text</string>
     <string name="ime_recognize_failed">Recognition failed</string>
     <string name="ime_not_configured">Processing is not set up</string>
     <string name="ime_field_changed">The field changed, text not inserted</string>
@@ -171,9 +169,7 @@
     <string name="ime_done">Text processed</string>
     <string name="ime_failed">Processing failed</string>
     <string name="ime_cancel">Cancel</string>
-    <string name="ime_undo">Restore the original text</string>
     <string name="ime_retry">Try processing again</string>
-    <string name="ime_undo_done">Original text restored</string>
     <string name="ime_style_title">Processing variant</string>
     <string name="ime_style_processing">Processing</string>
     <string name="ime_style_processing_locked">Processing is fixed until the dictation ends</string>

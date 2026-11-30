@@ -6,7 +6,8 @@ package dev.voxflow.app;
  * <p>An editor may drop the separator space the keyboard added: some trim
  * trailing whitespace, some do not keep a leading space. The fragment itself
  * must still be intact, so only the spaces at its edges may be missing. Never
- * return a bare separator, otherwise undo would delete a space the user typed.
+ * return a bare separator, otherwise a retry would delete a space the user
+ * typed.
  */
 final class InsertedFragment {
 
