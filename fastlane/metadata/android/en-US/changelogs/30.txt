@@ -1,0 +1,1 @@
+Keyboard fixes. The style chip now stays on the left during recording, recognition, processing and after inserting, so the chosen variant is always visible. The return to the unprocessed transcript was removed; retrying a failed processing is still available.

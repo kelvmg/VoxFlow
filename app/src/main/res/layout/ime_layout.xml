@@ -29,6 +29,8 @@
             android:gravity="center_vertical"
             android:baselineAligned="false">
 
+            <!-- The style chip never moves: it stays left of the state, so
+                 the chosen variant is visible even while recording. -->
             <LinearLayout
                 android:id="@+id/ime_status_group"
                 android:layout_width="wrap_content"
@@ -49,25 +51,14 @@
                     android:background="@drawable/bg_ime_record"
                     android:backgroundTint="?attr/colorOnSurfaceVariant" />
 
-                <ImageView
-                    android:id="@+id/ime_status_icon"
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:layout_marginEnd="6dp"
-                    android:src="@drawable/ic_mic"
-                    android:scaleType="fitCenter"
-                    android:importantForAccessibility="no"
-                    android:visibility="gone" />
-
                 <TextView
-                    android:id="@+id/ime_status_text"
+                    android:id="@+id/ime_style_chip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:maxLines="1"
-                    android:ellipsize="end"
-                    android:maxWidth="250dp"
                     android:textAppearance="?attr/textAppearanceLabelLarge"
-                    android:textColor="?attr/colorOnSurface" />
+                    android:textColor="?attr/colorOnSurface"
+                    android:importantForAccessibility="no" />
 
                 <ImageView
                     android:id="@+id/ime_status_chevron"
@@ -77,6 +68,36 @@
                     android:src="@drawable/ic_chevron_down"
                     android:scaleType="centerInside"
                     android:tint="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/ime_state_group"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_marginStart="10dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/ime_status_icon"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:src="@drawable/ic_mic"
+                    android:scaleType="fitCenter"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/ime_status_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:maxWidth="170dp"
+                    android:textAppearance="?attr/textAppearanceLabelLarge"
+                    android:textColor="?attr/colorOnSurface"
+                    android:importantForAccessibility="no" />
             </LinearLayout>
 
             <View

@@ -44,7 +44,9 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private TextView statusView;
+    private TextView styleChipView;
     private View statusGroup;
+    private View stateGroup;
     private View statusDot;
     private ImageView statusIcon;
     private View statusChevron;
@@ -71,8 +73,7 @@ public class RustInputMethodService extends InputMethodService {
 
     private static final int ACTION_NONE = 0;
     private static final int ACTION_CANCEL = 1;
-    private static final int ACTION_UNDO = 2;
-    private static final int ACTION_RETRY = 3;
+    private static final int ACTION_RETRY = 2;
     private int actionKind = ACTION_NONE;
 
     private static final int NOTICE_NONE = 0;
@@ -82,11 +83,6 @@ public class RustInputMethodService extends InputMethodService {
     private int noticeKind = NOTICE_NONE;
     private String noticeText;
     private static final long SUCCESS_NOTICE_MS = 15000;
-    private boolean undoAvailable = false;
-    private String undoInserted;
-    private String undoRaw;
-    private EditorTarget undoTarget;
-    private int undoSession = -1;
     private String committedText;
     private boolean retryAvailable = false;
     private String retryRaw;
@@ -203,7 +199,9 @@ public class RustInputMethodService extends InputMethodService {
             });
 
             statusView = view.findViewById(R.id.ime_status_text);
+            styleChipView = view.findViewById(R.id.ime_style_chip);
             statusGroup = view.findViewById(R.id.ime_status_group);
+            stateGroup = view.findViewById(R.id.ime_state_group);
             statusDot = view.findViewById(R.id.ime_status_dot);
             statusIcon = view.findViewById(R.id.ime_status_icon);
             statusChevron = view.findViewById(R.id.ime_status_chevron);
@@ -417,9 +415,6 @@ public class RustInputMethodService extends InputMethodService {
             case ACTION_CANCEL:
                 cancelCurrent();
                 break;
-            case ACTION_UNDO:
-                undoProcessedText();
-                break;
             case ACTION_RETRY:
                 retryProcessing();
                 break;
@@ -447,50 +442,6 @@ public class RustInputMethodService extends InputMethodService {
             updateRecordButtonUI(false);
             updateUiState();
         }
-    }
-
-    /**
-     * Puts the raw transcript back in place of the processed one. Only when the
-     * same field is still focused and the inserted fragment is untouched right
-     * before the cursor; otherwise the replacement could eat someone else's
-     * text, so it is refused with a notice.
-     */
-    private void undoProcessedText() {
-        if (!undoAvailable || undoInserted == null || undoRaw == null) return;
-        InputConnection ic = getCurrentInputConnection();
-        EditorInfo info = getCurrentInputEditorInfo();
-        // The session can change when the host restarts input after the insert
-        // (some editors do that on every text change). Do not refuse the undo
-        // for that alone: the fragment itself is checked right below.
-        if (ic == null || !inputActive || !isTextEditor(info)
-                || undoTarget == null || !undoTarget.matches(info)) {
-            clearUndo();
-            showNotice(getString(R.string.ime_undo_field));
-            return;
-        }
-        if (removeInserted(ic, undoInserted) == null) {
-            if (!isSameField(undoTarget, info, undoSession)) {
-                clearUndo();
-                showNotice(getString(R.string.ime_undo_field));
-                return;
-            }
-            // The same field is focused, so the text is still there, but the
-            // cursor is not right after it. Keep the undo and say what to do
-            // instead of claiming that the field changed and dropping it.
-            showNotice(getString(R.string.ime_undo_cursor));
-            return;
-        }
-        String raw = undoRaw;
-        clearUndo();
-        committedText = null;
-        if (raw != null) {
-            Log.d(TAG, "undo: restored rawLen=" + raw.length());
-            // The processed fragment carried a trailing separator so text that
-            // followed it stayed apart. Restore the same separator, otherwise
-            // the returned words glue to the next word in the field.
-            commitTranscribedText(ic, raw.endsWith(" ") ? raw : raw + " ");
-        }
-        showSuccess(getString(R.string.ime_undo_done));
     }
 
     private void retryProcessing() {
@@ -546,14 +497,6 @@ public class RustInputMethodService extends InputMethodService {
         if (matched == null) return null;
         ic.deleteSurroundingText(matched.length(), 0);
         return matched;
-    }
-
-    private void clearUndo() {
-        undoAvailable = false;
-        undoInserted = null;
-        undoRaw = null;
-        undoTarget = null;
-        undoSession = -1;
     }
 
     private void clearRetry() {
@@ -958,140 +901,118 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     /**
-     * One line above the wave: state on the left, action and settings on the
-     * right. Busy states are shown by an icon in front of the processing
-     * variant, so the chosen style never disappears while it is being applied.
-     * While recording the timer takes the place of the variant: the style is
-     * already locked for that dictation. Results show the check and, after an
-     * undo, the only word that still matters.
+     * One line above the wave. The style chip is always the leftmost element,
+     * so the chosen variant stays visible while recording and while the text
+     * is recognized or processed. The state (timer, icon, message) follows it;
+     * action and settings stay on the right.
      */
     private void updateStatusRow() {
-        if (statusView == null) return;
+        if (statusView == null || styleChipView == null) return;
         boolean enabled = PostProcessingSettings.isEnabled(this);
         boolean noModel = !isRecording && !ModelStore.hasAnyModel(this);
         String chip = VariantStore.shortLabel(this, VariantStore.getSelected(this));
         int dot;
+        if (noModel || (enabled && !PostProcessingSettings.isConfigured(this))) {
+            dot = getColor(R.color.status_warn);
+        } else if (!enabled) {
+            dot = MaterialColors.getColor(statusView,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+        } else {
+            dot = getColor(R.color.status_ok);
+        }
         int icon = 0;
+        int iconColor = dot;
         int textColor = MaterialColors.getColor(statusView,
                 com.google.android.material.R.attr.colorOnSurface, 0xFF17181C);
-        String text;
+        String text = "";
         boolean chevron = false;
         int action = ACTION_NONE;
         int actionIcon = 0;
         String actionDesc = null;
+        String stateDescription = null;
 
         if (isRecording) {
-            dot = getColor(R.color.record_red);
             long elapsed = Math.max(0, SystemClock.elapsedRealtime() - recordingStartedAt) / 1000;
             text = getString(R.string.ime_listening_timer,
                     String.format(Locale.getDefault(), "%d:%02d", elapsed / 60, elapsed % 60));
             icon = R.drawable.ic_mic;
+            iconColor = getColor(R.color.record_red);
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
+            stateDescription = getString(R.string.ime_status_recording, text);
         } else if (postProcessingActive) {
-            dot = getColor(R.color.status_busy);
-            text = chip;
             icon = R.drawable.ic_sparkles;
+            iconColor = getColor(R.color.status_busy);
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
+            stateDescription = getString(R.string.ime_processing_text);
         } else if (awaitingTranscript) {
-            dot = getColor(R.color.status_busy);
-            text = chip;
             icon = R.drawable.ic_waveform;
+            iconColor = getColor(R.color.status_busy);
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
+            stateDescription = getString(R.string.ime_recognizing);
         } else if (noticeKind == NOTICE_SUCCESS) {
-            dot = getColor(R.color.status_ok);
-            // The green check is the receipt; no word is needed for a plain
-            // insert. An undo keeps its message because it says what happened.
-            text = noticeText != null ? noticeText : chip;
+            // The green check is the receipt; the chip next to it names the
+            // variant, so no extra word is needed.
             icon = R.drawable.ic_check_circle;
-            if (undoAvailable) {
-                action = ACTION_UNDO;
-                actionIcon = R.drawable.ic_undo;
-                actionDesc = getString(R.string.ime_undo);
-            }
+            iconColor = getColor(R.color.status_ok);
+            stateDescription = getString(R.string.ime_done);
         } else if (noticeKind == NOTICE_ERROR) {
-            dot = getColor(R.color.status_warn);
             text = noticeText != null ? noticeText : getString(R.string.ime_failed);
             icon = R.drawable.ic_error;
+            iconColor = getColor(R.color.status_warn);
             if (retryAvailable) {
                 action = ACTION_RETRY;
                 actionIcon = R.drawable.ic_refresh;
                 actionDesc = getString(R.string.ime_retry);
-            } else if (undoAvailable) {
-                // The undo could not run because the cursor moved. Keep the
-                // arrow so the user can put the cursor back and try again.
-                action = ACTION_UNDO;
-                actionIcon = R.drawable.ic_undo;
-                actionDesc = getString(R.string.ime_undo);
             }
+            stateDescription = text;
         } else if (noticeKind == NOTICE_INFO) {
-            dot = getColor(R.color.status_busy);
             text = noticeText != null ? noticeText : getString(R.string.ime_done);
+            stateDescription = text;
         } else if (noModel) {
-            dot = getColor(R.color.status_warn);
             text = getString(R.string.no_model_title);
             chevron = true;
+            stateDescription = text;
         } else {
-            // Idle chip: the variant number and emoji, no words. The name is
-            // already on the panel tiles; a word here made the keyboard repeat
-            // the settings screen. The dot answers "will this dictation be
-            // processed, and is the server ready?" with the same colours the
-            // home screen uses for its check marks: green ready, amber needs
-            // address or model, grey off.
-            if (!enabled) {
-                dot = MaterialColors.getColor(statusView,
-                        com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
-            } else if (!PostProcessingSettings.isConfigured(this)) {
-                dot = getColor(R.color.status_warn);
-            } else {
-                dot = getColor(R.color.status_ok);
-            }
-            text = chip;
             chevron = true;
         }
 
+        styleChipView.setText(chip);
         statusView.setText(text);
         statusView.setTextColor(textColor);
+        statusView.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
         if (statusDot != null) {
-            statusDot.setVisibility(icon == 0 ? View.VISIBLE : View.GONE);
+            // The dot belongs to the chip and always answers "will this text
+            // be processed, and is the server ready?".
+            statusDot.setVisibility(View.VISIBLE);
             statusDot.setBackgroundTintList(ColorStateList.valueOf(dot));
         }
         if (statusIcon != null) {
             statusIcon.setVisibility(icon == 0 ? View.GONE : View.VISIBLE);
             if (icon != 0) {
                 statusIcon.setImageResource(icon);
-                statusIcon.setColorFilter(dot);
+                statusIcon.setColorFilter(iconColor);
             }
+        }
+        if (stateGroup != null) {
+            stateGroup.setVisibility(
+                    icon == 0 && text.isEmpty() ? View.GONE : View.VISIBLE);
+            stateGroup.setContentDescription(stateDescription);
         }
         if (statusChevron != null) {
             statusChevron.setVisibility(chevron ? View.VISIBLE : View.GONE);
         }
         if (statusGroup != null) {
-            // The row only opens the style panel when the chevron promises it;
-            // during recording and processing the row is plain status, so it
-            // must not react to a tap. The description names the state for
-            // TalkBack, which cannot read the icon alone.
+            // The chip only opens the style panel when the chevron promises
+            // it. During recording and processing the style is locked, so the
+            // chip stays readable but does not react to a tap.
             statusGroup.setClickable(chevron);
-            String description = null;
-            if (chevron) {
-                description = statusDescription(text);
-            } else if (isRecording) {
-                description = getString(R.string.ime_status_recording, text);
-            } else if (postProcessingActive) {
-                description = getString(R.string.ime_processing_text);
-            } else if (awaitingTranscript) {
-                description = getString(R.string.ime_recognizing);
-            } else if (noticeKind == NOTICE_SUCCESS) {
-                description = getString(R.string.ime_done);
-            } else if (noticeKind == NOTICE_ERROR || noticeKind == NOTICE_INFO) {
-                description = text;
-            }
-            statusGroup.setContentDescription(description);
+            statusGroup.setContentDescription(chipDescription());
         }
         actionKind = action;
         if (actionButton != null) {
@@ -1103,11 +1024,8 @@ public class RustInputMethodService extends InputMethodService {
         }
     }
 
-    /** TalkBack wording for the chip; the chip itself shows no words. */
-    private String statusDescription(String visibleText) {
-        if (!visibleText.isEmpty()) {
-            return visibleText + ", " + getString(R.string.ime_style_title);
-        }
+    /** TalkBack wording for the chip; the chip itself shows number and emoji. */
+    private String chipDescription() {
         int index = VariantStore.getSelected(this);
         return getString(R.string.variant_title, index + 1)
                 + ", " + VariantStore.getName(this, index)
@@ -1253,7 +1171,8 @@ public class RustInputMethodService extends InputMethodService {
                     ? deliverDictationText(cleaned, seq, target, rawText)
                     : replaceDictationText(cleaned, seq, target, replaceInserted);
             if (delivered) {
-                rememberUndo(cleaned, rawText, target);
+                clearRetry();
+                setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
             }
         });
     }
@@ -1281,22 +1200,11 @@ public class RustInputMethodService extends InputMethodService {
         return false;
     }
 
-    private void rememberUndo(String inserted, String raw, EditorTarget target) {
-        undoAvailable = true;
-        undoInserted = committedText != null ? committedText : inserted;
-        undoRaw = raw;
-        undoTarget = target;
-        undoSession = targetInputSession;
-        clearRetry();
-        setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
-    }
-
     private void rememberRetry(String raw, EditorTarget target) {
         retryAvailable = true;
         retryRaw = raw;
         retryTarget = target;
         retrySession = targetInputSession;
-        clearUndo();
     }
 
     /**
@@ -1380,9 +1288,8 @@ public class RustInputMethodService extends InputMethodService {
     /**
      * Shows a short explanation and returns to the idle status after a few
      * seconds. The token makes sure a newer status (or a new recording) is not
-     * overwritten by an older timer. Success keeps the undo arrow for a while;
-     * the round button is never repainted for it, so the next dictation stays
-     * one tap away.
+     * overwritten by an older timer. The round button is never repainted for a
+     * notice, so the next dictation stays one tap away.
      */
     private void setNotice(int kind, String text, long timeoutMs) {
         if (statusView == null) return;
@@ -1400,11 +1307,6 @@ public class RustInputMethodService extends InputMethodService {
             // change or an explicit dismissal: the timer must not remove the
             // only way to repeat the processing.
             if (retryAvailable && noticeKind == NOTICE_ERROR) return;
-            // The undo arrow lives in the success row; when the row goes back
-            // to idle the arrow is gone, so the saved fragment goes with it.
-            // The same applies to an error shown after a refused undo: after
-            // the message disappears there is no arrow left to retry from.
-            if (noticeKind == NOTICE_SUCCESS || undoAvailable) clearUndo();
             noticeKind = NOTICE_NONE;
             noticeText = null;
             lastStatus = "Ready";
@@ -1416,10 +1318,6 @@ public class RustInputMethodService extends InputMethodService {
         setNotice(NOTICE_ERROR, message, 8000);
     }
 
-    private void showSuccess(String message) {
-        setNotice(NOTICE_SUCCESS, message, SUCCESS_NOTICE_MS);
-    }
-
     /** Starts a new dictation and makes every older result stale. */
     private void beginDictation() {
         dictationSeq++;
@@ -1429,7 +1327,6 @@ public class RustInputMethodService extends InputMethodService {
         noticeKind = NOTICE_NONE;
         noticeText = null;
         committedText = null;
-        clearUndo();
         clearRetry();
         cancelPostProcessing();
         targetEditor = EditorTarget.from(getCurrentInputEditorInfo());
@@ -1448,7 +1345,6 @@ public class RustInputMethodService extends InputMethodService {
         noticeKind = NOTICE_NONE;
         noticeText = null;
         committedText = null;
-        clearUndo();
         clearRetry();
         cancelPostProcessing();
     }
