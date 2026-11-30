@@ -83,37 +83,45 @@ final class PostProcessingSettings {
      * different server.
      */
     static String getApiKey(Context context) {
-        return getApiKeyFor(context, getEndpoint(context));
+        String endpoint = getEndpoint(context);
+        String bound = getApiKeyFor(context, endpoint);
+        if (!bound.isEmpty()) return bound;
+        // A key inherited from 0.5.0 has no host inside the secret. Show it on
+        // the settings screen so the user can save it once for this address,
+        // but never hand it to a request before it is bound.
+        String[] pair = SecretStore.getBound(context);
+        if (pair == null || !pair[0].isEmpty()) return "";
+        return hostOf(endpoint).isEmpty() ? "" : (pair[1] == null ? "" : pair[1]);
     }
 
     /**
      * The key that belongs to {@code endpoint}. A request freezes its address
      * before the call, so it must get the key for that address even if the
      * settings now point at another host.
+     *
+     * <p>Only a key stored together with its host is ever returned. A key
+     * inherited from 0.5.0 has no host, so it is not used for requests: it is
+     * bound when the user saves the settings screen, and until then the app
+     * asks for the key instead of guessing which server it belongs to.
      */
     static String getApiKeyFor(Context context, String endpoint) {
-        // The host travels inside the encrypted value, so both halves of the
-        // pair come from one write. There is no window where a new key could
-        // be seen with the previous host.
-        String[] bound = SecretStore.getBound(context);
-        if (bound == null) return "";
-        String boundHost = bound[0];
-        String key = bound[1];
-        if (key == null || key.isEmpty()) return "";
-        if (!boundHost.isEmpty()) {
-            return hostMatches(endpoint, boundHost) ? key : "";
-        }
-        // A key stored before the binding lived inside the secret: adopt the
-        // current host once, then it behaves like every other key. Do not
-        // adopt it for an address that is no longer the current one.
-        String marker = prefs(context).getString(KEY_KEY_HOST, "");
-        if (!marker.isEmpty()) {
-            return hostMatches(endpoint, marker) ? key : "";
-        }
-        String host = hostOf(endpoint);
-        if (host.isEmpty() || !host.equals(hostOf(getEndpoint(context)))) return "";
-        prefs(context).edit().putString(KEY_KEY_HOST, host).apply();
-        return key;
+        // One decryption gives both halves of the pair, so a save cannot make
+        // a reader pair the previous key with the new host.
+        return keyFor(endpoint, SecretStore.getBound(context));
+    }
+
+    /**
+     * The key to use for {@code endpoint} out of one decrypted pair
+     * {@code {host, key}}. A pair without a host (a key inherited from 0.5.0)
+     * yields no key at all: the request must not guess which server the key
+     * belongs to.
+     */
+    static String keyFor(String endpoint, String[] bound) {
+        if (bound == null || bound.length < 2) return "";
+        String boundHost = bound[0] == null ? "" : bound[0];
+        String key = bound[1] == null ? "" : bound[1];
+        if (boundHost.isEmpty() || key.isEmpty()) return "";
+        return hostMatches(endpoint, boundHost) ? key : "";
     }
 
     /** True when the endpoint points at exactly the bound host. */
@@ -144,22 +152,47 @@ final class PostProcessingSettings {
     static String hostOf(String endpoint) {
         if (endpoint == null) return "";
         String value = endpoint.trim();
-        try {
-            java.net.URI uri = new java.net.URI(value);
-            String host = uri.getHost();
-            if (host != null) return host.toLowerCase(java.util.Locale.ROOT);
-        } catch (java.net.URISyntaxException ignored) {
-            // Fall through to the manual parser for half-typed input.
+        if (value.isEmpty()) return "";
+        if (value.contains("://")) {
+            // A scheme without an authority ("https:/") has no host. URI
+            // reports it as null, and the manual parser must not invent one.
+            try {
+                java.net.URI uri = new java.net.URI(value);
+                return normalizeHost(uri.getHost());
+            } catch (java.net.URISyntaxException e) {
+                return "";
+            }
         }
-        int scheme = value.indexOf("://");
-        String rest = scheme >= 0 ? value.substring(scheme + 3) : value;
+        // Half-typed input without a scheme: host or host:port. Anything that
+        // looks like a cut-off URL ("https:") is rejected instead of being
+        // treated as a host name.
+        String rest = value;
         int slash = rest.indexOf('/');
         if (slash >= 0) rest = rest.substring(0, slash);
         int at = rest.lastIndexOf('@');
         if (at >= 0) rest = rest.substring(at + 1);
-        int colon = rest.indexOf(':');
-        if (colon >= 0) rest = rest.substring(0, colon);
-        return rest.trim().toLowerCase(java.util.Locale.ROOT);
+        int colon = rest.lastIndexOf(':');
+        if (colon >= 0) {
+            String port = rest.substring(colon + 1);
+            if (!port.matches("\\d{1,5}")) return "";
+            rest = rest.substring(0, colon);
+        }
+        return normalizeHost(rest);
+    }
+
+    /** Rejects anything that cannot be a host name or a bracketed IPv6 host. */
+    private static String normalizeHost(String host) {
+        if (host == null) return "";
+        String value = host.trim().toLowerCase(java.util.Locale.ROOT);
+        if (value.startsWith("[") && value.endsWith("]") && value.length() > 2) {
+            return value;
+        }
+        if (value.isEmpty() || value.contains(":") || value.contains("/")
+                || value.contains(" ") || value.contains("@")
+                || value.contains("\\")) {
+            return "";
+        }
+        return value;
     }
 
     static final int KEY_SAVED = 0;
@@ -291,7 +324,9 @@ final class PostProcessingSettings {
      * local servers often do not use one.
      */
     static boolean isConfigured(Context context) {
-        return !getEndpoint(context).isEmpty() && !getModel(context).isEmpty();
+        // An address without a host ("https:/") names no server, so processing
+        // is not configured yet even though the fields are not empty.
+        return !hostOf(getEndpoint(context)).isEmpty() && !getModel(context).isEmpty();
     }
 
     static int getTimeoutMs(Context context) {

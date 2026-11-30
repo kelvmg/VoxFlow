@@ -48,25 +48,31 @@ final class PostProcessor {
     private PostProcessor() {
     }
 
-    static Task run(Context context, String transcript, Callback callback) {
-        Task task = new Task();
-        EXECUTOR.execute(() -> execute(task, Config.freeze(context), transcript, callback));
-        return task;
-    }
-
     /**
      * Runs with a configuration captured earlier. A caller that shows the
      * result later uses this so a change made in the meantime cannot mix an
      * address saved now with a key saved before.
      */
     static Task run(String transcript, Config config, Callback callback) {
+        return run(transcript, config, false, callback);
+    }
+
+    /**
+     * @param reportSkipped when true, a request skipped because consent was
+     *     withdrawn reports error {@code disabled} instead of returning the
+     *     input unchanged. Screens that claim to show a processed result need
+     *     this; dictation keeps the raw text so the user never loses it.
+     */
+    static Task run(String transcript, Config config, boolean reportSkipped,
+                    Callback callback) {
         Task task = new Task();
-        EXECUTOR.execute(() -> execute(task, config, transcript, callback));
+        task.app = config.app;
+        EXECUTOR.execute(() -> execute(task, config, transcript, callback, reportSkipped));
         return task;
     }
 
     private static void execute(Task task, Config config, String transcript,
-                                Callback callback) {
+                                Callback callback, boolean reportSkipped) {
         if (task.isUserCancelled()) return;
 
         String endpoint = config.endpoint;
@@ -75,7 +81,7 @@ final class PostProcessor {
         String prompt = config.prompt;
         int timeoutMs = config.timeoutMs;
 
-        if (endpoint.isEmpty() || model.isEmpty()) {
+        if (!config.isConfigured()) {
             deliver(task, callback, null, "not configured");
             return;
         }
@@ -85,7 +91,9 @@ final class PostProcessor {
         // and never sends a request.
         if (!config.enabled
                 || (config.app != null && !PostProcessingSettings.isEnabled(config.app))) {
-            deliver(task, callback, transcript, null);
+            deliver(task, callback,
+                    reportSkipped ? null : transcript,
+                    reportSkipped ? "disabled" : null);
             return;
         }
 
@@ -118,6 +126,11 @@ final class PostProcessor {
             return;
         }
         if (result.cancelled) {
+            if (task.consentRevoked) {
+                deliver(task, callback,
+                        reportSkipped ? null : transcript,
+                        reportSkipped ? "disabled" : null);
+            }
             return;
         }
         if (result.error != null) {
@@ -145,6 +158,7 @@ final class PostProcessor {
     static Task listModels(Context context, ModelsCallback callback) {
         Context app = context.getApplicationContext();
         Task task = new Task();
+        task.app = app;
         EXECUTOR.execute(() -> {
             if (task.isUserCancelled()) return;
 
@@ -161,7 +175,7 @@ final class PostProcessor {
             String apiKey = PostProcessingSettings.getApiKeyFor(app, endpoint);
             int timeoutMs = PostProcessingSettings.getTimeoutMs(app);
 
-            if (endpoint.isEmpty()) {
+            if (PostProcessingSettings.hostOf(endpoint).isEmpty()) {
                 deliverModels(task, callback, null, "not configured");
                 return;
             }
@@ -190,6 +204,9 @@ final class PostProcessor {
                 return;
             }
             if (result.cancelled) {
+                if (task.consentRevoked) {
+                    deliverModels(task, callback, null, "disabled");
+                }
                 return;
             }
             if (result.error != null) {
@@ -246,7 +263,8 @@ final class PostProcessor {
 
         /** True when the capture holds enough to send a request. */
         boolean isConfigured() {
-            return !endpoint.isEmpty() && !model.isEmpty();
+            return !PostProcessingSettings.hostOf(endpoint).isEmpty()
+                    && !model.isEmpty();
         }
 
         static Config freeze(Context context) {
@@ -269,11 +287,21 @@ final class PostProcessor {
         private volatile HttpURLConnection connection;
         private volatile ScheduledFuture<?> watchdog;
         private volatile boolean timedOut;
+        /** Consent was withdrawn after the queue check, before the body went out. */
+        private volatile boolean consentRevoked;
+        /** Application context used to re-check consent at the socket boundary. */
+        volatile Context app;
 
         @Override
         public void onOpen(HttpURLConnection opened) {
             connection = opened;
-            if (cancelled.get() || timedOut) {
+            // Last point before the request body is written: the switch can be
+            // turned off while the settings are read or the key is decrypted.
+            if (!cancelled.get() && !timedOut && app != null
+                    && !PostProcessingSettings.isEnabled(app)) {
+                consentRevoked = true;
+            }
+            if (cancelled.get() || timedOut || consentRevoked) {
                 disconnect();
             }
         }
@@ -282,7 +310,7 @@ final class PostProcessor {
         public boolean isCancelled() {
             // Also true after a timeout: the request must stop, but the caller
             // still gets a timeout callback.
-            return cancelled.get() || timedOut;
+            return cancelled.get() || timedOut || consentRevoked;
         }
 
         boolean isUserCancelled() {

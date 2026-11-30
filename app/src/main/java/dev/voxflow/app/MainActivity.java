@@ -577,13 +577,18 @@ public class MainActivity extends AppCompatActivity {
         ppTestButton.setEnabled(false);
         ppTestButton.setText(R.string.pp_testing);
         final String sample = getString(R.string.pp_test_sample);
-        ppTestTask = PostProcessor.run(this, sample, (text, error) -> {
+        // The dialog claims to show a cleaned result, so a skipped request must
+        // be reported as such instead of displaying the sample unchanged.
+        ppTestTask = PostProcessor.run(sample, PostProcessor.Config.freeze(this), true,
+                (text, error) -> {
             ppTestTask = null;
             ppTestButton.setEnabled(true);
             ppTestButton.setText(R.string.pp_test);
             if (error != null) {
-                showPostProcessingDialog(getString(R.string.pp_test_failed,
-                        PostProcessingLogic.shortError(error)));
+                showPostProcessingDialog("disabled".equals(error)
+                        ? getString(R.string.processing_request_disabled)
+                        : getString(R.string.pp_test_failed,
+                                PostProcessingLogic.shortError(error)));
             } else if (text == null || text.trim().isEmpty()
                     || PostProcessingLogic.isFillerOnly(text)) {
                 showPostProcessingDialog(getString(R.string.pp_test_empty));
@@ -900,7 +905,7 @@ public class MainActivity extends AppCompatActivity {
 
             benchResultText.setText(base + "\n" + getString(R.string.bench_cleaning_running));
             benchPostStartedAt = SystemClock.elapsedRealtime();
-            benchPostTask = PostProcessor.run(benchTranscript, benchConfig,
+            benchPostTask = PostProcessor.run(benchTranscript, benchConfig, true,
                     (text, postError) -> {
                 benchPostTask = null;
                 if (!benchRunning || generation != benchGeneration) return;
@@ -908,6 +913,12 @@ public class MainActivity extends AppCompatActivity {
                         (SystemClock.elapsedRealtime() - benchPostStartedAt) / 1000.0;
                 String withCleaning = base + "\n"
                         + getString(R.string.bench_cleaning_line, seconds(postSecs));
+                if ("disabled".equals(postError)) {
+                    // Consent was withdrawn while the run waited: no request
+                    // was sent, so no cleaning time and no processed text.
+                    finishBenchmark(base + "\n" + getString(R.string.bench_skip_disabled));
+                    return;
+                }
                 if (postError != null) {
                     finishBenchmark(withCleaning + "\n"
                             + getString(R.string.bench_pp_failed,

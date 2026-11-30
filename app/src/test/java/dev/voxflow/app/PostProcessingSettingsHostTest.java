@@ -62,4 +62,50 @@ public class PostProcessingSettingsHostTest {
         assertEquals("", PostProcessingSettings.hostOf(null));
         assertEquals("", PostProcessingSettings.hostOf("https://"));
     }
+
+    @Test
+    public void cutOffSchemeIsNotAHost() {
+        // A half-typed URL used to yield "https" as a host, so a key could be
+        // saved and bound to nothing.
+        assertEquals("", PostProcessingSettings.hostOf("https:/"));
+        assertEquals("", PostProcessingSettings.hostOf("https:"));
+        assertEquals("", PostProcessingSettings.hostOf("http:/"));
+        assertEquals("", PostProcessingSettings.hostOf("https:///v1"));
+    }
+
+    @Test
+    public void rejectsAPortThatIsNotANumber() {
+        assertEquals("", PostProcessingSettings.hostOf("api.example.org:abc"));
+        assertEquals("", PostProcessingSettings.hostOf("api.example.org:"));
+        assertEquals("api.example.org",
+                PostProcessingSettings.hostOf("api.example.org:443"));
+    }
+
+    @Test
+    public void keepsABracketedIpv6Host() {
+        assertEquals("[::1]", PostProcessingSettings.hostOf("http://[::1]:8080/v1"));
+    }
+
+    @Test
+    public void boundPairYieldsTheKeyOnlyForItsHost() {
+        String[] pair = {"api.openai.com", "sample-value"};
+        assertEquals("sample-value", PostProcessingSettings.keyFor(
+                "https://api.openai.com/v1", pair));
+        assertEquals("", PostProcessingSettings.keyFor(
+                "https://openrouter.ai/api/v1", pair));
+        assertEquals("", PostProcessingSettings.keyFor("", pair));
+    }
+
+    @Test
+    public void keyWithoutHostIsNeverUsedForARequest() {
+        // A key inherited from 0.5.0 has no host in the encrypted value. Using
+        // it would send it to whatever server the address points at now.
+        String[] legacy = {"", "sample-value"};
+        assertEquals("", PostProcessingSettings.keyFor(
+                "https://api.openai.com/v1", legacy));
+        assertEquals("", PostProcessingSettings.keyFor("", legacy));
+        assertEquals("", PostProcessingSettings.keyFor(null, null));
+        assertEquals("", PostProcessingSettings.keyFor(
+                "https://api.openai.com/v1", new String[]{"api.openai.com", ""}));
+    }
 }

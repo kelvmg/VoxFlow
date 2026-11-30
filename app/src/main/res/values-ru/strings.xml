@@ -302,6 +302,7 @@
     <string name="processing_model">Модель</string>
     <string name="processing_test">Проверить связь</string>
     <string name="processing_test_no_endpoint">Сначала укажите адрес сервера</string>
+    <string name="processing_test_key_not_saved">Ключ не сохранён, проверка не запущена</string>
     <string name="processing_test_running">Проверяю связь…</string>
     <string name="processing_test_ok">Связь есть, моделей найдено: %1$d</string>
     <string name="processing_test_failed">Проверка не прошла: %1$s</string>

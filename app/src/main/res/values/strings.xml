@@ -308,6 +308,7 @@
     <string name="processing_model">Model</string>
     <string name="processing_test">Check connection</string>
     <string name="processing_test_no_endpoint">Set the server address first</string>
+    <string name="processing_test_key_not_saved">The key was not saved, so no check was started</string>
     <string name="processing_test_running">Checking the connection…</string>
     <string name="processing_test_ok">Connection works, models found: %1$d</string>
     <string name="processing_test_failed">Check failed: %1$s</string>

@@ -147,6 +147,11 @@ final class StylePanelController {
             if (!selected) background.setStroke((int) dp(1), outlineVariant);
             background.setColor(selected ? selectedFill : tileFill);
             tiles[i].setBackground(background);
+            // While a capture runs the switch is locked, so the selection must
+            // not move either: the request already uses the settings frozen at
+            // its start, and a tile tap would suggest otherwise.
+            tiles[i].setEnabled(!processingLocked);
+            tiles[i].setAlpha(processingLocked ? 0.6f : 1f);
             labels[i].setText(VariantStore.shortLabel(context, i));
             labels[i].setTextColor(selected ? selectedInk : onSurface);
             labels[i].setAlpha(enabled ? 1f : 0.55f);
@@ -160,6 +165,9 @@ final class StylePanelController {
     }
 
     private void applyVariant(int index) {
+        // The switch is locked during a capture; the selection belongs to the
+        // next dictation and must not change behind a locked switch.
+        if (processingLocked) return;
         VariantStore.setSelected(context, index);
         // While a capture runs the switch is locked, and the request uses the
         // settings frozen at its start. A tile must not turn processing on

@@ -2,6 +2,8 @@ package dev.voxflow.app;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.BroadcastReceiver;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
@@ -52,6 +54,18 @@ public class SubtitlesActivity extends AppCompatActivity {
     /** True after a stop request until the service has actually stopped. */
     private boolean stopping = false;
 
+    /**
+     * The service can stop while this screen is open: the notification action
+     * and the system projection dialog both bypass the button here. Without
+     * this the label would stay on "Stop" and the next tap would open a new
+     * capture instead of doing nothing.
+     */
+    private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            refresh();
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -82,6 +96,20 @@ public class SubtitlesActivity extends AppCompatActivity {
             if (Settings.canDrawOverlays(this)) captureDenied = false;
         }
         refresh();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        ContextCompat.registerReceiver(this, stateReceiver,
+                new IntentFilter(LiveSubtitleService.ACTION_STATE),
+                ContextCompat.RECEIVER_NOT_EXPORTED);
+    }
+
+    @Override
+    protected void onStop() {
+        unregisterReceiver(stateReceiver);
+        super.onStop();
     }
 
     @Override

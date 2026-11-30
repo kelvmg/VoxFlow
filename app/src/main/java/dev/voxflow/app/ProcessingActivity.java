@@ -77,6 +77,8 @@ public class ProcessingActivity extends AppCompatActivity {
     /** Result of the last check; null means it has not run in this session. */
     private Boolean lastTestOk;
     private String lastTestMessage;
+    /** Outcome of the last key write; a failed write blocks the check. */
+    private int lastKeyState = PostProcessingSettings.KEY_SAVED;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -121,6 +123,9 @@ public class ProcessingActivity extends AppCompatActivity {
         processingSwitch.setChecked(PostProcessingSettings.isEnabled(this));
         processingSwitch.setOnCheckedChangeListener((b, checked) -> {
             PostProcessingSettings.setEnabled(this, checked);
+            // Consent withdrawn: a check already in flight must not report a
+            // result for a switch the user has just turned off.
+            if (!checked) invalidateTest(true);
             refreshStatus();
         });
 
@@ -227,7 +232,9 @@ public class ProcessingActivity extends AppCompatActivity {
         findViewById(R.id.layout_key).setEnabled(enabled);
         // An error from a failed save belongs to the previous address.
         showKeyError(PostProcessingSettings.KEY_SAVED);
-        // getApiKey also adopts a legacy key for the current host once.
+        // A key inherited from 0.5.0 has no host: show it so saving this
+        // screen binds it to the address above. Requests never use it before
+        // that, so it cannot travel to a different server.
         String ownedKey = hasHost ? PostProcessingSettings.getApiKey(this) : "";
         if (!keyInput.getText().toString().equals(ownedKey)) {
             adjustingKey = true;
@@ -238,21 +245,29 @@ public class ProcessingActivity extends AppCompatActivity {
                 ? R.string.processing_key_other_host : R.string.processing_key_hint);
     }
 
-    private void saveFields() {
+    /** Saves the form; false means the key could not be stored as shown. */
+    private boolean saveFields() {
         saveEndpointAndModel();
         PostProcessingSettings.setProvider(this, providerInput.getText().toString());
         String endpoint = endpointInput.getText().toString();
-        if (PostProcessingSettings.hostOf(endpoint).isEmpty()) return;
+        if (PostProcessingSettings.hostOf(endpoint).isEmpty()) {
+            // Without a host the key field is disabled and holds no value.
+            return lastKeyState == PostProcessingSettings.KEY_SAVED;
+        }
         String key = keyInput.getText().toString();
         // The field shows exactly the key usable for this host. Writing it back
         // only when it differs keeps a key for another server intact.
         if (!key.equals(PostProcessingSettings.getApiKeyFor(this, endpoint))) {
             showKeyError(PostProcessingSettings.setApiKey(this, key));
+        } else {
+            showKeyError(PostProcessingSettings.KEY_SAVED);
         }
+        return lastKeyState == PostProcessingSettings.KEY_SAVED;
     }
 
     /** Explains why the key field could not be stored; clears the error. */
     private void showKeyError(int keyState) {
+        lastKeyState = keyState;
         View layout = findViewById(R.id.layout_key);
         if (!(layout instanceof TextInputLayout)) return;
         TextInputLayout keyLayout = (TextInputLayout) layout;
@@ -335,9 +350,20 @@ public class ProcessingActivity extends AppCompatActivity {
     }
 
     private void runTest() {
-        saveFields();
+        if (!saveFields()) {
+            // The field shows the reason next to the key. Do not start a check
+            // that would use the previously stored key while the form shows a
+            // new one that was rejected.
+            lastTestOk = false;
+            lastTestMessage = getString(R.string.processing_test_key_not_saved);
+            showTestResult(false, lastTestMessage);
+            refreshStatus();
+            return;
+        }
         String endpoint = PostProcessingSettings.getEndpoint(this);
-        if (endpoint.isEmpty()) {
+        // A half-typed address ("https:/") has no host, so a check would ask
+        // for a server that is not named yet. Treat it as empty.
+        if (PostProcessingSettings.hostOf(endpoint).isEmpty()) {
             showTestResult(false, getString(R.string.processing_test_no_endpoint));
             return;
         }
