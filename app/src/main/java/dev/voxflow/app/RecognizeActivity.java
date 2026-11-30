@@ -80,6 +80,8 @@ public class RecognizeActivity extends AppCompatActivity {
     private View statusChevron;
     private View statusDot;
     private ImageView statusIcon;
+    private TextView styleChip;
+    private View stateGroup;
     private View recordContainer;
     private ImageView recordIcon;
     private ProgressBar recordProgress;
@@ -140,6 +142,8 @@ public class RecognizeActivity extends AppCompatActivity {
         statusChevron = findViewById(R.id.status_chevron);
         statusDot = findViewById(R.id.status_dot);
         statusIcon = findViewById(R.id.status_icon);
+        styleChip = findViewById(R.id.txt_chip);
+        stateGroup = findViewById(R.id.state_group);
         recordContainer = findViewById(R.id.record_container);
         recordIcon = findViewById(R.id.record_icon);
         recordProgress = findViewById(R.id.record_progress);
@@ -628,18 +632,32 @@ public class RecognizeActivity extends AppCompatActivity {
     /** Sets the row text and keeps the TalkBack name of the style action. */
     private void setStatusText(CharSequence text) {
         status.setText(text);
+        if (stateGroup != null) {
+            stateGroup.setVisibility(
+                    text == null || text.length() == 0 ? View.GONE : View.VISIBLE);
+        }
         updateStatusDescription();
     }
 
+    /**
+     * Paints the variant chip and keeps the TalkBack name of the style action.
+     * The chip carries the same label as the keyboard's (number and emoji), so
+     * one glance at the panel tells which style will be applied.
+     */
     private void updateStatusDescription() {
         if (statusGroup == null) return;
-        // The row only opens the style panel when the chevron promises it;
-        // while the text is on its way it is plain status text.
+        int index = VariantStore.getSelected(this);
+        String chip = VariantStore.shortLabel(this, index);
+        if (styleChip != null) styleChip.setText(chip);
+        // The chip only opens the style panel when the chevron promises it;
+        // while the text is on its way the style no longer changes the request.
         boolean opensStyle = state == STATE_RECORDING || state == STATE_ERROR;
         statusGroup.setClickable(opensStyle);
         statusGroup.setContentDescription(opensStyle
-                ? status.getText() + ", " + getString(R.string.ime_style_title)
-                : null);
+                ? getString(R.string.variant_title, index + 1) + ", "
+                        + VariantStore.getName(this, index) + ", "
+                        + getString(R.string.ime_style_title)
+                : chip);
     }
 
     private void updateTimerText() {
