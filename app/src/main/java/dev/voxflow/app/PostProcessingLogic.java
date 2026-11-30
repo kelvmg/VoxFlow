@@ -371,6 +371,41 @@ final class PostProcessingLogic {
         return true;
     }
 
+    /**
+     * Stable kind of a client error. The status row needs a short reason the
+     * user can act on, and the log needs a value that never repeats the
+     * request, the transcript or the server answer.
+     */
+    static String failureCode(String error) {
+        if (error == null) return "other";
+        String text = error.trim();
+        if (text.equals("timeout")) return "timeout";
+        if (text.equals("network error")) return "network";
+        if (text.equals("invalid settings")) return "settings";
+        if (text.equals("invalid API key")) return "auth";
+        if (text.equals("response too large")) return "too-large";
+        if (text.equals("response truncated by the model")) return "truncated";
+        int status = httpStatus(text);
+        if (status == 401 || status == 403) return "auth";
+        return status > 0 ? "http" : "other";
+    }
+
+    /** HTTP status of a client error such as "HTTP 502: Bad Gateway", or 0. */
+    static int httpStatus(String error) {
+        if (error == null) return 0;
+        String text = error.trim();
+        if (!text.startsWith("HTTP ")) return 0;
+        int status = 0;
+        int digits = 0;
+        while (digits < 3 && 5 + digits < text.length()) {
+            char c = text.charAt(5 + digits);
+            if (c < '0' || c > '9') break;
+            status = status * 10 + (c - '0');
+            digits++;
+        }
+        return digits == 3 && status >= 100 ? status : 0;
+    }
+
     /** Short, user-facing reason. Never includes the transcript or key. */
     static String shortError(String error) {
         if (error == null || error.trim().isEmpty()) {

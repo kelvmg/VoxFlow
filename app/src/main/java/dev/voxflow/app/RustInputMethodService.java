@@ -770,11 +770,6 @@ public class RustInputMethodService extends InputMethodService {
         updateUiState();
     }
 
-    /**
-     * Paints the round button for the current state: accent microphone when
-     * idle, red stop while recording, spinner while text is on its way, green
-     * check after a processed insert, amber warning after a failure.
-     */
     private boolean hasMicPermission() {
         return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED;
@@ -788,6 +783,12 @@ public class RustInputMethodService extends InputMethodService {
         startActivity(intent);
     }
 
+    /**
+     * Paints the round button for the current state: accent microphone when
+     * idle, red stop while recording, spinner while text is on its way. A
+     * notice never repaints it: the failure is explained in the status row, so
+     * the microphone, and with it the next dictation, stays one tap away.
+     */
     private void updateRecordVisual() {
         if (recordContainer == null || micIcon == null) return;
         boolean busy = awaitingTranscript || postProcessingActive;
@@ -806,10 +807,6 @@ public class RustInputMethodService extends InputMethodService {
             iconTint = MaterialColors.getColor(recordContainer,
                     com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF14161A);
             showProgress = true;
-        } else if (noticeKind == NOTICE_ERROR) {
-            circle = getColor(R.color.status_warn);
-            iconTint = onStatusColor;
-            icon = R.drawable.ic_error;
         } else if (!hasMicPermission()) {
             circle = MaterialColors.getColor(recordContainer,
                     com.google.android.material.R.attr.colorSurfaceContainerHighest, 0xFFE4E4DC);
@@ -1151,7 +1148,7 @@ public class RustInputMethodService extends InputMethodService {
                 } else if (deliverDictationText(rawText, seq, target)) {
                     rememberRetry(rawText, target);
                 }
-                showNotice(getString(R.string.ime_failed));
+                showNotice(postProcessingFailure(error, config.timeoutMs));
                 return;
             }
             // Some models answer "эээ, ммм" with the same filler sounds
@@ -1181,6 +1178,36 @@ public class RustInputMethodService extends InputMethodService {
                 setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
             }
         });
+    }
+
+    /**
+     * Names the reason for a failed clean-up request in the status row, and
+     * logs only its stable kind. The server answer is never shown or logged:
+     * it may repeat the request, while the row is 170 dp wide and cuts long
+     * words.
+     */
+    private String postProcessingFailure(String error, int timeoutMs) {
+        String code = PostProcessingLogic.failureCode(error);
+        Log.w(TAG, "Post-processing failed: " + code);
+        switch (code) {
+            case "timeout":
+                return getString(R.string.ime_failed_timeout, Math.max(1, timeoutMs / 1000));
+            case "network":
+                return getString(R.string.ime_failed_network);
+            case "auth":
+                return getString(R.string.ime_failed_auth);
+            case "settings":
+                return getString(R.string.ime_failed_settings);
+            case "too-large":
+                return getString(R.string.ime_failed_too_large);
+            case "truncated":
+                return getString(R.string.ime_failed_truncated);
+            case "http":
+                return getString(R.string.ime_failed_http,
+                        PostProcessingLogic.httpStatus(error));
+            default:
+                return getString(R.string.ime_failed);
+        }
     }
 
     /**

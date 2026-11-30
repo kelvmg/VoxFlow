@@ -1,0 +1,1 @@
+Failure messages. The round button stays a microphone when text processing fails, so the next dictation is one tap away. The failure now names its reason: no connection, no answer in time, a server error number, a rejected key, or too large or cut-off answer.
