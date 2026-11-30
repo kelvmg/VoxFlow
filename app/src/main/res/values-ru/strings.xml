@@ -152,7 +152,6 @@
     <string name="ime_settings">Настройки</string>
     <string name="ime_listening_timer">%1$s</string>
     <string name="ime_status_recording">Идёт запись, %1$s</string>
-    <string name="ime_done_short">Готово</string>
     <string name="ime_undo_field">Поле изменилось, вернуть текст нельзя</string>
     <string name="ime_undo_cursor">Поставьте курсор после вставленного текста</string>
     <string name="ime_recognize_failed">Сбой распознавания</string>

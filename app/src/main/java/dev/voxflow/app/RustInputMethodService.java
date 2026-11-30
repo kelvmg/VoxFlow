@@ -81,11 +81,6 @@ public class RustInputMethodService extends InputMethodService {
     private static final int NOTICE_ERROR = 3;
     private int noticeKind = NOTICE_NONE;
     private String noticeText;
-    // While the success notice is newer than this, the round button shows a
-    // check. Then it goes back to the microphone: the check is a receipt, not
-    // a locked state, and the next dictation must be one obvious tap away.
-    private long doneVisualUntil = 0;
-    private static final long DONE_BUTTON_MS = 2200;
     private static final long SUCCESS_NOTICE_MS = 15000;
     private boolean undoAvailable = false;
     private String undoInserted;
@@ -872,11 +867,6 @@ public class RustInputMethodService extends InputMethodService {
             circle = getColor(R.color.status_warn);
             iconTint = onStatusColor;
             icon = R.drawable.ic_error;
-        } else if (noticeKind == NOTICE_SUCCESS
-                && SystemClock.elapsedRealtime() < doneVisualUntil) {
-            circle = getColor(R.color.status_ok);
-            iconTint = onStatusColor;
-            icon = R.drawable.ic_check;
         } else if (!hasMicPermission()) {
             circle = MaterialColors.getColor(recordContainer,
                     com.google.android.material.R.attr.colorSurfaceContainerHighest, 0xFFE4E4DC);
@@ -969,14 +959,17 @@ public class RustInputMethodService extends InputMethodService {
 
     /**
      * One line above the wave: state on the left, action and settings on the
-     * right. Busy states are shown by an icon and, while recording, the timer;
-     * the words that used to repeat "recognizing" and "processing" are gone.
-     * Results keep a short word because the reason matters there.
+     * right. Busy states are shown by an icon in front of the processing
+     * variant, so the chosen style never disappears while it is being applied.
+     * While recording the timer takes the place of the variant: the style is
+     * already locked for that dictation. Results show the check and, after an
+     * undo, the only word that still matters.
      */
     private void updateStatusRow() {
         if (statusView == null) return;
         boolean enabled = PostProcessingSettings.isEnabled(this);
         boolean noModel = !isRecording && !ModelStore.hasAnyModel(this);
+        String chip = VariantStore.shortLabel(this, VariantStore.getSelected(this));
         int dot;
         int icon = 0;
         int textColor = MaterialColors.getColor(statusView,
@@ -998,21 +991,23 @@ public class RustInputMethodService extends InputMethodService {
             actionDesc = getString(R.string.ime_cancel);
         } else if (postProcessingActive) {
             dot = getColor(R.color.status_busy);
-            text = "";
+            text = chip;
             icon = R.drawable.ic_sparkles;
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
         } else if (awaitingTranscript) {
             dot = getColor(R.color.status_busy);
-            text = "";
+            text = chip;
             icon = R.drawable.ic_waveform;
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
         } else if (noticeKind == NOTICE_SUCCESS) {
             dot = getColor(R.color.status_ok);
-            text = noticeText != null ? noticeText : getString(R.string.ime_done_short);
+            // The green check is the receipt; no word is needed for a plain
+            // insert. An undo keeps its message because it says what happened.
+            text = noticeText != null ? noticeText : chip;
             icon = R.drawable.ic_check_circle;
             if (undoAvailable) {
                 action = ACTION_UNDO;
@@ -1044,12 +1039,19 @@ public class RustInputMethodService extends InputMethodService {
         } else {
             // Idle chip: the variant number and emoji, no words. The name is
             // already on the panel tiles; a word here made the keyboard repeat
-            // the settings screen. The dot shows whether processing is on.
-            dot = enabled
-                    ? getColor(R.color.status_busy)
-                    : MaterialColors.getColor(statusView,
-                            com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
-            text = VariantStore.shortLabel(this, VariantStore.getSelected(this));
+            // the settings screen. The dot answers "will this dictation be
+            // processed, and is the server ready?" with the same colours the
+            // home screen uses for its check marks: green ready, amber needs
+            // address or model, grey off.
+            if (!enabled) {
+                dot = MaterialColors.getColor(statusView,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+            } else if (!PostProcessingSettings.isConfigured(this)) {
+                dot = getColor(R.color.status_warn);
+            } else {
+                dot = getColor(R.color.status_ok);
+            }
+            text = chip;
             chevron = true;
         }
 
@@ -1286,7 +1288,7 @@ public class RustInputMethodService extends InputMethodService {
         undoTarget = target;
         undoSession = targetInputSession;
         clearRetry();
-        setNotice(NOTICE_SUCCESS, getString(R.string.ime_done_short), SUCCESS_NOTICE_MS);
+        setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
     }
 
     private void rememberRetry(String raw, EditorTarget target) {
@@ -1378,24 +1380,16 @@ public class RustInputMethodService extends InputMethodService {
     /**
      * Shows a short explanation and returns to the idle status after a few
      * seconds. The token makes sure a newer status (or a new recording) is not
-     * overwritten by an older timer. Success keeps the undo arrow for a while,
-     * but the round button goes back to the microphone after two seconds so
-     * the next dictation never looks blocked.
+     * overwritten by an older timer. Success keeps the undo arrow for a while;
+     * the round button is never repainted for it, so the next dictation stays
+     * one tap away.
      */
     private void setNotice(int kind, String text, long timeoutMs) {
         if (statusView == null) return;
         final int token = ++noticeToken;
         noticeKind = kind;
         noticeText = text;
-        doneVisualUntil = kind == NOTICE_SUCCESS
-                ? SystemClock.elapsedRealtime() + DONE_BUTTON_MS
-                : 0;
         updateUiState();
-        if (kind == NOTICE_SUCCESS) {
-            mainHandler.postDelayed(() -> {
-                if (token == noticeToken) updateRecordVisual();
-            }, DONE_BUTTON_MS);
-        }
         if (timeoutMs <= 0) return;
         mainHandler.postDelayed(() -> {
             if (token != noticeToken || isRecording
@@ -1411,7 +1405,6 @@ public class RustInputMethodService extends InputMethodService {
             // The same applies to an error shown after a refused undo: after
             // the message disappears there is no arrow left to retry from.
             if (noticeKind == NOTICE_SUCCESS || undoAvailable) clearUndo();
-            doneVisualUntil = 0;
             noticeKind = NOTICE_NONE;
             noticeText = null;
             lastStatus = "Ready";
@@ -1435,7 +1428,6 @@ public class RustInputMethodService extends InputMethodService {
         noticeToken++;
         noticeKind = NOTICE_NONE;
         noticeText = null;
-        doneVisualUntil = 0;
         committedText = null;
         clearUndo();
         clearRetry();
@@ -1455,7 +1447,6 @@ public class RustInputMethodService extends InputMethodService {
         noticeToken++;
         noticeKind = NOTICE_NONE;
         noticeText = null;
-        doneVisualUntil = 0;
         committedText = null;
         clearUndo();
         clearRetry();
