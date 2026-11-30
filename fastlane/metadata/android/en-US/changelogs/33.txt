@@ -1,0 +1,1 @@
+Keyboard colors. Status icons now follow the keyboard's own theme instead of the phone's. On a light keyboard with the phone in dark mode the wave, sparkle and warning icons no longer switch to lime or pale amber.

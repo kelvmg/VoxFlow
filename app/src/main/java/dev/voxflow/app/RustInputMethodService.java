@@ -784,6 +784,17 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     /**
+     * Reads a colour through the keyboard's own context. The service follows
+     * the system configuration, while the keyboard is inflated with the user's
+     * theme choice. Reading a raw colour from the service would take the night
+     * value on a dark phone even when the keyboard is set to light, and paint
+     * the state icons lime on a light panel.
+     */
+    private int uiColor(int resId) {
+        return (inputView != null ? inputView.getContext() : this).getColor(resId);
+    }
+
+    /**
      * Paints the round button for the current state: accent microphone when
      * idle, red stop while recording, spinner while text is on its way. A
      * notice never repaints it: the failure is explained in the status row, so
@@ -798,7 +809,7 @@ public class RustInputMethodService extends InputMethodService {
         boolean showProgress = false;
         int onStatusColor = viewIsNight ? 0xFF17171A : 0xFFFFFFFF;
         if (isRecording) {
-            circle = getColor(R.color.record_red);
+            circle = uiColor(R.color.record_red);
             iconTint = onStatusColor;
             icon = R.drawable.ic_stop;
         } else if (busy) {
@@ -835,7 +846,7 @@ public class RustInputMethodService extends InputMethodService {
         }
         if (waveform != null) {
             waveform.setBarColor(isRecording
-                    ? getColor(R.color.record_red)
+                    ? uiColor(R.color.record_red)
                     : MaterialColors.getColor(waveform,
                             com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96));
         }
@@ -910,12 +921,12 @@ public class RustInputMethodService extends InputMethodService {
         String chip = VariantStore.shortLabel(this, VariantStore.getSelected(this));
         int dot;
         if (noModel || (enabled && !PostProcessingSettings.isConfigured(this))) {
-            dot = getColor(R.color.status_warn);
+            dot = uiColor(R.color.status_warn);
         } else if (!enabled) {
             dot = MaterialColors.getColor(statusView,
                     com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
         } else {
-            dot = getColor(R.color.status_ok);
+            dot = uiColor(R.color.status_ok);
         }
         int icon = 0;
         int iconColor = dot;
@@ -933,21 +944,21 @@ public class RustInputMethodService extends InputMethodService {
             text = getString(R.string.ime_listening_timer,
                     String.format(Locale.getDefault(), "%d:%02d", elapsed / 60, elapsed % 60));
             icon = R.drawable.ic_mic;
-            iconColor = getColor(R.color.record_red);
+            iconColor = uiColor(R.color.record_red);
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
             stateDescription = getString(R.string.ime_status_recording, text);
         } else if (postProcessingActive) {
             icon = R.drawable.ic_sparkles;
-            iconColor = getColor(R.color.status_busy);
+            iconColor = uiColor(R.color.status_busy);
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
             stateDescription = getString(R.string.ime_processing_text);
         } else if (awaitingTranscript) {
             icon = R.drawable.ic_waveform;
-            iconColor = getColor(R.color.status_busy);
+            iconColor = uiColor(R.color.status_busy);
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
@@ -958,13 +969,13 @@ public class RustInputMethodService extends InputMethodService {
             // the style list: choosing a style for the next dictation is
             // valid again as soon as the text is inserted.
             icon = R.drawable.ic_check_circle;
-            iconColor = getColor(R.color.status_ok);
+            iconColor = uiColor(R.color.status_ok);
             chevron = true;
             stateDescription = getString(R.string.ime_done);
         } else if (noticeKind == NOTICE_ERROR) {
             text = noticeText != null ? noticeText : getString(R.string.ime_failed);
             icon = R.drawable.ic_error;
-            iconColor = getColor(R.color.status_warn);
+            iconColor = uiColor(R.color.status_warn);
             chevron = true;
             if (retryAvailable) {
                 action = ACTION_RETRY;
