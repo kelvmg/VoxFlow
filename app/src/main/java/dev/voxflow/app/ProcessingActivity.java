@@ -230,6 +230,10 @@ public class ProcessingActivity extends AppCompatActivity {
             ((TextInputLayout) layout).setError(endpointSaved
                     ? null : getString(R.string.pp_endpoint_not_saved));
         }
+        if (!endpointSaved && PostProcessingSettings.hasUnsettledKeyRemoval(this)) {
+            // The address is blocked by a key that could not be removed yet.
+            showKeyError(PostProcessingSettings.KEY_UNSETTLED);
+        }
         return endpointSaved;
     }
 

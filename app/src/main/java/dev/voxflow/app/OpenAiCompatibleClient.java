@@ -235,7 +235,14 @@ final class OpenAiCompatibleClient {
                 if (sink != null && sink.isCancelled()) {
                     abort(connection, responseStream.get());
                 } else {
-                    connection.disconnect();
+                    // A close can throw while a helper thread is still
+                    // reading. The request is finished at this point, so the
+                    // call must not escape and stop the app.
+                    try {
+                        connection.disconnect();
+                    } catch (RuntimeException ignored) {
+                        // The connection is being dropped anyway.
+                    }
                 }
             }
         }
@@ -326,7 +333,14 @@ final class OpenAiCompatibleClient {
                 if (sink != null && sink.isCancelled()) {
                     abort(connection, responseStream.get());
                 } else {
-                    connection.disconnect();
+                    // A close can throw while a helper thread is still
+                    // reading. The request is finished at this point, so the
+                    // call must not escape and stop the app.
+                    try {
+                        connection.disconnect();
+                    } catch (RuntimeException ignored) {
+                        // The connection is being dropped anyway.
+                    }
                 }
             }
         }
@@ -440,7 +454,9 @@ final class OpenAiCompatibleClient {
             } catch (ExecutionException e) {
                 Throwable cause = e.getCause();
                 if (cause instanceof IOException) throw (IOException) cause;
-                if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+                // A runtime failure of the reader (for example a body that
+                // refuses to close) is a failed request, not a reason to take
+                // the caller's thread down.
                 throw new IOException("read failed");
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -456,20 +472,28 @@ final class OpenAiCompatibleClient {
     }
 
     /**
-     * Closes the body and the socket on a helper thread. A reader that is
-     * already waiting for data can make both calls wait, and the caller must
-     * not be held by them after consent was withdrawn.
+     * Drops the socket on a helper thread. The call must not be held by a
+     * reader that is already waiting for data, and it must never take the
+     * process down: a closing body can throw while another thread is reading
+     * it, and an uncaught exception on a pool thread stops the app on Android.
      */
     private static void abort(HttpURLConnection connection, InputStream stream) {
         ABORTS.execute(() -> {
+            try {
+                // The socket goes first: it interrupts a blocked read without
+                // touching the body from this thread. The reader closes its
+                // own stream when the read fails.
+                connection.disconnect();
+            } catch (RuntimeException ignored) {
+                // The connection is being dropped anyway.
+            }
             if (stream != null) {
                 try {
                     stream.close();
-                } catch (IOException ignored) {
-                    // The connection is being dropped anyway.
+                } catch (IOException | RuntimeException ignored) {
+                    // A body read by another thread may refuse to close.
                 }
             }
-            connection.disconnect();
         });
     }
 
@@ -488,7 +512,7 @@ final class OpenAiCompatibleClient {
      */
     private static String readAll(InputStream stream, ConnectionSink sink)
             throws IOException {
-        try (InputStream in = stream) {
+        try {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
             int total = 0;
@@ -497,7 +521,7 @@ final class OpenAiCompatibleClient {
                 if (sink != null && sink.isCancelled()) {
                     throw new ConsentWithdrawnException();
                 }
-                read = in.read(buffer);
+                read = stream.read(buffer);
                 if (read == -1) break;
                 total += read;
                 if (total > MAX_RESPONSE_BYTES) {
@@ -506,6 +530,15 @@ final class OpenAiCompatibleClient {
                 out.write(buffer, 0, read);
             }
             return out.toString(StandardCharsets.UTF_8.name());
+        } finally {
+            // The abort path may close the same body from another thread. A
+            // failed close there must not become an uncaught exception that
+            // stops the app: the request is over either way.
+            try {
+                stream.close();
+            } catch (IOException | RuntimeException ignored) {
+                // Nothing is read after this point.
+            }
         }
     }
 }

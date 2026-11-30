@@ -129,26 +129,27 @@ final class SecretStore {
      * that may be lost on restart: the same key could reappear unbound.
      */
     static synchronized boolean clear(Context context) {
-        if (prefs(context).edit()
+        // Mark the removal before touching the value. If the second commit
+        // fails, the old value stays on disk but the mark also stays, so a
+        // restart still refuses to read it. The reverse order could leave the
+        // value without a mark when its own write fails.
+        if (!markUnsettled(context)) {
+            return false;
+        }
+        // One commit removes the value and drops the mark again: a confirmed
+        // removal leaves nothing behind.
+        return prefs(context).edit()
                 .remove(KEY_CIPHERTEXT)
                 .remove(KEY_REMOVAL_UNSETTLED)
-                .commit()) {
-            return true;
-        }
-        // The in-memory value is gone even though the disk may still hold it.
-        // Record that separately, so an empty setting is not taken for a
-        // confirmed removal after a restart. This mark can only be dropped by
-        // a later write that also replaces the stored value.
-        markUnsettled(context);
-        return false;
+                .commit();
     }
 
     /**
      * Records that the value on disk is no longer known to match the value in
      * memory. Reads stop until a later commit replaces both together.
      */
-    private static void markUnsettled(Context context) {
-        prefs(context).edit().putBoolean(KEY_REMOVAL_UNSETTLED, true).commit();
+    private static boolean markUnsettled(Context context) {
+        return prefs(context).edit().putBoolean(KEY_REMOVAL_UNSETTLED, true).commit();
     }
 
     /** True while a removed key may still be on disk. */

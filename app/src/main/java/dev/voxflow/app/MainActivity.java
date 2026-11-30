@@ -99,6 +99,12 @@ public class MainActivity extends AppCompatActivity {
     private boolean ppAdjustingKey;
     /** Host the key field was last synchronised with. */
     private String ppFieldHost = "";
+    /**
+     * Host the unsaved text in the key field was typed for. A write that
+     * failed leaves the text in the field; it must not follow the address to
+     * another server on the next edit.
+     */
+    private String ppDraftHost = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -472,6 +478,11 @@ public class MainActivity extends AppCompatActivity {
                 if (keyState == PostProcessingSettings.KEY_SAVED) {
                     ppLoadedKey = s == null ? "" : s.toString().trim();
                     ppKeyHost = PostProcessingSettings.getKeyHost(MainActivity.this);
+                    ppDraftHost = "";
+                } else {
+                    // Remember the address this text was typed for. A failed
+                    // write must not hand the same text to the next host.
+                    ppDraftHost = PostProcessingSettings.hostOf(endpoint);
                 }
                 if (keyState == PostProcessingSettings.KEY_INVALID) {
                     ppKeyLayout.setError(getString(R.string.pp_key_invalid));
@@ -507,23 +518,35 @@ public class MainActivity extends AppCompatActivity {
         // Compare the stored form: a trailing space left in the field must
         // not look like a new key that still has to be saved.
         if (!current.trim().equals(ppLoadedKey)) {
-            // The user typed a key while the address had no host, so the key
-            // watcher could not store it. Save it now for the host just typed
-            // and keep the field as entered.
-            if (!host.isEmpty()) {
-                int keyState = PostProcessingSettings.setApiKeyForEndpoint(
-                        this, endpoint, current);
-                if (keyState == PostProcessingSettings.KEY_SAVED) {
-                    ppLoadedKey = current.trim();
-                    ppKeyHost = PostProcessingSettings.getKeyHost(this);
+            // True when the text was typed while the field had no host, or for
+            // the host now in the field. Text typed for a previous host is
+            // never rebound: a failed write must not carry it there.
+            boolean draftBelongsHere = ppDraftHost.isEmpty() || ppDraftHost.equals(host);
+            if (draftBelongsHere) {
+                // The user typed a key while the address had no host, so the
+                // key watcher could not store it. Save it now for the host
+                // just typed and keep the field as entered.
+                if (!host.isEmpty()) {
+                    int keyState = PostProcessingSettings.setApiKeyForEndpoint(
+                            this, endpoint, current);
+                    if (keyState == PostProcessingSettings.KEY_SAVED) {
+                        ppLoadedKey = current.trim();
+                        ppKeyHost = PostProcessingSettings.getKeyHost(this);
+                        ppDraftHost = "";
+                    } else {
+                        ppDraftHost = host;
+                    }
+                    if (keyState == PostProcessingSettings.KEY_INVALID) {
+                        ppKeyLayout.setError(getString(R.string.pp_key_invalid));
+                    } else if (keyState == PostProcessingSettings.KEY_STORE_FAILED) {
+                        ppKeyLayout.setError(getString(R.string.pp_key_store_failed));
+                    }
                 }
-                if (keyState == PostProcessingSettings.KEY_INVALID) {
-                    ppKeyLayout.setError(getString(R.string.pp_key_invalid));
-                } else if (keyState == PostProcessingSettings.KEY_STORE_FAILED) {
-                    ppKeyLayout.setError(getString(R.string.pp_key_store_failed));
-                }
+                return;
             }
-            return;
+            // The text belongs to the address it was typed for and was never
+            // stored. Drop the draft instead of binding it to another server.
+            ppDraftHost = "";
         }
         String ownedKey = host.isEmpty()
                 ? "" : PostProcessingSettings.getApiKeyFor(this, endpoint);
@@ -561,6 +584,12 @@ public class MainActivity extends AppCompatActivity {
             // while the field shows another.
             if (ppEndpointLayout != null) {
                 ppEndpointLayout.setError(getString(R.string.pp_endpoint_not_saved));
+            }
+            if (PostProcessingSettings.hasUnsettledKeyRemoval(this)
+                    && ppKeyLayout != null) {
+                // The address stays because the old key could not be removed
+                // yet: say why instead of blaming only the address.
+                ppKeyLayout.setError(getString(R.string.pp_key_unsettled));
             }
             return false;
         }

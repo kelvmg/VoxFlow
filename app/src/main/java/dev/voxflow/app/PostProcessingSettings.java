@@ -101,9 +101,11 @@ final class PostProcessingSettings {
         // address is stored, so a failed save cannot leave the key unbound
         // while the app already points at another server. Every screen that
         // changes the address goes through this method.
-        if (!nextHost.equals(previousHost)
-                && !settleInheritedKey(context, previousHost)) {
-            return false;
+        if (!nextHost.equals(previousHost)) {
+            // A removal that may not have reached the disk would block this
+            // change forever: retry it first, then move the address.
+            if (!retryKeyRemoval(context)) return false;
+            if (!settleInheritedKey(context, previousHost)) return false;
         }
         prefs(context).edit().putString(KEY_ENDPOINT, next).apply();
         return true;
@@ -217,6 +219,22 @@ final class PostProcessingSettings {
         return keyRemovalUnsettled || SecretStore.isRemovalUnsettled(context);
     }
 
+    /**
+     * Retries a removal that may not have reached the disk. The address stays
+     * as stored: the retry clears the key that belongs to it, so a later
+     * address change is no longer blocked by the old mark.
+     */
+    static boolean retryKeyRemoval(Context context) {
+        if (!hasUnsettledKeyRemoval(context)) return true;
+        if (!SecretStore.clear(context)) {
+            keyRemovalUnsettled = true;
+            return false;
+        }
+        keyRemovalUnsettled = false;
+        prefs(context).edit().remove(KEY_KEY_HOST).apply();
+        return true;
+    }
+
     /** Removes an unbound key and reports whether the removal is durable. */
     private static boolean dropUnboundKey(Context context) {
         if (!SecretStore.clear(context)) {
@@ -269,9 +287,12 @@ final class PostProcessingSettings {
         if (schemeEnd > 0 && isSchemeToken(value.substring(0, schemeEnd))) {
             hasScheme = true;
             authority = value.substring(schemeEnd + 3);
-            // The authority ends at the first path, query or fragment.
+            // The authority ends at the first path, query or fragment. Android
+            // reads a backslash as the start of the path in the request URL,
+            // so it ends the authority here too; otherwise the key check and
+            // the connection could pick different hosts.
             int end = authority.length();
-            for (char stop : new char[]{'/', '?', '#'}) {
+            for (char stop : new char[]{'/', '\\', '?', '#'}) {
                 int at = authority.indexOf(stop);
                 if (at >= 0 && at < end) end = at;
             }
@@ -284,7 +305,7 @@ final class PostProcessingSettings {
             // not take the part after "@" for a host.
             authority = value;
             int end = authority.length();
-            for (char stop : new char[]{'/', '?', '#'}) {
+            for (char stop : new char[]{'/', '\\', '?', '#'}) {
                 int at = authority.indexOf(stop);
                 if (at >= 0 && at < end) end = at;
             }

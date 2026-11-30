@@ -177,6 +177,16 @@ public class PostProcessingSettingsHostTest {
     }
 
     @Test
+    public void aBackslashEndsTheHostLikeTheAndroidUrlParserDoes() {
+        // Android reads a backslash as the start of the path, so the key check
+        // must not see a host the connection will not use.
+        assertEquals("good.example", PostProcessingSettings.hostOf(
+                "https://good.example\\@evil.example/v1"));
+        assertEquals("good.example", PostProcessingSettings.hostOf(
+                "good.example\\@evil.example/v1"));
+    }
+
+    @Test
     public void boundPairYieldsTheKeyOnlyForItsHost() {
         String[] pair = {"api.openai.com", "sample-value"};
         assertEquals("sample-value", PostProcessingSettings.keyFor(
