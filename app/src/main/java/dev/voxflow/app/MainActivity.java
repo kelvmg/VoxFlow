@@ -460,10 +460,14 @@ public class MainActivity extends AppCompatActivity {
                 String endpoint = ppEndpoint.getText() == null
                         ? "" : ppEndpoint.getText().toString();
                 if (PostProcessingSettings.hostOf(endpoint).isEmpty()) return;
-                int keyState = PostProcessingSettings.setApiKey(
-                        MainActivity.this, s == null ? "" : s.toString());
-                ppLoadedKey = s == null ? "" : s.toString().trim();
-                ppKeyHost = PostProcessingSettings.getKeyHost(MainActivity.this);
+                int keyState = PostProcessingSettings.setApiKeyForEndpoint(
+                        MainActivity.this, endpoint, s == null ? "" : s.toString());
+                // Only a stored key counts as loaded. Otherwise the save on
+                // leave would skip a value that was never written.
+                if (keyState == PostProcessingSettings.KEY_SAVED) {
+                    ppLoadedKey = s == null ? "" : s.toString().trim();
+                    ppKeyHost = PostProcessingSettings.getKeyHost(MainActivity.this);
+                }
                 if (keyState == PostProcessingSettings.KEY_INVALID) {
                     ppKeyLayout.setError(getString(R.string.pp_key_invalid));
                 } else if (keyState == PostProcessingSettings.KEY_STORE_FAILED) {
@@ -500,9 +504,12 @@ public class MainActivity extends AppCompatActivity {
             // watcher could not store it. Save it now for the host just typed
             // and keep the field as entered.
             if (!host.isEmpty()) {
-                int keyState = PostProcessingSettings.setApiKey(this, current);
-                ppLoadedKey = current.trim();
-                ppKeyHost = PostProcessingSettings.getKeyHost(this);
+                int keyState = PostProcessingSettings.setApiKeyForEndpoint(
+                        this, endpoint, current);
+                if (keyState == PostProcessingSettings.KEY_SAVED) {
+                    ppLoadedKey = current.trim();
+                    ppKeyHost = PostProcessingSettings.getKeyHost(this);
+                }
                 if (keyState == PostProcessingSettings.KEY_INVALID) {
                     ppKeyLayout.setError(getString(R.string.pp_key_invalid));
                 } else if (keyState == PostProcessingSettings.KEY_STORE_FAILED) {
@@ -541,7 +548,15 @@ public class MainActivity extends AppCompatActivity {
         // A key loaded for one host must not be rebound to another one just
         // because the address field changed before this save.
         boolean keyBelongsHere = newHost.equals(ppKeyHost);
-        PostProcessingSettings.setEndpoint(this, endpoint);
+        if (!PostProcessingSettings.setEndpoint(this, endpoint)) {
+            // An inherited key could not be removed or bound, so the address
+            // must stay as stored. A check would otherwise use one address
+            // while the field shows another.
+            if (ppEndpointLayout != null) {
+                ppEndpointLayout.setError(getString(R.string.pp_endpoint_not_saved));
+            }
+            return false;
+        }
         PostProcessingSettings.setModel(this, ppModel.getText() == null
                 ? "" : ppModel.getText().toString());
         int keyState = PostProcessingSettings.KEY_SAVED;

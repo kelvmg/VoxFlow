@@ -78,6 +78,8 @@ final class OpenAiCompatibleClient {
     }
 
     private static final int MAX_RESPONSE_BYTES = 1024 * 1024;
+    /** Small enough that a consent change is noticed during the body write. */
+    private static final int BODY_CHUNK_BYTES = 4096;
     private static final int MAX_ERROR_CHARS = 300;
 
     private OpenAiCompatibleClient() {
@@ -133,10 +135,9 @@ final class OpenAiCompatibleClient {
                 return Result.cancelled();
             }
             try (OutputStream out = connection.getOutputStream()) {
-                if (sink != null && sink.isCancelled()) {
+                if (!writeBody(out, payload, sink)) {
                     return Result.cancelled();
                 }
-                out.write(payload);
             }
 
             if (sink != null && sink.isCancelled()) {
@@ -152,7 +153,10 @@ final class OpenAiCompatibleClient {
             InputStream stream = status >= 200 && status < 300
                     ? connection.getInputStream()
                     : connection.getErrorStream();
-            String response = readLimited(stream);
+            String response = readLimited(stream, sink);
+            if (sink != null && sink.isCancelled()) {
+                return Result.cancelled();
+            }
             if (response == null) {
                 return Result.error("response too large");
             }
@@ -233,7 +237,10 @@ final class OpenAiCompatibleClient {
             InputStream stream = status >= 200 && status < 300
                     ? connection.getInputStream()
                     : connection.getErrorStream();
-            String response = readLimited(stream);
+            String response = readLimited(stream, sink);
+            if (sink != null && sink.isCancelled()) {
+                return Models.cancelled();
+            }
             if (response == null) {
                 return Models.error("response too large");
             }
@@ -309,8 +316,32 @@ final class OpenAiCompatibleClient {
         return "HTTP " + status;
     }
 
-    /** Reads a response body, refusing oversized ones. Null means too large. */
-    private static String readLimited(InputStream stream) throws IOException {
+    /**
+     * Writes the body in small parts and stops between them when consent is
+     * withdrawn. The text is small, but a single large write could already be
+     * in flight when the switch changes.
+     */
+    private static boolean writeBody(OutputStream out, byte[] payload,
+                                     ConnectionSink sink) throws IOException {
+        int offset = 0;
+        while (offset < payload.length) {
+            if (sink != null && sink.isCancelled()) return false;
+            int chunk = Math.min(BODY_CHUNK_BYTES, payload.length - offset);
+            out.write(payload, offset, chunk);
+            offset += chunk;
+        }
+        return true;
+    }
+
+    /**
+     * Reads the answer and returns as soon as consent is withdrawn, so a
+     * server that sends headers and then trickles the body cannot keep the
+     * request alive after the switch was turned off. A null result also means
+     * the answer exceeded the size limit; the caller distinguishes the two by
+     * asking {@link ConnectionSink#isCancelled()} again.
+     */
+    private static String readLimited(InputStream stream, ConnectionSink sink)
+            throws IOException {
         if (stream == null) return "";
         try (InputStream in = stream) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -318,6 +349,7 @@ final class OpenAiCompatibleClient {
             int total = 0;
             int read;
             while ((read = in.read(buffer)) != -1) {
+                if (sink != null && sink.isCancelled()) return null;
                 total += read;
                 if (total > MAX_RESPONSE_BYTES) {
                     return null;

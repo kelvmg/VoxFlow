@@ -166,16 +166,17 @@ public class ProcessingActivity extends AppCompatActivity {
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable s) {
                 if (adjustingKey || loading) return;
-                String host = PostProcessingSettings.hostOf(
-                        endpointInput.getText().toString());
-                // Without a host the key cannot be bound, and a key bound to
-                // one server must never be stored for another. The field is
-                // disabled in that state, so this is a defensive check.
-                if (host.isEmpty()) return;
+                // The key belongs to the address in the field, not to the one
+                // saved last: the two may differ while the user edits. If the
+                // address could not be stored, its key must not be bound to
+                // the old server either.
+                if (!saveEndpointAndModel()) return;
+                String endpoint = endpointInput.getText().toString();
+                if (PostProcessingSettings.hostOf(endpoint).isEmpty()) return;
                 // Store the key right away: leaving the screen is not the only
                 // way out, and a provider change must not lose a typed key.
-                int keyState = PostProcessingSettings.setApiKey(
-                        ProcessingActivity.this, s.toString());
+                int keyState = PostProcessingSettings.setApiKeyForEndpoint(
+                        ProcessingActivity.this, endpoint, s.toString());
                 showKeyError(keyState);
                 invalidateTest(false);
                 refreshStatus();
@@ -220,9 +221,16 @@ public class ProcessingActivity extends AppCompatActivity {
         loading = false;
     }
 
-    private void saveEndpointAndModel() {
-        PostProcessingSettings.setEndpoint(this, endpointInput.getText().toString());
+    private boolean saveEndpointAndModel() {
+        boolean endpointSaved = PostProcessingSettings.setEndpoint(
+                this, endpointInput.getText().toString());
         PostProcessingSettings.setModel(this, modelInput.getText().toString());
+        View layout = findViewById(R.id.layout_endpoint);
+        if (layout instanceof TextInputLayout) {
+            ((TextInputLayout) layout).setError(endpointSaved
+                    ? null : getString(R.string.pp_endpoint_not_saved));
+        }
+        return endpointSaved;
     }
 
     /**
@@ -268,24 +276,30 @@ public class ProcessingActivity extends AppCompatActivity {
                 ? R.string.processing_key_other_host : R.string.processing_key_hint);
     }
 
-    /** Saves the form; false means the key could not be stored as shown. */
+    /** Saves the form; false means the address or key could not be stored. */
     private boolean saveFields() {
-        saveEndpointAndModel();
+        boolean endpointSaved = saveEndpointAndModel();
         PostProcessingSettings.setProvider(this, providerInput.getText().toString());
+        if (!endpointSaved) {
+            // The field shows why. Do not bind its key to an address that is
+            // not stored, or the key would belong to another server.
+            return false;
+        }
         String endpoint = endpointInput.getText().toString();
         if (PostProcessingSettings.hostOf(endpoint).isEmpty()) {
             // Without a host the key field is disabled and holds no value.
-            return lastKeyState == PostProcessingSettings.KEY_SAVED;
+            return endpointSaved
+                    && lastKeyState == PostProcessingSettings.KEY_SAVED;
         }
         String key = keyInput.getText().toString();
         // The field shows exactly the key usable for this host. Writing it back
         // only when it differs keeps a key for another server intact.
         if (!key.equals(PostProcessingSettings.getApiKeyFor(this, endpoint))) {
-            showKeyError(PostProcessingSettings.setApiKey(this, key));
+            showKeyError(PostProcessingSettings.setApiKeyForEndpoint(this, endpoint, key));
         } else {
             showKeyError(PostProcessingSettings.KEY_SAVED);
         }
-        return lastKeyState == PostProcessingSettings.KEY_SAVED;
+        return endpointSaved && lastKeyState == PostProcessingSettings.KEY_SAVED;
     }
 
     /** Explains why the key field could not be stored; clears the error. */
@@ -374,11 +388,16 @@ public class ProcessingActivity extends AppCompatActivity {
 
     private void runTest() {
         if (!saveFields()) {
-            // The field shows the reason next to the key. Do not start a check
-            // that would use the previously stored key while the form shows a
-            // new one that was rejected.
+            // A field shows the reason. Do not start a check that would use
+            // the previously stored value while the form shows another one
+            // that was rejected.
+            View endpointLayout = findViewById(R.id.layout_endpoint);
+            boolean endpointError = endpointLayout instanceof TextInputLayout
+                    && ((TextInputLayout) endpointLayout).getError() != null;
             lastTestOk = false;
-            lastTestMessage = getString(R.string.processing_test_key_not_saved);
+            lastTestMessage = getString(endpointError
+                    ? R.string.pp_endpoint_not_saved
+                    : R.string.processing_test_key_not_saved);
             showTestResult(false, lastTestMessage);
             refreshStatus();
             return;

@@ -43,6 +43,8 @@ public class OpenAiCompatibleClientTest {
     private volatile int status = 200;
     private volatile String response = "";
     private volatile long delayMs = 0;
+    /** When positive, the answer body arrives in two parts with this pause. */
+    private volatile long trickleMs = 0;
 
     @Before
     public void setUp() throws IOException {
@@ -118,7 +120,20 @@ public class OpenAiCompatibleClientTest {
                 + "Connection: close\r\n\r\n";
         OutputStream out = socket.getOutputStream();
         out.write(headers.getBytes(StandardCharsets.US_ASCII));
-        out.write(bytes);
+        if (trickleMs > 0 && bytes.length > 1) {
+            // Send the first half, then wait: the client must notice a
+            // withdrawn consent between the two parts instead of reading on.
+            out.write(bytes, 0, bytes.length / 2);
+            out.flush();
+            try {
+                Thread.sleep(trickleMs);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            out.write(bytes, bytes.length / 2, bytes.length - bytes.length / 2);
+        } else {
+            out.write(bytes);
+        }
         out.flush();
     }
 
@@ -253,6 +268,37 @@ public class OpenAiCompatibleClientTest {
         // Give a racing write a moment to arrive before asserting.
         Thread.sleep(150);
         assertEquals("cancelled request must not send the body", 0, requestCount.get());
+    }
+
+    @Test
+    public void consentWithdrawnWhileTheAnswerArrivesStopsReading() {
+        status = 200;
+        response = "{\"choices\":[{\"message\":{\"content\":\"готово\"},"
+                + "\"finish_reason\":\"stop\"}]}";
+        trickleMs = 700;
+        // The first read of the body happens while consent is still on; every
+        // later check reports the switch as turned off.
+        AtomicInteger checks = new AtomicInteger();
+        OpenAiCompatibleClient.ConnectionSink sink =
+                new OpenAiCompatibleClient.ConnectionSink() {
+                    @Override
+                    public void onOpen(HttpURLConnection connection) {
+                    }
+
+                    @Override
+                    public boolean isCancelled() {
+                        return checks.incrementAndGet() > 1;
+                    }
+                };
+        long started = System.currentTimeMillis();
+        OpenAiCompatibleClient.Result result = OpenAiCompatibleClient.complete(
+                baseUrl, "m", "", "текст", "${output}", 5000, sink);
+        long elapsed = System.currentTimeMillis() - started;
+
+        assertTrue(result.cancelled);
+        assertNull(result.text);
+        assertTrue("must not wait for the rest of the body, took " + elapsed,
+                elapsed < 3000);
     }
 
     @Test

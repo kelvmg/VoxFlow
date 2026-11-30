@@ -253,6 +253,7 @@
     <string name="pp_field_changed">The text field changed. The transcript was not inserted.</string>
     <string name="pp_deferred">The text will be inserted when the same field is active again.</string>
     <string name="pp_invalid_address">Enter a full http:// or https:// address</string>
+    <string name="pp_endpoint_not_saved">The address was not saved: the key from the previous version could not be removed</string>
     <string name="pp_model_required">Enter a model name</string>
     <string name="pp_test_sample">um, this is a clean-up check: we need two servers, no, three servers, version 0.10.2.</string>
 

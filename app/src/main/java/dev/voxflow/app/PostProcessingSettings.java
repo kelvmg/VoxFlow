@@ -34,10 +34,18 @@ final class PostProcessingSettings {
     private static final String KEY_STYLE = "style";
     /** The host the stored key was entered for; a key never moves to another host. */
     private static final String KEY_KEY_HOST = "key_host";
+    /** Set when an unbound key could not be removed from the keystore. */
+    private static final String KEY_INHERITED_UNSETTLED = "pp_inherited_unsettled";
     /** Bumped on every change of the processing switch, on and off again. */
     private static final String KEY_CONSENT_EPOCH = "consent_epoch";
 
     private static volatile String cachedDefaultPrompt;
+    /**
+     * A failed removal may leave an inherited key on disk although the
+     * in-memory preferences no longer show it. Remember that until a later
+     * write succeeds, so no address change is saved on top of that state.
+     */
+    private static volatile boolean inheritedKeyUnsettled;
 
     private PostProcessingSettings() {
     }
@@ -176,6 +184,16 @@ final class PostProcessingSettings {
      * to, so the unbound key is dropped instead of following the new address.
      */
     static boolean settleInheritedKey(Context context, String originalHost) {
+        // A failed removal may have left the key on disk although it is gone
+        // from memory. The marker survives a restart; the flag covers the case
+        // when the marker itself could not be written.
+        if (inheritedKeyUnsettled
+                || prefs(context).getBoolean(KEY_INHERITED_UNSETTLED, false)) {
+            // Retry the removal. The blocked state only covers a key that is
+            // unbound or was meant to be dropped, so a successful clear can
+            // settle it and let the address move again.
+            return dropUnboundKey(context);
+        }
         String[] pair = SecretStore.getBound(context);
         if (pair == null || pair.length < 2) return true;
         if (!pair[0].isEmpty() || pair[1] == null || pair[1].isEmpty()) return true;
@@ -183,7 +201,11 @@ final class PostProcessingSettings {
             return dropUnboundKey(context);
         }
         if (SecretStore.putBound(context, originalHost, pair[1])) {
-            prefs(context).edit().putString(KEY_KEY_HOST, originalHost).apply();
+            inheritedKeyUnsettled = false;
+            prefs(context).edit()
+                    .putString(KEY_KEY_HOST, originalHost)
+                    .remove(KEY_INHERITED_UNSETTLED)
+                    .apply();
             return true;
         }
         // The key cannot be stored for its original server. Leaving it
@@ -194,8 +216,19 @@ final class PostProcessingSettings {
 
     /** Removes an unbound key and reports whether the removal is durable. */
     private static boolean dropUnboundKey(Context context) {
-        if (!SecretStore.clear(context)) return false;
-        prefs(context).edit().remove(KEY_KEY_HOST).apply();
+        if (!SecretStore.clear(context)) {
+            inheritedKeyUnsettled = true;
+            // Persist the block as well: after a restart the memory flag is
+            // gone, and the address must still not move while the key may be
+            // on disk without a host.
+            prefs(context).edit().putBoolean(KEY_INHERITED_UNSETTLED, true).commit();
+            return false;
+        }
+        inheritedKeyUnsettled = false;
+        prefs(context).edit()
+                .remove(KEY_KEY_HOST)
+                .remove(KEY_INHERITED_UNSETTLED)
+                .apply();
         return true;
     }
 
@@ -370,17 +403,32 @@ final class PostProcessingSettings {
      * An empty or blank value clears the stored key.
      */
     static int setApiKey(Context context, String apiKey) {
+        return setApiKeyForEndpoint(context, getEndpoint(context), apiKey);
+    }
+
+    /**
+     * Stores the key for the host of {@code endpoint}, which may be the address
+     * still being edited rather than the one already saved. The old screen
+     * needs this: it writes the address only on leave, so using the stored
+     * address here would bind a key typed for a new server to the old one.
+     */
+    static int setApiKeyForEndpoint(Context context, String endpoint, String apiKey) {
         String raw = apiKey == null ? "" : apiKey;
         if (!PostProcessingLogic.isValidHeaderValue(raw)) {
             return KEY_INVALID;
         }
         String key = raw.trim();
-        String host = hostOf(getEndpoint(context));
+        String host = hostOf(endpoint);
         if (!key.isEmpty() && host.isEmpty()) return KEY_NO_HOST;
         if (!SecretStore.putBound(context, host, key)) return KEY_STORE_FAILED;
+        // A confirmed write also settles any earlier failed removal.
+        inheritedKeyUnsettled = false;
         // Kept as a marker for a key stored before the host lived inside the
         // secret; new readers take the host from the encrypted value itself.
-        prefs(context).edit().putString(KEY_KEY_HOST, host).apply();
+        prefs(context).edit()
+                .putString(KEY_KEY_HOST, host)
+                .remove(KEY_INHERITED_UNSETTLED)
+                .apply();
         return KEY_SAVED;
     }
 
