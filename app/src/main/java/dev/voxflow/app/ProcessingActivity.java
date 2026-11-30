@@ -57,6 +57,9 @@ public class ProcessingActivity extends AppCompatActivity {
     private TextInputEditText endpointInput;
     private TextInputEditText keyInput;
     private AutoCompleteTextView modelInput;
+    private AutoCompleteTextView reasoningInput;
+    private AutoCompleteTextView temperatureInput;
+    private TextInputEditText maxTokensInput;
     private View connectionGroup;
     private View testButton;
     private TextView testResult;
@@ -67,6 +70,17 @@ public class ProcessingActivity extends AppCompatActivity {
     private TextView cleartextWarning;
     private TextView keyHint;
     private String[] providerNames;
+    private String[] reasoningLabels;
+    private String[] temperatureLabels;
+    /** Request fields the dropdowns map to; indexes follow the label arrays. */
+    private static final String[] REASONING_VALUES = {
+            ModelParams.REASONING_NONE, ModelParams.REASONING_LOW, ModelParams.REASONING_HIGH
+    };
+    private static final String[] TEMPERATURE_VALUES = {"", "0", "0.3", "0.7", "1"};
+    private int reasoningIndex;
+    private int temperatureIndex;
+    /** True while the parameter fields are filled from storage. */
+    private boolean loadingParams;
     /** True while the form is filled from storage, so watchers stay quiet. */
     private boolean loading;
     private boolean adjustingKey;
@@ -96,6 +110,9 @@ public class ProcessingActivity extends AppCompatActivity {
         endpointInput = findViewById(R.id.input_endpoint);
         keyInput = findViewById(R.id.input_key);
         modelInput = findViewById(R.id.input_model);
+        reasoningInput = findViewById(R.id.input_reasoning);
+        temperatureInput = findViewById(R.id.input_temperature);
+        maxTokensInput = findViewById(R.id.input_max_tokens);
         connectionGroup = findViewById(R.id.group_connection);
         testButton = findViewById(R.id.btn_test);
         testResult = findViewById(R.id.text_test_result);
@@ -126,6 +143,25 @@ public class ProcessingActivity extends AppCompatActivity {
             refreshStatus();
         });
 
+        reasoningLabels = getResources().getStringArray(R.array.processing_reasoning_values);
+        temperatureLabels = getResources().getStringArray(R.array.processing_temperature_values);
+        reasoningInput.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_list_item_1, reasoningLabels));
+        temperatureInput.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_list_item_1, temperatureLabels));
+        reasoningInput.setOnItemClickListener((parent, view, position, id) -> {
+            if (loadingParams) return;
+            reasoningIndex = position;
+            saveParams();
+            invalidateTest(false);
+        });
+        temperatureInput.setOnItemClickListener((parent, view, position, id) -> {
+            if (loadingParams) return;
+            temperatureIndex = position;
+            saveParams();
+            invalidateTest(false);
+        });
+
         processingSwitch.setChecked(PostProcessingSettings.isEnabled(this));
         processingSwitch.setOnCheckedChangeListener((b, checked) -> {
             PostProcessingSettings.setEnabled(this, checked);
@@ -147,6 +183,7 @@ public class ProcessingActivity extends AppCompatActivity {
                 if (loading) return;
                 saveEndpointAndModel();
                 syncKeyFieldToHost();
+                loadParams();
                 invalidateTest(true);
                 refreshStatus();
             }
@@ -157,6 +194,7 @@ public class ProcessingActivity extends AppCompatActivity {
             @Override public void afterTextChanged(Editable s) {
                 if (loading) return;
                 saveEndpointAndModel();
+                loadParams();
                 invalidateTest(false);
                 refreshStatus();
             }
@@ -183,6 +221,24 @@ public class ProcessingActivity extends AppCompatActivity {
             }
         });
         syncKeyFieldToHost();
+        maxTokensInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) {
+                if (loading || loadingParams) return;
+                String text = s.toString().trim();
+                boolean valid = text.isEmpty() || isPositiveNumber(text);
+                View layout = findViewById(R.id.layout_max_tokens);
+                if (layout instanceof TextInputLayout) {
+                    ((TextInputLayout) layout).setError(valid
+                            ? null : getString(R.string.processing_max_tokens_invalid));
+                }
+                if (!valid) return;
+                saveParams();
+                invalidateTest(false);
+            }
+        });
+        findViewById(R.id.btn_params).setOnClickListener(v -> editExtraParams());
         refreshStatus();
     }
 
@@ -219,6 +275,102 @@ public class ProcessingActivity extends AppCompatActivity {
         loadedKeyHost = PostProcessingSettings.hostOf(
                 PostProcessingSettings.getEndpoint(this));
         loading = false;
+        loadParams();
+    }
+
+    /** Shows the parameters stored for the endpoint and model in the fields. */
+    private void loadParams() {
+        loadingParams = true;
+        ModelParams params = ModelParams.load(this,
+                endpointInput.getText().toString(), modelInput.getText().toString());
+        reasoningIndex = indexOf(REASONING_VALUES, params.reasoning);
+        temperatureIndex = indexOf(TEMPERATURE_VALUES, params.temperature);
+        reasoningInput.setText(reasoningLabels[reasoningIndex], false);
+        temperatureInput.setText(temperatureLabels[temperatureIndex], false);
+        maxTokensInput.setText(params.maxTokens);
+        View layout = findViewById(R.id.layout_max_tokens);
+        if (layout instanceof TextInputLayout) {
+            ((TextInputLayout) layout).setError(null);
+        }
+        loadingParams = false;
+    }
+
+    /** Stores the fields for the endpoint and model they belong to. */
+    private void saveParams() {
+        if (loading || loadingParams) return;
+        String endpoint = endpointInput.getText().toString();
+        String model = modelInput.getText().toString();
+        if (PostProcessingSettings.hostOf(endpoint).isEmpty() || model.trim().isEmpty()) {
+            return;
+        }
+        ModelParams params = ModelParams.load(this, endpoint, model);
+        params.reasoning = REASONING_VALUES[reasoningIndex];
+        params.temperature = TEMPERATURE_VALUES[temperatureIndex];
+        params.maxTokens = maxTokensInput.getText().toString().trim();
+        params.save(this, endpoint, model);
+    }
+
+    private static int indexOf(String[] values, String value) {
+        for (int i = 0; i < values.length; i++) {
+            if (values[i].equals(value == null ? "" : value)) return i;
+        }
+        return 0;
+    }
+
+    private static boolean isPositiveNumber(String text) {
+        if (text.length() > 9) return false;
+        for (int i = 0; i < text.length(); i++) {
+            if (!Character.isDigit(text.charAt(i))) return false;
+        }
+        try {
+            return Integer.parseInt(text) > 0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    /** Edits the custom request fields as one name=value line per field. */
+    private void editExtraParams() {
+        final String endpoint = endpointInput.getText().toString();
+        final String model = modelInput.getText().toString();
+        if (PostProcessingSettings.hostOf(endpoint).isEmpty() || model.trim().isEmpty()) {
+            return;
+        }
+        View content = getLayoutInflater().inflate(R.layout.dialog_extra_params, null);
+        TextInputLayout layout = content.findViewById(R.id.layout_extra_params);
+        TextInputEditText input = content.findViewById(R.id.input_extra_params);
+        input.setText(ModelParams.load(this, endpoint, model).extra);
+        androidx.appcompat.app.AlertDialog dialog =
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.processing_params_title)
+                        .setView(content)
+                        .setNegativeButton(R.string.processing_params_cancel, null)
+                        .setPositiveButton(R.string.processing_params_save, null)
+                        .create();
+        dialog.setOnShowListener(shown -> dialog.getButton(
+                androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String raw = input.getText() == null ? "" : input.getText().toString();
+                    PostProcessingLogic.ExtraCheck check =
+                            PostProcessingLogic.checkExtraParams(raw);
+                    if (check.error == PostProcessingLogic.EXTRA_MALFORMED) {
+                        layout.setError(getString(
+                                R.string.processing_params_line_error, check.line));
+                        return;
+                    }
+                    if (check.error == PostProcessingLogic.EXTRA_RESERVED) {
+                        layout.setError(getString(
+                                R.string.processing_params_reserved_error, check.name));
+                        return;
+                    }
+                    layout.setError(null);
+                    ModelParams params = ModelParams.load(this, endpoint, model);
+                    params.extra = raw;
+                    params.save(this, endpoint, model);
+                    dialog.dismiss();
+                    invalidateTest(false);
+                }));
+        dialog.show();
     }
 
     private boolean saveEndpointAndModel() {
@@ -354,9 +506,11 @@ public class ProcessingActivity extends AppCompatActivity {
 
         connectionGroup.setAlpha(enabled ? 1f : 0.5f);
         for (int id : new int[]{R.id.layout_provider, R.id.layout_endpoint,
-                R.id.layout_model}) {
+                R.id.layout_model, R.id.layout_reasoning, R.id.layout_temperature,
+                R.id.layout_max_tokens}) {
             findViewById(id).setEnabled(enabled);
         }
+        findViewById(R.id.btn_params).setEnabled(enabled);
         // A key without a host cannot be bound to a server. TextInputLayout
         // disables its child field recursively, so this also locks the input
         // instead of letting the user type a value that would be dropped.

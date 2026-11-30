@@ -313,6 +313,32 @@
     <string name="processing_key_no_host">Set the server address before the key.</string>
     <string name="processing_request_disabled">Processing is off, no request was sent.</string>
     <string name="processing_model">Model</string>
+    <string name="processing_reasoning">Reasoning</string>
+    <string-array name="processing_reasoning_values">
+        <item>None</item>
+        <item>Low</item>
+        <item>High</item>
+    </string-array>
+    <string name="processing_reasoning_hint">Without reasoning the answer comes faster. A high level suits difficult edits.</string>
+    <string name="processing_temperature">Temperature</string>
+    <string-array name="processing_temperature_values">
+        <item>Server default</item>
+        <item>0</item>
+        <item>0.3</item>
+        <item>0.7</item>
+        <item>1</item>
+    </string-array>
+    <string name="processing_max_tokens">Answer limit</string>
+    <string name="processing_max_tokens_hint">Empty means the server limit. Too small a value cuts the answer.</string>
+    <string name="processing_max_tokens_invalid">Enter a whole number greater than zero</string>
+    <string name="processing_params">Custom parameters</string>
+    <string name="processing_params_hint">One per line, name=value. Sent with the request as they are.</string>
+    <string name="processing_params_title">Custom parameters</string>
+    <string name="processing_params_edit_hint">name=value</string>
+    <string name="processing_params_line_error">Line %1$d: expected name=value</string>
+    <string name="processing_params_reserved_error">The name %1$s is reserved by the app</string>
+    <string name="processing_params_save">Save</string>
+    <string name="processing_params_cancel">Cancel</string>
     <string name="processing_test">Check connection</string>
     <string name="processing_test_no_endpoint">Set the server address first</string>
     <string name="processing_test_key_not_saved">The key was not saved, so no check was started</string>

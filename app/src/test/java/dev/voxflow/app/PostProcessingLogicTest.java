@@ -280,4 +280,84 @@ public class PostProcessingLogicTest {
         assertEquals(0, PostProcessingLogic.httpStatus("timeout"));
         assertEquals(0, PostProcessingLogic.httpStatus(null));
     }
+
+    @Test
+    public void addsReasoningAndSamplingFields() throws Exception {
+        ModelParams params = new ModelParams();
+        params.reasoning = ModelParams.REASONING_HIGH;
+        params.temperature = "0.3";
+        params.maxTokens = "800";
+        params.extra = "top_p=0.9\ntop_k=40\nstream_options={\"include_usage\":true}";
+
+        String json = PostProcessingLogic.buildRequestJson(
+                "qwen", "текст", params, true, true);
+        JSONObject root = new JSONObject(json);
+        assertEquals("high", root.getString("reasoning_effort"));
+        assertEquals(0.3, root.getDouble("temperature"), 0.0001);
+        assertEquals(800, root.getInt("max_tokens"));
+        assertEquals(0.9, root.getDouble("top_p"), 0.0001);
+        assertEquals(40, root.getInt("top_k"));
+        assertTrue(root.getJSONObject("stream_options").getBoolean("include_usage"));
+        assertEquals("текст",
+                root.getJSONArray("messages").getJSONObject(0).getString("content"));
+    }
+
+    @Test
+    public void dropsOptionalFieldsOnThePlainAttempt() throws Exception {
+        ModelParams params = new ModelParams();
+        params.reasoning = ModelParams.REASONING_LOW;
+        params.temperature = "0.7";
+        params.maxTokens = "500";
+        params.extra = "top_p=0.5";
+
+        JSONObject root = new JSONObject(PostProcessingLogic.buildRequestJson(
+                "qwen", "текст", params, false, false));
+        assertFalse(root.has("reasoning_effort"));
+        assertFalse(root.has("temperature"));
+        assertFalse(root.has("max_tokens"));
+        assertFalse(root.has("top_p"));
+        assertEquals("qwen", root.getString("model"));
+        assertEquals("текст",
+                root.getJSONArray("messages").getJSONObject(0).getString("content"));
+    }
+
+    @Test
+    public void sendsNoReasoningByDefault() throws Exception {
+        String json = PostProcessingLogic.buildRequestJson(
+                "qwen", "текст", new ModelParams(), true, true);
+        JSONObject root = new JSONObject(json);
+        assertEquals("none", root.getString("reasoning_effort"));
+        assertFalse(root.has("temperature"));
+        assertFalse(root.has("max_tokens"));
+    }
+
+    @Test
+    public void turnsTypedValuesIntoJsonValues() {
+        assertEquals(0.9, (Double) PostProcessingLogic.jsonValue("0.9"), 0.0001);
+        assertEquals(40.0, (Double) PostProcessingLogic.jsonValue("40"), 0.0001);
+        assertEquals(Boolean.TRUE, PostProcessingLogic.jsonValue("true"));
+        assertEquals(JSONObject.NULL, PostProcessingLogic.jsonValue("null"));
+        assertEquals("строка", PostProcessingLogic.jsonValue("\"строка\""));
+        assertEquals("текст", PostProcessingLogic.jsonValue("текст"));
+        assertTrue(PostProcessingLogic.jsonValue("{\"a\":1}") instanceof JSONObject);
+    }
+
+    @Test
+    public void rejectsMalformedAndReservedCustomParameters() {
+        assertEquals(PostProcessingLogic.EXTRA_OK,
+                PostProcessingLogic.checkExtraParams("top_p=0.9\n\nseed=7").error);
+
+        PostProcessingLogic.ExtraCheck malformed =
+                PostProcessingLogic.checkExtraParams("top_p=0.9\nбез равно");
+        assertEquals(PostProcessingLogic.EXTRA_MALFORMED, malformed.error);
+        assertEquals(2, malformed.line);
+
+        PostProcessingLogic.ExtraCheck reserved =
+                PostProcessingLogic.checkExtraParams("temperature=0.5");
+        assertEquals(PostProcessingLogic.EXTRA_RESERVED, reserved.error);
+        assertEquals("temperature", reserved.name);
+
+        assertEquals(1,
+                PostProcessingLogic.parseExtraParams("temperature=0.5\nseed=7").size());
+    }
 }

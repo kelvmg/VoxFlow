@@ -203,15 +203,104 @@ final class PostProcessingLogic {
         return prompt + "\n\n" + text;
     }
 
+    /** Request fields the app owns; a custom parameter may not replace them. */
+    private static final Set<String> RESERVED_PARAMS = new HashSet<>(java.util.Arrays.asList(
+            "model", "messages", "stream", "reasoning_effort", "temperature", "max_tokens"));
+
+    static final int EXTRA_OK = 0;
+    static final int EXTRA_MALFORMED = 1;
+    static final int EXTRA_RESERVED = 2;
+
+    /** One custom request field, as the user typed it. */
+    static final class RequestParam {
+        final String name;
+        final String value;
+
+        RequestParam(String name, String value) {
+            this.name = name;
+            this.value = value;
+        }
+    }
+
+    /** Outcome of checking the custom-parameter box. */
+    static final class ExtraCheck {
+        final int error;
+        /** 1-based line with the problem; 0 when the text is usable. */
+        final int line;
+        /** Name that collides with an app field, for {@link #EXTRA_RESERVED}. */
+        final String name;
+
+        private ExtraCheck(int error, int line, String name) {
+            this.error = error;
+            this.line = line;
+            this.name = name;
+        }
+    }
+
     /**
-     * Builds the smallest broadly compatible chat-completions request. No
-     * temperature, max_tokens, response_format or reasoning fields: local
-     * servers and gateways disagree about them, and the instruction already
-     * asks for plain text only.
+     * Checks the custom-parameter box: one {@code name=value} per line, blank
+     * lines allowed. Reports the first line that cannot be sent.
+     */
+    static ExtraCheck checkExtraParams(String raw) {
+        if (raw == null) return new ExtraCheck(EXTRA_OK, 0, null);
+        String[] lines = raw.split("\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.isEmpty()) continue;
+            int eq = line.indexOf('=');
+            if (eq <= 0) return new ExtraCheck(EXTRA_MALFORMED, i + 1, null);
+            String name = line.substring(0, eq).trim();
+            if (!isParamName(name)) return new ExtraCheck(EXTRA_MALFORMED, i + 1, null);
+            if (RESERVED_PARAMS.contains(name)) {
+                return new ExtraCheck(EXTRA_RESERVED, i + 1, name);
+            }
+        }
+        return new ExtraCheck(EXTRA_OK, 0, null);
+    }
+
+    /** Parses the box into fields, skipping lines the check rejects. */
+    static List<RequestParam> parseExtraParams(String raw) {
+        List<RequestParam> params = new ArrayList<>();
+        if (raw == null) return params;
+        for (String line : raw.split("\n", -1)) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty()) continue;
+            int eq = trimmed.indexOf('=');
+            if (eq <= 0) continue;
+            String name = trimmed.substring(0, eq).trim();
+            if (!isParamName(name) || RESERVED_PARAMS.contains(name)) continue;
+            params.add(new RequestParam(name, trimmed.substring(eq + 1).trim()));
+        }
+        return params;
+    }
+
+    private static boolean isParamName(String name) {
+        if (name.isEmpty()) return false;
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            boolean allowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.';
+            if (!allowed) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Builds a chat-completions request. The required fields are always
+     * present; reasoning, sampling and custom fields are added only when the
+     * caller asks for them, so a rejected field can be dropped on a retry.
+     *
+     * <p>{@code response_format} is never sent: the instruction already asks
+     * for plain text, and gateways disagree about the field.
      */
     static String buildRequestJson(String model, String prompt) {
-        JSONObject message = new JSONObject();
+        return buildRequestJson(model, prompt, null, false, false);
+    }
+
+    static String buildRequestJson(String model, String prompt, ModelParams params,
+                                   boolean withReasoning, boolean withOptional) {
         try {
+            JSONObject message = new JSONObject();
             message.put("role", "user");
             message.put("content", prompt == null ? "" : prompt);
 
@@ -222,10 +311,79 @@ final class PostProcessingLogic {
             root.put("model", model == null ? "" : model);
             root.put("messages", messages);
             root.put("stream", false);
+
+            if (params != null && withReasoning) {
+                root.put("reasoning_effort", reasoningValue(params.reasoning));
+            }
+            if (params != null && withOptional) {
+                putNumber(root, "temperature", params.temperature, false);
+                putNumber(root, "max_tokens", params.maxTokens, true);
+                for (RequestParam param : parseExtraParams(params.extra)) {
+                    root.put(param.name, jsonValue(param.value));
+                }
+            }
             return root.toString();
         } catch (JSONException e) {
             // Strings and literals only; this cannot fail in practice.
             throw new IllegalStateException("could not build request", e);
+        }
+    }
+
+    private static String reasoningValue(String reasoning) {
+        return ModelParams.isReasoningValue(reasoning)
+                ? reasoning : ModelParams.REASONING_NONE;
+    }
+
+    /** Adds a number field, ignoring text that is not one. */
+    private static void putNumber(JSONObject root, String name, String text,
+                                  boolean integer) throws JSONException {
+        if (text == null || text.trim().isEmpty()) return;
+        try {
+            root.put(name, integer
+                    ? (Object) Integer.valueOf(text.trim())
+                    : (Object) Double.valueOf(text.trim()));
+        } catch (NumberFormatException ignored) {
+            // Stored values are validated by the screen; skip a damaged one.
+        }
+    }
+
+    /**
+     * Turns a typed value into a JSON value: a number, true, false, null or a
+     * quoted string when it looks like one, an object or an array when it
+     * parses as one, otherwise the text itself.
+     */
+    static Object jsonValue(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        if (value.isEmpty()) return "";
+        if ("true".equals(value)) return Boolean.TRUE;
+        if ("false".equals(value)) return Boolean.FALSE;
+        if ("null".equals(value)) return JSONObject.NULL;
+        char first = value.charAt(0);
+        if (first == '{') {
+            try {
+                return new JSONObject(value);
+            } catch (JSONException ignored) {
+                return raw;
+            }
+        }
+        if (first == '[') {
+            try {
+                return new JSONArray(value);
+            } catch (JSONException ignored) {
+                return raw;
+            }
+        }
+        if (first == '"') {
+            try {
+                return new JSONArray("[" + value + "]").get(0);
+            } catch (JSONException ignored) {
+                return raw;
+            }
+        }
+        try {
+            return Double.valueOf(value);
+        } catch (NumberFormatException ignored) {
+            return raw;
         }
     }
 

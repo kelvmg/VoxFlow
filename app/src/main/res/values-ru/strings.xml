@@ -307,6 +307,32 @@
     <string name="processing_key_no_host">Сначала укажите адрес сервера, затем ключ.</string>
     <string name="processing_request_disabled">Обработка выключена, запрос не отправлен.</string>
     <string name="processing_model">Модель</string>
+    <string name="processing_reasoning">Рассуждения</string>
+    <string-array name="processing_reasoning_values">
+        <item>Нет</item>
+        <item>Низкий</item>
+        <item>Высокий</item>
+    </string-array>
+    <string name="processing_reasoning_hint">Без рассуждений ответ приходит быстрее. Высокий уровень нужен для сложных правок.</string>
+    <string name="processing_temperature">Температура</string>
+    <string-array name="processing_temperature_values">
+        <item>Как на сервере</item>
+        <item>0</item>
+        <item>0,3</item>
+        <item>0,7</item>
+        <item>1</item>
+    </string-array>
+    <string name="processing_max_tokens">Предел ответа</string>
+    <string name="processing_max_tokens_hint">Пустое поле: предел задаёт сервер. Слишком малое значение обрежет ответ.</string>
+    <string name="processing_max_tokens_invalid">Введите целое число больше нуля</string>
+    <string name="processing_params">Свои параметры</string>
+    <string name="processing_params_hint">По одному на строку, имя=значение. Уходят в запрос как есть.</string>
+    <string name="processing_params_title">Свои параметры</string>
+    <string name="processing_params_edit_hint">имя=значение</string>
+    <string name="processing_params_line_error">Строка %1$d: нужно имя=значение</string>
+    <string name="processing_params_reserved_error">Имя %1$s уже занято приложением</string>
+    <string name="processing_params_save">Сохранить</string>
+    <string name="processing_params_cancel">Отмена</string>
     <string name="processing_test">Проверить связь</string>
     <string name="processing_test_no_endpoint">Сначала укажите адрес сервера</string>
     <string name="processing_test_key_not_saved">Ключ не сохранён, проверка не запущена</string>

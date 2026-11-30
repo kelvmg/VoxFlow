@@ -41,23 +41,30 @@ final class OpenAiCompatibleClient {
         final String text;
         final String error;
         final boolean cancelled;
+        /** HTTP status when the server answered; 0 otherwise. */
+        final int status;
 
-        private Result(String text, String error, boolean cancelled) {
+        private Result(String text, String error, boolean cancelled, int status) {
             this.text = text;
             this.error = error;
             this.cancelled = cancelled;
+            this.status = status;
         }
 
         static Result ok(String text) {
-            return new Result(text, null, false);
+            return new Result(text, null, false, 0);
         }
 
         static Result error(String error) {
-            return new Result(null, error, false);
+            return new Result(null, error, false, 0);
+        }
+
+        static Result error(String error, int status) {
+            return new Result(null, error, false, status);
         }
 
         static Result cancelled() {
-            return new Result(null, "cancelled", true);
+            return new Result(null, "cancelled", true, 0);
         }
     }
 
@@ -126,12 +133,31 @@ final class OpenAiCompatibleClient {
                            String promptTemplate,
                            int timeoutMs,
                            ConnectionSink sink) {
+        return complete(endpoint, model, apiKey, transcript, promptTemplate,
+                timeoutMs, null, false, false, sink);
+    }
+
+    /**
+     * Runs one chat completion. The two flags decide which optional fields go
+     * out: a server that rejects them gets a second attempt without them.
+     */
+    static Result complete(String endpoint,
+                           String model,
+                           String apiKey,
+                           String transcript,
+                           String promptTemplate,
+                           int timeoutMs,
+                           ModelParams params,
+                           boolean withReasoning,
+                           boolean withOptional,
+                           ConnectionSink sink) {
         final String url;
         final String body;
         try {
             url = PostProcessingLogic.buildChatCompletionsUrl(endpoint);
             String prompt = PostProcessingLogic.fillPrompt(promptTemplate, transcript);
-            body = PostProcessingLogic.buildRequestJson(model, prompt);
+            body = PostProcessingLogic.buildRequestJson(
+                    model, prompt, params, withReasoning, withOptional);
         } catch (RuntimeException e) {
             return Result.error("invalid settings");
         }
@@ -207,7 +233,7 @@ final class OpenAiCompatibleClient {
             }
 
             if (status < 200 || status >= 300) {
-                return Result.error(httpError(connection, status, response));
+                return Result.error(httpError(connection, status, response), status);
             }
 
             PostProcessingLogic.Response parsed = PostProcessingLogic.parseResponse(response);

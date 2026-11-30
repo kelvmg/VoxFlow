@@ -82,6 +82,7 @@ final class PostProcessor {
         String apiKey = config.apiKey;
         String prompt = config.prompt;
         int timeoutMs = config.timeoutMs;
+        ModelParams params = config.params;
 
         if (!config.isConfigured()) {
             deliver(task, callback, config, reportSkipped, transcript,
@@ -109,8 +110,8 @@ final class PostProcessor {
 
         OpenAiCompatibleClient.Result result;
         try {
-            result = OpenAiCompatibleClient.complete(
-                    endpoint, model, apiKey, transcript, prompt, timeoutMs, task);
+            result = completeWithFallback(
+                    task, endpoint, model, apiKey, transcript, prompt, timeoutMs, params);
         } catch (RuntimeException e) {
             // The exception text is not logged: it can echo a header value,
             // and the key must never reach the journal.
@@ -145,6 +146,71 @@ final class PostProcessor {
         }
         deliver(task, callback, config, reportSkipped, transcript,
                 result.text, result.error);
+    }
+
+    /**
+     * Sends the request, dropping optional fields one group at a time when
+     * the server names one it does not accept.
+     *
+     * <p>Local servers and gateways disagree about {@code reasoning_effort},
+     * so a default of "no reasoning" must not turn into a failed dictation on
+     * a server that has never heard of the field. A rejected field costs one
+     * fast 400 and then the request goes out without it. The second attempt
+     * keeps sampling and custom fields; only the third one drops everything.
+     */
+    private static OpenAiCompatibleClient.Result completeWithFallback(
+            Task task, String endpoint, String model, String apiKey,
+            String transcript, String prompt, int timeoutMs, ModelParams params) {
+        boolean reasoning = params != null;
+        boolean optional = params != null;
+        OpenAiCompatibleClient.Result result = OpenAiCompatibleClient.complete(
+                endpoint, model, apiKey, transcript, prompt, timeoutMs,
+                params, reasoning, optional, task);
+        while (mayBeFieldRejection(result, params, reasoning, optional)
+                && (reasoning || optional)) {
+            if (task.isCancelled()) return result;
+            if (reasoning) {
+                reasoning = false;
+            } else {
+                optional = false;
+            }
+            result = OpenAiCompatibleClient.complete(
+                    endpoint, model, apiKey, transcript, prompt, timeoutMs,
+                    params, reasoning, optional, task);
+        }
+        return result;
+    }
+
+    /**
+     * True when a 400 or 422 most likely complains about a field we added.
+     * A wrong model name also returns 400, and retrying it three times would
+     * only add delay, so the server's text must mention the field or name no
+     * field at all.
+     */
+    private static boolean mayBeFieldRejection(OpenAiCompatibleClient.Result result,
+                                               ModelParams params,
+                                               boolean withReasoning,
+                                               boolean withOptional) {
+        if (result.status != 400 && result.status != 422) return false;
+        String detail = result.error == null
+                ? "" : result.error.toLowerCase(java.util.Locale.ROOT);
+        if (detail.equals("http 400") || detail.equals("http 422")) return true;
+        if (withReasoning && detail.contains("reasoning")) return true;
+        if (withOptional) {
+            if (detail.contains("temperature") || detail.contains("max_tokens")
+                    || detail.contains("max tokens")) {
+                return true;
+            }
+            if (params != null) {
+                for (PostProcessingLogic.RequestParam param
+                        : PostProcessingLogic.parseExtraParams(params.extra)) {
+                    if (detail.contains(param.name.toLowerCase(java.util.Locale.ROOT))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /** True when the switch is off now, whatever it was when the task began. */
@@ -300,11 +366,14 @@ final class PostProcessor {
         final String apiKey;
         final String prompt;
         final int timeoutMs;
+        /** Reasoning, sampling and custom fields for this endpoint and model. */
+        final ModelParams params;
         /** Consent period at the moment the settings were frozen. */
         final long consentEpoch;
 
         private Config(Context app, boolean enabled, String endpoint, String model,
-                       String apiKey, String prompt, int timeoutMs, long consentEpoch) {
+                       String apiKey, String prompt, int timeoutMs, ModelParams params,
+                       long consentEpoch) {
             this.app = app;
             this.enabled = enabled;
             this.consentEpoch = consentEpoch;
@@ -313,6 +382,7 @@ final class PostProcessor {
             this.apiKey = apiKey == null ? "" : apiKey;
             this.prompt = prompt;
             this.timeoutMs = timeoutMs;
+            this.params = params == null ? new ModelParams() : params.copy();
         }
 
         /** True when the capture holds enough to send a request. */
@@ -329,14 +399,16 @@ final class PostProcessor {
             // the request is treated as withdrawn.
             long consentEpoch = PostProcessingSettings.getConsentEpoch(app);
             boolean enabled = PostProcessingSettings.isEnabled(app);
+            String model = PostProcessingSettings.getModel(app);
             return new Config(
                     app,
                     enabled,
                     endpoint,
-                    PostProcessingSettings.getModel(app),
+                    model,
                     PostProcessingSettings.getApiKeyFor(app, endpoint),
                     PostProcessingSettings.getPrompt(app),
                     PostProcessingSettings.getTimeoutMs(app),
+                    ModelParams.load(app, endpoint, model),
                     consentEpoch);
         }
     }
