@@ -373,7 +373,15 @@ final class PostProcessor {
         public boolean isCancelled() {
             // Also true after a timeout: the request must stop, but the caller
             // still gets a timeout callback.
-            return cancelled.get() || timedOut || consentRevoked;
+            if (cancelled.get() || timedOut || consentRevoked) return true;
+            // Consent can be withdrawn after onOpen and before the body or the
+            // response: re-read it at every point the client asks whether it
+            // may continue. A toggle off and back on also ends the period.
+            if (app != null && !PostProcessingSettings.isConsentCurrent(app, consentEpoch)) {
+                consentRevoked = true;
+                return true;
+            }
+            return false;
         }
 
         boolean isUserCancelled() {

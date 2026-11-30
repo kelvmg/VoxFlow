@@ -83,7 +83,17 @@ final class PostProcessingSettings {
     }
 
     static void setEndpoint(Context context, String endpoint) {
-        prefs(context).edit().putString(KEY_ENDPOINT, endpoint == null ? "" : endpoint.trim()).apply();
+        String next = endpoint == null ? "" : endpoint.trim();
+        String previousHost = hostOf(getEndpoint(context));
+        String nextHost = hostOf(next);
+        // A key inherited from 0.5.0 has no host. Settle it before the new
+        // address is stored, so a failed save cannot leave the key unbound
+        // while the app already points at another server. Every screen that
+        // changes the address goes through this method.
+        if (!nextHost.equals(previousHost)) {
+            settleInheritedKey(context, previousHost);
+        }
+        prefs(context).edit().putString(KEY_ENDPOINT, next).apply();
     }
 
     static String getModel(Context context) {
@@ -169,7 +179,13 @@ final class PostProcessingSettings {
         }
         if (SecretStore.putBound(context, originalHost, pair[1])) {
             prefs(context).edit().putString(KEY_KEY_HOST, originalHost).apply();
+            return;
         }
+        // The key cannot be stored for its original server. Leaving it
+        // unbound would let a later save attach it to whatever address is in
+        // the field then, so drop it instead.
+        SecretStore.clear(context);
+        prefs(context).edit().remove(KEY_KEY_HOST).apply();
     }
 
     /** True when the endpoint points at exactly the bound host. */
@@ -203,8 +219,11 @@ final class PostProcessingSettings {
         if (value.isEmpty()) return "";
         boolean hasScheme = false;
         String authority;
+        // A scheme is only a scheme at the very start. A cut-off address such
+        // as "https:/v1?next=https://example.org" has "://" only inside the
+        // query, and must not be parsed as an address with a host.
         int schemeEnd = value.indexOf("://");
-        if (schemeEnd >= 0) {
+        if (schemeEnd > 0 && isSchemeToken(value.substring(0, schemeEnd))) {
             hasScheme = true;
             authority = value.substring(schemeEnd + 3);
             // The authority ends at the first path, query or fragment.
@@ -254,7 +273,17 @@ final class PostProcessingSettings {
             }
         }
         if (name.isEmpty()) return "";
-        if (!port.isEmpty() && !port.matches("\\d{1,5}")) return "";
+        if (!port.isEmpty()) {
+            if (!port.matches("\\d+")) return "";
+            // URI accepts a port with leading zeros and reads it as the same
+            // number. Keep that behaviour, but reject a value no server can
+            // listen on.
+            try {
+                if (Integer.parseInt(port) > 65535) return "";
+            } catch (NumberFormatException e) {
+                return "";
+            }
+        }
         try {
             // The same parser the request uses decides whether the authority
             // names a host at all: it rejects "https:/", "https:///v1",
@@ -271,6 +300,22 @@ final class PostProcessingSettings {
 
     private static boolean isSchemeName(String name) {
         return SCHEMES.contains(name.trim().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /** True for the token before "://": a letter, then letters, digits, +, - or dot. */
+    private static boolean isSchemeToken(String token) {
+        if (token.isEmpty()) return false;
+        char first = token.charAt(0);
+        if (!((first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z'))) {
+            return false;
+        }
+        for (int i = 1; i < token.length(); i++) {
+            char c = token.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.';
+            if (!ok) return false;
+        }
+        return true;
     }
 
     /** Rejects anything that cannot be a host name or a bracketed IPv6 host. */

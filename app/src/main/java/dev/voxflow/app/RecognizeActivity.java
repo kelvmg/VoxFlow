@@ -403,7 +403,8 @@ public class RecognizeActivity extends AppCompatActivity {
                     ? sessionConfig : PostProcessor.Config.freeze(this);
             // The switch is locked while recording; this second check covers a
             // setting changed from another screen in the meantime.
-            if (!config.enabled || !PostProcessingSettings.isEnabled(this)) {
+            if (!config.enabled
+                    || !PostProcessingSettings.isConsentCurrent(this, config.consentEpoch)) {
                 deliverResult(raw);
                 return;
             }
@@ -418,7 +419,8 @@ public class RecognizeActivity extends AppCompatActivity {
     }
 
     private void startProcessing(String raw, PostProcessor.Config config) {
-        if (!config.enabled || !PostProcessingSettings.isEnabled(this)) {
+        if (!config.enabled
+                || !PostProcessingSettings.isConsentCurrent(this, config.consentEpoch)) {
             deliverResult(raw);
             return;
         }
@@ -432,6 +434,14 @@ public class RecognizeActivity extends AppCompatActivity {
         postProcessingTask = PostProcessor.run(raw, config, (cleaned, error) -> {
             postProcessingTask = null;
             if (!dictationActive || isFinishing() || isDestroyed() || resultDelivered) return;
+
+            // The answer can arrive after the switch was turned off and on
+            // again. PostProcessor already returns the raw text then, but check
+            // the period here too before anything is delivered or copied.
+            if (!PostProcessingSettings.isConsentCurrent(this, config.consentEpoch)) {
+                deliverResult(raw);
+                return;
+            }
 
             if (error != null) {
                 showError(getString(R.string.ime_failed), ACTION_RETRY_PROCESSING);
@@ -447,7 +457,7 @@ public class RecognizeActivity extends AppCompatActivity {
                 }
                 return;
             }
-            deliverResult(cleaned.trim());
+            deliverResult(cleaned.trim(), raw);
         });
     }
 
@@ -634,6 +644,16 @@ public class RecognizeActivity extends AppCompatActivity {
     }
 
     private void deliverResult(String text) {
+        deliverResult(text, null);
+    }
+
+    /**
+     * @param rawFallback the unprocessed transcript behind {@code text}. The
+     *     clipboard copy is delayed for the keyboard handover, so consent can
+     *     be withdrawn before it runs. In that case the raw text is copied
+     *     instead of the processed answer.
+     */
+    private void deliverResult(String text, String rawFallback) {
         if (resultDelivered) return;
         resultDelivered = true;
         dictationActive = false;
@@ -683,10 +703,16 @@ public class RecognizeActivity extends AppCompatActivity {
         // Android 13+ shows a clipboard preview on copy, which would
         // otherwise pop up in the middle of that handover.
         if (isKeyboard(getCallingPackage())) {
-            String copy = text;
+            final String delivered = text;
+            final String raw = rawFallback;
             Context app = getApplicationContext();
-            new Handler(Looper.getMainLooper()).postDelayed(
-                    () -> copyToClipboard(app, copy), CLIPBOARD_DELAY_MS);
+            long consentEpoch = PostProcessingSettings.getConsentEpoch(app);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                String copy = raw != null
+                        && !PostProcessingSettings.isConsentCurrent(app, consentEpoch)
+                        ? raw : delivered;
+                copyToClipboard(app, copy);
+            }, CLIPBOARD_DELAY_MS);
         }
 
         setResult(Activity.RESULT_OK, data);

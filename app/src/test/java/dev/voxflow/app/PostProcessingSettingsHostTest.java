@@ -141,6 +141,25 @@ public class PostProcessingSettingsHostTest {
     }
 
     @Test
+    public void rejectsANestedUrlAfterACutOffScheme() {
+        // "://" appears only in the query. The whole string is not an address
+        // with a host, so the key field must stay closed.
+        assertEquals("", PostProcessingSettings.hostOf(
+                "https:/v1?next=https://example.org"));
+        assertEquals("", PostProcessingSettings.hostOf(
+                "https:/v1#https://example.org"));
+    }
+
+    @Test
+    public void acceptsAPortWithLeadingZerosAndRejectsAnImpossibleOne() {
+        assertEquals("example.org",
+                PostProcessingSettings.hostOf("https://example.org:000443/v1"));
+        assertEquals("", PostProcessingSettings.hostOf("https://example.org:65536/v1"));
+        assertEquals("", PostProcessingSettings.hostOf(
+                "https://example.org:99999999999999999999/v1"));
+    }
+
+    @Test
     public void rejectsABracketedNameThatIsNotAnAddress() {
         assertEquals("", PostProcessingSettings.hostOf("[a]:8080"));
         assertEquals("", PostProcessingSettings.hostOf("http://[a]/v1"));
