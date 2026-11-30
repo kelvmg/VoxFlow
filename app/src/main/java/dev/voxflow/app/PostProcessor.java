@@ -48,26 +48,34 @@ final class PostProcessor {
     private PostProcessor() {
     }
 
-    static Task run(Context context, String transcript, Callback callback) {
-        Task task = new Task();
-        EXECUTOR.execute(() -> execute(task, Config.freeze(context), transcript, callback));
-        return task;
-    }
-
     /**
      * Runs with a configuration captured earlier. A caller that shows the
      * result later uses this so a change made in the meantime cannot mix an
      * address saved now with a key saved before.
      */
     static Task run(String transcript, Config config, Callback callback) {
+        return run(transcript, config, false, callback);
+    }
+
+    /**
+     * @param reportSkipped when true, a request skipped because consent was
+     *     withdrawn reports error {@code disabled} instead of returning the
+     *     input unchanged. Screens that claim to show a processed result need
+     *     this; dictation keeps the raw text so the user never loses it.
+     */
+    static Task run(String transcript, Config config, boolean reportSkipped,
+                    Callback callback) {
         Task task = new Task();
-        EXECUTOR.execute(() -> execute(task, config, transcript, callback));
+        task.app = config.app;
+        EXECUTOR.execute(() -> execute(task, config, transcript, callback, reportSkipped));
         return task;
     }
 
     private static void execute(Task task, Config config, String transcript,
-                                Callback callback) {
+                                Callback callback, boolean reportSkipped) {
         if (task.isUserCancelled()) return;
+        task.app = config.app;
+        task.consentEpoch = config.consentEpoch;
 
         String endpoint = config.endpoint;
         String model = config.model;
@@ -75,8 +83,17 @@ final class PostProcessor {
         String prompt = config.prompt;
         int timeoutMs = config.timeoutMs;
 
-        if (endpoint.isEmpty() || model.isEmpty()) {
-            deliver(task, callback, null, "not configured");
+        if (!config.isConfigured()) {
+            deliver(task, callback, config, reportSkipped, transcript,
+                    null, "not configured");
+            return;
+        }
+        // Consent is checked once more on the worker, right before the socket
+        // opens: the switch may have been turned off while this task waited in
+        // the queue. Returning the transcript unchanged inserts the raw text
+        // and never sends a request.
+        if (isConsentWithdrawn(config)) {
+            deliverSkipped(task, callback, reportSkipped, transcript);
             return;
         }
 
@@ -85,7 +102,8 @@ final class PostProcessor {
             task.disconnect();
             // The blocked socket may not notice the disconnect promptly.
             // Report the timeout here so the caller never waits forever.
-            deliver(task, callback, null, "timeout");
+            deliver(task, callback, config, reportSkipped, transcript,
+                    null, "timeout");
         }, timeoutMs, TimeUnit.MILLISECONDS);
         task.watchdog = watchdog;
 
@@ -105,24 +123,63 @@ final class PostProcessor {
         if (task.isUserCancelled()) return;
 
         if (task.timedOut) {
-            deliver(task, callback, null, "timeout");
+            deliver(task, callback, config, reportSkipped, transcript,
+                    null, "timeout");
             return;
         }
         if (result.cancelled) {
+            if (task.consentRevoked) {
+                deliverSkipped(task, callback, reportSkipped, transcript);
+            }
             return;
         }
-        if (result.error != null) {
-            deliver(task, callback, null, result.error);
+        // The switch can be turned off while the answer is on its way. A result
+        // nobody asks for any more must not reach the dictation: the raw
+        // transcript goes in instead, and a screen that shows a processed
+        // result is told the request was skipped. This is checked before the
+        // error, so a failed request after withdrawal is not offered as a
+        // result to keep either.
+        if (isConsentWithdrawn(config)) {
+            deliverSkipped(task, callback, reportSkipped, transcript);
             return;
         }
-        deliver(task, callback, result.text, null);
+        deliver(task, callback, config, reportSkipped, transcript,
+                result.text, result.error);
     }
 
-    private static void deliver(Task task, Callback callback, String text, String error) {
+    /** True when the switch is off now, whatever it was when the task began. */
+    private static boolean isConsentWithdrawn(Config config) {
+        return !config.enabled
+                || (config.app != null
+                && !PostProcessingSettings.isConsentCurrent(config.app, config.consentEpoch));
+    }
+
+    private static void deliverSkipped(Task task, Callback callback,
+                                       boolean reportSkipped, String transcript) {
+        deliver(task, callback, null, reportSkipped, transcript,
+                reportSkipped ? null : transcript,
+                reportSkipped ? "disabled" : null);
+    }
+
+    /**
+     * Hands one result to the main thread.
+     *
+     * <p>Consent is checked again inside the posted runnable: the switch can
+     * be turned off between the worker's check and the moment the callback
+     * runs, and a processed answer must not be inserted after that.
+     */
+    private static void deliver(Task task, Callback callback, Config config,
+                                boolean reportSkipped, String transcript,
+                                String text, String error) {
         // One result per task: a late answer after a timeout or cancel is dropped.
         if (!task.delivered.compareAndSet(false, true)) return;
         MAIN.post(() -> {
             if (task.isUserCancelled()) return;
+            if (config != null && isConsentWithdrawn(config)) {
+                callback.onResult(reportSkipped ? null : transcript,
+                        reportSkipped ? "disabled" : null);
+                return;
+            }
             callback.onResult(text, error);
         });
     }
@@ -136,14 +193,27 @@ final class PostProcessor {
     static Task listModels(Context context, ModelsCallback callback) {
         Context app = context.getApplicationContext();
         Task task = new Task();
+        task.app = app;
+        task.consentEpoch = PostProcessingSettings.getConsentEpoch(app);
         EXECUTOR.execute(() -> {
             if (task.isUserCancelled()) return;
 
+            // The switch may have been turned off while this task waited in
+            // the queue: do not open a socket for a check nobody consented to.
+            // A toggle off and back on is a new consent period, so the check
+            // must compare the period, not only the current value.
+            if (!PostProcessingSettings.isConsentCurrent(app, task.consentEpoch)) {
+                deliverModels(task, callback, null, "disabled");
+                return;
+            }
+
             String endpoint = PostProcessingSettings.getEndpoint(app);
-            String apiKey = PostProcessingSettings.getApiKey(app);
+            // Resolve the key for this exact address, not for whatever the
+            // settings point at by the time the key is read.
+            String apiKey = PostProcessingSettings.getApiKeyFor(app, endpoint);
             int timeoutMs = PostProcessingSettings.getTimeoutMs(app);
 
-            if (endpoint.isEmpty()) {
+            if (PostProcessingSettings.hostOf(endpoint).isEmpty()) {
                 deliverModels(task, callback, null, "not configured");
                 return;
             }
@@ -172,10 +242,19 @@ final class PostProcessor {
                 return;
             }
             if (result.cancelled) {
+                if (task.consentRevoked) {
+                    deliverModels(task, callback, null, "disabled");
+                }
                 return;
             }
             if (result.error != null) {
                 deliverModels(task, callback, null, result.error);
+                return;
+            }
+            // Do not apply a model list fetched in a consent period that has
+            // ended.
+            if (!PostProcessingSettings.isConsentCurrent(app, task.consentEpoch)) {
+                deliverModels(task, callback, null, "disabled");
                 return;
             }
             deliverModels(task, callback, result.ids, null);
@@ -188,6 +267,13 @@ final class PostProcessor {
         if (!task.delivered.compareAndSet(false, true)) return;
         MAIN.post(() -> {
             if (task.isUserCancelled()) return;
+            // Consent can change between the worker's check and this runnable:
+            // do not apply a list fetched in a consent period that has ended.
+            if (task.app != null
+                    && !PostProcessingSettings.isConsentCurrent(task.app, task.consentEpoch)) {
+                callback.onResult(null, "disabled");
+                return;
+            }
             callback.onResult(models, error);
         });
     }
@@ -206,16 +292,22 @@ final class PostProcessor {
      * could pair a new address with an old key.
      */
     static final class Config {
+        /** Application context, used only to re-check consent on the worker. */
+        final Context app;
         final boolean enabled;
         final String endpoint;
         final String model;
         final String apiKey;
         final String prompt;
         final int timeoutMs;
+        /** Consent period at the moment the settings were frozen. */
+        final long consentEpoch;
 
-        private Config(boolean enabled, String endpoint, String model, String apiKey,
-                       String prompt, int timeoutMs) {
+        private Config(Context app, boolean enabled, String endpoint, String model,
+                       String apiKey, String prompt, int timeoutMs, long consentEpoch) {
+            this.app = app;
             this.enabled = enabled;
+            this.consentEpoch = consentEpoch;
             this.endpoint = endpoint;
             this.model = model;
             this.apiKey = apiKey == null ? "" : apiKey;
@@ -223,15 +315,29 @@ final class PostProcessor {
             this.timeoutMs = timeoutMs;
         }
 
+        /** True when the capture holds enough to send a request. */
+        boolean isConfigured() {
+            return !PostProcessingSettings.hostOf(endpoint).isEmpty()
+                    && !model.isEmpty();
+        }
+
         static Config freeze(Context context) {
             Context app = context.getApplicationContext();
+            String endpoint = PostProcessingSettings.getEndpoint(app);
+            // Read the period before the switch: if the switch changes in
+            // between, the captured period is older than the current one and
+            // the request is treated as withdrawn.
+            long consentEpoch = PostProcessingSettings.getConsentEpoch(app);
+            boolean enabled = PostProcessingSettings.isEnabled(app);
             return new Config(
-                    PostProcessingSettings.isEnabled(app),
-                    PostProcessingSettings.getEndpoint(app),
+                    app,
+                    enabled,
+                    endpoint,
                     PostProcessingSettings.getModel(app),
-                    PostProcessingSettings.getApiKey(app),
+                    PostProcessingSettings.getApiKeyFor(app, endpoint),
                     PostProcessingSettings.getPrompt(app),
-                    PostProcessingSettings.getTimeoutMs(app));
+                    PostProcessingSettings.getTimeoutMs(app),
+                    consentEpoch);
         }
     }
 
@@ -241,11 +347,24 @@ final class PostProcessor {
         private volatile HttpURLConnection connection;
         private volatile ScheduledFuture<?> watchdog;
         private volatile boolean timedOut;
+        /** Consent was withdrawn after the queue check, before the body went out. */
+        private volatile boolean consentRevoked;
+        /** Application context used to re-check consent at the socket boundary. */
+        volatile Context app;
+        /** Consent period the task belongs to; a later toggle revokes it. */
+        volatile long consentEpoch;
 
         @Override
         public void onOpen(HttpURLConnection opened) {
             connection = opened;
-            if (cancelled.get() || timedOut) {
+            // Last point before the request body is written: the switch can be
+            // turned off and back on while the settings are read or the key is
+            // decrypted, so compare the consent period.
+            if (!cancelled.get() && !timedOut && app != null
+                    && !PostProcessingSettings.isConsentCurrent(app, consentEpoch)) {
+                consentRevoked = true;
+            }
+            if (cancelled.get() || timedOut || consentRevoked) {
                 disconnect();
             }
         }
@@ -254,7 +373,15 @@ final class PostProcessor {
         public boolean isCancelled() {
             // Also true after a timeout: the request must stop, but the caller
             // still gets a timeout callback.
-            return cancelled.get() || timedOut;
+            if (cancelled.get() || timedOut || consentRevoked) return true;
+            // Consent can be withdrawn after onOpen and before the body or the
+            // response: re-read it at every point the client asks whether it
+            // may continue. A toggle off and back on also ends the period.
+            if (app != null && !PostProcessingSettings.isConsentCurrent(app, consentEpoch)) {
+                consentRevoked = true;
+                return true;
+            }
+            return false;
         }
 
         boolean isUserCancelled() {

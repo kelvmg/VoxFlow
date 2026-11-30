@@ -114,8 +114,10 @@
                     android:orientation="vertical">
 
                     <TextView
+                        android:id="@+id/label_processing"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:labelFor="@id/switch_processing"
                         android:text="@string/processing_enable"
                         android:textAppearance="?attr/textAppearanceTitleSmall"
                         android:textColor="?attr/colorOnSurface" />
@@ -177,6 +179,16 @@
                         android:textAppearance="?attr/textAppearanceBodyLarge" />
                 </com.google.android.material.textfield.TextInputLayout>
 
+                <TextView
+                    android:id="@+id/text_cleartext_warning"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:visibility="gone"
+                    android:text="@string/pp_cleartext_warning"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="@color/status_warn" />
+
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/layout_key"
                     style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
@@ -192,10 +204,12 @@
                         android:layout_height="wrap_content"
                         android:inputType="textPassword"
                         android:maxLines="1"
+                        android:saveEnabled="false"
                         android:textAppearance="?attr/textAppearanceBodyLarge" />
                 </com.google.android.material.textfield.TextInputLayout>
 
                 <TextView
+                    android:id="@+id/text_key_hint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"

@@ -38,7 +38,6 @@ import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
-import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -93,6 +92,19 @@ public class MainActivity extends AppCompatActivity {
     private Button ppModelsButton;
     private PostProcessor.Task ppTestTask;
     private PostProcessor.Task ppModelsTask;
+    /** Key and host as loaded, so a host edit cannot rebind it silently. */
+    private String ppLoadedKey = "";
+    private String ppKeyHost = "";
+    /** True while the key field is filled by code rather than by the user. */
+    private boolean ppAdjustingKey;
+    /** Host the key field was last synchronised with. */
+    private String ppFieldHost = "";
+    /**
+     * Host the unsaved text in the key field was typed for. A write that
+     * failed leaves the text in the field; it must not follow the address to
+     * another server on the next edit.
+     */
+    private String ppDraftHost = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -405,7 +417,16 @@ public class MainActivity extends AppCompatActivity {
         ppEndpoint.setText(PostProcessingSettings.getEndpoint(this));
         ppModel.setText(PostProcessingSettings.getModel(this));
         String key = PostProcessingSettings.getApiKey(this);
-        ppKey.setText(key == null ? "" : key);
+        ppLoadedKey = key == null ? "" : key;
+        ppKey.setText(ppLoadedKey);
+        ppKeyHost = PostProcessingSettings.getKeyHost(this);
+        ppFieldHost = PostProcessingSettings.hostOf(
+                PostProcessingSettings.getEndpoint(this));
+        if (PostProcessingSettings.hasUnsettledKeyRemoval(this)) {
+            // An earlier removal may not have reached the disk. Say so now
+            // instead of showing an ordinary empty field.
+            ppKeyLayout.setError(getString(R.string.pp_key_unsettled));
+        }
 
         postProcessingSwitch.setChecked(PostProcessingSettings.isEnabled(this));
         postProcessingSwitch.setOnCheckedChangeListener((button, checked) -> {
@@ -425,11 +446,52 @@ public class MainActivity extends AppCompatActivity {
             public void afterTextChanged(Editable s) {
                 ppEndpointLayout.setError(null);
                 ppModelLayout.setError(null);
+                syncKeyFieldToHost();
                 updatePostProcessingUi();
             }
         };
         ppEndpoint.addTextChangedListener(watcher);
         ppModel.addTextChangedListener(watcher);
+        // Store a typed key for the address shown right away, as the new
+        // settings screen does. Otherwise changing the host before leaving
+        // could carry the key to a server it was not entered for.
+        ppKey.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (ppAdjustingKey) return;
+                ppKeyLayout.setError(null);
+                String endpoint = ppEndpoint.getText() == null
+                        ? "" : ppEndpoint.getText().toString();
+                if (PostProcessingSettings.hostOf(endpoint).isEmpty()) return;
+                int keyState = PostProcessingSettings.setApiKeyForEndpoint(
+                        MainActivity.this, endpoint, s == null ? "" : s.toString());
+                // Only a stored key counts as loaded. Otherwise the save on
+                // leave would skip a value that was never written.
+                if (keyState == PostProcessingSettings.KEY_SAVED) {
+                    ppLoadedKey = s == null ? "" : s.toString().trim();
+                    ppKeyHost = PostProcessingSettings.getKeyHost(MainActivity.this);
+                    ppDraftHost = "";
+                } else {
+                    // Remember the address this text was typed for. A failed
+                    // write must not hand the same text to the next host.
+                    ppDraftHost = PostProcessingSettings.hostOf(endpoint);
+                }
+                if (keyState == PostProcessingSettings.KEY_INVALID) {
+                    ppKeyLayout.setError(getString(R.string.pp_key_invalid));
+                } else if (keyState == PostProcessingSettings.KEY_STORE_FAILED) {
+                    ppKeyLayout.setError(getString(R.string.pp_key_store_failed));
+                }
+                updatePostProcessingUi();
+            }
+        });
 
         findViewById(R.id.btn_pp_prompt).setOnClickListener(v -> showPromptDialog());
         ppTestButton.setOnClickListener(v -> testPostProcessing());
@@ -438,20 +500,127 @@ public class MainActivity extends AppCompatActivity {
         updatePostProcessingUi();
     }
 
+    /**
+     * Shows the key that belongs to the host in the address field. A key that
+     * belongs to another server stays hidden, and returning to its own host
+     * shows it again. This keeps the old screen from saving an empty field
+     * over the stored key of the server the user has just returned to.
+     */
+    private void syncKeyFieldToHost() {
+        if (ppKey == null || ppEndpoint == null) return;
+        String endpoint = ppEndpoint.getText() == null
+                ? "" : ppEndpoint.getText().toString();
+        String host = PostProcessingSettings.hostOf(endpoint);
+        if (host.equals(ppFieldHost)) return;
+        ppFieldHost = host;
+        String current = ppKey.getText() == null
+                ? "" : ppKey.getText().toString();
+        // Compare the stored form: a trailing space left in the field must
+        // not look like a new key that still has to be saved.
+        if (!current.trim().equals(ppLoadedKey)) {
+            // True when the text was typed while the field had no host, or for
+            // the host now in the field. Text typed for a previous host is
+            // never rebound: a failed write must not carry it there.
+            boolean draftBelongsHere = ppDraftHost.isEmpty() || ppDraftHost.equals(host);
+            if (draftBelongsHere) {
+                // The user typed a key while the address had no host, so the
+                // key watcher could not store it. Save it now for the host
+                // just typed and keep the field as entered.
+                if (!host.isEmpty()) {
+                    int keyState = PostProcessingSettings.setApiKeyForEndpoint(
+                            this, endpoint, current);
+                    if (keyState == PostProcessingSettings.KEY_SAVED) {
+                        ppLoadedKey = current.trim();
+                        ppKeyHost = PostProcessingSettings.getKeyHost(this);
+                        ppDraftHost = "";
+                    } else {
+                        ppDraftHost = host;
+                    }
+                    if (keyState == PostProcessingSettings.KEY_INVALID) {
+                        ppKeyLayout.setError(getString(R.string.pp_key_invalid));
+                    } else if (keyState == PostProcessingSettings.KEY_STORE_FAILED) {
+                        ppKeyLayout.setError(getString(R.string.pp_key_store_failed));
+                    }
+                }
+                return;
+            }
+            // The text belongs to the address it was typed for and was never
+            // stored. Drop the draft instead of binding it to another server.
+            ppDraftHost = "";
+        }
+        String ownedKey = host.isEmpty()
+                ? "" : PostProcessingSettings.getApiKeyFor(this, endpoint);
+        if (ownedKey.isEmpty() && !host.isEmpty() && host.equals(ppKeyHost)) {
+            // A key inherited from 0.5.0 has no host of its own. It is shown
+            // only for the address this screen treats as its original one.
+            String inherited = PostProcessingSettings.getApiKey(this);
+            if (!inherited.isEmpty()
+                    && PostProcessingSettings.getKeyHost(this).isEmpty()) {
+                ownedKey = inherited;
+            }
+        }
+        if (!ppKey.getText().toString().equals(ownedKey)) {
+            ppAdjustingKey = true;
+            ppKey.setText(ownedKey);
+            ppAdjustingKey = false;
+        }
+        ppLoadedKey = ownedKey;
+        if (!ownedKey.isEmpty()) ppKeyHost = host;
+    }
+
     /** Persists the fields. The API key goes to the Keystore, not to prefs. */
     private boolean savePostProcessingSettings() {
         if (ppEndpoint == null) return true;
-        PostProcessingSettings.setEndpoint(this, ppEndpoint.getText() == null
-                ? "" : ppEndpoint.getText().toString());
+        String endpoint = ppEndpoint.getText() == null
+                ? "" : ppEndpoint.getText().toString();
+        String keyText = ppKey.getText() == null ? "" : ppKey.getText().toString();
+        String newHost = PostProcessingSettings.hostOf(endpoint);
+        // A key loaded for one host must not be rebound to another one just
+        // because the address field changed before this save.
+        boolean keyBelongsHere = newHost.equals(ppKeyHost);
+        if (!PostProcessingSettings.setEndpoint(this, endpoint)) {
+            // An inherited key could not be removed or bound, so the address
+            // must stay as stored. A check would otherwise use one address
+            // while the field shows another.
+            if (ppEndpointLayout != null) {
+                ppEndpointLayout.setError(getString(R.string.pp_endpoint_not_saved));
+            }
+            if (PostProcessingSettings.hasUnsettledKeyRemoval(this)
+                    && ppKeyLayout != null) {
+                // The address stays because the old key could not be removed
+                // yet: say why instead of blaming only the address.
+                ppKeyLayout.setError(getString(R.string.pp_key_unsettled));
+            }
+            return false;
+        }
         PostProcessingSettings.setModel(this, ppModel.getText() == null
                 ? "" : ppModel.getText().toString());
-        int keyState = PostProcessingSettings.setApiKey(this, ppKey.getText() == null
-                ? "" : ppKey.getText().toString());
+        int keyState = PostProcessingSettings.KEY_SAVED;
+        // A failed removal makes an empty field indistinguishable from a
+        // confirmed one, so the field is written once more to retry it.
+        boolean retryRemoval = PostProcessingSettings.hasUnsettledKeyRemoval(this);
+        if (keyBelongsHere || retryRemoval || !keyText.trim().equals(ppLoadedKey)) {
+            // A non-empty key cannot be bound without a host; store nothing
+            // and let the user finish the address instead.
+            if (newHost.isEmpty() && !keyText.trim().isEmpty()) {
+                keyState = PostProcessingSettings.KEY_NO_HOST;
+            } else {
+                keyState = PostProcessingSettings.setApiKey(this, keyText);
+                if (keyState == PostProcessingSettings.KEY_SAVED) {
+                    // Do not mark a value that failed to save as loaded: the
+                    // next save would then skip it.
+                    ppLoadedKey = keyText.trim();
+                    ppKeyHost = PostProcessingSettings.getKeyHost(this);
+                }
+            }
+        }
         if (ppKeyLayout != null) {
             if (keyState == PostProcessingSettings.KEY_INVALID) {
                 ppKeyLayout.setError(getString(R.string.pp_key_invalid));
             } else if (keyState == PostProcessingSettings.KEY_STORE_FAILED) {
                 ppKeyLayout.setError(getString(R.string.pp_key_store_failed));
+            } else if (keyState == PostProcessingSettings.KEY_NO_HOST) {
+                ppKeyLayout.setError(getString(R.string.processing_key_no_host));
             } else {
                 ppKeyLayout.setError(null);
             }
@@ -528,6 +697,11 @@ public class MainActivity extends AppCompatActivity {
      * address, key and model work without dictating into someone's field.
      */
     private void testPostProcessing() {
+        // The same rule as everywhere else: no consent, no network request.
+        if (!PostProcessingSettings.isEnabled(this)) {
+            showPostProcessingDialog(getString(R.string.processing_request_disabled));
+            return;
+        }
         if (!savePostProcessingSettings()) {
             return;
         }
@@ -550,13 +724,18 @@ public class MainActivity extends AppCompatActivity {
         ppTestButton.setEnabled(false);
         ppTestButton.setText(R.string.pp_testing);
         final String sample = getString(R.string.pp_test_sample);
-        ppTestTask = PostProcessor.run(this, sample, (text, error) -> {
+        // The dialog claims to show a cleaned result, so a skipped request must
+        // be reported as such instead of displaying the sample unchanged.
+        ppTestTask = PostProcessor.run(sample, PostProcessor.Config.freeze(this), true,
+                (text, error) -> {
             ppTestTask = null;
             ppTestButton.setEnabled(true);
             ppTestButton.setText(R.string.pp_test);
             if (error != null) {
-                showPostProcessingDialog(getString(R.string.pp_test_failed,
-                        PostProcessingLogic.shortError(error)));
+                showPostProcessingDialog("disabled".equals(error)
+                        ? getString(R.string.processing_request_disabled)
+                        : getString(R.string.pp_test_failed,
+                                PostProcessingLogic.shortError(error)));
             } else if (text == null || text.trim().isEmpty()
                     || PostProcessingLogic.isFillerOnly(text)) {
                 showPostProcessingDialog(getString(R.string.pp_test_empty));
@@ -594,8 +773,10 @@ public class MainActivity extends AppCompatActivity {
             ppModelsButton.setText(R.string.pp_models_fetch);
             updatePostProcessingUi();
             if (error != null) {
-                showPostProcessingDialog(getString(R.string.pp_models_failed,
-                        PostProcessingLogic.shortError(error)));
+                showPostProcessingDialog("disabled".equals(error)
+                        ? getString(R.string.processing_request_disabled)
+                        : getString(R.string.pp_models_failed,
+                                PostProcessingLogic.shortError(error)));
                 return;
             }
             if (models == null || models.isEmpty()) {
@@ -762,20 +943,9 @@ public class MainActivity extends AppCompatActivity {
      */
     private void bindMarkerSwitch(int switchId, String fileName, boolean inverted) {
         CompoundButton sw = findViewById(switchId);
-        File marker = new File(getFilesDir(), fileName);
-        sw.setChecked(marker.exists() != inverted);
-        sw.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            boolean shouldExist = isChecked != inverted;
-            if (shouldExist) {
-                try {
-                    marker.createNewFile();
-                } catch (IOException e) {
-                    Log.e(TAG, "Failed to create " + fileName + " file", e);
-                }
-            } else {
-                marker.delete();
-            }
-        });
+        sw.setChecked(MarkerPrefs.isEnabled(this, fileName, inverted));
+        sw.setOnCheckedChangeListener((buttonView, isChecked) ->
+                MarkerPrefs.setEnabled(this, fileName, inverted, isChecked));
     }
 
     private void checkAndRequestPermissions() {
@@ -882,7 +1052,7 @@ public class MainActivity extends AppCompatActivity {
 
             benchResultText.setText(base + "\n" + getString(R.string.bench_cleaning_running));
             benchPostStartedAt = SystemClock.elapsedRealtime();
-            benchPostTask = PostProcessor.run(benchTranscript, benchConfig,
+            benchPostTask = PostProcessor.run(benchTranscript, benchConfig, true,
                     (text, postError) -> {
                 benchPostTask = null;
                 if (!benchRunning || generation != benchGeneration) return;
@@ -890,6 +1060,12 @@ public class MainActivity extends AppCompatActivity {
                         (SystemClock.elapsedRealtime() - benchPostStartedAt) / 1000.0;
                 String withCleaning = base + "\n"
                         + getString(R.string.bench_cleaning_line, seconds(postSecs));
+                if ("disabled".equals(postError)) {
+                    // Consent was withdrawn while the run waited: no request
+                    // was sent, so no cleaning time and no processed text.
+                    finishBenchmark(base + "\n" + getString(R.string.bench_skip_disabled));
+                    return;
+                }
                 if (postError != null) {
                     finishBenchmark(withCleaning + "\n"
                             + getString(R.string.bench_pp_failed,

@@ -84,9 +84,9 @@ public class VariantEditActivity extends AppCompatActivity {
                 .setTitle(R.string.variant_reset_title)
                 .setMessage(R.string.variant_reset_body)
                 .setPositiveButton(R.string.variant_reset_confirm, (d, w) -> {
-                    nameInput.setText(VariantStore.defaultName(index));
+                    nameInput.setText(VariantStore.defaultName(this, index));
                     emojiInput.setText(VariantStore.defaultEmoji(index));
-                    promptInput.setText(VariantStore.defaultPrompt(index));
+                    promptInput.setText(VariantStore.defaultPrompt(this, index));
                 })
                 .setNegativeButton(R.string.variant_cancel, null)
                 .show();

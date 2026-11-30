@@ -124,6 +124,13 @@ public class RustInputMethodService extends InputMethodService {
     // process audio. Flushed from onStartInputView once the *same* field is
     // focused again so text is never lost and never lands in another field.
     private String pendingCommitText = null;
+    // The raw transcript behind pendingCommitText. If processing is turned off
+    // before the text is flushed, the raw text is inserted instead.
+    private String pendingCommitRaw = null;
+    // Consent period the pending answer was produced in. Toggling processing
+    // off and back on before the field returns ends that period, so the answer
+    // must not be inserted any more.
+    private long pendingCommitEpoch = -1L;
     private EditorTarget pendingCommitTarget = null;
     private int pendingCommitSession = -1;
 
@@ -131,6 +138,8 @@ public class RustInputMethodService extends InputMethodService {
     // "stop on hide", or starting a new recording increments it, which makes
     // every late recognition or post-processing result stale and unusable.
     private int dictationSeq = 0;
+    /** Server settings and the chosen variant captured when the capture starts. */
+    private PostProcessor.Config dictationConfig;
     private int pendingTranscriptSeq = -1;
     private EditorTarget targetEditor = null;
     // Incremented on every onStartInput. When a field exposes no stable view id
@@ -323,9 +332,10 @@ public class RustInputMethodService extends InputMethodService {
                 if (!recordContainer.isEnabled()) return;
 
                 // Check microphone permission
-                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
-                        != PackageManager.PERMISSION_GRANTED) {
-                    showNotice(getString(R.string.ime_need_mic));
+                if (!hasMicPermission()) {
+                    // An IME cannot show the permission dialog itself. Open the
+                    // app, which asks for the microphone right away.
+                    openAppForMicPermission();
                     return;
                 }
 
@@ -714,6 +724,8 @@ public class RustInputMethodService extends InputMethodService {
         if (inputActive && pendingCommitText != null && pendingCommitTarget != null
                 && !isSameField(pendingCommitTarget, attribute, pendingCommitSession)) {
             pendingCommitText = null;
+            pendingCommitRaw = null;
+            pendingCommitEpoch = -1L;
             pendingCommitTarget = null;
             pendingCommitSession = -1;
             showNotice(getString(R.string.ime_field_changed));
@@ -773,6 +785,7 @@ public class RustInputMethodService extends InputMethodService {
     private void updateRecordButtonUI(boolean recording) {
         boolean wasRecording = isRecording;
         isRecording = recording;
+        if (styleController != null) styleController.setProcessingLocked(recording);
         // Keep the screen awake while recording so it never sleeps mid-capture
         // and cuts the recording short. Cleared automatically once we stop.
         if (inputView != null) {
@@ -796,6 +809,19 @@ public class RustInputMethodService extends InputMethodService {
      * idle, red stop while recording, spinner while text is on its way, green
      * check after a processed insert, amber warning after a failure.
      */
+    private boolean hasMicPermission() {
+        return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Opens the app with a request to ask for the microphone permission. */
+    private void openAppForMicPermission() {
+        android.content.Intent intent = new android.content.Intent(this, HomeActivity.class);
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        intent.putExtra(HomeActivity.EXTRA_REQUEST_MIC, true);
+        startActivity(intent);
+    }
+
     private void updateRecordVisual() {
         if (recordContainer == null || micIcon == null) return;
         boolean busy = awaitingTranscript || postProcessingActive;
@@ -822,6 +848,12 @@ public class RustInputMethodService extends InputMethodService {
             circle = getColor(R.color.status_ok);
             iconTint = onStatusColor;
             icon = R.drawable.ic_check;
+        } else if (!hasMicPermission()) {
+            circle = MaterialColors.getColor(recordContainer,
+                    com.google.android.material.R.attr.colorSurfaceContainerHighest, 0xFFE4E4DC);
+            iconTint = MaterialColors.getColor(recordContainer,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5C5F66);
+            icon = R.drawable.ic_mic_off;
         } else {
             circle = MaterialColors.getColor(recordContainer,
                     com.google.android.material.R.attr.colorPrimaryContainer, 0xFFD7FF4F);
@@ -830,7 +862,9 @@ public class RustInputMethodService extends InputMethodService {
         }
         recordContainer.setBackgroundTintList(ColorStateList.valueOf(circle));
         recordContainer.setContentDescription(getString(
-                isRecording ? R.string.ime_tap_to_stop : R.string.ime_tap_to_record));
+                isRecording ? R.string.ime_tap_to_stop
+                        : hasMicPermission() ? R.string.ime_tap_to_record
+                        : R.string.ime_need_mic));
         micIcon.setImageResource(icon);
         micIcon.setColorFilter(iconTint);
         micIcon.setVisibility(showProgress ? View.GONE : View.VISIBLE);
@@ -1036,16 +1070,20 @@ public class RustInputMethodService extends InputMethodService {
                 return;
             }
 
-            if (!PostProcessingSettings.isEnabled(this)) {
+            PostProcessor.Config config = dictationConfig != null
+                    ? dictationConfig : PostProcessor.Config.freeze(this);
+            // The switch is locked during a capture; this also covers a change
+            // made from another screen while the text was being recognised.
+            if (!config.enabled || !PostProcessingSettings.isEnabled(this)) {
                 deliverDictationText(text, seq, targetEditor);
                 return;
             }
-            if (!PostProcessingSettings.isConfigured(this)) {
+            if (!config.isConfigured()) {
                 deliverDictationText(text, seq, targetEditor);
                 showNotice(getString(R.string.ime_not_configured));
                 return;
             }
-            startPostProcessing(text, seq, targetEditor);
+            startPostProcessing(text, seq, targetEditor, null, config);
         });
     }
 
@@ -1085,12 +1123,30 @@ public class RustInputMethodService extends InputMethodService {
      */
     private void startPostProcessing(String rawText, int seq, EditorTarget target,
                                      String replaceInserted) {
+        startPostProcessing(rawText, seq, target, replaceInserted,
+                PostProcessor.Config.freeze(this));
+    }
+
+    private void startPostProcessing(String rawText, int seq, EditorTarget target,
+                                     String replaceInserted, PostProcessor.Config config) {
+        if (!config.enabled
+                || !PostProcessingSettings.isConsentCurrent(this, config.consentEpoch)) {
+            // Consent was withdrawn before the request started, even if the
+            // switch was turned back on: keep the raw transcript and never
+            // open a connection.
+            postProcessingActive = false;
+            clearRetry();
+            setNotice(NOTICE_NONE, null, 0);
+            if (replaceInserted == null) deliverDictationText(rawText, seq, target);
+            updateUiState();
+            return;
+        }
         postProcessingActive = true;
         clearRetry();
         setNotice(NOTICE_NONE, null, 0);
         updateUiState();
 
-        postProcessingTask = PostProcessor.run(this, rawText, (cleaned, error) -> {
+        postProcessingTask = PostProcessor.run(rawText, config, (cleaned, error) -> {
             // The callback is on the main thread already.
             if (seq != dictationSeq) {
                 // Post-processing was cancelled or a new dictation started;
@@ -1129,7 +1185,7 @@ public class RustInputMethodService extends InputMethodService {
                 return;
             }
             boolean delivered = replaceInserted == null
-                    ? deliverDictationText(cleaned, seq, target)
+                    ? deliverDictationText(cleaned, seq, target, rawText)
                     : replaceDictationText(cleaned, seq, target, replaceInserted);
             if (delivered) {
                 rememberUndo(cleaned, rawText, target);
@@ -1185,6 +1241,16 @@ public class RustInputMethodService extends InputMethodService {
      * into the wrong place.
      */
     private boolean deliverDictationText(String text, int seq, EditorTarget target) {
+        return deliverDictationText(text, seq, target, null);
+    }
+
+    /**
+     * @param rawFallback the unprocessed transcript behind {@code text}, kept
+     *     with deferred text so withdrawing processing before it is flushed
+     *     inserts the raw text instead of the processed answer.
+     */
+    private boolean deliverDictationText(String text, int seq, EditorTarget target,
+                                         String rawFallback) {
         if (seq != dictationSeq) return false;
         if (text == null || text.trim().isEmpty()) {
             handleNoSpeech();
@@ -1211,6 +1277,8 @@ public class RustInputMethodService extends InputMethodService {
         // web field in Firefox/Gemini dropped focus while we processed audio).
         // Hold the text for the same field instead of losing it.
         pendingCommitText = text + " ";
+        pendingCommitRaw = rawFallback == null ? null : rawFallback + " ";
+        pendingCommitEpoch = PostProcessingSettings.getConsentEpoch(this);
         pendingCommitTarget = target;
         pendingCommitSession = targetInputSession;
         finishDictationUi();
@@ -1295,6 +1363,9 @@ public class RustInputMethodService extends InputMethodService {
         cancelPostProcessing();
         targetEditor = EditorTarget.from(getCurrentInputEditorInfo());
         targetInputSession = inputSession;
+        // The variant and the server settings belong to this dictation. A
+        // change made in the panel while it runs must not rewrite the request.
+        dictationConfig = PostProcessor.Config.freeze(this);
     }
 
     /** Cancels the current dictation and every late result it could produce. */
@@ -1356,13 +1427,23 @@ public class RustInputMethodService extends InputMethodService {
         EditorInfo info = getCurrentInputEditorInfo();
         if (!isSameField(pendingCommitTarget, info, pendingCommitSession)) {
             pendingCommitText = null;
+            pendingCommitRaw = null;
+            pendingCommitEpoch = -1L;
             pendingCommitTarget = null;
             pendingCommitSession = -1;
             showNotice(getString(R.string.ime_field_changed));
             return;
         }
-        commitTranscribedText(ic, pendingCommitText);
+        // Consent may have changed while the text waited for the field, also
+        // off and back on. In that case the raw transcript is inserted, not
+        // the answer.
+        String text = pendingCommitRaw != null
+                && !PostProcessingSettings.isConsentCurrent(this, pendingCommitEpoch)
+                ? pendingCommitRaw : pendingCommitText;
+        commitTranscribedText(ic, text);
         pendingCommitText = null;
+        pendingCommitRaw = null;
+        pendingCommitEpoch = -1L;
         pendingCommitTarget = null;
         pendingCommitSession = -1;
     }

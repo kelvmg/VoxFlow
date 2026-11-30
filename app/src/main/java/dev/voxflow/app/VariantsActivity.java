@@ -9,10 +9,12 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.ViewCompat;
 
 /**
- * The four numbered processing variants. A tap opens the editor; the selected
- * one is marked, but selection itself happens on the keyboard.
+ * The four numbered processing variants. A tap selects the variant for the next
+ * dictation, so the screen and the keyboard panel choose the same thing; the
+ * arrow opens the editor.
  */
 public class VariantsActivity extends AppCompatActivity {
 
@@ -47,7 +49,13 @@ public class VariantsActivity extends AppCompatActivity {
             badge.setText(VariantStore.shortLabel(this, i));
             name.setText(VariantStore.getName(this, i));
             preview.setText(firstLine(VariantStore.getPrompt(this, i)));
-            check.setVisibility(i == selected ? View.VISIBLE : View.GONE);
+            boolean isSelected = i == selected;
+            check.setVisibility(isSelected ? View.VISIBLE : View.GONE);
+            // The check mark ignores accessibility, so the row itself must say
+            // whether this variant is the active one.
+            row.setSelected(isSelected);
+            ViewCompat.setStateDescription(row, getString(isSelected
+                    ? R.string.variants_selected : R.string.variants_not_selected));
             // The drawable is white, so it needs an image tint, not a
             // background tint, or the mark disappears in the light theme.
             ((android.widget.ImageView) check).setImageTintList(
@@ -56,6 +64,10 @@ public class VariantsActivity extends AppCompatActivity {
 
             final int index = i;
             row.setOnClickListener(v -> {
+                VariantStore.setSelected(this, index);
+                render();
+            });
+            row.findViewById(R.id.row_edit).setOnClickListener(v -> {
                 Intent intent = new Intent(this, VariantEditActivity.class);
                 intent.putExtra(VariantEditActivity.EXTRA_INDEX, index);
                 startActivity(intent);

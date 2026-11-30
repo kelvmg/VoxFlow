@@ -40,6 +40,8 @@ final class StylePanelController {
     private final TextView[] labels;
     private final ImeSwitch processingSwitch;
     private final TextView switchLabel;
+    /** True while a dictation is running and the switch may not change. */
+    private boolean processingLocked;
 
     StylePanelController(Context context, View root, View mainPanel, Listener listener) {
         this.context = context;
@@ -87,6 +89,17 @@ final class StylePanelController {
         return panel.getVisibility() == View.VISIBLE;
     }
 
+    /**
+     * Locks the processing switch while a capture is running. The request uses
+     * the settings frozen at the start of the dictation, so letting the switch
+     * move would show a state that is not the one being used.
+     */
+    void setProcessingLocked(boolean locked) {
+        if (processingLocked == locked) return;
+        processingLocked = locked;
+        refresh();
+    }
+
     /** Shows the variant panel in place of the host panel. */
     void open() {
         refresh();
@@ -107,6 +120,12 @@ final class StylePanelController {
         boolean enabled = PostProcessingSettings.isEnabled(context);
         int current = VariantStore.getSelected(context);
         processingSwitch.setChecked(enabled);
+        processingSwitch.setEnabled(!processingLocked);
+        processingSwitch.setAlpha(processingLocked ? 0.6f : 1f);
+        switchLabel.setAlpha(processingLocked ? 0.6f : 1f);
+        processingSwitch.setContentDescription(context.getString(processingLocked
+                ? R.string.ime_style_processing_locked
+                : R.string.ime_style_processing));
         // Selection is a container/on-container pair, not lime text on a light
         // tile: lime is a fill color and has no readable contrast as text.
         int selectedFill = MaterialColors.getColor(processingSwitch,
@@ -128,6 +147,11 @@ final class StylePanelController {
             if (!selected) background.setStroke((int) dp(1), outlineVariant);
             background.setColor(selected ? selectedFill : tileFill);
             tiles[i].setBackground(background);
+            // While a capture runs the switch is locked, so the selection must
+            // not move either: the request already uses the settings frozen at
+            // its start, and a tile tap would suggest otherwise.
+            tiles[i].setEnabled(!processingLocked);
+            tiles[i].setAlpha(processingLocked ? 0.6f : 1f);
             labels[i].setText(VariantStore.shortLabel(context, i));
             labels[i].setTextColor(selected ? selectedInk : onSurface);
             labels[i].setAlpha(enabled ? 1f : 0.55f);
@@ -141,8 +165,14 @@ final class StylePanelController {
     }
 
     private void applyVariant(int index) {
+        // The switch is locked during a capture; the selection belongs to the
+        // next dictation and must not change behind a locked switch.
+        if (processingLocked) return;
         VariantStore.setSelected(context, index);
-        PostProcessingSettings.setEnabled(context, true);
+        // While a capture runs the switch is locked, and the request uses the
+        // settings frozen at its start. A tile must not turn processing on
+        // behind the locked switch and suggest the running dictation uses it.
+        if (!processingLocked) PostProcessingSettings.setEnabled(context, true);
         refresh();
         close();
     }

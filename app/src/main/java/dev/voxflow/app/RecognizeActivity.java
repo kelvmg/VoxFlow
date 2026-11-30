@@ -73,6 +73,8 @@ public class RecognizeActivity extends AppCompatActivity {
 
     private TextView status;
     private View statusGroup;
+    /** Settings captured when the capture starts; a retry freezes new ones. */
+    private PostProcessor.Config sessionConfig;
     private View statusChevron;
     private View statusDot;
     private View recordContainer;
@@ -156,7 +158,7 @@ public class RecognizeActivity extends AppCompatActivity {
 
                     @Override
                     public void onEditRequested() {
-                        openMainApp();
+                        openVariants();
                     }
 
                     @Override
@@ -174,8 +176,12 @@ public class RecognizeActivity extends AppCompatActivity {
         btnClose.setOnClickListener(v -> cancelAndFinish());
         findViewById(R.id.btn_settings).setOnClickListener(v -> openMainApp());
         // The window is a thin sheet over the caller: a tap beside the panel
-        // dismisses it without inserting anything.
+        // dismisses it without inserting anything. The panel itself must eat
+        // its own taps, otherwise a tap on its padding would close the window
+        // and throw the dictation away.
         findViewById(R.id.root).setOnClickListener(v -> cancelAndFinish());
+        panel.setClickable(true);
+        panel.setOnClickListener(v -> { });
         recordContainer.setOnClickListener(v -> onPrimaryAction());
         insertRawButton.setOnClickListener(v -> {
             if (state == STATE_ERROR && rawForRetry != null) {
@@ -209,6 +215,13 @@ public class RecognizeActivity extends AppCompatActivity {
         }
         rawForRetry = null;
         insertRawButton.setVisibility(View.GONE);
+        // The variant and the server settings belong to the dictation, not to
+        // the moment the answer arrives: changing them in the panel must not
+        // rewrite a request that has already been started.
+        sessionConfig = PostProcessor.Config.freeze(this);
+        // The request uses this frozen state, so the switch must not move
+        // while the capture is running.
+        if (styleController != null) styleController.setProcessingLocked(true);
 
         isRecording = true;
         awaitingTranscript = false;
@@ -231,6 +244,7 @@ public class RecognizeActivity extends AppCompatActivity {
     private void finishRecording() {
         if (!isRecording) return;
         isRecording = false;
+        if (styleController != null) styleController.setProcessingLocked(false);
         awaitingTranscript = true;
         state = STATE_RECOGNIZING;
         ui.removeCallbacks(recordingTick);
@@ -263,7 +277,9 @@ public class RecognizeActivity extends AppCompatActivity {
                 beginRecording();
                 break;
             case ACTION_RETRY_PROCESSING:
-                if (rawForRetry != null) startProcessing(rawForRetry);
+                if (rawForRetry != null) {
+                    startProcessing(rawForRetry, PostProcessor.Config.freeze(this));
+                }
                 break;
             case ACTION_OPEN_APP:
                 openMainApp();
@@ -383,21 +399,31 @@ public class RecognizeActivity extends AppCompatActivity {
             }
 
             String raw = text.trim();
-            if (!PostProcessingSettings.isEnabled(this)) {
+            PostProcessor.Config config = sessionConfig != null
+                    ? sessionConfig : PostProcessor.Config.freeze(this);
+            // The switch is locked while recording; this second check covers a
+            // setting changed from another screen in the meantime.
+            if (!config.enabled
+                    || !PostProcessingSettings.isConsentCurrent(this, config.consentEpoch)) {
                 deliverResult(raw);
                 return;
             }
-            if (!PostProcessingSettings.isConfigured(this)) {
+            if (!config.isConfigured()) {
                 Toast.makeText(getApplicationContext(), R.string.pp_not_configured,
                         Toast.LENGTH_LONG).show();
                 deliverResult(raw);
                 return;
             }
-            startProcessing(raw);
+            startProcessing(raw, config);
         });
     }
 
-    private void startProcessing(String raw) {
+    private void startProcessing(String raw, PostProcessor.Config config) {
+        if (!config.enabled
+                || !PostProcessingSettings.isConsentCurrent(this, config.consentEpoch)) {
+            deliverResult(raw);
+            return;
+        }
         rawForRetry = raw;
         state = STATE_PROCESSING;
         awaitingTranscript = false;
@@ -405,9 +431,17 @@ public class RecognizeActivity extends AppCompatActivity {
         setStatusText(getString(R.string.ime_processing_text));
         render();
 
-        postProcessingTask = PostProcessor.run(this, raw, (cleaned, error) -> {
+        postProcessingTask = PostProcessor.run(raw, config, (cleaned, error) -> {
             postProcessingTask = null;
             if (!dictationActive || isFinishing() || isDestroyed() || resultDelivered) return;
+
+            // The answer can arrive after the switch was turned off and on
+            // again. PostProcessor already returns the raw text then, but check
+            // the period here too before anything is delivered or copied.
+            if (!PostProcessingSettings.isConsentCurrent(this, config.consentEpoch)) {
+                deliverResult(raw);
+                return;
+            }
 
             if (error != null) {
                 showError(getString(R.string.ime_failed), ACTION_RETRY_PROCESSING);
@@ -423,7 +457,7 @@ public class RecognizeActivity extends AppCompatActivity {
                 }
                 return;
             }
-            deliverResult(cleaned.trim());
+            deliverResult(cleaned.trim(), raw);
         });
     }
 
@@ -432,6 +466,9 @@ public class RecognizeActivity extends AppCompatActivity {
         state = STATE_ERROR;
         errorAction = action;
         isRecording = false;
+        // beginRecording locks the switch before the microphone starts. A
+        // failure on that path never reaches finishRecording, so unlock here.
+        if (styleController != null) styleController.setProcessingLocked(false);
         awaitingTranscript = false;
         ui.removeCallbacks(recordingTick);
         if (pauseAudioActive) {
@@ -545,13 +582,29 @@ public class RecognizeActivity extends AppCompatActivity {
 
     private void openMainApp() {
         try {
-            startActivity(new Intent(this, HomeActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            Intent intent = new Intent(this, HomeActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED) {
+                intent.putExtra(HomeActivity.EXTRA_REQUEST_MIC, true);
+            }
+            startActivity(intent);
         } catch (RuntimeException e) {
             Log.w(TAG, "could not open the app", e);
         }
         // Opening the app leaves this window for good, so the capture must be
         // stopped here. The style pencil reaches this path while recording.
+        cancelAndFinish();
+    }
+
+    /** "Configure variants" opens the variant list itself, as the keyboard does. */
+    private void openVariants() {
+        try {
+            startActivity(new Intent(this, VariantsActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "could not open variants", e);
+        }
         cancelAndFinish();
     }
 
@@ -591,6 +644,16 @@ public class RecognizeActivity extends AppCompatActivity {
     }
 
     private void deliverResult(String text) {
+        deliverResult(text, null);
+    }
+
+    /**
+     * @param rawFallback the unprocessed transcript behind {@code text}. The
+     *     clipboard copy is delayed for the keyboard handover, so consent can
+     *     be withdrawn before it runs. In that case the raw text is copied
+     *     instead of the processed answer.
+     */
+    private void deliverResult(String text, String rawFallback) {
         if (resultDelivered) return;
         resultDelivered = true;
         dictationActive = false;
@@ -640,10 +703,16 @@ public class RecognizeActivity extends AppCompatActivity {
         // Android 13+ shows a clipboard preview on copy, which would
         // otherwise pop up in the middle of that handover.
         if (isKeyboard(getCallingPackage())) {
-            String copy = text;
+            final String delivered = text;
+            final String raw = rawFallback;
             Context app = getApplicationContext();
-            new Handler(Looper.getMainLooper()).postDelayed(
-                    () -> copyToClipboard(app, copy), CLIPBOARD_DELAY_MS);
+            long consentEpoch = PostProcessingSettings.getConsentEpoch(app);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                String copy = raw != null
+                        && !PostProcessingSettings.isConsentCurrent(app, consentEpoch)
+                        ? raw : delivered;
+                copyToClipboard(app, copy);
+            }, CLIPBOARD_DELAY_MS);
         }
 
         setResult(Activity.RESULT_OK, data);

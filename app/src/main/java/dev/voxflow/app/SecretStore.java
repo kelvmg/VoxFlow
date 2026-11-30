@@ -27,6 +27,13 @@ final class SecretStore {
     private static final String KEY_ALIAS = "voxflow_post_processing_key_v1";
     private static final String PREFS = "post_processing_secrets";
     private static final String KEY_CIPHERTEXT = "api_key_ciphertext";
+    /**
+     * Set when a removal may not have reached the disk. It lives in the same
+     * preferences file as the ciphertext, so a later write of a key can drop
+     * the mark in the same commit. While it is set the stored value is not
+     * read at all: it may be the key the user asked to remove.
+     */
+    private static final String KEY_REMOVAL_UNSETTLED = "key_removal_unsettled";
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final int GCM_TAG_BITS = 128;
 
@@ -34,14 +41,15 @@ final class SecretStore {
     }
 
     /**
-     * Stores the key and reports whether it was written. The Keystore requires
-     * the cipher to choose the GCM IV when randomized encryption is on, so the
-     * IV must be read back from the cipher instead of being supplied by us.
+     * Stores the key and the host it belongs to as one encrypted value, so a
+     * reader can never pair a new key with the previous host. The Keystore
+     * requires the cipher to choose the GCM IV when randomized encryption is
+     * on, so the IV must be read back from the cipher instead of being supplied
+     * by us.
      */
-    static synchronized boolean put(Context context, String value) {
-        if (value == null || value.isEmpty()) {
-            clear(context);
-            return true;
+    static synchronized boolean putBound(Context context, String host, String key) {
+        if (key == null || key.isEmpty()) {
+            return clear(context);
         }
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
@@ -51,16 +59,23 @@ final class SecretStore {
                 Log.e(TAG, "Keystore returned an unusable GCM IV");
                 return false;
             }
-            byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+            byte[] encrypted = cipher.doFinal(
+                    KeyBinding.pack(host, key).getBytes(StandardCharsets.UTF_8));
 
             byte[] packed = new byte[1 + iv.length + encrypted.length];
             packed[0] = (byte) iv.length;
             System.arraycopy(iv, 0, packed, 1, iv.length);
             System.arraycopy(encrypted, 0, packed, 1 + iv.length, encrypted.length);
 
-            return prefs(context).edit()
+            // The new value and the end of an earlier failed removal are one
+            // commit: after a restart the stored key cannot be mistaken for an
+            // old one that was meant to be gone.
+            boolean stored = prefs(context).edit()
                     .putString(KEY_CIPHERTEXT, Base64.encodeToString(packed, Base64.NO_WRAP))
+                    .remove(KEY_REMOVAL_UNSETTLED)
                     .commit();
+            if (!stored) markUnsettled(context);
+            return stored;
         } catch (Exception e) {
             // Never log the value itself, and not the exception text either:
             // it is produced while handling the value.
@@ -70,8 +85,13 @@ final class SecretStore {
         }
     }
 
-    /** Returns the key, or null when none is stored or it can no longer be decrypted. */
-    static synchronized String get(Context context) {
+    /**
+     * Returns {@code {host, key}} from one decryption, or null when no key is
+     * stored or it can no longer be decrypted. A key stored before the binding
+     * existed has an empty host.
+     */
+    static synchronized String[] getBound(Context context) {
+        if (isRemovalUnsettled(context)) return null;
         String packedText = prefs(context).getString(KEY_CIPHERTEXT, null);
         if (packedText == null || packedText.isEmpty()) return null;
         try {
@@ -92,7 +112,8 @@ final class SecretStore {
 
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), new GCMParameterSpec(GCM_TAG_BITS, iv));
-            return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
+            return KeyBinding.split(
+                    new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8));
         } catch (Exception e) {
             // A reset lock screen, a restored backup or a wiped Keystore leaves
             // an undecryptable blob. Drop it so the user can enter a new key.
@@ -102,8 +123,38 @@ final class SecretStore {
         }
     }
 
-    static synchronized void clear(Context context) {
-        prefs(context).edit().remove(KEY_CIPHERTEXT).apply();
+    /**
+     * Removes the stored key and reports whether the removal reached the disk.
+     * Callers that then save another setting must not proceed on a removal
+     * that may be lost on restart: the same key could reappear unbound.
+     */
+    static synchronized boolean clear(Context context) {
+        // Mark the removal before touching the value. If the second commit
+        // fails, the old value stays on disk but the mark also stays, so a
+        // restart still refuses to read it. The reverse order could leave the
+        // value without a mark when its own write fails.
+        if (!markUnsettled(context)) {
+            return false;
+        }
+        // One commit removes the value and drops the mark again: a confirmed
+        // removal leaves nothing behind.
+        return prefs(context).edit()
+                .remove(KEY_CIPHERTEXT)
+                .remove(KEY_REMOVAL_UNSETTLED)
+                .commit();
+    }
+
+    /**
+     * Records that the value on disk is no longer known to match the value in
+     * memory. Reads stop until a later commit replaces both together.
+     */
+    private static boolean markUnsettled(Context context) {
+        return prefs(context).edit().putBoolean(KEY_REMOVAL_UNSETTLED, true).commit();
+    }
+
+    /** True while a removed key may still be on disk. */
+    static synchronized boolean isRemovalUnsettled(Context context) {
+        return prefs(context).getBoolean(KEY_REMOVAL_UNSETTLED, false);
     }
 
     private static SharedPreferences prefs(Context context) {

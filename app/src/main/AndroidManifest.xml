@@ -67,6 +67,12 @@
             android:exported="false" />
 
         <activity
+            android:name=".RecordingSettingsActivity"
+            android:label="@string/recording_title"
+            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:exported="false" />
+
+        <activity
             android:name=".SubtitlesActivity"
             android:label="@string/subtitles_title"
             android:configChanges="orientation|keyboardHidden|screenSize"

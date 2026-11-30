@@ -35,6 +35,8 @@ public class LiveSubtitleService extends Service {
     private static final String TAG = "LiveSubtitleService";
     public static final String ACTION_START = "dev.voxflow.app.START_SUBTITLES";
     public static final String ACTION_STOP = "dev.voxflow.app.STOP_SUBTITLES";
+    /** Sent when the service starts or stops, so an open screen can refresh. */
+    public static final String ACTION_STATE = "dev.voxflow.app.SUBTITLES_STATE";
     private static final String CHANNEL_ID = "LiveSubtitlesChannel";
     private static final int NOTIFICATION_ID = 12345;
 
@@ -77,6 +79,7 @@ public class LiveSubtitleService extends Service {
         mMainHandler = new Handler(Looper.getMainLooper());
         mProjectionManager = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
         createNotificationChannel();
+        notifyState();
     }
 
     @Override
@@ -467,7 +470,15 @@ public class LiveSubtitleService extends Service {
         // is killed without an explicit ACTION_STOP.
         stopSubtitleSession();
         running = false;
+        notifyState();
         super.onDestroy();
+    }
+
+    /** Tells an open subtitles screen that the service started or stopped. */
+    private void notifyState() {
+        Intent state = new Intent(ACTION_STATE);
+        state.setPackage(getPackageName());
+        sendBroadcast(state);
     }
 
     @Override

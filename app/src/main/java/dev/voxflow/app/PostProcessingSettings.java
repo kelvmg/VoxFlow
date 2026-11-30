@@ -32,8 +32,18 @@ final class PostProcessingSettings {
     private static final String KEY_PROVIDER = "provider";
     private static final String KEY_PROMPT = "prompt";
     private static final String KEY_STYLE = "style";
+    /** The host the stored key was entered for; a key never moves to another host. */
+    private static final String KEY_KEY_HOST = "key_host";
+    /** Bumped on every change of the processing switch, on and off again. */
+    private static final String KEY_CONSENT_EPOCH = "consent_epoch";
 
     private static volatile String cachedDefaultPrompt;
+    /**
+     * A failed removal leaves the in-memory value gone while the disk may
+     * still hold the key. {@link SecretStore} records that on disk; this flag
+     * covers the same process when even that record could not be written.
+     */
+    private static volatile boolean keyRemovalUnsettled;
 
     private PostProcessingSettings() {
     }
@@ -47,15 +57,58 @@ final class PostProcessingSettings {
     }
 
     static void setEnabled(Context context, boolean enabled) {
-        prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply();
+        SharedPreferences prefs = prefs(context);
+        SharedPreferences.Editor editor = prefs.edit().putBoolean(KEY_ENABLED, enabled);
+        // Every change of the switch starts a new consent period, including
+        // off and back on. A request that began in the previous period must
+        // not deliver its answer, otherwise a quick toggle would hide the
+        // withdrawal from a check that only reads the current value.
+        if (prefs.getBoolean(KEY_ENABLED, false) != enabled) {
+            editor.putLong(KEY_CONSENT_EPOCH,
+                    prefs.getLong(KEY_CONSENT_EPOCH, 0L) + 1L);
+        }
+        editor.apply();
+    }
+
+    /** The consent period this switch change belongs to. */
+    static long getConsentEpoch(Context context) {
+        return prefs(context).getLong(KEY_CONSENT_EPOCH, 0L);
+    }
+
+    /**
+     * True while processing is on and the switch has not been changed since
+     * {@code epoch}. A toggle off and back on counts as a change: the user
+     * withdrew consent for work already in flight.
+     */
+    static boolean isConsentCurrent(Context context, long epoch) {
+        return isEnabled(context) && getConsentEpoch(context) == epoch;
     }
 
     static String getEndpoint(Context context) {
         return prefs(context).getString(KEY_ENDPOINT, "").trim();
     }
 
-    static void setEndpoint(Context context, String endpoint) {
-        prefs(context).edit().putString(KEY_ENDPOINT, endpoint == null ? "" : endpoint.trim()).apply();
+    /**
+     * Saves the address. Returns false when a key inherited from 0.5.0 could
+     * not be settled and the new address was therefore not stored: writing it
+     * would let a key that may reappear after restart follow another server.
+     */
+    static boolean setEndpoint(Context context, String endpoint) {
+        String next = endpoint == null ? "" : endpoint.trim();
+        String previousHost = hostOf(getEndpoint(context));
+        String nextHost = hostOf(next);
+        // A key inherited from 0.5.0 has no host. Settle it before the new
+        // address is stored, so a failed save cannot leave the key unbound
+        // while the app already points at another server. Every screen that
+        // changes the address goes through this method.
+        if (!nextHost.equals(previousHost)) {
+            // A removal that may not have reached the disk would block this
+            // change forever: retry it first, then move the address.
+            if (!retryKeyRemoval(context)) return false;
+            if (!settleInheritedKey(context, previousHost)) return false;
+        }
+        prefs(context).edit().putString(KEY_ENDPOINT, next).apply();
+        return true;
     }
 
     static String getModel(Context context) {
@@ -75,26 +128,333 @@ final class PostProcessingSettings {
         prefs(context).edit().putString(KEY_MODEL, model == null ? "" : model.trim()).apply();
     }
 
+    /**
+     * The stored key, but only while the endpoint still points at the host the
+     * key was entered for. A provider change must never carry the key to a
+     * different server.
+     */
     static String getApiKey(Context context) {
-        return SecretStore.get(context);
+        String endpoint = getEndpoint(context);
+        String bound = getApiKeyFor(context, endpoint);
+        if (!bound.isEmpty()) return bound;
+        // A key inherited from 0.5.0 has no host inside the secret. Show it on
+        // the settings screen so the user can save it once for this address,
+        // but never hand it to a request before it is bound.
+        if (hasUnsettledKeyRemoval(context)) return "";
+        String[] pair = SecretStore.getBound(context);
+        if (pair == null || !pair[0].isEmpty()) return "";
+        return hostOf(endpoint).isEmpty() ? "" : (pair[1] == null ? "" : pair[1]);
+    }
+
+    /**
+     * The key that belongs to {@code endpoint}. A request freezes its address
+     * before the call, so it must get the key for that address even if the
+     * settings now point at another host.
+     *
+     * <p>Only a key stored together with its host is ever returned. A key
+     * inherited from 0.5.0 has no host, so it is not used for requests: it is
+     * bound when the user saves the settings screen, and until then the app
+     * asks for the key instead of guessing which server it belongs to.
+     */
+    static String getApiKeyFor(Context context, String endpoint) {
+        // One decryption gives both halves of the pair, so a save cannot make
+        // a reader pair the previous key with the new host.
+        return keyFor(endpoint, SecretStore.getBound(context));
+    }
+
+    /**
+     * The key to use for {@code endpoint} out of one decrypted pair
+     * {@code {host, key}}. A pair without a host (a key inherited from 0.5.0)
+     * yields no key at all: the request must not guess which server the key
+     * belongs to.
+     */
+    static String keyFor(String endpoint, String[] bound) {
+        if (bound == null || bound.length < 2) return "";
+        String boundHost = bound[0] == null ? "" : bound[0];
+        String key = bound[1] == null ? "" : bound[1];
+        if (boundHost.isEmpty() || key.isEmpty()) return "";
+        return hostMatches(endpoint, boundHost) ? key : "";
+    }
+
+    /**
+     * Settles a key inherited from 0.5.0 when the address moves away from the
+     * one the settings screen was opened with. A usable original host binds
+     * the key there: it stays available for that server and is never offered
+     * for the new one, also not after the screen is opened again. Without a
+     * usable original host the app cannot tell which server the key belongs
+     * to, so the unbound key is dropped instead of following the new address.
+     */
+    static boolean settleInheritedKey(Context context, String originalHost) {
+        if (hasUnsettledKeyRemoval(context)) {
+            // A failed removal may have left the key on disk although it is
+            // gone from memory. Nothing is deleted here: the state on disk is
+            // unknown, so the address stays as stored until a confirmed write
+            // of a new key settles it.
+            return false;
+        }
+        String[] pair = SecretStore.getBound(context);
+        if (pair == null || pair.length < 2) return true;
+        if (!pair[0].isEmpty() || pair[1] == null || pair[1].isEmpty()) return true;
+        if (originalHost == null || originalHost.isEmpty()) {
+            return dropUnboundKey(context);
+        }
+        if (SecretStore.putBound(context, originalHost, pair[1])) {
+            keyRemovalUnsettled = false;
+            prefs(context).edit().putString(KEY_KEY_HOST, originalHost).apply();
+            return true;
+        }
+        // The key cannot be stored for its original server. Leaving it
+        // unbound would let a later save attach it to whatever address is in
+        // the field then, so drop it instead.
+        return dropUnboundKey(context);
+    }
+
+    /**
+     * True while a removal may not have reached the disk. Nothing is deleted
+     * for this state: an empty stored value is simply not proof that the key
+     * is gone. Only a later confirmed write, which replaces the value and the
+     * mark together, settles it.
+     */
+    static boolean hasUnsettledKeyRemoval(Context context) {
+        return keyRemovalUnsettled || SecretStore.isRemovalUnsettled(context);
+    }
+
+    /**
+     * Retries a removal that may not have reached the disk. The address stays
+     * as stored: the retry clears the key that belongs to it, so a later
+     * address change is no longer blocked by the old mark.
+     */
+    static boolean retryKeyRemoval(Context context) {
+        if (!hasUnsettledKeyRemoval(context)) return true;
+        if (!SecretStore.clear(context)) {
+            keyRemovalUnsettled = true;
+            return false;
+        }
+        keyRemovalUnsettled = false;
+        prefs(context).edit().remove(KEY_KEY_HOST).apply();
+        return true;
+    }
+
+    /** Removes an unbound key and reports whether the removal is durable. */
+    private static boolean dropUnboundKey(Context context) {
+        if (!SecretStore.clear(context)) {
+            // The store records the failed removal on disk as well, so a
+            // restart does not turn the still present key into a usable one.
+            keyRemovalUnsettled = true;
+            return false;
+        }
+        keyRemovalUnsettled = false;
+        prefs(context).edit().remove(KEY_KEY_HOST).apply();
+        return true;
+    }
+
+    /** True when the endpoint points at exactly the bound host. */
+    static boolean hostMatches(String endpoint, String bound) {
+        String host = hostOf(endpoint);
+        return !bound.isEmpty() && !host.isEmpty() && host.equals(bound);
+    }
+
+    /** True when a key is stored but belongs to another server. */
+    static boolean isKeyBoundToOtherHost(Context context) {
+        String[] bound = SecretStore.getBound(context);
+        if (bound == null || bound[1] == null || bound[1].isEmpty()) return false;
+        String boundHost = bound[0].isEmpty()
+                ? prefs(context).getString(KEY_KEY_HOST, "") : bound[0];
+        if (boundHost.isEmpty()) return false;
+        String host = hostOf(getEndpoint(context));
+        return !host.isEmpty() && !host.equals(boundHost);
+    }
+
+    /** The host the stored key belongs to, or an empty string. */
+    static String getKeyHost(Context context) {
+        if (hasUnsettledKeyRemoval(context)) return "";
+        String[] bound = SecretStore.getBound(context);
+        if (bound != null && !bound[0].isEmpty()) return bound[0];
+        return prefs(context).getString(KEY_KEY_HOST, "");
+    }
+
+    /** Host part of an endpoint, lower case, without port, or empty. */
+    static String hostOf(String endpoint) {
+        if (endpoint == null) return "";
+        String value = endpoint.trim();
+        if (value.isEmpty()) return "";
+        boolean hasScheme = false;
+        String authority;
+        // A scheme is only a scheme at the very start. A cut-off address such
+        // as "https:/v1?next=https://example.org" has "://" only inside the
+        // query, and must not be parsed as an address with a host.
+        int schemeEnd = value.indexOf("://");
+        if (schemeEnd > 0 && isSchemeToken(value.substring(0, schemeEnd))) {
+            hasScheme = true;
+            authority = value.substring(schemeEnd + 3);
+            // The authority ends at the first path, query or fragment. Android
+            // reads a backslash as the start of the path in the request URL,
+            // so it ends the authority here too; otherwise the key check and
+            // the connection could pick different hosts.
+            int end = authority.length();
+            for (char stop : new char[]{'/', '\\', '?', '#'}) {
+                int at = authority.indexOf(stop);
+                if (at >= 0 && at < end) end = at;
+            }
+            authority = authority.substring(0, end);
+        } else {
+            // Half-typed input without a scheme: host or host:port. Anything
+            // that looks like a cut-off URL ("https:", "https:443") is
+            // rejected instead of being treated as a host name. A query or
+            // fragment also ends the authority, so "https:?contact=a@b" does
+            // not take the part after "@" for a host.
+            authority = value;
+            int end = authority.length();
+            for (char stop : new char[]{'/', '\\', '?', '#'}) {
+                int at = authority.indexOf(stop);
+                if (at >= 0 && at < end) end = at;
+            }
+            authority = authority.substring(0, end);
+        }
+        int at = authority.lastIndexOf('@');
+        if (at >= 0) authority = authority.substring(at + 1);
+        if (authority.isEmpty()) return "";
+
+        String name;
+        String port = "";
+        if (authority.startsWith("[")) {
+            // A bracketed IPv6 host keeps its colons; only the part after the
+            // closing bracket can be a port.
+            int close = authority.indexOf(']');
+            if (close < 0) return "";
+            name = authority.substring(0, close + 1);
+            String rest = authority.substring(close + 1);
+            if (!rest.isEmpty()) {
+                if (!rest.startsWith(":") || rest.length() == 1) return "";
+                port = rest.substring(1);
+            }
+        } else {
+            int colon = authority.lastIndexOf(':');
+            if (colon >= 0) {
+                name = authority.substring(0, colon);
+                port = authority.substring(colon + 1);
+                // A trailing colon means a port was started and not finished.
+                if (port.isEmpty()) return "";
+                // "https:443" has no authority part; "https" is the scheme,
+                // not a host. A plain "localhost:8080" is unaffected.
+                if (!hasScheme && isSchemeName(name)) return "";
+            } else {
+                name = authority;
+            }
+        }
+        if (name.isEmpty()) return "";
+        if (!port.isEmpty()) {
+            if (!port.matches("\\d+")) return "";
+            // URI accepts a port with leading zeros and reads it as the same
+            // number. Keep that behaviour, but reject a value no server can
+            // listen on.
+            try {
+                if (Integer.parseInt(port) > 65535) return "";
+            } catch (NumberFormatException e) {
+                return "";
+            }
+        }
+        try {
+            // The same parser the request uses decides whether the authority
+            // names a host at all: it rejects "https:/", "https:///v1",
+            // "[a]" and a name with an empty label such as "example..org".
+            return normalizeHost(new java.net.URI(
+                    "http://" + name + (port.isEmpty() ? "" : ":" + port) + "/").getHost());
+        } catch (java.net.URISyntaxException e) {
+            return "";
+        }
+    }
+
+    private static final java.util.Set<String> SCHEMES = new java.util.HashSet<>(
+            java.util.Arrays.asList("http", "https", "ws", "wss", "ftp", "ftps"));
+
+    private static boolean isSchemeName(String name) {
+        return SCHEMES.contains(name.trim().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /** True for the token before "://": a letter, then letters, digits, +, - or dot. */
+    private static boolean isSchemeToken(String token) {
+        if (token.isEmpty()) return false;
+        char first = token.charAt(0);
+        if (!((first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z'))) {
+            return false;
+        }
+        for (int i = 1; i < token.length(); i++) {
+            char c = token.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.';
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    /** Rejects anything that cannot be a host name or a bracketed IPv6 host. */
+    private static String normalizeHost(String host) {
+        if (host == null) return "";
+        String value = host.trim().toLowerCase(java.util.Locale.ROOT);
+        if (value.isEmpty()) return "";
+        if (value.startsWith("[") && value.endsWith("]")) {
+            // URI has already validated the literal; require an address, not
+            // a bare name in brackets.
+            return value.indexOf(':') >= 0 ? value : "";
+        }
+        if (value.length() > 253) return "";
+        // Letters, digits, dots and hyphens, in nonempty labels that start and
+        // end with a letter or digit. URI has already refused empty labels,
+        // but the per-label limit and the edges are still checked here.
+        for (String label : value.split("\\.", -1)) {
+            if (label.isEmpty() || label.length() > 63) return "";
+            if (!label.matches("[a-z0-9]([a-z0-9-]*[a-z0-9])?")) return "";
+        }
+        return value;
     }
 
     static final int KEY_SAVED = 0;
     static final int KEY_INVALID = 1;
     static final int KEY_STORE_FAILED = 2;
+    /** A non-empty key without a host cannot be bound to a server. */
+    static final int KEY_NO_HOST = 3;
+    /** A removal may not have reached the disk, so no key is trusted. */
+    static final int KEY_UNSETTLED = 4;
 
     /**
-     * Stores the key. The raw value is validated before trimming: a key with
-     * a control character anywhere (also at the edges, which {@link String#trim()}
-     * would silently remove) is rejected instead of being quietly altered.
+     * Stores the key for the host of the current endpoint as one encrypted
+     * value. The raw value is validated before trimming: a key with a control
+     * character anywhere (also at the edges, which {@link String#trim()} would
+     * silently remove) is rejected instead of being quietly altered.
      * An empty or blank value clears the stored key.
      */
     static int setApiKey(Context context, String apiKey) {
+        return setApiKeyForEndpoint(context, getEndpoint(context), apiKey);
+    }
+
+    /**
+     * Stores the key for the host of {@code endpoint}, which may be the address
+     * still being edited rather than the one already saved. The old screen
+     * needs this: it writes the address only on leave, so using the stored
+     * address here would bind a key typed for a new server to the old one.
+     */
+    static int setApiKeyForEndpoint(Context context, String endpoint, String apiKey) {
         String raw = apiKey == null ? "" : apiKey;
         if (!PostProcessingLogic.isValidHeaderValue(raw)) {
             return KEY_INVALID;
         }
-        return SecretStore.put(context, raw.trim()) ? KEY_SAVED : KEY_STORE_FAILED;
+        String key = raw.trim();
+        String host = hostOf(endpoint);
+        if (!key.isEmpty() && host.isEmpty()) return KEY_NO_HOST;
+        if (!SecretStore.putBound(context, host, key)) return KEY_STORE_FAILED;
+        // A confirmed write replaces the value and drops the removal mark in
+        // the same commit.
+        keyRemovalUnsettled = false;
+        // Kept as a marker for a key stored before the host lived inside the
+        // secret; new readers take the host from the encrypted value itself.
+        // An empty key leaves no host behind.
+        if (key.isEmpty()) {
+            prefs(context).edit().remove(KEY_KEY_HOST).apply();
+        } else {
+            prefs(context).edit().putString(KEY_KEY_HOST, host).apply();
+        }
+        return KEY_SAVED;
     }
 
     static boolean hasApiKey(Context context) {
@@ -198,7 +558,9 @@ final class PostProcessingSettings {
      * local servers often do not use one.
      */
     static boolean isConfigured(Context context) {
-        return !getEndpoint(context).isEmpty() && !getModel(context).isEmpty();
+        // An address without a host ("https:/") names no server, so processing
+        // is not configured yet even though the fields are not empty.
+        return !hostOf(getEndpoint(context)).isEmpty() && !getModel(context).isEmpty();
     }
 
     static int getTimeoutMs(Context context) {

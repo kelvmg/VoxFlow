@@ -26,6 +26,10 @@ import java.util.List;
  */
 public class HomeActivity extends AppCompatActivity {
 
+    /** Set by the keyboard or the recognition window when the microphone is missing. */
+    public static final String EXTRA_REQUEST_MIC = "request_mic";
+    private static final int REQUEST_MIC = 41;
+
     private TextView keyboardStatus;
     private TextView modelStatus;
     private TextView processingStatus;
@@ -54,11 +58,41 @@ public class HomeActivity extends AppCompatActivity {
                 startActivity(new Intent(this, ModelsActivity.class)));
         findViewById(R.id.row_processing).setOnClickListener(v ->
                 startActivity(new Intent(this, ProcessingActivity.class)));
+        findViewById(R.id.row_recording).setOnClickListener(v ->
+                startActivity(new Intent(this, RecordingSettingsActivity.class)));
         findViewById(R.id.row_subtitles).setOnClickListener(v ->
                 startActivity(new Intent(this, SubtitlesActivity.class)));
         findViewById(R.id.row_theme).setOnClickListener(v -> showTheme());
 
         ((TextView) findViewById(R.id.text_version)).setText(versionLine());
+
+        if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_REQUEST_MIC, false)) {
+            requestMic();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_REQUEST_MIC, false)) {
+            requestMic();
+        }
+    }
+
+    /** An IME cannot ask for a runtime permission, so the app does it. */
+    private void requestMic() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQUEST_MIC);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_MIC) refresh();
     }
 
     @Override

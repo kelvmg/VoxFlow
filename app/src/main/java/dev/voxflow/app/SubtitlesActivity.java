@@ -2,6 +2,8 @@ package dev.voxflow.app;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.BroadcastReceiver;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
@@ -37,9 +39,32 @@ public class SubtitlesActivity extends AppCompatActivity {
     private View settingsButton;
 
     private MediaProjectionManager projectionManager;
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    /** Re-checks the service after a stop, which happens off this screen. */
+    private final Runnable stopWatch = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || isDestroyed()) return;
+            refresh();
+            if (LiveSubtitleService.isRunning()) ui.postDelayed(this, 400);
+        }
+    };
     /** True between asking for overlay access and coming back from settings. */
     private boolean waitingForOverlay = false;
     private boolean captureDenied = false;
+    /** True after a stop request until the service has actually stopped. */
+    private boolean stopping = false;
+
+    /**
+     * The service can stop while this screen is open: the notification action
+     * and the system projection dialog both bypass the button here. Without
+     * this the label would stay on "Stop" and the next tap would open a new
+     * capture instead of doing nothing.
+     */
+    private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            refresh();
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -74,6 +99,26 @@ public class SubtitlesActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        ContextCompat.registerReceiver(this, stateReceiver,
+                new IntentFilter(LiveSubtitleService.ACTION_STATE),
+                ContextCompat.RECEIVER_NOT_EXPORTED);
+    }
+
+    @Override
+    protected void onStop() {
+        unregisterReceiver(stateReceiver);
+        super.onStop();
+    }
+
+    @Override
+    protected void onPause() {
+        ui.removeCallbacks(stopWatch);
+        super.onPause();
+    }
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != PERMISSION_CODE) return;
@@ -95,6 +140,7 @@ public class SubtitlesActivity extends AppCompatActivity {
     }
 
     private void refresh() {
+        if (!LiveSubtitleService.isRunning()) stopping = false;
         int lines = SubtitlePrefs.getMaxLines(this);
         lengthValue.setText(lines == 0
                 ? getString(R.string.home_subtitles_all)
@@ -126,7 +172,10 @@ public class SubtitlesActivity extends AppCompatActivity {
                     getString(R.string.subs_state_running),
                     getString(R.string.subs_state_running_desc),
                     true, false, 0);
-            primaryButton.setText(R.string.subs_stop);
+            // While the service is stopping, a second tap must not fall into
+            // the start branch and open a new capture request.
+            primaryButton.setText(stopping ? R.string.subs_stopping : R.string.subs_stop);
+            primaryButton.setEnabled(!stopping);
             return;
         }
         if (captureDenied) {
@@ -146,6 +195,10 @@ public class SubtitlesActivity extends AppCompatActivity {
 
     private void showState(int icon, int tint, String title, String desc,
                            boolean showPrimary, boolean showSettings, int settingsLabel) {
+        // A stop request disables the button until the service has actually
+        // stopped. Every other state must bring it back, otherwise the screen
+        // stays locked on "Start" after the service ends.
+        primaryButton.setEnabled(true);
         statusIcon.setImageResource(icon);
         statusIcon.setImageTintList(android.content.res.ColorStateList.valueOf(
                 ContextCompat.getColor(this, tint)));
@@ -160,10 +213,16 @@ public class SubtitlesActivity extends AppCompatActivity {
 
     private void onPrimaryAction() {
         if (LiveSubtitleService.isRunning()) {
+            if (stopping) return;
+            stopping = true;
             Intent stop = new Intent(this, LiveSubtitleService.class);
             stop.setAction(LiveSubtitleService.ACTION_STOP);
             startService(stop);
             refresh();
+            // The service finishes the capture in its own thread; refresh once
+            // it has stopped so the button cannot stay on "Stop".
+            ui.removeCallbacks(stopWatch);
+            ui.postDelayed(stopWatch, 300);
             return;
         }
         if (!ModelStore.hasAnyModel(this)) {
