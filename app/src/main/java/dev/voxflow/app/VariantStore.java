@@ -29,7 +29,7 @@ final class VariantStore {
     };
 
     private static final String[] DEFAULT_EMOJI = {
-            "\u270D\uFE0F", "\uD83D\uDCAC", "\u2702\uFE0F", "\uD83D\uDCCB"
+            "\u270D\uFE0F", "\uD83D\uDCAC", "\uD83C\uDF82", "\uD83D\uDCCB"
     };
 
     private VariantStore() {
