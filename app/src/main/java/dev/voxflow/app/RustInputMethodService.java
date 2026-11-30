@@ -46,6 +46,7 @@ public class RustInputMethodService extends InputMethodService {
     private TextView statusView;
     private View statusGroup;
     private View statusDot;
+    private ImageView statusIcon;
     private View statusChevron;
     private View actionButton;
     private View settingsButton;
@@ -80,6 +81,7 @@ public class RustInputMethodService extends InputMethodService {
     private static final int NOTICE_ERROR = 3;
     private int noticeKind = NOTICE_NONE;
     private String noticeText;
+    private static final long SUCCESS_NOTICE_MS = 15000;
     private boolean undoAvailable = false;
     private String undoInserted;
     private String undoRaw;
@@ -203,6 +205,7 @@ public class RustInputMethodService extends InputMethodService {
             statusView = view.findViewById(R.id.ime_status_text);
             statusGroup = view.findViewById(R.id.ime_status_group);
             statusDot = view.findViewById(R.id.ime_status_dot);
+            statusIcon = view.findViewById(R.id.ime_status_icon);
             statusChevron = view.findViewById(R.id.ime_status_chevron);
             actionButton = view.findViewById(R.id.ime_action);
             settingsButton = view.findViewById(R.id.ime_settings);
@@ -455,14 +458,26 @@ public class RustInputMethodService extends InputMethodService {
     private void undoProcessedText() {
         if (!undoAvailable || undoInserted == null || undoRaw == null) return;
         InputConnection ic = getCurrentInputConnection();
-        if (ic == null || !editorStillSame(undoTarget, undoSession)) {
+        EditorInfo info = getCurrentInputEditorInfo();
+        // The session can change when the host restarts input after the insert
+        // (some editors do that on every text change). Do not refuse the undo
+        // for that alone: the fragment itself is checked right below.
+        if (ic == null || !inputActive || !isTextEditor(info)
+                || undoTarget == null || !undoTarget.matches(info)) {
             clearUndo();
-            showNotice(getString(R.string.ime_field_changed));
+            showNotice(getString(R.string.ime_undo_field));
             return;
         }
-        if (!removeInserted(ic, undoInserted)) {
-            clearUndo();
-            showNotice(getString(R.string.ime_field_changed));
+        if (removeInserted(ic, undoInserted) == null) {
+            if (!isSameField(undoTarget, info, undoSession)) {
+                clearUndo();
+                showNotice(getString(R.string.ime_undo_field));
+                return;
+            }
+            // The same field is focused, so the text is still there, but the
+            // cursor is not right after it. Keep the undo and say what to do
+            // instead of claiming that the field changed and dropping it.
+            showNotice(getString(R.string.ime_undo_cursor));
             return;
         }
         String raw = undoRaw;
@@ -509,20 +524,28 @@ public class RustInputMethodService extends InputMethodService {
                 && isSameField(target, info, session);
     }
 
-    private static boolean removeInserted(InputConnection ic, String text) {
-        if (ic == null || text == null || text.isEmpty()) return false;
+    /**
+     * Removes the fragment the keyboard inserted right before the cursor and
+     * returns the part that was actually in the field. Editors may drop the
+     * separator space the keyboard added, so the exact match is tried first
+     * and then the same fragment without its edge spaces. Null means nothing
+     * was removed: the cursor is not right after that fragment.
+     */
+    private static String removeInserted(InputConnection ic, String text) {
+        if (ic == null || text == null || text.isEmpty()) return null;
         // With "select transcription" the inserted fragment is selected, and
         // getTextBeforeCursor looks before the selection start. A selection is
         // only safe to delete when it is exactly the inserted fragment;
         // anything else belongs to the user and must stay untouched.
         CharSequence selected = ic.getSelectedText(0);
         if (selected != null && selected.length() > 0) {
-            return text.contentEquals(selected) && ic.commitText("", 1);
+            return text.contentEquals(selected) && ic.commitText("", 1) ? text : null;
         }
         CharSequence before = ic.getTextBeforeCursor(text.length(), 0);
-        if (before == null || !text.contentEquals(before)) return false;
-        ic.deleteSurroundingText(text.length(), 0);
-        return true;
+        String matched = InsertedFragment.matchBeforeCursor(before, text);
+        if (matched == null) return null;
+        ic.deleteSurroundingText(matched.length(), 0);
+        return matched;
     }
 
     private void clearUndo() {
@@ -844,10 +867,6 @@ public class RustInputMethodService extends InputMethodService {
             circle = getColor(R.color.status_warn);
             iconTint = onStatusColor;
             icon = R.drawable.ic_error;
-        } else if (noticeKind == NOTICE_SUCCESS) {
-            circle = getColor(R.color.status_ok);
-            iconTint = onStatusColor;
-            icon = R.drawable.ic_check;
         } else if (!hasMicPermission()) {
             circle = MaterialColors.getColor(recordContainer,
                     com.google.android.material.R.attr.colorSurfaceContainerHighest, 0xFFE4E4DC);
@@ -940,13 +959,19 @@ public class RustInputMethodService extends InputMethodService {
 
     /**
      * One line above the wave: state on the left, action and settings on the
-     * right. The words carry the state, the dot only repeats it in colour.
+     * right. Busy states are shown by an icon in front of the processing
+     * variant, so the chosen style never disappears while it is being applied.
+     * While recording the timer takes the place of the variant: the style is
+     * already locked for that dictation. Results show the check and, after an
+     * undo, the only word that still matters.
      */
     private void updateStatusRow() {
         if (statusView == null) return;
         boolean enabled = PostProcessingSettings.isEnabled(this);
         boolean noModel = !isRecording && !ModelStore.hasAnyModel(this);
+        String chip = VariantStore.shortLabel(this, VariantStore.getSelected(this));
         int dot;
+        int icon = 0;
         int textColor = MaterialColors.getColor(statusView,
                 com.google.android.material.R.attr.colorOnSurface, 0xFF17181C);
         String text;
@@ -960,24 +985,30 @@ public class RustInputMethodService extends InputMethodService {
             long elapsed = Math.max(0, SystemClock.elapsedRealtime() - recordingStartedAt) / 1000;
             text = getString(R.string.ime_listening_timer,
                     String.format(Locale.getDefault(), "%d:%02d", elapsed / 60, elapsed % 60));
+            icon = R.drawable.ic_mic;
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
         } else if (postProcessingActive) {
             dot = getColor(R.color.status_busy);
-            text = getString(R.string.ime_processing_text);
+            text = chip;
+            icon = R.drawable.ic_sparkles;
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
         } else if (awaitingTranscript) {
             dot = getColor(R.color.status_busy);
-            text = getString(R.string.ime_recognizing);
+            text = chip;
+            icon = R.drawable.ic_waveform;
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
         } else if (noticeKind == NOTICE_SUCCESS) {
             dot = getColor(R.color.status_ok);
-            text = noticeText != null ? noticeText : getString(R.string.ime_done);
+            // The green check is the receipt; no word is needed for a plain
+            // insert. An undo keeps its message because it says what happened.
+            text = noticeText != null ? noticeText : chip;
+            icon = R.drawable.ic_check_circle;
             if (undoAvailable) {
                 action = ACTION_UNDO;
                 actionIcon = R.drawable.ic_undo;
@@ -986,10 +1017,17 @@ public class RustInputMethodService extends InputMethodService {
         } else if (noticeKind == NOTICE_ERROR) {
             dot = getColor(R.color.status_warn);
             text = noticeText != null ? noticeText : getString(R.string.ime_failed);
+            icon = R.drawable.ic_error;
             if (retryAvailable) {
                 action = ACTION_RETRY;
                 actionIcon = R.drawable.ic_refresh;
                 actionDesc = getString(R.string.ime_retry);
+            } else if (undoAvailable) {
+                // The undo could not run because the cursor moved. Keep the
+                // arrow so the user can put the cursor back and try again.
+                action = ACTION_UNDO;
+                actionIcon = R.drawable.ic_undo;
+                actionDesc = getString(R.string.ime_undo);
             }
         } else if (noticeKind == NOTICE_INFO) {
             dot = getColor(R.color.status_busy);
@@ -1001,32 +1039,59 @@ public class RustInputMethodService extends InputMethodService {
         } else {
             // Idle chip: the variant number and emoji, no words. The name is
             // already on the panel tiles; a word here made the keyboard repeat
-            // the settings screen. The dot shows whether processing is on.
-            dot = enabled
-                    ? getColor(R.color.status_busy)
-                    : MaterialColors.getColor(statusView,
-                            com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
-            text = VariantStore.shortLabel(this, VariantStore.getSelected(this));
+            // the settings screen. The dot answers "will this dictation be
+            // processed, and is the server ready?" with the same colours the
+            // home screen uses for its check marks: green ready, amber needs
+            // address or model, grey off.
+            if (!enabled) {
+                dot = MaterialColors.getColor(statusView,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+            } else if (!PostProcessingSettings.isConfigured(this)) {
+                dot = getColor(R.color.status_warn);
+            } else {
+                dot = getColor(R.color.status_ok);
+            }
+            text = chip;
             chevron = true;
         }
 
         statusView.setText(text);
         statusView.setTextColor(textColor);
         if (statusDot != null) {
+            statusDot.setVisibility(icon == 0 ? View.VISIBLE : View.GONE);
             statusDot.setBackgroundTintList(ColorStateList.valueOf(dot));
+        }
+        if (statusIcon != null) {
+            statusIcon.setVisibility(icon == 0 ? View.GONE : View.VISIBLE);
+            if (icon != 0) {
+                statusIcon.setImageResource(icon);
+                statusIcon.setColorFilter(dot);
+            }
         }
         if (statusChevron != null) {
             statusChevron.setVisibility(chevron ? View.VISIBLE : View.GONE);
         }
         if (statusGroup != null) {
             // The row only opens the style panel when the chevron promises it;
-            // during recording and processing the row is plain status text,
-            // so it must not react to a tap. The description names the action
-            // for TalkBack instead of leaving a bare "double tap to activate".
+            // during recording and processing the row is plain status, so it
+            // must not react to a tap. The description names the state for
+            // TalkBack, which cannot read the icon alone.
             statusGroup.setClickable(chevron);
-            statusGroup.setContentDescription(chevron
-                    ? statusDescription(text)
-                    : null);
+            String description = null;
+            if (chevron) {
+                description = statusDescription(text);
+            } else if (isRecording) {
+                description = getString(R.string.ime_status_recording, text);
+            } else if (postProcessingActive) {
+                description = getString(R.string.ime_processing_text);
+            } else if (awaitingTranscript) {
+                description = getString(R.string.ime_recognizing);
+            } else if (noticeKind == NOTICE_SUCCESS) {
+                description = getString(R.string.ime_done);
+            } else if (noticeKind == NOTICE_ERROR || noticeKind == NOTICE_INFO) {
+                description = text;
+            }
+            statusGroup.setContentDescription(description);
         }
         actionKind = action;
         if (actionButton != null) {
@@ -1205,7 +1270,7 @@ public class RustInputMethodService extends InputMethodService {
         EditorInfo info = getCurrentInputEditorInfo();
         boolean editorActive = inputActive && ic != null && isTextEditor(info);
         if (editorActive && isSameField(target, info, targetInputSession)
-                && removeInserted(ic, inserted)) {
+                && removeInserted(ic, inserted) != null) {
             commitTranscribedText(ic, text + " ");
             finishDictationUi();
             return true;
@@ -1223,7 +1288,7 @@ public class RustInputMethodService extends InputMethodService {
         undoTarget = target;
         undoSession = targetInputSession;
         clearRetry();
-        setNotice(NOTICE_SUCCESS, getString(R.string.ime_done), 0);
+        setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
     }
 
     private void rememberRetry(String raw, EditorTarget target) {
@@ -1315,8 +1380,9 @@ public class RustInputMethodService extends InputMethodService {
     /**
      * Shows a short explanation and returns to the idle status after a few
      * seconds. The token makes sure a newer status (or a new recording) is not
-     * overwritten by an older timer. Success stays until the next dictation so
-     * the undo arrow does not vanish while it is still useful.
+     * overwritten by an older timer. Success keeps the undo arrow for a while;
+     * the round button is never repainted for it, so the next dictation stays
+     * one tap away.
      */
     private void setNotice(int kind, String text, long timeoutMs) {
         if (statusView == null) return;
@@ -1334,6 +1400,11 @@ public class RustInputMethodService extends InputMethodService {
             // change or an explicit dismissal: the timer must not remove the
             // only way to repeat the processing.
             if (retryAvailable && noticeKind == NOTICE_ERROR) return;
+            // The undo arrow lives in the success row; when the row goes back
+            // to idle the arrow is gone, so the saved fragment goes with it.
+            // The same applies to an error shown after a refused undo: after
+            // the message disappears there is no arrow left to retry from.
+            if (noticeKind == NOTICE_SUCCESS || undoAvailable) clearUndo();
             noticeKind = NOTICE_NONE;
             noticeText = null;
             lastStatus = "Ready";
@@ -1346,7 +1417,7 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void showSuccess(String message) {
-        setNotice(NOTICE_SUCCESS, message, 0);
+        setNotice(NOTICE_SUCCESS, message, SUCCESS_NOTICE_MS);
     }
 
     /** Starts a new dictation and makes every older result stale. */
