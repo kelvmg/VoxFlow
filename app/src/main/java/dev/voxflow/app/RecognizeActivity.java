@@ -620,9 +620,17 @@ public class RecognizeActivity extends AppCompatActivity {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
-    /** Brand colors come from the application; theme roles from the views. */
+    /**
+     * Fixed-meaning colors (recording red, ready green, busy accent) come from
+     * the panel's own context, not the application context. The application
+     * context follows the system theme, while this activity may be light by the
+     * user's choice: on a dark phone with a light panel the dot turned pale
+     * green and the waveform and sparkles lime. The keyboard resolves the same
+     * colors through its view for the same reason.
+     */
     private int uiColor(int res) {
-        return androidx.core.content.ContextCompat.getColor(getApplicationContext(), res);
+        Context context = status != null ? status.getContext() : this;
+        return androidx.core.content.ContextCompat.getColor(context, res);
     }
 
     private int panelColor(int attr, int fallback) {
