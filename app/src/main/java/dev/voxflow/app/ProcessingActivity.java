@@ -79,6 +79,12 @@ public class ProcessingActivity extends AppCompatActivity {
     private String lastTestMessage;
     /** Outcome of the last key write; a failed write blocks the check. */
     private int lastKeyState = PostProcessingSettings.KEY_SAVED;
+    /**
+     * Host the screen was opened with. A key inherited from 0.5.0 has no host
+     * of its own, so it is shown and bound only for this address: editing the
+     * address must not carry that key to another server.
+     */
+    private String loadedKeyHost = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -209,6 +215,8 @@ public class ProcessingActivity extends AppCompatActivity {
         String key = PostProcessingSettings.getApiKey(this);
         keyInput.setText(key == null ? "" : key);
         modelInput.setText(PostProcessingSettings.getModel(this), false);
+        loadedKeyHost = PostProcessingSettings.hostOf(
+                PostProcessingSettings.getEndpoint(this));
         loading = false;
     }
 
@@ -232,10 +240,21 @@ public class ProcessingActivity extends AppCompatActivity {
         findViewById(R.id.layout_key).setEnabled(enabled);
         // An error from a failed save belongs to the previous address.
         showKeyError(PostProcessingSettings.KEY_SAVED);
-        // A key inherited from 0.5.0 has no host: show it so saving this
-        // screen binds it to the address above. Requests never use it before
-        // that, so it cannot travel to a different server.
-        String ownedKey = hasHost ? PostProcessingSettings.getApiKey(this) : "";
+        // The field shows only a key stored for this host. An inherited key
+        // from 0.5.0 has no host, so it is shown only while the address is the
+        // one this screen was opened with; changing the address clears it
+        // instead of carrying the key to another server.
+        String ownedKey = hasHost
+                ? PostProcessingSettings.getApiKeyFor(this,
+                        endpointInput.getText().toString())
+                : "";
+        if (ownedKey.isEmpty() && hasHost && host.equals(loadedKeyHost)) {
+            String inherited = PostProcessingSettings.getApiKey(this);
+            if (!inherited.isEmpty()
+                    && PostProcessingSettings.getKeyHost(this).isEmpty()) {
+                ownedKey = inherited;
+            }
+        }
         if (!keyInput.getText().toString().equals(ownedKey)) {
             adjustingKey = true;
             keyInput.setText(ownedKey);

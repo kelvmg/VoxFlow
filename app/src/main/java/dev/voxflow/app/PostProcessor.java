@@ -137,7 +137,22 @@ final class PostProcessor {
             deliver(task, callback, null, result.error);
             return;
         }
+        // The switch can be turned off while the answer is on its way. A result
+        // nobody asks for any more must not reach the dictation: the raw
+        // transcript goes in instead, and a screen that shows a processed
+        // result is told the request was skipped.
+        if (isConsentWithdrawn(config)) {
+            deliver(task, callback,
+                    reportSkipped ? null : transcript,
+                    reportSkipped ? "disabled" : null);
+            return;
+        }
         deliver(task, callback, result.text, null);
+    }
+
+    /** True when the switch was turned off after the request had started. */
+    private static boolean isConsentWithdrawn(Config config) {
+        return config.app != null && !PostProcessingSettings.isEnabled(config.app);
     }
 
     private static void deliver(Task task, Callback callback, String text, String error) {
@@ -211,6 +226,11 @@ final class PostProcessor {
             }
             if (result.error != null) {
                 deliverModels(task, callback, null, result.error);
+                return;
+            }
+            // Do not apply a model list fetched for a switch that is now off.
+            if (!PostProcessingSettings.isEnabled(app)) {
+                deliverModels(task, callback, null, "disabled");
                 return;
             }
             deliverModels(task, callback, result.ids, null);

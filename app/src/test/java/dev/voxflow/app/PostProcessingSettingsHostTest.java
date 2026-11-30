@@ -82,6 +82,31 @@ public class PostProcessingSettingsHostTest {
     }
 
     @Test
+    public void schemeWithAPortIsNotAHost() {
+        // "https:443" is a cut-off address: URI has no host for it, and the
+        // manual parser must not turn the scheme into a host name.
+        assertEquals("", PostProcessingSettings.hostOf("https:443"));
+        assertEquals("", PostProcessingSettings.hostOf("http:8080/v1"));
+    }
+
+    @Test
+    public void junkIsNotAHost() {
+        assertEquals("", PostProcessingSettings.hostOf("?"));
+        assertEquals("", PostProcessingSettings.hostOf("..."));
+        assertEquals("", PostProcessingSettings.hostOf(".example.org"));
+        assertEquals("", PostProcessingSettings.hostOf("example.org."));
+        assertEquals("", PostProcessingSettings.hostOf("exa mple.org"));
+    }
+
+    @Test
+    public void keepsAPlainHostAndPort() {
+        assertEquals("localhost",
+                PostProcessingSettings.hostOf("localhost:11434"));
+        assertEquals("192.168.1.5",
+                PostProcessingSettings.hostOf("192.168.1.5:8080"));
+    }
+
+    @Test
     public void keepsABracketedIpv6Host() {
         assertEquals("[::1]", PostProcessingSettings.hostOf("http://[::1]:8080/v1"));
     }

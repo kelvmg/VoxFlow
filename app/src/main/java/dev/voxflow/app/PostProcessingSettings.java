@@ -164,8 +164,8 @@ final class PostProcessingSettings {
             }
         }
         // Half-typed input without a scheme: host or host:port. Anything that
-        // looks like a cut-off URL ("https:") is rejected instead of being
-        // treated as a host name.
+        // looks like a cut-off URL ("https:", "https:443") is rejected instead
+        // of being treated as a host name.
         String rest = value;
         int slash = rest.indexOf('/');
         if (slash >= 0) rest = rest.substring(0, slash);
@@ -173,11 +173,22 @@ final class PostProcessingSettings {
         if (at >= 0) rest = rest.substring(at + 1);
         int colon = rest.lastIndexOf(':');
         if (colon >= 0) {
+            String name = rest.substring(0, colon);
+            // "https:443" has no authority part; "https" is the scheme, not a
+            // host. A plain "localhost:8080" is unaffected.
+            if (isSchemeName(name)) return "";
             String port = rest.substring(colon + 1);
             if (!port.matches("\\d{1,5}")) return "";
-            rest = rest.substring(0, colon);
+            rest = name;
         }
         return normalizeHost(rest);
+    }
+
+    private static final java.util.Set<String> SCHEMES = new java.util.HashSet<>(
+            java.util.Arrays.asList("http", "https", "ws", "wss", "ftp", "ftps"));
+
+    private static boolean isSchemeName(String name) {
+        return SCHEMES.contains(name.trim().toLowerCase(java.util.Locale.ROOT));
     }
 
     /** Rejects anything that cannot be a host name or a bracketed IPv6 host. */
@@ -185,13 +196,13 @@ final class PostProcessingSettings {
         if (host == null) return "";
         String value = host.trim().toLowerCase(java.util.Locale.ROOT);
         if (value.startsWith("[") && value.endsWith("]") && value.length() > 2) {
-            return value;
+            String inside = value.substring(1, value.length() - 1);
+            return inside.matches("[0-9a-f:.]+") ? value : "";
         }
-        if (value.isEmpty() || value.contains(":") || value.contains("/")
-                || value.contains(" ") || value.contains("@")
-                || value.contains("\\")) {
-            return "";
-        }
+        if (value.isEmpty() || value.length() > 253) return "";
+        // Only letters, digits, dots and hyphens, and not at the edges. This
+        // rejects stray input such as "?" that is not an address at all.
+        if (!value.matches("[a-z0-9]([a-z0-9.-]*[a-z0-9])?")) return "";
         return value;
     }
 
