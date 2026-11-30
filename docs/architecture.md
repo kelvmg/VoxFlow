@@ -72,7 +72,7 @@ flowchart LR
   Enabled -->|"да"| Configured{"Адрес и модель заданы?"}
   Configured -->|"нет"| Insert
 
-  Configured -->|"да"| Processor["PostProcessor<br/>фон, тайм-аут 20 с, отмена"]
+  Configured -->|"да"| Processor["PostProcessor<br/>фон, тайм-аут 60 с, отмена"]
   Processor --> Client["OpenAiCompatibleClient<br/>POST /v1/chat/completions"]
   Client --> Server["OpenAI-совместимый сервер"]
   Server --> Result{"Что вернулось?"}

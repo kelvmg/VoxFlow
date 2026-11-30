@@ -249,4 +249,35 @@ public class PostProcessingLogicTest {
         assertEquals(PostProcessingLogic.MAX_MODELS,
                 PostProcessingLogic.parseModelIds(json.toString()).size());
     }
+
+    @Test
+    public void namesTheReasonOfAClientError() {
+        assertEquals("timeout", PostProcessingLogic.failureCode("timeout"));
+        assertEquals("network", PostProcessingLogic.failureCode("network error"));
+        assertEquals("settings", PostProcessingLogic.failureCode("invalid settings"));
+        assertEquals("too-large", PostProcessingLogic.failureCode("response too large"));
+        assertEquals("truncated",
+                PostProcessingLogic.failureCode("response truncated by the model"));
+        assertEquals("http", PostProcessingLogic.failureCode("HTTP 502: Bad Gateway"));
+        assertEquals("http", PostProcessingLogic.failureCode("HTTP 400: bad request"));
+        assertEquals("other", PostProcessingLogic.failureCode("request failed"));
+        assertEquals("other", PostProcessingLogic.failureCode(null));
+    }
+
+    @Test
+    public void treatsRejectedCredentialsAsAnAuthFailure() {
+        assertEquals("auth", PostProcessingLogic.failureCode("invalid API key"));
+        assertEquals("auth", PostProcessingLogic.failureCode("HTTP 401: authentication failed"));
+        assertEquals("auth", PostProcessingLogic.failureCode("HTTP 403: access denied"));
+    }
+
+    @Test
+    public void readsTheHttpStatusFromAClientError() {
+        assertEquals(502, PostProcessingLogic.httpStatus("HTTP 502: Bad Gateway"));
+        assertEquals(401, PostProcessingLogic.httpStatus("HTTP 401: authentication failed"));
+        assertEquals(0, PostProcessingLogic.httpStatus("HTTP: nonsense"));
+        assertEquals(0, PostProcessingLogic.httpStatus("HTTP 99: too short"));
+        assertEquals(0, PostProcessingLogic.httpStatus("timeout"));
+        assertEquals(0, PostProcessingLogic.httpStatus(null));
+    }
 }

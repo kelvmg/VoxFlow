@@ -168,6 +168,13 @@
     <string name="ime_processing_text">Processing text…</string>
     <string name="ime_done">Text processed</string>
     <string name="ime_failed">Processing failed</string>
+    <string name="ime_failed_timeout">No answer in %1$d s</string>
+    <string name="ime_failed_network">No connection to the server</string>
+    <string name="ime_failed_auth">The server rejected the key</string>
+    <string name="ime_failed_settings">Check the address and model</string>
+    <string name="ime_failed_too_large">The answer is too large</string>
+    <string name="ime_failed_truncated">The answer was cut off</string>
+    <string name="ime_failed_http">The server answered %1$d</string>
     <string name="ime_cancel">Cancel</string>
     <string name="ime_retry">Try processing again</string>
     <string name="ime_style_title">Processing variant</string>
@@ -313,7 +320,7 @@
     <string name="processing_test_running">Checking the connection…</string>
     <string name="processing_test_ok">Connection works, models found: %1$d</string>
     <string name="processing_test_failed">Check failed: %1$s</string>
-    <string name="processing_error_timeout">the server did not answer in 20 seconds</string>
+    <string name="processing_error_timeout">the server did not answer in %1$d seconds</string>
     <string name="processing_error_key">the key was rejected</string>
     <string name="processing_error_address">the address is wrong</string>
     <string name="processing_error_network">no connection to the server</string>

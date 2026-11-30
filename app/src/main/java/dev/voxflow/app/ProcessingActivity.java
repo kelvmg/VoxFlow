@@ -493,7 +493,10 @@ public class ProcessingActivity extends AppCompatActivity {
         if (error == null) return getString(R.string.processing_error_network);
         // The client prefixes HTTP failures with the status, so match the
         // status rather than the whole string.
-        if (error.equals("timeout")) return getString(R.string.processing_error_timeout);
+        if (error.equals("timeout")) {
+            return getString(R.string.processing_error_timeout,
+                    PostProcessingSettings.getTimeoutMs(this) / 1000);
+        }
         if (error.equals("disabled")) {
             return getString(R.string.processing_request_disabled);
         }

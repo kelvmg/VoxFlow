@@ -162,6 +162,13 @@
     <string name="ime_processing_text">Обрабатываю текст…</string>
     <string name="ime_done">Текст обработан</string>
     <string name="ime_failed">Сбой обработки</string>
+    <string name="ime_failed_timeout">Нет ответа за %1$d с</string>
+    <string name="ime_failed_network">Нет связи с сервером</string>
+    <string name="ime_failed_auth">Сервер не принял ключ</string>
+    <string name="ime_failed_settings">Проверьте адрес и модель</string>
+    <string name="ime_failed_too_large">Ответ слишком большой</string>
+    <string name="ime_failed_truncated">Ответ пришёл обрезанным</string>
+    <string name="ime_failed_http">Сервер ответил %1$d</string>
     <string name="ime_cancel">Отменить</string>
     <string name="ime_retry">Повторить обработку</string>
     <string name="ime_style_title">Вариант обработки</string>
@@ -307,7 +314,7 @@
     <string name="processing_test_running">Проверяю связь…</string>
     <string name="processing_test_ok">Связь есть, моделей найдено: %1$d</string>
     <string name="processing_test_failed">Проверка не прошла: %1$s</string>
-    <string name="processing_error_timeout">сервер не ответил за 20 секунд</string>
+    <string name="processing_error_timeout">сервер не ответил за %1$d секунд</string>
     <string name="processing_error_key">ключ не принят</string>
     <string name="processing_error_address">адрес указан неверно</string>
     <string name="processing_error_network">нет связи с сервером</string>
