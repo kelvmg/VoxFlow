@@ -95,6 +95,13 @@ public final class ModelDownloader {
             if (code != HttpURLConnection.HTTP_OK) {
                 throw new DownloadException(Failure.HTTP, "HTTP " + code);
             }
+            // Redirects are followed automatically, including a redirect to
+            // plain HTTP. The checksum would still catch changed bytes, but
+            // downloading over HTTP is not acceptable: stop before the body.
+            if (!"https".equals(c.getURL().getProtocol())) {
+                throw new DownloadException(Failure.HTTP,
+                        "redirected to " + c.getURL().getProtocol());
+            }
 
             long total = c.getContentLengthLong();
             if (total <= 0) total = expectedBytes;
@@ -120,15 +127,13 @@ public final class ModelDownloader {
             }
             listener.onProgress(received, total);
 
-            if (received != expectedBytes) {
+            Failure outcome = finish(part, dest, received, hex(digest.digest()),
+                    expectedBytes, expectedSha256);
+            if (outcome == Failure.SIZE) {
                 throw new DownloadException(Failure.SIZE, received + "/" + expectedBytes);
             }
-            String actual = hex(digest.digest());
-            if (!actual.equalsIgnoreCase(expectedSha256)) {
-                throw new DownloadException(Failure.CHECKSUM, "");
-            }
-            if (!part.renameTo(dest)) {
-                throw new DownloadException(Failure.SAVE, "");
+            if (outcome != Failure.NONE) {
+                throw new DownloadException(outcome, "");
             }
         } catch (DownloadException e) {
             failure = e.failure;
@@ -145,6 +150,25 @@ public final class ModelDownloader {
             if (failure != Failure.NONE) part.delete();
         }
         return new Result(failure, detail);
+    }
+
+    /** Finishes a downloaded file: size, digest, then the rename. Deletes the
+     *  partial file on any mismatch, so a model is either absent or valid. */
+    static Failure finish(File part, File dest, long received, String actualSha256,
+                          long expectedBytes, String expectedSha256) {
+        if (received != expectedBytes) {
+            part.delete();
+            return Failure.SIZE;
+        }
+        if (!actualSha256.equalsIgnoreCase(expectedSha256)) {
+            part.delete();
+            return Failure.CHECKSUM;
+        }
+        if (!part.renameTo(dest)) {
+            part.delete();
+            return Failure.SAVE;
+        }
+        return Failure.NONE;
     }
 
     /** Lowercase hex, the form used by the catalog and by SHA-256 tools. */
