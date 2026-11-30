@@ -319,7 +319,7 @@ public class ModelsActivity extends AppCompatActivity {
     private void confirmDelete(String fileName) {
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.models_delete)
-                .setMessage(getString(R.string.models_delete_confirm, fileName))
+                .setMessage(getString(R.string.models_delete_confirm, catalogName(fileName)))
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
                     new File(ModelStore.modelsDir(this), fileName).delete();
                     ModelStore.forgetVerified(this, fileName);
