@@ -135,6 +135,11 @@ The app has two build flavors: `standard` (GitHub releases) bundles the GigaAM m
 # Output: app/build/outputs/apk/standard/release/app-standard-release.apk
 ```
 
+Build the APK and the AAB in separate runs. If `bundleStandardRelease` is in
+the same invocation as `assembleStandardRelease`, Gradle treats it as a bundle
+build and the APK ships without the built-in model. Check the size: the
+standard release APK is about 226 MB.
+
 ### Release AAB (store bundle)
 ```bash
 ./gradlew bundleStandardRelease
