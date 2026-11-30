@@ -1,0 +1,1 @@
+Four processing variants now end the text without a full stop, which reads as friendly in a short message. Question marks, exclamation marks and ellipses at the end stay, and list items go without a full stop.
