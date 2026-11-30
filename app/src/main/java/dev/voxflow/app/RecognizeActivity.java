@@ -253,7 +253,9 @@ public class RecognizeActivity extends AppCompatActivity {
         state = STATE_RECOGNIZING;
         ui.removeCallbacks(recordingTick);
         waveform.reset();
-        setStatusText(getString(R.string.ime_recognizing));
+        // The icon says what is happening; the words stay for TalkBack only,
+        // exactly as in the keyboard.
+        setStatusText("");
         // Silence may end the capture while the style panel is open. Show the
         // progress instead of leaving a panel that hides what is happening.
         if (styleController.isOpen()) styleController.close();
@@ -340,9 +342,9 @@ public class RecognizeActivity extends AppCompatActivity {
             if (state == STATE_RECORDING) {
                 updateTimerText();
             } else if (state == STATE_RECOGNIZING) {
-                setStatusText(getString(R.string.ime_recognizing));
+                setStatusText("");
             } else if (state == STATE_PROCESSING) {
-                setStatusText(getString(R.string.ime_processing_text));
+                setStatusText("");
             }
         });
     }
@@ -425,7 +427,7 @@ public class RecognizeActivity extends AppCompatActivity {
         }
         state = STATE_PROCESSING;
         awaitingTranscript = false;
-        setStatusText(getString(R.string.ime_processing_text));
+        setStatusText("");
         render();
 
         postProcessingTask = PostProcessor.run(raw, config, (cleaned, error) -> {
@@ -640,9 +642,16 @@ public class RecognizeActivity extends AppCompatActivity {
     /** Sets the row text and keeps the TalkBack name of the style action. */
     private void setStatusText(CharSequence text) {
         status.setText(text);
+        boolean hasText = text != null && text.length() > 0;
+        // While the text is on its way the row shows only the icon. The words
+        // are not repeated on screen; TalkBack still announces them.
+        boolean busy = state == STATE_RECOGNIZING || state == STATE_PROCESSING;
         if (stateGroup != null) {
-            stateGroup.setVisibility(
-                    text == null || text.length() == 0 ? View.GONE : View.VISIBLE);
+            stateGroup.setVisibility(hasText || busy ? View.VISIBLE : View.GONE);
+            stateGroup.setContentDescription(busy
+                    ? getString(state == STATE_RECOGNIZING
+                            ? R.string.ime_recognizing : R.string.ime_processing_text)
+                    : null);
         }
         updateStatusDescription();
     }
