@@ -17,7 +17,7 @@ import java.io.InputStream;
 final class PostProcessingSettings {
 
     static final String ASSET_PROMPT = "post_processing_prompt.txt";
-    static final int DEFAULT_TIMEOUT_MS = 20_000;
+    static final int DEFAULT_TIMEOUT_MS = 60_000;
 
     static final String STYLE_NEUTRAL = "neutral";
     static final String STYLE_POLITE = "polite";

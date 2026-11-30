@@ -320,7 +320,7 @@
     <string name="processing_test_running">Checking the connection…</string>
     <string name="processing_test_ok">Connection works, models found: %1$d</string>
     <string name="processing_test_failed">Check failed: %1$s</string>
-    <string name="processing_error_timeout">the server did not answer in 20 seconds</string>
+    <string name="processing_error_timeout">the server did not answer in %1$d seconds</string>
     <string name="processing_error_key">the key was rejected</string>
     <string name="processing_error_address">the address is wrong</string>
     <string name="processing_error_network">no connection to the server</string>

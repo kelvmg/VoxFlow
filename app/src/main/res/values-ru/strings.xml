@@ -314,7 +314,7 @@
     <string name="processing_test_running">Проверяю связь…</string>
     <string name="processing_test_ok">Связь есть, моделей найдено: %1$d</string>
     <string name="processing_test_failed">Проверка не прошла: %1$s</string>
-    <string name="processing_error_timeout">сервер не ответил за 20 секунд</string>
+    <string name="processing_error_timeout">сервер не ответил за %1$d секунд</string>
     <string name="processing_error_key">ключ не принят</string>
     <string name="processing_error_address">адрес указан неверно</string>
     <string name="processing_error_network">нет связи с сервером</string>
