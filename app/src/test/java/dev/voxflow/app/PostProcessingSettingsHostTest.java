@@ -151,6 +151,16 @@ public class PostProcessingSettingsHostTest {
     }
 
     @Test
+    public void rejectsAPartAfterAQueryMarkWithoutAScheme() {
+        // "https:" before "?" is a cut-off scheme, not a user name. The part
+        // after "@" inside the query must not be taken for a host.
+        assertEquals("", PostProcessingSettings.hostOf(
+                "https:?contact=qa@example.org"));
+        assertEquals("", PostProcessingSettings.hostOf(
+                "https:?next=https://example.org"));
+    }
+
+    @Test
     public void acceptsAPortWithLeadingZerosAndRejectsAnImpossibleOne() {
         assertEquals("example.org",
                 PostProcessingSettings.hostOf("https://example.org:000443/v1"));

@@ -42,8 +42,7 @@ final class SecretStore {
      */
     static synchronized boolean putBound(Context context, String host, String key) {
         if (key == null || key.isEmpty()) {
-            clear(context);
-            return true;
+            return clear(context);
         }
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
@@ -110,8 +109,13 @@ final class SecretStore {
         }
     }
 
-    static synchronized void clear(Context context) {
-        prefs(context).edit().remove(KEY_CIPHERTEXT).apply();
+    /**
+     * Removes the stored key and reports whether the removal reached the disk.
+     * Callers that then save another setting must not proceed on a removal
+     * that may be lost on restart: the same key could reappear unbound.
+     */
+    static synchronized boolean clear(Context context) {
+        return prefs(context).edit().remove(KEY_CIPHERTEXT).commit();
     }
 
     private static SharedPreferences prefs(Context context) {

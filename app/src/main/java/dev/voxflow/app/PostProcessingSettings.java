@@ -82,7 +82,12 @@ final class PostProcessingSettings {
         return prefs(context).getString(KEY_ENDPOINT, "").trim();
     }
 
-    static void setEndpoint(Context context, String endpoint) {
+    /**
+     * Saves the address. Returns false when a key inherited from 0.5.0 could
+     * not be settled and the new address was therefore not stored: writing it
+     * would let a key that may reappear after restart follow another server.
+     */
+    static boolean setEndpoint(Context context, String endpoint) {
         String next = endpoint == null ? "" : endpoint.trim();
         String previousHost = hostOf(getEndpoint(context));
         String nextHost = hostOf(next);
@@ -90,10 +95,12 @@ final class PostProcessingSettings {
         // address is stored, so a failed save cannot leave the key unbound
         // while the app already points at another server. Every screen that
         // changes the address goes through this method.
-        if (!nextHost.equals(previousHost)) {
-            settleInheritedKey(context, previousHost);
+        if (!nextHost.equals(previousHost)
+                && !settleInheritedKey(context, previousHost)) {
+            return false;
         }
         prefs(context).edit().putString(KEY_ENDPOINT, next).apply();
+        return true;
     }
 
     static String getModel(Context context) {
@@ -168,24 +175,28 @@ final class PostProcessingSettings {
      * usable original host the app cannot tell which server the key belongs
      * to, so the unbound key is dropped instead of following the new address.
      */
-    static void settleInheritedKey(Context context, String originalHost) {
+    static boolean settleInheritedKey(Context context, String originalHost) {
         String[] pair = SecretStore.getBound(context);
-        if (pair == null || pair.length < 2) return;
-        if (!pair[0].isEmpty() || pair[1] == null || pair[1].isEmpty()) return;
+        if (pair == null || pair.length < 2) return true;
+        if (!pair[0].isEmpty() || pair[1] == null || pair[1].isEmpty()) return true;
         if (originalHost == null || originalHost.isEmpty()) {
-            SecretStore.clear(context);
-            prefs(context).edit().remove(KEY_KEY_HOST).apply();
-            return;
+            return dropUnboundKey(context);
         }
         if (SecretStore.putBound(context, originalHost, pair[1])) {
             prefs(context).edit().putString(KEY_KEY_HOST, originalHost).apply();
-            return;
+            return true;
         }
         // The key cannot be stored for its original server. Leaving it
         // unbound would let a later save attach it to whatever address is in
         // the field then, so drop it instead.
-        SecretStore.clear(context);
+        return dropUnboundKey(context);
+    }
+
+    /** Removes an unbound key and reports whether the removal is durable. */
+    private static boolean dropUnboundKey(Context context) {
+        if (!SecretStore.clear(context)) return false;
         prefs(context).edit().remove(KEY_KEY_HOST).apply();
+        return true;
     }
 
     /** True when the endpoint points at exactly the bound host. */
@@ -236,10 +247,16 @@ final class PostProcessingSettings {
         } else {
             // Half-typed input without a scheme: host or host:port. Anything
             // that looks like a cut-off URL ("https:", "https:443") is
-            // rejected instead of being treated as a host name.
+            // rejected instead of being treated as a host name. A query or
+            // fragment also ends the authority, so "https:?contact=a@b" does
+            // not take the part after "@" for a host.
             authority = value;
-            int slash = authority.indexOf('/');
-            if (slash >= 0) authority = authority.substring(0, slash);
+            int end = authority.length();
+            for (char stop : new char[]{'/', '?', '#'}) {
+                int at = authority.indexOf(stop);
+                if (at >= 0 && at < end) end = at;
+            }
+            authority = authority.substring(0, end);
         }
         int at = authority.lastIndexOf('@');
         if (at >= 0) authority = authority.substring(at + 1);

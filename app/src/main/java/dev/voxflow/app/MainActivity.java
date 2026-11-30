@@ -95,6 +95,10 @@ public class MainActivity extends AppCompatActivity {
     /** Key and host as loaded, so a host edit cannot rebind it silently. */
     private String ppLoadedKey = "";
     private String ppKeyHost = "";
+    /** True while the key field is filled by code rather than by the user. */
+    private boolean ppAdjustingKey;
+    /** Host the key field was last synchronised with. */
+    private String ppFieldHost = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -410,6 +414,8 @@ public class MainActivity extends AppCompatActivity {
         ppLoadedKey = key == null ? "" : key;
         ppKey.setText(ppLoadedKey);
         ppKeyHost = PostProcessingSettings.getKeyHost(this);
+        ppFieldHost = PostProcessingSettings.hostOf(
+                PostProcessingSettings.getEndpoint(this));
 
         postProcessingSwitch.setChecked(PostProcessingSettings.isEnabled(this));
         postProcessingSwitch.setOnCheckedChangeListener((button, checked) -> {
@@ -429,17 +435,100 @@ public class MainActivity extends AppCompatActivity {
             public void afterTextChanged(Editable s) {
                 ppEndpointLayout.setError(null);
                 ppModelLayout.setError(null);
+                syncKeyFieldToHost();
                 updatePostProcessingUi();
             }
         };
         ppEndpoint.addTextChangedListener(watcher);
         ppModel.addTextChangedListener(watcher);
+        // Store a typed key for the address shown right away, as the new
+        // settings screen does. Otherwise changing the host before leaving
+        // could carry the key to a server it was not entered for.
+        ppKey.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (ppAdjustingKey) return;
+                ppKeyLayout.setError(null);
+                String endpoint = ppEndpoint.getText() == null
+                        ? "" : ppEndpoint.getText().toString();
+                if (PostProcessingSettings.hostOf(endpoint).isEmpty()) return;
+                int keyState = PostProcessingSettings.setApiKey(
+                        MainActivity.this, s == null ? "" : s.toString());
+                ppLoadedKey = s == null ? "" : s.toString().trim();
+                ppKeyHost = PostProcessingSettings.getKeyHost(MainActivity.this);
+                if (keyState == PostProcessingSettings.KEY_INVALID) {
+                    ppKeyLayout.setError(getString(R.string.pp_key_invalid));
+                } else if (keyState == PostProcessingSettings.KEY_STORE_FAILED) {
+                    ppKeyLayout.setError(getString(R.string.pp_key_store_failed));
+                }
+                updatePostProcessingUi();
+            }
+        });
 
         findViewById(R.id.btn_pp_prompt).setOnClickListener(v -> showPromptDialog());
         ppTestButton.setOnClickListener(v -> testPostProcessing());
         ppModelsButton = findViewById(R.id.btn_pp_models);
         ppModelsButton.setOnClickListener(v -> fetchModelList());
         updatePostProcessingUi();
+    }
+
+    /**
+     * Shows the key that belongs to the host in the address field. A key that
+     * belongs to another server stays hidden, and returning to its own host
+     * shows it again. This keeps the old screen from saving an empty field
+     * over the stored key of the server the user has just returned to.
+     */
+    private void syncKeyFieldToHost() {
+        if (ppKey == null || ppEndpoint == null) return;
+        String endpoint = ppEndpoint.getText() == null
+                ? "" : ppEndpoint.getText().toString();
+        String host = PostProcessingSettings.hostOf(endpoint);
+        if (host.equals(ppFieldHost)) return;
+        ppFieldHost = host;
+        String current = ppKey.getText() == null
+                ? "" : ppKey.getText().toString();
+        if (!current.equals(ppLoadedKey)) {
+            // The user typed a key while the address had no host, so the key
+            // watcher could not store it. Save it now for the host just typed
+            // and keep the field as entered.
+            if (!host.isEmpty()) {
+                int keyState = PostProcessingSettings.setApiKey(this, current);
+                ppLoadedKey = current.trim();
+                ppKeyHost = PostProcessingSettings.getKeyHost(this);
+                if (keyState == PostProcessingSettings.KEY_INVALID) {
+                    ppKeyLayout.setError(getString(R.string.pp_key_invalid));
+                } else if (keyState == PostProcessingSettings.KEY_STORE_FAILED) {
+                    ppKeyLayout.setError(getString(R.string.pp_key_store_failed));
+                }
+            }
+            return;
+        }
+        String ownedKey = host.isEmpty()
+                ? "" : PostProcessingSettings.getApiKeyFor(this, endpoint);
+        if (ownedKey.isEmpty() && !host.isEmpty() && host.equals(ppKeyHost)) {
+            // A key inherited from 0.5.0 has no host of its own. It is shown
+            // only for the address this screen treats as its original one.
+            String inherited = PostProcessingSettings.getApiKey(this);
+            if (!inherited.isEmpty()
+                    && PostProcessingSettings.getKeyHost(this).isEmpty()) {
+                ownedKey = inherited;
+            }
+        }
+        if (!ppKey.getText().toString().equals(ownedKey)) {
+            ppAdjustingKey = true;
+            ppKey.setText(ownedKey);
+            ppAdjustingKey = false;
+        }
+        ppLoadedKey = ownedKey;
+        if (!ownedKey.isEmpty()) ppKeyHost = host;
     }
 
     /** Persists the fields. The API key goes to the Keystore, not to prefs. */

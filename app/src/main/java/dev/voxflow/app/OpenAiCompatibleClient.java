@@ -126,6 +126,12 @@ final class OpenAiCompatibleClient {
 
             byte[] payload = body.getBytes(StandardCharsets.UTF_8);
             connection.setFixedLengthStreamingMode(payload.length);
+            // getOutputStream() may already open the connection. Re-read
+            // consent right before it so a withdrawal between onOpen and this
+            // point does not even start the request.
+            if (sink != null && sink.isCancelled()) {
+                return Result.cancelled();
+            }
             try (OutputStream out = connection.getOutputStream()) {
                 if (sink != null && sink.isCancelled()) {
                     return Result.cancelled();
@@ -138,6 +144,11 @@ final class OpenAiCompatibleClient {
             }
 
             int status = connection.getResponseCode();
+            // Consent may have been withdrawn while the client waited for the
+            // response. Do not read the body in that case.
+            if (sink != null && sink.isCancelled()) {
+                return Result.cancelled();
+            }
             InputStream stream = status >= 200 && status < 300
                     ? connection.getInputStream()
                     : connection.getErrorStream();
@@ -214,6 +225,11 @@ final class OpenAiCompatibleClient {
             }
 
             int status = connection.getResponseCode();
+            // Consent may have been withdrawn while the client waited for the
+            // response. Do not read the body in that case.
+            if (sink != null && sink.isCancelled()) {
+                return Models.cancelled();
+            }
             InputStream stream = status >= 200 && status < 300
                     ? connection.getInputStream()
                     : connection.getErrorStream();
