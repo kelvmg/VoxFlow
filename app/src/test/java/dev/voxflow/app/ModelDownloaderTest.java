@@ -5,8 +5,12 @@ import org.junit.Test;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -117,6 +121,130 @@ public class ModelDownloaderTest {
                 "http://example.invalid/model.gguf", dest, new File(dir, "part"),
                 BODY.length, ModelDownloader.sha256Hex(BODY), 0, (received, total) -> { });
         assertEquals(ModelDownloader.Failure.HTTP, result.failure);
+    }
+
+    /** Serves bytes from memory while still presenting an https URL. */
+    private static final class FakeConnection extends HttpURLConnection {
+        private final byte[] body;
+        private final long declared;
+
+        FakeConnection(URL url, byte[] body, long declared) {
+            super(url);
+            this.body = body;
+            this.declared = declared;
+        }
+
+        @Override public void disconnect() { }
+
+        @Override public boolean usingProxy() { return false; }
+
+        @Override public void connect() { }
+
+        @Override public int getResponseCode() { return HTTP_OK; }
+
+        @Override public long getContentLengthLong() { return declared; }
+
+        @Override public InputStream getInputStream() { return new ByteArrayInputStream(body); }
+    }
+
+    /**
+     * The whole download path, not finish() alone: a body of the expected size
+     * with a wrong digest must be rejected. A regression that compares the
+     * expected digest with itself, or skips hashing in the working path, would
+     * pass the finish-only test but fail this one.
+     */
+    @Test
+    public void downloadRejectsWrongChecksumAndLeavesNoFiles() throws Exception {
+        File dir = tempDir();
+        File dest = new File(dir, "model.gguf");
+        File part = new File(dir, "model.gguf.part");
+        String wrong = ModelDownloader.sha256Hex("other bytes".getBytes(StandardCharsets.UTF_8));
+
+        ModelDownloader.Result result = new ModelDownloader().download(
+                "https://example.invalid/model.gguf",
+                url -> new FakeConnection(url, BODY, BODY.length),
+                dest, part, BODY.length, wrong, 0, (received, total) -> { });
+
+        assertEquals(ModelDownloader.Failure.CHECKSUM, result.failure);
+        assertFalse(part.exists());
+        assertFalse(dest.exists());
+    }
+
+    @Test
+    public void downloadAcceptsVerifiedBodyAndPublishesIt() throws Exception {
+        File dir = tempDir();
+        File dest = new File(dir, "model.gguf");
+        File part = new File(dir, "model.gguf.part");
+
+        ModelDownloader.Result result = new ModelDownloader().download(
+                "https://example.invalid/model.gguf",
+                url -> new FakeConnection(url, BODY, BODY.length),
+                dest, part, BODY.length, ModelDownloader.sha256Hex(BODY), 0,
+                (received, total) -> { });
+
+        assertEquals(ModelDownloader.Failure.NONE, result.failure);
+        assertFalse(part.exists());
+        assertTrue(dest.isFile());
+        assertEquals(BODY.length, dest.length());
+    }
+
+    /** A truncated body reports both sizes instead of a checksum mismatch. */
+    @Test
+    public void downloadReportsTruncatedBodyWithBothSizes() throws Exception {
+        File dir = tempDir();
+        File dest = new File(dir, "model.gguf");
+        File part = new File(dir, "model.gguf.part");
+        byte[] shortBody = Arrays.copyOf(BODY, BODY.length - 3);
+
+        ModelDownloader.Result result = new ModelDownloader().download(
+                "https://example.invalid/model.gguf",
+                url -> new FakeConnection(url, shortBody, BODY.length),
+                dest, part, BODY.length, ModelDownloader.sha256Hex(BODY), 0,
+                (received, total) -> { });
+
+        assertEquals(ModelDownloader.Failure.SIZE, result.failure);
+        assertEquals(shortBody.length, result.received);
+        assertEquals(BODY.length, result.expected);
+        assertFalse(part.exists());
+        assertFalse(dest.exists());
+    }
+
+    @Test
+    public void cancelledDownloadPublishesNothing() throws Exception {
+        File dir = tempDir();
+        File dest = new File(dir, "model.gguf");
+        File part = new File(dir, "model.gguf.part");
+        ModelDownloader downloader = new ModelDownloader();
+        downloader.cancel();
+
+        ModelDownloader.Result result = downloader.download(
+                "https://example.invalid/model.gguf",
+                url -> new FakeConnection(url, BODY, BODY.length),
+                dest, part, BODY.length, ModelDownloader.sha256Hex(BODY), 0,
+                (received, total) -> { });
+
+        assertEquals(ModelDownloader.Failure.CANCELLED, result.failure);
+        assertFalse(part.exists());
+        assertFalse(dest.exists());
+    }
+
+    /** An existing model, for example an import, must not be replaced. */
+    @Test
+    public void finishDoesNotReplaceAnExistingModel() throws Exception {
+        File dir = tempDir();
+        File dest = new File(dir, "model.gguf");
+        byte[] imported = "imported bytes".getBytes(StandardCharsets.UTF_8);
+        Files.write(dest.toPath(), imported);
+        File part = partFile(dir);
+
+        ModelDownloader.Failure result = ModelDownloader.finish(part, dest,
+                BODY.length, ModelDownloader.sha256Hex(BODY), BODY.length,
+                ModelDownloader.sha256Hex(BODY));
+
+        assertEquals(ModelDownloader.Failure.SAVE, result);
+        assertFalse(part.exists());
+        assertEquals(new String(imported, StandardCharsets.UTF_8),
+                new String(Files.readAllBytes(dest.toPath()), StandardCharsets.UTF_8));
     }
 
     /**

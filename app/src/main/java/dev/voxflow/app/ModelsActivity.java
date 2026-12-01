@@ -83,6 +83,9 @@ public class ModelsActivity extends AppCompatActivity {
     private ProgressBar downloadingBar;
     private TextView downloadingSub;
     private Button downloadingButton;
+    private long downloadingReceived;
+    private long downloadingTotal;
+    private int downloadingPermille;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -371,11 +374,16 @@ public class ModelsActivity extends AppCompatActivity {
         String size = formattedSize(entry.bytes);
 
         if (entry.id.equals(downloadingId)) {
-            sub.setText(getString(R.string.models_catalog_progress, 0, formattedSize(0), size));
+            // Render the last known progress, not zero: this row is rebuilt
+            // whenever the list changes, for example after selecting a model.
+            sub.setText(getString(R.string.models_catalog_progress,
+                    downloadingPermille / 10, formattedSize(downloadingReceived),
+                    formattedSize(Math.max(0, downloadingTotal))));
             action.setText(R.string.models_catalog_cancel);
             action.setOnClickListener(v -> cancelDownload());
             progress.setVisibility(View.VISIBLE);
             progress.setMax(1000);
+            progress.setProgress(downloadingPermille);
             downloadingBar = progress;
             downloadingSub = sub;
             downloadingButton = action;
@@ -423,17 +431,16 @@ public class ModelsActivity extends AppCompatActivity {
         return Formatter.formatShortFileSize(this, bytes);
     }
 
-    private static long parseLong(String value, long fallback) {
-        try {
-            return Long.parseLong(value.trim());
-        } catch (NumberFormatException e) {
-            return fallback;
-        }
-    }
-
     private void startDownload(ModelCatalog.Entry entry) {
         if (downloadingId != null) {
             snackbar(getString(R.string.models_catalog_busy));
+            return;
+        }
+        File dest = new File(ModelStore.modelsDir(this), entry.file);
+        // The catalog only offers a download while the file is absent, but an
+        // import may have published it since the last redraw.
+        if (dest.exists()) {
+            refreshList();
             return;
         }
         long usable = getFilesDir().getUsableSpace();
@@ -444,11 +451,19 @@ public class ModelsActivity extends AppCompatActivity {
             refreshCatalog();
             return;
         }
+        // The claim covers the whole operation, including writing the marker,
+        // so an import cannot slip in between the rename and the marker.
+        if (!ModelStore.claimTarget(dest)) {
+            snackbar(getString(R.string.models_catalog_busy));
+            return;
+        }
 
-        File dest = new File(ModelStore.modelsDir(this), entry.file);
         File part = ModelStore.newPartFile(dest);
         downloadErrors.remove(entry.id);
         downloadingId = entry.id;
+        downloadingReceived = 0;
+        downloadingTotal = entry.bytes;
+        downloadingPermille = 0;
         refreshCatalog();
 
         ModelDownloader d = new ModelDownloader();
@@ -461,14 +476,15 @@ public class ModelsActivity extends AppCompatActivity {
                         entry.url, dest, part, entry.bytes, entry.sha256, FREE_SPACE_MARGIN,
                         (received, total) -> runOnUiThread(
                                 () -> onDownloadProgress(entry.id, received, total)));
+                // Record the check here, not in the UI callback: the screen may be
+                // gone by the time a long download ends, and the marker belongs to
+                // the file, not to this instance.
+                if (result.failure == ModelDownloader.Failure.NONE) {
+                    ModelStore.markVerified(app, entry.file, entry.sha256);
+                }
             } finally {
                 ModelStore.releasePart(part);
-            }
-            // Record the check here, not in the UI callback: the screen may be
-            // gone by the time a long download ends, and the marker belongs to
-            // the file, not to this instance.
-            if (result.failure == ModelDownloader.Failure.NONE) {
-                ModelStore.markVerified(app, entry.file, entry.sha256);
+                ModelStore.releaseTarget(dest);
             }
             runOnUiThread(() -> onDownloadFinished(entry, result));
         }, "model-download").start();
@@ -481,9 +497,12 @@ public class ModelsActivity extends AppCompatActivity {
 
     private void onDownloadProgress(String id, long received, long total) {
         if (isDestroyed() || !id.equals(downloadingId)) return;
-        if (downloadingBar == null || downloadingSub == null) return;
         long safeTotal = Math.max(1, total);
         int permille = (int) Math.min(1000, received * 1000 / safeTotal);
+        downloadingReceived = received;
+        downloadingTotal = total;
+        downloadingPermille = permille;
+        if (downloadingBar == null || downloadingSub == null) return;
         downloadingBar.setProgress(permille);
         downloadingSub.setText(getString(R.string.models_catalog_progress,
                 permille / 10, formattedSize(received), formattedSize(safeTotal)));
@@ -495,6 +514,9 @@ public class ModelsActivity extends AppCompatActivity {
         downloadingBar = null;
         downloadingSub = null;
         downloadingButton = null;
+        downloadingReceived = 0;
+        downloadingTotal = 0;
+        downloadingPermille = 0;
         downloader = null;
 
         switch (result.failure) {
@@ -506,7 +528,7 @@ public class ModelsActivity extends AppCompatActivity {
                 break;
             default:
                 String message = getString(R.string.models_catalog_failed,
-                        failureText(entry, result));
+                        failureText(result));
                 downloadErrors.put(entry.id, message);
                 snackbar(message);
                 break;
@@ -522,19 +544,24 @@ public class ModelsActivity extends AppCompatActivity {
         }
     }
 
-    private String failureText(ModelCatalog.Entry entry, ModelDownloader.Result result) {
+    private String failureText(ModelDownloader.Result result) {
         switch (result.failure) {
             case SPACE:
-                long shortfall = parseLong(result.detail,
-                        entry.bytes + FREE_SPACE_MARGIN);
-                return getString(R.string.models_catalog_failed_space,
-                        formattedSize(shortfall));
+                // The pre-flight check knows the exact missing amount. A write
+                // error carries no number: the cause may be something else, so
+                // do not claim the user must free the whole model size.
+                if (result.shortfall > 0) {
+                    return getString(R.string.models_catalog_failed_space,
+                            formattedSize(result.shortfall));
+                }
+                return getString(R.string.models_catalog_failed_space_unknown);
             case NETWORK:
                 return getString(R.string.models_catalog_failed_network);
             case HTTP:
                 return getString(R.string.models_catalog_failed_http, result.detail);
             case SIZE:
-                return getString(R.string.models_catalog_failed_size, result.detail);
+                return getString(R.string.models_catalog_failed_size,
+                        formattedSize(result.received), formattedSize(result.expected));
             case CHECKSUM:
                 return getString(R.string.models_catalog_failed_checksum, result.detail);
             case SAVE:
@@ -611,6 +638,13 @@ public class ModelsActivity extends AppCompatActivity {
     }
 
     private void importModel(Uri uri, String name, long size) {
+        File dest = new File(ModelStore.modelsDir(this), name);
+        // A download publishing the same file must not race with this import:
+        // either one finishes first, the other is refused.
+        if (!ModelStore.claimTarget(dest)) {
+            snackbar(getString(R.string.models_catalog_busy));
+            return;
+        }
         importButton.setEnabled(false);
         importArea.setVisibility(View.VISIBLE);
         importBar.setIndeterminate(size <= 0);
@@ -618,7 +652,6 @@ public class ModelsActivity extends AppCompatActivity {
         importBar.setProgress(0);
         importText.setText(getString(R.string.models_importing, name));
 
-        File dest = new File(ModelStore.modelsDir(this), name);
         File tmp = ModelStore.newPartFile(dest);
         Context app = getApplicationContext();
 
@@ -646,12 +679,17 @@ public class ModelsActivity extends AppCompatActivity {
             try {
                 // Drop the marker before replacing the bytes. A crash between
                 // the two steps then leaves an unverified file, never a
-                // verified marker on someone else's bytes.
-                if (ok) ModelStore.forgetVerified(app, name);
+                // verified marker on someone else's bytes. A marker that cannot
+                // be removed stops the import instead of blessing new bytes.
+                if (ok && !ModelStore.forgetVerified(app, name)) {
+                    Log.w(TAG, "Kept the old checksum marker, import refused");
+                    ok = false;
+                }
                 success = ok && tmp.renameTo(dest);
                 if (!success) tmp.delete();
             } finally {
                 ModelStore.releasePart(tmp);
+                ModelStore.releaseTarget(dest);
             }
             boolean imported = success;
             runOnUiThread(() -> {

@@ -69,9 +69,10 @@
     <string name="models_catalog_busy">Outro modelo já está sendo baixado</string>
     <string name="models_catalog_failed">Falha no download: %1$s</string>
     <string name="models_catalog_failed_space">espaço livre insuficiente (libere %1$s)</string>
+    <string name="models_catalog_failed_space_unknown">não foi possível gravar o arquivo; verifique o espaço livre</string>
     <string name="models_catalog_failed_network">verifique a conexão</string>
     <string name="models_catalog_failed_http">o servidor respondeu %1$s</string>
-    <string name="models_catalog_failed_size">arquivo incompleto (%1$s)</string>
+    <string name="models_catalog_failed_size">tamanho diferente: %1$s de %2$s</string>
     <string name="models_catalog_failed_checksum">o arquivo está danificado (SHA-256 não confere: %1$s)</string>
     <string name="models_catalog_failed_save">não foi possível salvar o arquivo</string>
     <string name="models_catalog_failed_unknown">erro desconhecido</string>
@@ -85,7 +86,7 @@
     <string name="models_lang_asia">Chinês, cantonês, inglês, japonês, coreano</string>
     <string name="models_lang_whisper">99 idiomas</string>
     <string name="models_lang_whisper100">100 idiomas</string>
-    <string name="models_lang_nemotron">32 idiomas, 8 a mais após ajuste fino</string>
+    <string name="models_lang_nemotron">32 variantes de idioma, mais 8 após ajuste fino</string>
     <string name="models_lang_euro">25 idiomas europeus</string>
     <string name="models_loading">Carregando modelo…</string>
     <string name="models_import">Importar arquivo de modelo (.gguf)</string>

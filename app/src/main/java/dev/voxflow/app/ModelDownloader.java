@@ -37,10 +37,34 @@ public final class ModelDownloader {
         public final Failure failure;
         /** Short technical detail for the message, or "" when there is none. */
         public final String detail;
+        /** Missing bytes found before the transfer; 0 when the cause is unknown. */
+        public final long shortfall;
+        /** Bytes actually received, for a size mismatch. */
+        public final long received;
+        /** Bytes the catalog expects, for a size mismatch. */
+        public final long expected;
 
         Result(Failure failure, String detail) {
+            this(failure, detail, 0, 0, 0);
+        }
+
+        private Result(Failure failure, String detail, long shortfall,
+                       long received, long expected) {
             this.failure = failure;
             this.detail = detail == null ? "" : detail;
+            this.shortfall = shortfall;
+            this.received = received;
+            this.expected = expected;
+        }
+
+        /** A pre-flight check that knows exactly how many bytes are missing. */
+        static Result space(long shortfall) {
+            return new Result(Failure.SPACE, "", shortfall, 0, 0);
+        }
+
+        /** The body length differs from the catalog. */
+        static Result size(long received, long expected) {
+            return new Result(Failure.SIZE, "", 0, received, expected);
         }
     }
 
@@ -66,15 +90,21 @@ public final class ModelDownloader {
 
     /** A failure detected while copying bytes, carrying the user-facing kind. */
     static final class TransferException extends Exception {
+        final Result result;
         final Failure failure;
-        final String detail;
 
-        TransferException(Failure failure, String detail) {
-            this.failure = failure;
-            this.detail = detail == null ? "" : detail;
+        TransferException(Result result) {
+            this.result = result;
+            this.failure = result.failure;
         }
     }
 
+    /** Creates the connection; tests replace it to serve bytes without a server. */
+    interface ConnectionOpener {
+        HttpURLConnection open(URL url) throws IOException;
+    }
+
+    private final Object commitLock = new Object();
     private volatile boolean cancelled;
     private volatile HttpURLConnection connection;
 
@@ -82,8 +112,15 @@ public final class ModelDownloader {
         return cancelled;
     }
 
+    /**
+     * Stops the transfer. The flag shares a lock with the final rename, so a
+     * cancel either prevents the file from appearing or arrives after a fully
+     * verified model was published. It never leaves a model the user cancelled.
+     */
     public void cancel() {
-        cancelled = true;
+        synchronized (commitLock) {
+            cancelled = true;
+        }
         HttpURLConnection c = connection;
         if (c != null) c.disconnect();
     }
@@ -97,6 +134,14 @@ public final class ModelDownloader {
     public Result download(String url, File dest, File part, long expectedBytes,
                            String expectedSha256, long freeSpaceMargin,
                            Listener listener) {
+        return download(url, parsed -> (HttpURLConnection) parsed.openConnection(),
+                dest, part, expectedBytes, expectedSha256, freeSpaceMargin, listener);
+    }
+
+    /** The same transfer with an injectable connection, used by the tests. */
+    Result download(String url, ConnectionOpener opener, File dest, File part,
+                    long expectedBytes, String expectedSha256, long freeSpaceMargin,
+                    Listener listener) {
         File dir = dest.getParentFile();
         if (dir == null) {
             return new Result(Failure.SAVE, "no parent directory");
@@ -106,20 +151,19 @@ public final class ModelDownloader {
         long required = requiredFreeSpace(expectedBytes, freeSpaceMargin);
         long usable = dir.getUsableSpace();
         if (usable < required) {
-            return new Result(Failure.SPACE, Long.toString(required - usable));
+            return Result.space(required - usable);
         }
 
-        Failure failure = Failure.NONE;
-        String detail = "";
+        Result result = new Result(Failure.SAVE, "download did not finish");
         HttpURLConnection c = null;
         try {
             URL parsed = new URL(url);
             if (!"https".equals(parsed.getProtocol())) {
-                return new Result(Failure.HTTP, parsed.getProtocol());
+                throw new DownloadException(new Result(Failure.HTTP, parsed.getProtocol()));
             }
-            c = (HttpURLConnection) parsed.openConnection();
+            c = opener.open(parsed);
             connection = c;
-            if (cancelled) return new Result(Failure.CANCELLED, "");
+            if (cancelled) throw new DownloadException(new Result(Failure.CANCELLED, ""));
             c.setConnectTimeout(CONNECT_TIMEOUT_MS);
             c.setReadTimeout(READ_TIMEOUT_MS);
             c.setInstanceFollowRedirects(true);
@@ -127,14 +171,14 @@ public final class ModelDownloader {
 
             int code = c.getResponseCode();
             if (code != HttpURLConnection.HTTP_OK) {
-                throw new DownloadException(Failure.HTTP, "HTTP " + code);
+                throw new DownloadException(new Result(Failure.HTTP, "HTTP " + code));
             }
             // Redirects are followed automatically, including a redirect to
             // plain HTTP. The checksum would still catch changed bytes, but
             // downloading over HTTP is not acceptable: stop before the body.
             if (!"https".equals(c.getURL().getProtocol())) {
-                throw new DownloadException(Failure.HTTP,
-                        "redirected to " + c.getURL().getProtocol());
+                throw new DownloadException(new Result(Failure.HTTP,
+                        "redirected to " + c.getURL().getProtocol()));
             }
 
             long total = c.getContentLengthLong();
@@ -146,45 +190,52 @@ public final class ModelDownloader {
                 try {
                     out = new FileOutputStream(part);
                 } catch (IOException e) {
-                    throw new DownloadException(Failure.SPACE, String.valueOf(e.getMessage()));
+                    throw new DownloadException(new Result(Failure.SPACE,
+                            String.valueOf(e.getMessage())));
                 }
                 try (OutputStream closeOut = out) {
                     copy = copyHashing(in, closeOut, total, expectedBytes, listener, this::isCancelled);
                 }
             } catch (TransferException e) {
-                throw new DownloadException(e.failure, e.detail);
+                throw new DownloadException(e.result);
             }
             if (listener != null) listener.onProgress(copy.bytes, total);
-            // A cancel may arrive after the last buffer was read. Do not rename
-            // a file the user asked to abandon.
-            if (cancelled) throw new DownloadException(Failure.CANCELLED, "");
+            // Size first: a truncated body then reports both numbers instead of
+            // a checksum mismatch that hides them.
+            if (copy.bytes != expectedBytes) {
+                throw new DownloadException(Result.size(copy.bytes, expectedBytes));
+            }
             if (!copy.sha256.equalsIgnoreCase(expectedSha256)) {
-                throw new DownloadException(Failure.CHECKSUM,
-                        checksumDetail(expectedSha256, copy.sha256));
+                throw new DownloadException(new Result(Failure.CHECKSUM,
+                        checksumDetail(expectedSha256, copy.sha256)));
             }
-            Failure outcome = finish(part, dest, copy.bytes, copy.sha256,
-                    expectedBytes, expectedSha256);
-            if (outcome == Failure.SIZE) {
-                throw new DownloadException(Failure.SIZE, copy.bytes + "/" + expectedBytes);
+            synchronized (commitLock) {
+                // A cancel may arrive after the last buffer was read. Do not
+                // publish a file the user asked to abandon.
+                if (cancelled) throw new DownloadException(new Result(Failure.CANCELLED, ""));
+                Failure outcome = finish(part, dest, copy.bytes, copy.sha256,
+                        expectedBytes, expectedSha256);
+                if (outcome == Failure.SIZE) {
+                    throw new DownloadException(Result.size(copy.bytes, expectedBytes));
+                }
+                if (outcome != Failure.NONE) {
+                    throw new DownloadException(new Result(outcome, ""));
+                }
             }
-            if (outcome != Failure.NONE) {
-                throw new DownloadException(outcome, "");
-            }
+            result = new Result(Failure.NONE, "");
         } catch (DownloadException e) {
-            failure = e.failure;
-            detail = e.detail;
+            result = e.result;
         } catch (IOException e) {
-            failure = cancelled ? Failure.CANCELLED : Failure.NETWORK;
-            detail = cancelled ? "" : String.valueOf(e.getMessage());
+            result = cancelled ? new Result(Failure.CANCELLED, "")
+                    : new Result(Failure.NETWORK, String.valueOf(e.getMessage()));
         } catch (Exception e) {
-            failure = Failure.SAVE;
-            detail = String.valueOf(e.getMessage());
+            result = new Result(Failure.SAVE, String.valueOf(e.getMessage()));
         } finally {
             connection = null;
             if (c != null) c.disconnect();
-            if (failure != Failure.NONE) part.delete();
+            if (result.failure != Failure.NONE) part.delete();
         }
-        return new Result(failure, detail);
+        return result;
     }
 
     /**
@@ -210,15 +261,16 @@ public final class ModelDownloader {
         int read;
         while ((read = in.read(buf)) != -1) {
             if (cancel != null && cancel.isCancelled()) {
-                throw new TransferException(Failure.CANCELLED, "");
+                throw new TransferException(new Result(Failure.CANCELLED, ""));
             }
             if (received + read > maxBytes) {
-                throw new TransferException(Failure.SIZE, received + read + "/" + maxBytes);
+                throw new TransferException(Result.size(received + read, maxBytes));
             }
             try {
                 out.write(buf, 0, read);
             } catch (IOException e) {
-                throw new TransferException(Failure.SPACE, String.valueOf(e.getMessage()));
+                throw new TransferException(new Result(Failure.SPACE,
+                        String.valueOf(e.getMessage())));
             }
             digest.update(buf, 0, read);
             received += read;
@@ -232,7 +284,9 @@ public final class ModelDownloader {
     }
 
     /** Finishes a downloaded file: size, digest, then the rename. Deletes the
-     *  partial file on any mismatch, so a model is either absent or valid. */
+     *  partial file on any mismatch, so a model is either absent or valid.
+     *  An existing file is never replaced: another download or an import may
+     *  have published it first. */
     static Failure finish(File part, File dest, long received, String actualSha256,
                           long expectedBytes, String expectedSha256) {
         if (received != expectedBytes) {
@@ -242,6 +296,10 @@ public final class ModelDownloader {
         if (!actualSha256.equalsIgnoreCase(expectedSha256)) {
             part.delete();
             return Failure.CHECKSUM;
+        }
+        if (dest.exists()) {
+            part.delete();
+            return Failure.SAVE;
         }
         if (!part.renameTo(dest)) {
             part.delete();
@@ -283,12 +341,10 @@ public final class ModelDownloader {
     }
 
     private static final class DownloadException extends Exception {
-        final Failure failure;
-        final String detail;
+        final Result result;
 
-        DownloadException(Failure failure, String detail) {
-            this.failure = failure;
-            this.detail = detail;
+        DownloadException(Result result) {
+            this.result = result;
         }
     }
 }

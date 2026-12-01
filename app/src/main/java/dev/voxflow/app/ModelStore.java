@@ -35,6 +35,9 @@ public final class ModelStore {
     /** Temporary files of downloads and imports running in this process. */
     private static final Set<String> ACTIVE_PARTS =
             Collections.synchronizedSet(new HashSet<>());
+    /** Final paths a download or import is about to publish to. */
+    private static final Set<String> ACTIVE_TARGETS =
+            Collections.synchronizedSet(new HashSet<>());
 
     private static Boolean builtin;
 
@@ -100,6 +103,21 @@ public final class ModelStore {
     /** Stops treating a temporary path as in use. */
     public static void releasePart(File part) {
         if (part != null) ACTIVE_PARTS.remove(part.getAbsolutePath());
+    }
+
+    /**
+     * Claims the final path for one download or import. Two operations must
+     * never publish to the same file: the later rename would replace the bytes
+     * the other one verified, and the checksum marker would describe neither.
+     * Returns false when another operation already holds the path.
+     */
+    public static boolean claimTarget(File dest) {
+        return dest != null && ACTIVE_TARGETS.add(dest.getAbsolutePath());
+    }
+
+    /** Releases the final path after the file and its marker are in place. */
+    public static void releaseTarget(File dest) {
+        if (dest != null) ACTIVE_TARGETS.remove(dest.getAbsolutePath());
     }
 
     /**
@@ -170,12 +188,17 @@ public final class ModelStore {
         }
     }
 
-    /** Drops the marker; a failed delete is logged instead of silently kept. */
-    public static void forgetVerified(Context ctx, String fileName) {
+    /**
+     * Drops the marker. Returns false when an existing marker could not be
+     * deleted: the caller must then stop, because keeping the old marker is
+     * worse than refusing to replace the file.
+     */
+    public static boolean forgetVerified(Context ctx, String fileName) {
         File marker = new File(verifiedDir(ctx), fileName + ".sha256");
-        if (marker.exists() && !marker.delete()) {
-            Log.w(TAG, "Failed to delete checksum marker for " + fileName);
-        }
+        if (!marker.exists()) return true;
+        if (marker.delete()) return true;
+        Log.w(TAG, "Failed to delete checksum marker for " + fileName);
+        return false;
     }
 
     private static File verifiedDir(Context ctx) {

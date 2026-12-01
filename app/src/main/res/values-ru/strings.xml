@@ -69,9 +69,10 @@
     <string name="models_catalog_busy">Другая модель уже скачивается</string>
     <string name="models_catalog_failed">Не удалось скачать: %1$s</string>
     <string name="models_catalog_failed_space">не хватает места: освободите %1$s</string>
+    <string name="models_catalog_failed_space_unknown">не удалось записать файл: проверьте свободное место</string>
     <string name="models_catalog_failed_network">проверьте соединение</string>
     <string name="models_catalog_failed_http">сервер ответил %1$s</string>
-    <string name="models_catalog_failed_size">файл неполный (%1$s)</string>
+    <string name="models_catalog_failed_size">размер не совпал: %1$s из %2$s</string>
     <string name="models_catalog_failed_checksum">файл повреждён, сумма SHA-256 не совпала (%1$s)</string>
     <string name="models_catalog_failed_save">не удалось сохранить файл</string>
     <string name="models_catalog_failed_unknown">неизвестная ошибка</string>
@@ -85,7 +86,7 @@
     <string name="models_lang_asia">Китайский, кантонский, английский, японский, корейский</string>
     <string name="models_lang_whisper">99 языков</string>
     <string name="models_lang_whisper100">100 языков</string>
-    <string name="models_lang_nemotron">32 языка, ещё 8 после дообучения</string>
+    <string name="models_lang_nemotron">32 языковых варианта, ещё 8 после дообучения</string>
     <string name="models_lang_euro">25 европейских языков</string>
     <string name="models_loading">Загрузка модели…</string>
     <string name="models_import">Импортировать файл модели (.gguf)</string>

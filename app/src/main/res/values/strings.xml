@@ -83,9 +83,10 @@
     <string name="models_catalog_busy">Another model is downloading</string>
     <string name="models_catalog_failed">Download failed: %1$s</string>
     <string name="models_catalog_failed_space">not enough free space (free %1$s)</string>
+    <string name="models_catalog_failed_space_unknown">the file could not be written; check free space</string>
     <string name="models_catalog_failed_network">check the connection</string>
     <string name="models_catalog_failed_http">server answered %1$s</string>
-    <string name="models_catalog_failed_size">incomplete file (%1$s)</string>
+    <string name="models_catalog_failed_size">size mismatch: %1$s of %2$s</string>
     <string name="models_catalog_failed_checksum">the file is damaged (SHA-256 mismatch: %1$s)</string>
     <string name="models_catalog_failed_save">the file could not be saved</string>
     <string name="models_catalog_failed_unknown">unknown error</string>
@@ -99,7 +100,7 @@
     <string name="models_lang_asia">Chinese, Cantonese, English, Japanese, Korean</string>
     <string name="models_lang_whisper">99 languages</string>
     <string name="models_lang_whisper100">100 languages</string>
-    <string name="models_lang_nemotron">32 languages, 8 more need fine-tuning</string>
+    <string name="models_lang_nemotron">32 language variants, 8 more after fine-tuning</string>
     <string name="models_lang_euro">25 European languages</string>
 
     <string name="models_delete">Delete model</string>
