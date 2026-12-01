@@ -127,18 +127,30 @@ public class ModelDownloaderTest {
     private static final class FakeConnection extends HttpURLConnection {
         private final InputStream body;
         private final long declared;
+        private final boolean failOnDisconnect;
 
         FakeConnection(URL url, byte[] body, long declared) {
-            this(url, new ByteArrayInputStream(body), declared);
+            this(url, new ByteArrayInputStream(body), declared, false);
+        }
+
+        FakeConnection(URL url, byte[] body, long declared, boolean failOnDisconnect) {
+            this(url, new ByteArrayInputStream(body), declared, failOnDisconnect);
         }
 
         FakeConnection(URL url, InputStream body, long declared) {
+            this(url, body, declared, false);
+        }
+
+        FakeConnection(URL url, InputStream body, long declared, boolean failOnDisconnect) {
             super(url);
             this.body = body;
             this.declared = declared;
+            this.failOnDisconnect = failOnDisconnect;
         }
 
-        @Override public void disconnect() { }
+        @Override public void disconnect() {
+            if (failOnDisconnect) throw new IllegalStateException("disconnect failed");
+        }
 
         @Override public boolean usingProxy() { return false; }
 
@@ -246,6 +258,51 @@ public class ModelDownloaderTest {
         assertEquals(BODY.length, result.expected);
         assertFalse(part.exists());
         assertFalse(dest.exists());
+    }
+
+    /**
+     * Closing the connection happens in a finally block. A connection that
+     * throws there must not hide the size failure or keep the partial file.
+     */
+    @Test
+    public void disconnectFailureKeepsTheSizeFailureAndDeletesThePart() throws Exception {
+        File dir = tempDir();
+        File dest = new File(dir, "model.gguf");
+        File part = new File(dir, "model.gguf.part");
+        byte[] shortBody = Arrays.copyOf(BODY, BODY.length - 3);
+
+        ModelDownloader.Result result = new ModelDownloader().download(
+                "https://example.invalid/model.gguf",
+                url -> new FakeConnection(url, shortBody, BODY.length, true),
+                dest, part, BODY.length, ModelDownloader.sha256Hex(BODY), 0,
+                (received, total) -> { });
+
+        assertEquals(ModelDownloader.Failure.SIZE, result.failure);
+        assertEquals(shortBody.length, result.received);
+        assertFalse(part.exists());
+        assertFalse(dest.exists());
+    }
+
+    /**
+     * The same for a finished download: the file is already renamed and the
+     * caller still needs the result to record the checksum marker.
+     */
+    @Test
+    public void disconnectFailureAfterPublishStillReturnsSuccess() throws Exception {
+        File dir = tempDir();
+        File dest = new File(dir, "model.gguf");
+        File part = new File(dir, "model.gguf.part");
+
+        ModelDownloader.Result result = new ModelDownloader().download(
+                "https://example.invalid/model.gguf",
+                url -> new FakeConnection(url, BODY, BODY.length, true),
+                dest, part, BODY.length, ModelDownloader.sha256Hex(BODY), 0,
+                (received, total) -> { });
+
+        assertEquals(ModelDownloader.Failure.NONE, result.failure);
+        assertTrue(dest.isFile());
+        assertEquals(BODY.length, dest.length());
+        assertFalse(part.exists());
     }
 
     /**

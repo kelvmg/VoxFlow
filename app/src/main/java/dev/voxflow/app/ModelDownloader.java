@@ -122,7 +122,14 @@ public final class ModelDownloader {
             cancelled = true;
         }
         HttpURLConnection c = connection;
-        if (c != null) c.disconnect();
+        if (c != null) {
+            try {
+                c.disconnect();
+            } catch (RuntimeException e) {
+                // The transfer still sees the cancel flag. A broken connection
+                // must not escape into the screen that asked for the cancel.
+            }
+        }
     }
 
     /**
@@ -232,8 +239,21 @@ public final class ModelDownloader {
             result = new Result(Failure.SAVE, String.valueOf(e.getMessage()));
         } finally {
             connection = null;
-            if (c != null) c.disconnect();
-            if (result.failure != Failure.NONE) part.delete();
+            if (c != null) {
+                try {
+                    c.disconnect();
+                } catch (RuntimeException e) {
+                    // A failing connection must not hide the outcome or skip
+                    // the cleanup below.
+                }
+            }
+            if (result.failure != Failure.NONE) {
+                try {
+                    part.delete();
+                } catch (RuntimeException e) {
+                    // Best effort. The result still reports why it failed.
+                }
+            }
         }
         return result;
     }

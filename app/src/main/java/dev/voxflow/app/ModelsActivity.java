@@ -27,7 +27,6 @@ import com.google.android.material.snackbar.Snackbar;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -650,7 +649,7 @@ public class ModelsActivity extends AppCompatActivity {
         }
         importButton.setEnabled(false);
         importArea.setVisibility(View.VISIBLE);
-        importBar.setIndeterminate(size <= 0);
+        importBar.setIndeterminate(size < 0);
         importBar.setMax(100);
         importBar.setProgress(0);
         importText.setText(getString(R.string.models_importing, name));
@@ -661,20 +660,22 @@ public class ModelsActivity extends AppCompatActivity {
         new Thread(() -> {
             boolean success = false;
             try {
+                // The copy answers true only after both streams closed without
+                // an error. A close failure is thrown, so a provider that
+                // truncates its document while closing cannot replace the
+                // installed model.
                 boolean ok = false;
-                try (InputStream in = getContentResolver().openInputStream(uri);
-                     OutputStream out = new FileOutputStream(tmp)) {
-                    // A provider may return null after an internal failure. An
-                    // empty temporary file must never replace the installed model.
-                    if (in == null) throw new IOException("document provider returned no stream");
-                    ok = ModelImport.copy(in, out, size, copied -> {
-                        int pct = (int) (copied * 100 / size);
-                        runOnUiThread(() -> importBar.setProgress(pct));
-                    });
-                    if (!ok) Log.w(TAG, "Model import read no bytes or a short document");
+                try {
+                    ok = ModelImport.importTo(
+                            () -> getContentResolver().openInputStream(uri), tmp, size,
+                            copied -> {
+                                int pct = (int) (copied * 100 / size);
+                                runOnUiThread(() -> importBar.setProgress(pct));
+                            });
                 } catch (IOException e) {
                     Log.e(TAG, "Model import failed", e);
                 }
+                if (!ok) Log.w(TAG, "Model import read no bytes, a short document or a failing stream");
 
                 // Drop the marker before replacing the bytes. A crash between
                 // the two steps then leaves an unverified file, never a
@@ -692,7 +693,16 @@ public class ModelsActivity extends AppCompatActivity {
                 Log.e(TAG, "Model import failed", e);
             } finally {
                 try {
-                    if (!success) tmp.delete();
+                    if (!success) {
+                        try {
+                            tmp.delete();
+                        } catch (RuntimeException e) {
+                            // A provider can fail even while the temporary file
+                            // is removed. The lock must still be released and
+                            // the user must still see the result.
+                            Log.w(TAG, "Failed to delete the partial import", e);
+                        }
+                    }
                 } finally {
                     ModelStore.releasePart(tmp);
                     ModelStore.releaseTarget(dest);
@@ -730,6 +740,11 @@ public class ModelsActivity extends AppCompatActivity {
         return uri.getLastPathSegment();
     }
 
+    /**
+     * The size the provider declares, or -1 when the column is absent or null.
+     * An explicit zero is kept: it means an empty document, not an unknown
+     * length, and must not let a non-empty stream through.
+     */
     private long querySize(Uri uri) {
         try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
             if (c != null && c.moveToFirst()) {
