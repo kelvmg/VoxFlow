@@ -659,32 +659,23 @@ public class ModelsActivity extends AppCompatActivity {
         Context app = getApplicationContext();
 
         new Thread(() -> {
-            boolean ok = false;
-            try (InputStream in = getContentResolver().openInputStream(uri)) {
-                // A provider may return null after an internal failure. An
-                // empty temporary file must never replace the installed model.
-                if (in == null) throw new IOException("document provider returned no stream");
-                long copied = 0;
-                try (OutputStream out = new FileOutputStream(tmp)) {
-                    byte[] buf = new byte[1024 * 1024];
-                    int read;
-                    while ((read = in.read(buf)) != -1) {
-                        out.write(buf, 0, read);
-                        copied += read;
-                        if (size > 0) {
-                            int pct = (int) (copied * 100 / size);
-                            runOnUiThread(() -> importBar.setProgress(pct));
-                        }
-                    }
-                }
-                ok = copied > 0;
-                if (!ok) Log.w(TAG, "Model import read no bytes");
-            } catch (IOException e) {
-                Log.e(TAG, "Model import failed", e);
-            }
-
             boolean success = false;
             try {
+                boolean ok = false;
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     OutputStream out = new FileOutputStream(tmp)) {
+                    // A provider may return null after an internal failure. An
+                    // empty temporary file must never replace the installed model.
+                    if (in == null) throw new IOException("document provider returned no stream");
+                    ok = ModelImport.copy(in, out, size, copied -> {
+                        int pct = (int) (copied * 100 / size);
+                        runOnUiThread(() -> importBar.setProgress(pct));
+                    });
+                    if (!ok) Log.w(TAG, "Model import read no bytes or a short document");
+                } catch (IOException e) {
+                    Log.e(TAG, "Model import failed", e);
+                }
+
                 // Drop the marker before replacing the bytes. A crash between
                 // the two steps then leaves an unverified file, never a
                 // verified marker on someone else's bytes. A marker that cannot
@@ -694,10 +685,18 @@ public class ModelsActivity extends AppCompatActivity {
                     ok = false;
                 }
                 success = ok && tmp.renameTo(dest);
-                if (!success) tmp.delete();
+            } catch (RuntimeException e) {
+                // A provider can also fail with SecurityException, not only
+                // IOException. The lock and the temporary file are still ours,
+                // so the cleanup below must run instead of killing the process.
+                Log.e(TAG, "Model import failed", e);
             } finally {
-                ModelStore.releasePart(tmp);
-                ModelStore.releaseTarget(dest);
+                try {
+                    if (!success) tmp.delete();
+                } finally {
+                    ModelStore.releasePart(tmp);
+                    ModelStore.releaseTarget(dest);
+                }
             }
             boolean imported = success;
             runOnUiThread(() -> {
