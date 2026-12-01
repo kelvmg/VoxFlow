@@ -1,28 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="welcome_title">Spracheingabe &amp; Untertitel</string>
-    <string name="welcome_subtitle">Vollständig offline, privat und schnell.</string>
-
-    <string name="section_ime">Alternative: Sprach-Tastatur</string>
-    <string name="desc_ime">Lieber eine eigene Tastatur? Aktiviere die Offline-Voice-Input-Tastatur und wechsle über den Tastaturumschalter zu ihr, wenn du Spracheingabe als eigene Tastatur nutzen möchtest.</string>
-    <string name="btn_ime_settings">Tastatureinstellungen öffnen</string>
-
-    <string name="section_subs">Live-Untertitel</string>
-    <string name="desc_subs">Untertitel für jede Audiowiedergabe auf deinem Gerät anzeigen. Wähle nach dem Start \'Gesamten Bildschirm teilen\' für beste Ergebnisse.</string>
     <string name="subs_unsupported">Live-Untertitel benötigen Android 10 oder neuer: Ältere Versionen erlauben Apps nicht, den Ton anderer Apps aufzunehmen.</string>
-    <string name="btn_subs_start">Live-Untertitel starten</string>
-    <string name="btn_subs_advanced">Berechtigungsdialog überspringen (fortgeschritten)</string>
-    <string name="subs_advanced_title">Bildschirmaufnahme-Dialog überspringen</string>
-    <string name="subs_advanced_body">Android zeigt normalerweise bei jedem Start der Untertitel einen „Aufnahme oder Übertragung starten?“-Dialog. Fortgeschrittene Nutzer können ihn einmalig per adb vorab genehmigen, danach starten die Untertitel sofort:\n\n1. Aktiviere die Entwickleroptionen und USB-Debugging und verbinde dein Gerät mit einem Computer mit adb.\n\n2. Führe aus:\n\n%1$s\n\nDas war\'s: Die Einstellung übersteht Neustarts, und USB-Debugging kann danach wieder deaktiviert werden. Die App selbst ändert sich nicht: Android genehmigt den Dialog nur automatisch.\n\nRückgängig machen:\n\n%2$s\n\nHinweis: Dies beruht auf undokumentiertem Android-Verhalten (dem PROJECT_MEDIA-App-Op). Auf manchen Geräten (z. B. bestimmten Xiaomi-/Samsung-Versionen) funktioniert es evtl. nicht oder wird vom System zurückgesetzt; der normale Dialog bleibt immer der Fallback.</string>
-    <string name="subs_advanced_copy">Befehl kopieren</string>
-    <string name="subs_advanced_copied">Befehl kopiert</string>
 
-    <string name="status_label">Status:</string>
-    <string name="status_checking">Prüfe Modelldaten...</string>
-    <string name="status_ready">Bereit</string>
-    <string name="status_error">Fehler</string>
-
-    <string name="section_settings">Einstellungen</string>
     <string name="setting_auto_record">Aufnahme automatisch starten</string>
     <string name="setting_auto_record_desc">Aufnahme automatisch beginnen, wenn die Tastatur geöffnet wird</string>
 
@@ -38,14 +17,7 @@
     <string name="setting_auto_stop">Auto-Stopp bei Stille</string>
     <string name="setting_auto_stop_desc">Spracheingabe-Popup automatisch ~2 Sekunden nach dem Sprechende beenden</string>
 
-    <string name="setting_subtitle_lines">Untertitellänge</string>
-    <string name="setting_subtitle_lines_desc">Wie viele Zeilen die Live-Untertitel anzeigen; älterer Text scrollt weg</string>
-    <string name="subtitle_lines_2">2 Zeilen</string>
-    <string name="subtitle_lines_4">4 Zeilen</string>
-    <string name="subtitle_lines_all">Alle</string>
-
     <string name="models_title">Sprachmodelle</string>
-    <string name="models_section">Sprachmodell</string>
     <string name="models_active_section">Aktives Modell</string>
     <string name="models_builtin_sub">In der App enthalten · Russisch mit Zeichensetzung</string>
     <string name="models_desc">Das integrierte Modell funktioniert sofort. Du kannst unten ein weiteres Modell herunterladen oder eine vorhandene GGUF-Datei importieren. Heruntergeladen wird nur die Modelldatei; Audio wird nie gesendet. Erkannter Text geht nur bei aktivierter Textverarbeitung an deinen Server.</string>
@@ -105,88 +77,29 @@
     <string name="models_language_saved">Sprache gespeichert</string>
     <string name="models_translate">In Englisch übersetzen</string>
     <string name="models_translate_desc">Für Modelle, die es unterstützen (z. B. Whisper): Sprache in beliebiger Sprache wird zu englischem Text, auch bei Live-Untertiteln. Andere Modelle ignorieren dies.</string>
-    <string name="btn_models">Sprachmodelle verwalten</string>
     <string name="models_threads_section">CPU-Threads</string>
     <string name="models_threads_desc">Threads für die Transkription. „Automatisch“ wählt einen Wert passend zur CPU dieses Geräts. Ist die Transkription langsam, probiere andere Werte; mehr Threads sind nicht immer schneller.</string>
     <string name="models_threads_auto">Automatisch</string>
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_model_title">Kein Sprachmodell installiert</string>
-    <string name="no_model_main">Spracheingabe, Live-Untertitel und Dateitranskription brauchen ein Sprachmodell. Lade eines in der App herunter oder füge eine vorhandene .gguf-Datei hinzu.</string>
     <string name="no_model_steps">1. Tippe unten unter „Verfügbare Modelle“ neben einem Modell auf „Herunterladen“. Die App lädt die Datei und prüft Größe und SHA-256.\n2. Das erste heruntergeladene Modell wird automatisch aktiv.\n\nEin Konto ist nicht nötig. Heruntergeladen wird nur die Modelldatei; Audio wird nie gesendet. Erkannter Text geht nur bei aktivierter Textverarbeitung an deinen Server.</string>
-    <string name="btn_add_model">Sprachmodell hinzufügen</string>
     <string name="models_desc_no_builtin">Lade unten ein Modell herunter oder importiere eine vorhandene GGUF-Datei. Heruntergeladen wird nur die Modelldatei; Audio wird nie gesendet. Erkannter Text geht nur bei aktivierter Textverarbeitung an deinen Server.</string>
-    <string name="voice_status_need_model">Für die Spracheingabe wird ein Sprachmodell benötigt.</string>
     <string name="no_model_short">Kein Sprachmodell installiert. Öffne VoxFlow, um eines hinzuzufügen.</string>
-    <string name="voice_no_model">Noch kein Sprachmodell installiert. Tippe hier, um eines hinzuzufügen.</string>
-    <string name="ime_no_model_hint">Öffne die App, um eines hinzuzufügen</string>
-
-    <string name="section_benchmark">Benchmark</string>
-    <string name="btn_benchmark">Benchmark starten</string>
-    <string name="bench_running">Benchmark läuft…</string>
-    <string name="bench_error">Benchmark fehlgeschlagen: %1$s</string>
-    <string name="desc_benchmark">Prüft die Erkennung russischer Sprache und die Textbereinigung. Verwendet eine integrierte Aufnahme von 10,6 s. Ist die Bereinigung aktiv, geht der erkannte Text an den eingerichteten Server; das Audio bleibt auf dem Telefon.</string>
-    <string name="bench_source">Aufnahme: Google FLEURS, Lizenz CC BY 4.0</string>
-    <string name="bench_result_base">%1$s s Audio in %2$s s (%3$s×)</string>
-    <string name="bench_cleaning_line">Bereinigung: %1$s s</string>
-    <string name="bench_total_line">Gesamt: %1$s s</string>
-    <string name="bench_skip_disabled">Bereinigung ist aus, es wurde kein Text gesendet</string>
-    <string name="bench_skip_unconfigured">Bereinigung ist nicht eingerichtet: Adresse und Modell angeben</string>
-    <string name="bench_no_text">Das Modell hat keinen Text erkannt</string>
-    <string name="bench_cleaning_running">Text wird zur Bereinigung gesendet…</string>
-    <string name="bench_pp_failed">Bereinigung fehlgeschlagen: %1$s</string>
-    <string name="bench_pp_empty">Bereinigung lieferte leeren Text</string>
-    <string name="bench_cancelled">Test abgebrochen</string>
-    <string name="bench_details">Details</string>
-    <string name="bench_details_title">Testtexte</string>
-    <string name="bench_details_one">Erkannt:&#10;%1$s</string>
-    <string name="bench_details_text">Erkannt:&#10;%1$s&#10;&#10;Nach der Bereinigung:&#10;%2$s</string>
-
-    <string name="section_appearance">Darstellung</string>
-    <string name="theme_system">Systemstandard</string>
-    <string name="theme_light">Hell</string>
-    <string name="theme_dark">Dunkel</string>
-
-    <string name="section_voice">Spracheingabe</string>
-    <string name="voice_status_ready">Bereit. Tippe in einer beliebigen App auf das Mikrofon einer unterstützten Tastatur, und deine Sprache wird ins Textfeld getippt.</string>
-    <string name="voice_status_need_mic">Für die Spracheingabe wird Mikrofonzugriff benötigt.</string>
-    <string name="voice_status_almost">Fast geschafft. Wenn du auf das Mikrofon deiner Tastatur tippst, wähle „VoxFlow“ und dann „Immer“. Tippe unten auf „Spracheingabe testen“, um das jetzt einzurichten.</string>
-    <string name="btn_voice_try">Spracheingabe testen</string>
-    <string name="btn_voice_grant">Mikrofonzugriff erteilen</string>
-    <string name="btn_voice_help">Einrichtungshilfe</string>
-
-    <string name="voice_test_ok">Es funktioniert! Verstanden: %1$s</string>
-    <string name="voice_test_empty">Es funktioniert, aber es wurde keine Sprache erkannt.</string>
-    <string name="voice_test_failed">Spracheingabe konnte auf diesem Gerät nicht gestartet werden.</string>
-
-    <string name="voice_help_title">Einrichtung der Spracheingabe</string>
-    <string name="voice_help_body">So funktioniert es\n• Öffne eine beliebige App und tippe auf das Mikrofon einer unterstützten Tastatur/App. Ein kleines Panel erscheint, du sprichst, tippst zum Stoppen, und der Text wird eingefügt. (Aktiviere „Auto-Stopp bei Stille“ in den Einstellungen, damit es von selbst stoppt.)\n\nWelche Tastaturen öffnen das Sprach-Panel\n• Microsoft SwiftKey (nicht Open Source) und die Sprachsuche auf Websites öffnen das Panel direkt.\n• AnySoftKeyboard ist der Open-Source-Weg zum Panel: Seine Mikrofontaste öffnet es, solange auf deinem System keine Sprach-Tastatur aktiviert ist.\n\nAndere Open-Source-Tastaturen\n• HeliBoard, FlorisBoard, OpenBoard, Fossify Keyboard und Unexpected Keyboard öffnen das Panel nicht: Ihre Mikrofontaste wechselt stattdessen zur „VoxFlow“-Tastatur. Aktiviere sie einmal (siehe „Alternative: Sprach-Tastatur“), sprich dort und kehre über deren Tastaturwechsel-Taste zurück. FUTO Keyboard bringt eine eigene Spracheingabe mit.\n• Gboard nutzt nur Googles eigene Spracheingabe und kann diese App gar nicht verwenden.\n\nFalls SwiftKeys eigene Spracheingabe öffnet\n• Einstellungen → Rich-Eingabe → „Multimodale Spracheingabe“ deaktivieren.\n• Tippe dann erneut auf das Mikrofon und wähle „VoxFlow“.\n\nFalls Android fragt, welche App verwendet werden soll\n• Wähle „VoxFlow“ und tippe auf „Immer“.\n\nFalls immer eine andere App öffnet\n• Öffne Einstellungen → Apps → diese App → „Standardmäßig öffnen“ → Standardeinstellungen löschen, und versuche es erneut.</string>
 
     <!-- Voice panel, keyboard, file transcription and live subtitles -->
     <string name="voice_listening">Ich höre zu… (zum Beenden tippen)</string>
     <string name="voice_no_speech">Keine Sprache erkannt</string>
-    <string name="voice_processing">Wird verarbeitet…</string>
-    <string name="voice_need_mic">Mikrofonberechtigung erforderlich.\nErteile sie in der App.</string>
     <string name="ime_tap_to_record">Zum Aufnehmen tippen</string>
     <string name="ime_tap_to_stop">Zum Beenden tippen</string>
-    <string name="ime_listening">Ich höre zu…</string>
     <string name="ime_need_mic">Keine Mikrofonberechtigung</string>
-    <string name="ime_need_mic_hint">Öffne die App, um sie zu erteilen</string>
     <string name="ime_switch_keyboard">Tastatur wechseln</string>
     <string name="ime_space">Leerzeichen</string>
     <string name="ime_enter">Eingabe</string>
     <string name="ime_backspace">Rücktaste</string>
-    <string name="action_close">Schließen</string>
-    <string name="file_preparing">Wird vorbereitet…</string>
-    <string name="file_decoding">Audio wird dekodiert…</string>
     <string name="file_transcribing">Wird transkribiert…</string>
     <string name="file_transcribing_progress">Wird transkribiert… %1$s / %2$s</string>
     <string name="file_transcribing_at">Wird transkribiert… %1$s</string>
-    <string name="file_copy">In die Zwischenablage kopieren</string>
-    <string name="file_copied">In die Zwischenablage kopiert</string>
     <string name="file_copied_auto">Transkript in die Zwischenablage kopiert</string>
-    <string name="file_no_audio">Keine Audiodatei erhalten</string>
-    <string name="file_decode_error">Diese Audiodatei konnte nicht dekodiert werden</string>
-    <string name="file_no_speech">In dieser Datei wurde keine Sprache erkannt</string>
     <string name="subs_waiting">Warte auf Audio…</string>
     <string name="subs_notification_title">Live-Untertitel aktiv</string>
     <string name="subs_notification_text">Untertitelt den Ton, der auf diesem Gerät abgespielt wird</string>
@@ -196,50 +109,8 @@
     <string name="subs_capture_denied">Bildschirmaufnahme wurde abgelehnt</string>
 
     <!-- Optionale Textbereinigung (OpenAI-kompatibler Server) -->
-    <string name="pp_section">Textbereinigung (optional)</string>
-    <string name="pp_desc">Die Spracherkennung läuft weiterhin auf diesem Telefon, Audio verlässt es nie. Ist die Bereinigung aktiv, wird nur der erkannte Text an den hier eingestellten OpenAI-kompatiblen Server gesendet und der bereinigte Text in das Feld eingefügt. Ist sie aus, wird nichts gesendet.</string>
-    <string name="pp_enable">Erkannten Text bereinigen</string>
-    <string name="pp_enable_desc">Die Transkription vor dem Einfügen an dein eigenes Sprachmodell senden</string>
-    <string name="pp_status_off">Aus: Die Erkennung bleibt vollständig offline.</string>
-    <string name="pp_status_on">An: Es wird nur Text gesendet, nie Audio.</string>
-    <string name="pp_status_needs_config">An, aber Server und Modell sind noch nicht eingestellt. Der Originaltext wird eingefügt.</string>
-    <string name="pp_endpoint">Serveradresse</string>
-    <string name="pp_endpoint_hint">https://host/v1</string>
-    <string name="pp_model">Modell</string>
-    <string name="pp_model_hint">Modellname</string>
-    <string name="pp_models_fetch">Aus Liste</string>
-    <string name="pp_models_cancel">Abbrechen</string>
-    <string name="pp_models_title">Modelle des Servers</string>
-    <string name="pp_models_search">Modelle filtern</string>
-    <string name="pp_models_loading">Modellliste wird geladen…</string>
-    <string name="pp_models_empty">Der Server hat eine leere Modellliste zurückgegeben. Geben Sie den Modellnamen manuell ein.</string>
-    <string name="pp_models_failed">Modelle konnten nicht geladen werden: %1$s</string>
-    <string name="pp_models_current">Aktuell: %1$s</string>
-    <string name="pp_key">API-Schlüssel</string>
-    <string name="pp_key_hint">für lokale Server optional</string>
-    <string name="pp_key_note">Der Schlüssel wird mit dem Android Keystore verschlüsselt. Leer lassen, wenn dein Server keinen benötigt.</string>
     <string name="pp_key_store_failed">Der Schlüssel konnte nicht im Android Keystore gespeichert werden.</string>
     <string name="pp_key_invalid">Der Schlüssel enthält nicht erlaubte Zeichen.</string>
-    <string name="pp_prompt_edit">Anweisung bearbeiten</string>
-    <string name="pp_prompt_title">Bereinigungsanweisung</string>
-    <string name="pp_prompt_note">${output} wird durch den erkannten Text ersetzt. Wenn du den Platzhalter entfernst, wird der Text am Ende angehängt.</string>
-    <string name="pp_prompt_reset">Standard wiederherstellen</string>
-    <string name="pp_prompt_saved">Anweisung gespeichert</string>
-    <string name="pp_test">Verbindung testen</string>
-    <string name="pp_testing">Wird getestet…</string>
-    <string name="pp_test_title">Bereinigungstest</string>
-    <string name="pp_test_ok">Rohtext:\n%1$s\n\nBereinigter Text:\n%2$s</string>
-    <string name="pp_test_empty">Der Server hat ein leeres Ergebnis zurückgegeben. Der Originaltext würde eingefügt.</string>
-    <string name="pp_test_failed">Test fehlgeschlagen: %1$s</string>
     <string name="pp_cleartext_warning">Diese Adresse verwendet http://: Der Text wird unverschlüsselt übertragen. Verwende HTTPS oder ein vertrauenswürdiges lokales Netzwerk.</string>
-    <string name="pp_processing">Text wird bereinigt…</string>
-    <string name="pp_processing_hint">Erkannter Text wird an deinen Server gesendet</string>
-    <string name="pp_failed_fallback">Bereinigung fehlgeschlagen (%1$s). Der Originaltext wurde eingefügt.</string>
     <string name="pp_not_configured">Die Bereinigung ist an, aber Server und Modell sind nicht eingestellt. Der Originaltext wurde eingefügt.</string>
-    <string name="pp_empty_fallback">Das Modell hat eine leere Antwort zurückgegeben. Der Originaltext wurde eingefügt.</string>
-    <string name="pp_field_changed">Das Textfeld hat sich geändert. Die Transkription wurde nicht eingefügt.</string>
-    <string name="pp_deferred">Der Text wird eingefügt, wenn dasselbe Feld wieder aktiv ist.</string>
-    <string name="pp_invalid_address">Gib eine vollständige http://- oder https://-Adresse ein</string>
-    <string name="pp_model_required">Gib einen Modellnamen ein</string>
-    <string name="pp_test_sample">ähm, das ist ein Bereinigungstest: wir brauchen zwei Server, nein, drei Server, Version 0.10.2.</string>
 </resources>

@@ -124,7 +124,7 @@
         <div class="box"><div class="t">VoiceRecognitionService</div><div class="s">служба для сторонних клавиатур</div></div>
       </div>
       <div class="nodes two" style="margin-top:8px">
-        <div class="box"><div class="t">MainActivity, ModelsActivity</div><div class="s">разрешения, настройки, выбор модели</div></div>
+        <div class="box"><div class="t">HomeActivity, ProcessingActivity, ModelsActivity</div><div class="s">главный экран, настройки, выбор модели</div></div>
         <div class="box"><div class="t">ModelStore</div><div class="s">встроенная модель или файл пользователя</div></div>
       </div>
     </div>
@@ -164,7 +164,7 @@
     <div class="layer">
       <div class="layer-head">Новый необязательный слой</div>
       <div class="nodes three">
-        <div class="box new"><div class="t">PostProcessingSettings</div><div class="s">адрес, модель cowork-hard, инструкция Handy</div></div>
+        <div class="box new"><div class="t">PostProcessingSettings</div><div class="s">переключатель, адрес, модель, провайдер, согласие</div></div>
         <div class="box new"><div class="t">SecretStore</div><div class="s">ключ API в Android Keystore, AES/GCM</div></div>
         <div class="box new"><div class="t">PostProcessor</div><div class="s">фон, тайм-аут 60 с, отмена, сторожевой таймер</div></div>
       </div>
@@ -176,7 +176,7 @@
     </div>
   </div>
 
-  <p class="small">Инструкция взята из Handy без изменений и лежит в <code>assets/post_processing_prompt.txt</code>. Ключ выдаётся для провайдера, на котором работает <code>cowork-hard</code>; базовый адрес вводит пользователь, в коде его нет.</p>
+  <p class="small">Инструкция у каждого варианта своя: задача, общие правила и место для <code>${output}</code>. Полный текст Handy остаётся источником в <code>prompts/handy-post-processing-ru.txt</code> и в запрос не уходит. Адрес и модель задаёт пользователь, в коде значений по умолчанию нет.</p>
 
   <h2><span class="num">03</span>Замена модели: GigaAM вместо Parakeet</h2>
 
@@ -290,11 +290,11 @@
       <div class="line"></div>
     </div>
     <div class="side">
-      <h3>Уходит провайдеру cowork-hard</h3>
+      <h3>Уходит на выбранный сервер</h3>
       <ul>
         <li>распознанный текст;</li>
-        <li>инструкция Handy с <code>${output}</code>;</li>
-        <li>имя модели <code>cowork-hard</code>;</li>
+        <li>инструкция варианта с <code>${output}</code>;</li>
+        <li>имя модели, заданное пользователем;</li>
         <li>ключ в заголовке Authorization, если задан.</li>
       </ul>
     </div>
@@ -314,7 +314,7 @@
         <tr><td>Потоки</td><td><code>PostProcessor.java</code></td><td>фон, сторожевой таймер, отмена</td></tr>
         <tr><td>Поле</td><td><code>EditorTarget.java</code></td><td>идентичность поля для безопасной вставки</td></tr>
         <tr><td>Секреты</td><td><code>SecretStore.java</code></td><td>ключ в Android Keystore</td></tr>
-        <tr><td>Инструкция</td><td><code>assets/post_processing_prompt.txt</code></td><td>промт Handy без изменений</td></tr>
+        <tr><td>Инструкция</td><td><code>VariantStore.java</code></td><td>четыре варианта, полная инструкция и <code>${output}</code></td></tr>
         <tr><td>Модель</td><td><code>assets/builtin-model</code></td><td>GigaAM v3 e2e RNNT Q6_K</td></tr>
         <tr><td>Модели</td><td><code>ModelsActivity.java</code></td><td>список моделей для скачивания и импорт GGUF</td></tr>
         <tr><td>Модели</td><td><code>ModelStore.java</code></td><td>встроенная GigaAM или файл пользователя</td></tr>

@@ -14,6 +14,11 @@
 
 Ключ необязателен: локальные серверы часто работают без него.
 
+По умолчанию берётся полный текст Handy из
+`prompts/handy-post-processing-ru.txt`, а не инструкция выбранного варианта:
+в приложении их четыре, и каждая собирается из строк. Свою инструкцию можно
+передать через `--prompt-file` или `OVI_PP_PROMPT_FILE`.
+
 Скрипт проверяет не «красоту» ответа, а сохранение смысла: отрицания,
 окончательное число, термины, числа и версии, а также то, что модель не
 выполняет инструкцию, попавшую внутрь диктовки. Это дымовая проверка
@@ -33,7 +38,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures" / "post-processing-cases.json"
-PROMPT = ROOT / "app" / "src" / "main" / "assets" / "post_processing_prompt.txt"
+DEFAULT_PROMPT = ROOT / "prompts" / "handy-post-processing-ru.txt"
 PLACEHOLDER = "${output}"
 TIMEOUT_SECONDS = 60
 
@@ -149,11 +154,14 @@ def main() -> int:
     parser.add_argument("--endpoint", default=os.environ.get("OVI_PP_ENDPOINT", ""))
     parser.add_argument("--model", default=os.environ.get("OVI_PP_MODEL", ""))
     parser.add_argument("--key", default=os.environ.get("OVI_PP_KEY", ""))
+    parser.add_argument("--prompt-file", default=os.environ.get("OVI_PP_PROMPT_FILE", ""),
+                        help="своя инструкция; по умолчанию prompts/handy-post-processing-ru.txt")
     parser.add_argument("--json", action="store_true",
                         help="вывести результат в JSON (без ключа)")
     args = parser.parse_args()
 
-    template = PROMPT.read_text(encoding="utf-8")
+    prompt_path = Path(args.prompt_file) if args.prompt_file else DEFAULT_PROMPT
+    template = prompt_path.read_text(encoding="utf-8")
     if PLACEHOLDER not in template:
         print(f"В инструкции нет {PLACEHOLDER}: текст будет добавлен в конец.", file=sys.stderr)
 

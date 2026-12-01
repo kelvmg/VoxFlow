@@ -1,28 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="welcome_title">Entrada de voz e legendas</string>
-    <string name="welcome_subtitle">Totalmente offline, privado e rápido.</string>
-
-    <string name="section_ime">Alternativa: teclado de voz</string>
-    <string name="desc_ime">Prefere um teclado dedicado? Ative o teclado VoxFlow e alterne para ele no seletor de teclados quando quiser a entrada de voz como teclado próprio.</string>
-    <string name="btn_ime_settings">Abrir configurações do teclado</string>
-
-    <string name="section_subs">Legendas ao vivo</string>
-    <string name="desc_subs">Exiba legendas para qualquer áudio reproduzido no seu dispositivo. Após iniciar, escolha \'Compartilhar a tela inteira\' para melhores resultados.</string>
     <string name="subs_unsupported">As legendas ao vivo precisam do Android 10 ou mais recente: versões anteriores não permitem que apps capturem o áudio de outros apps.</string>
-    <string name="btn_subs_start">Iniciar legendas ao vivo</string>
-    <string name="btn_subs_advanced">Pular a caixa de permissão (avançado)</string>
-    <string name="subs_advanced_title">Pular a caixa de captura de tela</string>
-    <string name="subs_advanced_body">O Android normalmente mostra uma caixa «Iniciar gravação ou transmissão?» sempre que as legendas iniciam. Usuários avançados podem aprová-la uma vez via adb; depois as legendas iniciam instantaneamente:\n\n1. Ative as opções do desenvolvedor e a depuração USB, e conecte o dispositivo a um computador com adb.\n\n2. Execute:\n\n%1$s\n\nPronto: a configuração sobrevive a reinicializações, e a depuração USB pode ser desativada depois. O app em si não muda: o Android apenas concede a caixa automaticamente.\n\nPara desfazer:\n\n%2$s\n\nObservação: isto depende de um comportamento não documentado do Android (o app-op PROJECT_MEDIA). Em alguns dispositivos (por exemplo, certas versões Xiaomi/Samsung) pode não funcionar ou ser redefinido pelo sistema; a caixa normal é sempre o recurso alternativo.</string>
-    <string name="subs_advanced_copy">Copiar comando</string>
-    <string name="subs_advanced_copied">Comando copiado</string>
 
-    <string name="status_label">Status:</string>
-    <string name="status_checking">Verificando dados…</string>
-    <string name="status_ready">Pronto</string>
-    <string name="status_error">Erro</string>
-
-    <string name="section_settings">Configurações</string>
     <string name="setting_auto_record">Iniciar gravação automaticamente</string>
     <string name="setting_auto_record_desc">Começar a gravar automaticamente quando o teclado abre</string>
 
@@ -38,14 +17,7 @@
     <string name="setting_auto_stop">Parada automática após silêncio</string>
     <string name="setting_auto_stop_desc">Fechar a janela de entrada de voz automaticamente ~2 segundos após você parar de falar</string>
 
-    <string name="setting_subtitle_lines">Comprimento das legendas</string>
-    <string name="setting_subtitle_lines_desc">Quantas linhas as legendas ao vivo mostram; o texto mais antigo rola para fora</string>
-    <string name="subtitle_lines_2">2 linhas</string>
-    <string name="subtitle_lines_4">4 linhas</string>
-    <string name="subtitle_lines_all">Todas</string>
-
     <string name="models_title">Modelos de voz</string>
-    <string name="models_section">Modelo de voz</string>
     <string name="models_active_section">Modelo ativo</string>
     <string name="models_builtin_sub">Incluído no app · russo com pontuação</string>
     <string name="models_desc">O modelo integrado funciona imediatamente. Você pode baixar outro modelo abaixo ou importar um arquivo GGUF que já tenha. Apenas o arquivo do modelo é baixado; o áudio nunca é enviado. O texto reconhecido vai para o seu servidor apenas se o processamento de texto estiver ativado.</string>
@@ -105,88 +77,29 @@
     <string name="models_language_saved">Idioma salvo</string>
     <string name="models_translate">Traduzir para inglês</string>
     <string name="models_translate_desc">Para modelos compatíveis (p. ex. Whisper): a fala em qualquer idioma vira texto em inglês, inclusive nas legendas ao vivo. Os demais modelos ignoram.</string>
-    <string name="btn_models">Gerenciar modelos de voz</string>
     <string name="models_threads_section">Threads da CPU</string>
     <string name="models_threads_desc">Threads usadas na transcrição. “Automático” escolhe um valor conforme a CPU deste aparelho. Se a transcrição estiver lenta, teste outros valores; mais threads nem sempre é mais rápido.</string>
     <string name="models_threads_auto">Automático</string>
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_model_title">Nenhum modelo de voz instalado</string>
-    <string name="no_model_main">A entrada de voz, as legendas ao vivo e a transcrição de arquivos precisam de um modelo de voz. Baixe um no app ou adicione um arquivo .gguf que já tenha.</string>
     <string name="no_model_steps">1. Em «Modelos disponíveis» abaixo, toque em «Baixar» ao lado de um modelo. O app baixa o arquivo e confere o tamanho e o SHA-256.\n2. O primeiro modelo baixado fica ativo automaticamente.\n\nNão é preciso conta. Apenas o arquivo do modelo é baixado; o áudio nunca é enviado. O texto reconhecido vai para o seu servidor apenas se o processamento de texto estiver ativado.</string>
-    <string name="btn_add_model">Adicionar um modelo de voz</string>
     <string name="models_desc_no_builtin">Baixe um modelo abaixo ou importe um arquivo GGUF que já tenha. Apenas o arquivo do modelo é baixado; o áudio nunca é enviado. O texto reconhecido vai para o seu servidor apenas se o processamento de texto estiver ativado.</string>
-    <string name="voice_status_need_model">É necessário um modelo de voz para a entrada de voz.</string>
     <string name="no_model_short">Nenhum modelo de voz instalado. Abra o VoxFlow para adicionar um.</string>
-    <string name="voice_no_model">Ainda não há modelo de voz instalado. Toque aqui para adicionar um.</string>
-    <string name="ime_no_model_hint">Abra o app para adicionar um</string>
-
-    <string name="section_benchmark">Teste de desempenho</string>
-    <string name="btn_benchmark">Iniciar teste</string>
-    <string name="bench_running">Executando teste…</string>
-    <string name="bench_error">Falha no teste: %1$s</string>
-    <string name="desc_benchmark">Verifica o reconhecimento de fala em russo e a limpeza do texto. Usa uma gravação integrada de 10,6 s. Se a limpeza estiver ativada, o texto reconhecido é enviado ao servidor configurado; o áudio fica no aparelho.</string>
-    <string name="bench_source">Gravação: Google FLEURS, licença CC BY 4.0</string>
-    <string name="bench_result_base">%1$s s de áudio em %2$s s (%3$s×)</string>
-    <string name="bench_cleaning_line">Limpeza: %1$s s</string>
-    <string name="bench_total_line">Total: %1$s s</string>
-    <string name="bench_skip_disabled">A limpeza está desativada, nenhum texto foi enviado</string>
-    <string name="bench_skip_unconfigured">A limpeza não está configurada: informe o endereço e o modelo</string>
-    <string name="bench_no_text">O modelo não reconheceu texto</string>
-    <string name="bench_cleaning_running">Enviando o texto para limpeza…</string>
-    <string name="bench_pp_failed">Falha na limpeza: %1$s</string>
-    <string name="bench_pp_empty">A limpeza retornou texto vazio</string>
-    <string name="bench_cancelled">Teste interrompido</string>
-    <string name="bench_details">Detalhes</string>
-    <string name="bench_details_title">Textos do teste</string>
-    <string name="bench_details_one">Reconhecido:&#10;%1$s</string>
-    <string name="bench_details_text">Reconhecido:&#10;%1$s&#10;&#10;Após a limpeza:&#10;%2$s</string>
-
-    <string name="section_appearance">Aparência</string>
-    <string name="theme_system">Padrão do sistema</string>
-    <string name="theme_light">Claro</string>
-    <string name="theme_dark">Escuro</string>
-
-    <string name="section_voice">Entrada de voz</string>
-    <string name="voice_status_ready">Pronto. Em qualquer app, toque no microfone de um teclado compatível e sua fala é digitada no campo de texto.</string>
-    <string name="voice_status_need_mic">É necessário acesso ao microfone para a entrada de voz.</string>
-    <string name="voice_status_almost">Quase lá. Ao tocar no microfone do seu teclado, escolha «VoxFlow» e depois «Sempre». Toque em «Testar entrada de voz» abaixo para configurar agora.</string>
-    <string name="btn_voice_try">Testar entrada de voz</string>
-    <string name="btn_voice_grant">Conceder acesso ao microfone</string>
-    <string name="btn_voice_help">Ajuda de configuração</string>
-
-    <string name="voice_test_ok">Funciona! Ouvido: %1$s</string>
-    <string name="voice_test_empty">Funciona, mas nenhuma fala foi detectada.</string>
-    <string name="voice_test_failed">Não foi possível iniciar a entrada de voz neste dispositivo.</string>
-
-    <string name="voice_help_title">Configuração da entrada de voz</string>
-    <string name="voice_help_body">Como usar\n• Abra qualquer app e toque no microfone de um teclado/app compatível. Um pequeno painel aparece, você fala, toca para parar, e o texto é inserido. (Ative «Parada automática após silêncio» nas configurações para que pare sozinho.)\n\nQuais teclados abrem o painel de voz\n• O Microsoft SwiftKey (não é de código aberto) e a busca por voz de sites abrem o painel diretamente.\n• O AnySoftKeyboard é o caminho de código aberto para o painel: sua tecla de microfone o abre desde que nenhum teclado de voz esteja ativado no sistema.\n\nOutros teclados de código aberto\n• HeliBoard, FlorisBoard, OpenBoard, Fossify Keyboard e Unexpected Keyboard não abrem o painel: a tecla de microfone deles alterna para o teclado «VoxFlow». Ative-o uma vez (veja «Alternativa: teclado de voz»), fale lá e volte com a tecla de troca de teclado. O FUTO Keyboard traz sua própria entrada de voz.\n• O Gboard só usa a entrada de voz do Google e não pode usar este app de forma alguma.\n\nSe a entrada de voz do próprio SwiftKey abrir\n• Configurações → Entrada avançada → desative «Entrada de voz multimodal».\n• Depois toque no microfone novamente e escolha «VoxFlow».\n\nSe o Android perguntar qual app usar\n• Escolha «VoxFlow» e toque em «Sempre».\n\nSe outro app sempre abrir\n• Abra Configurações → Apps → esse app → «Abrir por padrão» → Limpar padrões, e tente novamente.</string>
 
     <!-- Voice panel, keyboard, file transcription and live subtitles -->
     <string name="voice_listening">Ouvindo… (toque para parar)</string>
     <string name="voice_no_speech">Nenhuma fala reconhecida</string>
-    <string name="voice_processing">Processando…</string>
-    <string name="voice_need_mic">Permissão de microfone necessária.\nConceda-a no app.</string>
     <string name="ime_tap_to_record">Toque para gravar</string>
     <string name="ime_tap_to_stop">Toque para parar</string>
-    <string name="ime_listening">Ouvindo…</string>
     <string name="ime_need_mic">Sem permissão de microfone</string>
-    <string name="ime_need_mic_hint">Abra o app para concedê-la</string>
     <string name="ime_switch_keyboard">Trocar teclado</string>
     <string name="ime_space">Espaço</string>
     <string name="ime_enter">Enter</string>
     <string name="ime_backspace">Apagar</string>
-    <string name="action_close">Fechar</string>
-    <string name="file_preparing">Preparando…</string>
-    <string name="file_decoding">Decodificando áudio…</string>
     <string name="file_transcribing">Transcrevendo…</string>
     <string name="file_transcribing_progress">Transcrevendo… %1$s / %2$s</string>
     <string name="file_transcribing_at">Transcrevendo… %1$s</string>
-    <string name="file_copy">Copiar para a área de transferência</string>
-    <string name="file_copied">Copiado para a área de transferência</string>
     <string name="file_copied_auto">Transcrição copiada para a área de transferência</string>
-    <string name="file_no_audio">Nenhum arquivo de áudio recebido</string>
-    <string name="file_decode_error">Não foi possível decodificar este arquivo de áudio</string>
-    <string name="file_no_speech">Nenhuma fala reconhecida neste arquivo</string>
     <string name="subs_waiting">Aguardando áudio…</string>
     <string name="subs_notification_title">Legendas ao vivo ativas</string>
     <string name="subs_notification_text">Legendando o áudio reproduzido neste dispositivo</string>
@@ -196,50 +109,8 @@
     <string name="subs_capture_denied">A captura de tela foi negada</string>
 
     <!-- Limpeza de texto opcional (servidor compatível com OpenAI) -->
-    <string name="pp_section">Limpeza de texto (opcional)</string>
-    <string name="pp_desc">O reconhecimento de fala continua a ser executado neste telefone e o áudio nunca sai dele. Quando a limpeza está ativada, apenas o texto reconhecido é enviado ao servidor compatível com OpenAI configurado aqui, e o texto limpo é inserido no campo. Quando está desativada, nada é enviado.</string>
-    <string name="pp_enable">Limpar o texto reconhecido</string>
-    <string name="pp_enable_desc">Enviar a transcrição para o seu próprio modelo de linguagem antes de a inserir</string>
-    <string name="pp_status_off">Desativada: o reconhecimento continua totalmente offline.</string>
-    <string name="pp_status_on">Ativada: só é enviado texto, nunca áudio.</string>
-    <string name="pp_status_needs_config">Ativada, mas o servidor e o modelo ainda não estão definidos. É inserido o texto original.</string>
-    <string name="pp_endpoint">Endereço do servidor</string>
-    <string name="pp_endpoint_hint">https://host/v1</string>
-    <string name="pp_model">Modelo</string>
-    <string name="pp_model_hint">nome do modelo</string>
-    <string name="pp_models_fetch">Da lista</string>
-    <string name="pp_models_cancel">Cancelar</string>
-    <string name="pp_models_title">Modelos do servidor</string>
-    <string name="pp_models_search">Filtrar modelos</string>
-    <string name="pp_models_loading">Carregando a lista de modelos…</string>
-    <string name="pp_models_empty">O servidor retornou uma lista de modelos vazia. Digite o nome do modelo manualmente.</string>
-    <string name="pp_models_failed">Não foi possível obter a lista: %1$s</string>
-    <string name="pp_models_current">Atual: %1$s</string>
-    <string name="pp_key">Chave de API</string>
-    <string name="pp_key_hint">opcional para servidores locais</string>
-    <string name="pp_key_note">A chave é encriptada com o Android Keystore. Deixe-a vazia se o seu servidor não precisar de uma.</string>
     <string name="pp_key_store_failed">Não foi possível guardar a chave no Android Keystore.</string>
     <string name="pp_key_invalid">A chave contém caracteres não permitidos.</string>
-    <string name="pp_prompt_edit">Editar instrução</string>
-    <string name="pp_prompt_title">Instrução de limpeza</string>
-    <string name="pp_prompt_note">${output} é substituído pelo texto reconhecido. Se o remover, o texto é acrescentado no fim.</string>
-    <string name="pp_prompt_reset">Restaurar predefinição</string>
-    <string name="pp_prompt_saved">Instrução guardada</string>
-    <string name="pp_test">Testar ligação</string>
-    <string name="pp_testing">A testar…</string>
-    <string name="pp_test_title">Teste de limpeza</string>
-    <string name="pp_test_ok">Texto original:\n%1$s\n\nTexto limpo:\n%2$s</string>
-    <string name="pp_test_empty">O servidor devolveu um resultado vazio. Seria inserido o texto original.</string>
-    <string name="pp_test_failed">O teste falhou: %1$s</string>
     <string name="pp_cleartext_warning">Este endereço usa http://: o texto viaja sem encriptação. Use HTTPS ou uma rede local de confiança.</string>
-    <string name="pp_processing">A limpar o texto…</string>
-    <string name="pp_processing_hint">A enviar o texto reconhecido para o seu servidor</string>
-    <string name="pp_failed_fallback">A limpeza falhou (%1$s). Foi inserida a transcrição original.</string>
     <string name="pp_not_configured">A limpeza está ativada, mas o servidor e o modelo não estão definidos. Foi inserida a transcrição original.</string>
-    <string name="pp_empty_fallback">O modelo devolveu uma resposta vazia. Foi inserida a transcrição original.</string>
-    <string name="pp_field_changed">O campo de texto mudou. A transcrição não foi inserida.</string>
-    <string name="pp_deferred">O texto será inserido quando o mesmo campo estiver ativo novamente.</string>
-    <string name="pp_invalid_address">Introduza um endereço http:// ou https:// completo</string>
-    <string name="pp_model_required">Introduza um nome de modelo</string>
-    <string name="pp_test_sample">hã, isto é um teste de limpeza: precisamos de dois servidores, não, três servidores, versão 0.10.2.</string>
 </resources>

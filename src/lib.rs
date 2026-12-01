@@ -3,7 +3,6 @@ pub mod audio;
 pub mod endpoint;
 pub mod engine;
 pub mod ime;
-pub mod main_activity;
 pub mod models;
 pub mod recog_service;
 pub mod recognize;

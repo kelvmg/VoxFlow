@@ -17,7 +17,7 @@ flowchart TB
     IME["RustInputMethodService<br/>клавиатура"]
     Panel["RecognizeActivity<br/>панель распознавания"]
     Service["VoiceRecognitionService<br/>для сторонних клавиатур"]
-    Settings["MainActivity и ModelsActivity<br/>настройки, разрешения, модели"]
+    Settings["HomeActivity, ProcessingActivity<br/>и ModelsActivity<br/>настройки, разрешения, модели"]
     Store["ModelStore<br/>выбор и хранение модели"]
   end
 
@@ -96,22 +96,21 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  UI["Карточка настроек в MainActivity"] --> Prefs["PostProcessingSettings<br/>SharedPreferences"]
+  UI["Экран «Обработка текста»"] --> Prefs["PostProcessingSettings<br/>SharedPreferences"]
   UI --> Secret["SecretStore<br/>Android Keystore, AES/GCM"]
   Prefs --> Processor["PostProcessor"]
   Secret --> Processor
-  Prompt["Инструкция Handy<br/>assets/post_processing_prompt.txt"] --> Processor
-  Prefs --> Model["Модель по умолчанию:<br/>cowork-hard"]
+  Prompt["Инструкции вариантов<br/>VariantStore"] --> Processor
+  Prefs --> Model["Модель:<br/>задаёт пользователь"]
   Prefs --> Url["Базовый адрес:<br/>задаёт пользователь"]
   Model --> Processor
   Url --> Processor
 ```
 
-Инструкция взята из Handy без изменений и лежит в
-`app/src/main/assets/post_processing_prompt.txt`, копия для правок в
-`prompts/handy-post-processing-ru.txt`. Ключ выдаётся для провайдера, на
-котором работает модель `cowork-hard`; базовый адрес вводит пользователь,
-в коде его нет.
+Инструкция у каждого варианта своя: задача, общие правила и место для
+`${output}`. Полный текст Handy остаётся источником в
+`prompts/handy-post-processing-ru.txt` и в запрос не уходит. Адрес и модель
+задаёт пользователь, в коде значений по умолчанию нет.
 
 ## 3. Замена распознавания: GigaAM вместо Parakeet
 
@@ -271,8 +270,8 @@ flowchart LR
     Key["Ключ API<br/>Keystore"]
   end
 
-  subgraph Server["Провайдер cowork-hard"]
-    LLM["Модель очистки<br/>cowork-hard"]
+  subgraph Server["Выбранный сервер"]
+    LLM["Модель обработки"]
   end
 
   Mic --> Giga --> Raw
@@ -283,15 +282,16 @@ flowchart LR
 
 Наружу уходит только распознанный текст, инструкция и имя модели. Аудио
 не покидает телефон: GigaAM считает на устройстве. Ключ хранится на
-телефоне в зашифрованном виде и передаётся провайдеру как обычный
+телефоне в зашифрованном виде и передаётся серверу как обычный
 заголовок авторизации.
 
 ## 7. Карта файлов
 
 | Слой | Файл | Роль |
 |---|---|---|
-| Настройки | `MainActivity.java` | карточка очистки, проверка связи, инструкция |
-| Настройки | `PostProcessingSettings.java` | адрес, модель, переключатель, инструкция |
+| Экран | `HomeActivity.java` | главный экран: клавиатура, модель, обработка, запись, субтитры, тема |
+| Настройки | `ProcessingActivity.java` | сервер, ключ, параметры, проверка связи, варианты |
+| Настройки | `PostProcessingSettings.java` | переключатель, адрес, модель, провайдер, согласие |
 | Секреты | `SecretStore.java` | ключ в Android Keystore, AES/GCM |
 | Сеть | `OpenAiCompatibleClient.java` | HTTP-запрос, тайм-аут, разбор ошибок |
 | Сеть | `PostProcessingLogic.java` | URL, JSON, ответ, очистка, междометия |
@@ -305,7 +305,7 @@ flowchart LR
 | Модель | `assets/builtin-model` | GigaAM v3 e2e RNNT Q6_K |
 | Модели | `ModelsActivity.java` | список моделей для скачивания и импорт GGUF |
 | Модели | `ModelStore.java` | встроенная GigaAM или файл пользователя |
-| Инструкция | `app/src/main/assets/post_processing_prompt.txt` | промт Handy без изменений |
+| Инструкция | `VariantStore.java` | четыре варианта, полная инструкция и `${output}` |
 | Сборка | `app/build.gradle.kts` | скачивание GigaAM Q6_K с проверкой SHA-256 |
 
 ## 8. Что важно для полного цикла AEK
