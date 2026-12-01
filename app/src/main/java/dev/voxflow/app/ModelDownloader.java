@@ -19,8 +19,9 @@ import java.util.Locale;
  * {@link ModelStore#newPartFile(File)}) so an import and a download never write
  * to the same path. The SHA-256 is computed on the fly. Only a complete file
  * with the expected size and digest is renamed to its final name; every other
- * outcome deletes the partial file. There is no resume: a broken connection
- * starts over, which keeps the state on disk either absent or valid.
+ * outcome removes the partial file, and a file system that refuses the delete
+ * leaves it behind without hiding the result. There is no resume: a broken
+ * connection starts over, which keeps the state on disk either absent or valid.
  *
  * <p>Runs on a worker thread. {@link #cancel()} may be called from any thread.
  */
@@ -180,9 +181,10 @@ public final class ModelDownloader {
             if (code != HttpURLConnection.HTTP_OK) {
                 throw new DownloadException(new Result(Failure.HTTP, "HTTP " + code));
             }
-            // Redirects are followed automatically, including a redirect to
-            // plain HTTP. The checksum would still catch changed bytes, but
-            // downloading over HTTP is not acceptable: stop before the body.
+            // Android follows redirects within HTTPS but not across protocols,
+            // so a redirect to plain HTTP never reaches the body on its own.
+            // This check is the second guard: whatever connection we end up
+            // with must be HTTPS before any of the body is read.
             if (!"https".equals(c.getURL().getProtocol())) {
                 throw new DownloadException(new Result(Failure.HTTP,
                         "redirected to " + c.getURL().getProtocol()));
@@ -313,10 +315,11 @@ public final class ModelDownloader {
         return new CopyResult(received, hex(digest.digest()));
     }
 
-    /** Finishes a downloaded file: size, digest, then the rename. Deletes the
-     *  partial file on any mismatch, so a model is either absent or valid.
-     *  An existing file is never replaced: another download or an import may
-     *  have published it first. */
+    /** Finishes a downloaded file: size, digest, then the rename. Removes the
+     *  partial file on any mismatch, so a model is either absent or valid. A
+     *  refused delete leaves the partial file, but the failure is still
+     *  reported. An existing file is never replaced: another download or an
+     *  import may have published it first. */
     static Failure finish(File part, File dest, long received, String actualSha256,
                           long expectedBytes, String expectedSha256) {
         if (received != expectedBytes) {

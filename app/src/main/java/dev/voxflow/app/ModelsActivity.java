@@ -588,8 +588,9 @@ public class ModelsActivity extends AppCompatActivity {
 
     @Override
     protected void onStop() {
-        // Leaving the screen cancels the download: the design promises that no
-        // partial file survives a departure, not only a destroyed activity.
+        // Leaving the screen cancels the download, so an unfinished transfer
+        // does not continue in the background. The partial file is removed on
+        // a best-effort basis: a refused delete leaves it for the next cleanup.
         if (downloader != null) downloader.cancel();
         super.onStop();
     }
