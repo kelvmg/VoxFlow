@@ -125,10 +125,14 @@ public class ModelDownloaderTest {
 
     /** Serves bytes from memory while still presenting an https URL. */
     private static final class FakeConnection extends HttpURLConnection {
-        private final byte[] body;
+        private final InputStream body;
         private final long declared;
 
         FakeConnection(URL url, byte[] body, long declared) {
+            this(url, new ByteArrayInputStream(body), declared);
+        }
+
+        FakeConnection(URL url, InputStream body, long declared) {
             super(url);
             this.body = body;
             this.declared = declared;
@@ -144,7 +148,42 @@ public class ModelDownloaderTest {
 
         @Override public long getContentLengthLong() { return declared; }
 
-        @Override public InputStream getInputStream() { return new ByteArrayInputStream(body); }
+        @Override public InputStream getInputStream() { return body; }
+    }
+
+    /**
+     * Serves the body in small chunks and fails on the first read after the
+     * declared limit was exceeded. A download that stops at the limit never
+     * reaches that read; one that keeps copying does.
+     */
+    private static final class LimitedChunkStream extends InputStream {
+        private final byte[] body;
+        private final int chunk;
+        private final int maxBytes;
+        private int position;
+
+        LimitedChunkStream(byte[] body, int chunk, int maxBytes) {
+            this.body = body;
+            this.chunk = chunk;
+            this.maxBytes = maxBytes;
+        }
+
+        @Override public int read() {
+            byte[] one = new byte[1];
+            int read = read(one, 0, 1);
+            return read < 0 ? -1 : one[0] & 0xff;
+        }
+
+        @Override public int read(byte[] target, int offset, int length) {
+            if (position > maxBytes) {
+                throw new IllegalStateException("read past the declared size limit");
+            }
+            if (position >= body.length) return -1;
+            int count = Math.min(chunk, Math.min(length, body.length - position));
+            System.arraycopy(body, position, target, offset, count);
+            position += count;
+            return count;
+        }
     }
 
     /**
@@ -211,24 +250,32 @@ public class ModelDownloaderTest {
 
     /**
      * The whole download path rejects a body larger than the catalog says, not
-     * only the copy helper. A broken size check in download() would let extra
-     * bytes keep filling the disk.
+     * only the copy helper, and stops copying at the first chunk past the
+     * limit. The stream fails any read that starts past the limit, so a
+     * download whose size check is disabled cannot quietly consume the rest of
+     * the body: the copy would throw instead. Without this the test stayed
+     * green when the limit was replaced by {@code Long.MAX_VALUE}.
      */
     @Test
-    public void downloadRejectsOversizedBodyAndLeavesNoFiles() throws Exception {
+    public void downloadStopsAtTheFirstChunkPastTheDeclaredSize() throws Exception {
         File dir = tempDir();
         File dest = new File(dir, "model.gguf");
         File part = new File(dir, "model.gguf.part");
         byte[] oversized = Arrays.copyOf(BODY, BODY.length + 8);
+        int chunk = 4;
 
         ModelDownloader.Result result = new ModelDownloader().download(
                 "https://example.invalid/model.gguf",
-                url -> new FakeConnection(url, oversized, BODY.length),
+                url -> new FakeConnection(url,
+                        new LimitedChunkStream(oversized, chunk, BODY.length), BODY.length),
                 dest, part, BODY.length, ModelDownloader.sha256Hex(BODY), 0,
                 (received, total) -> { });
 
         assertEquals(ModelDownloader.Failure.SIZE, result.failure);
-        assertEquals(oversized.length, result.received);
+        assertTrue("the copy went past the declared size",
+                result.received > BODY.length);
+        assertTrue("the copy read more than the first chunk past the limit",
+                result.received < oversized.length);
         assertEquals(BODY.length, result.expected);
         assertFalse(part.exists());
         assertFalse(dest.exists());

@@ -3,6 +3,7 @@ package dev.voxflow.app;
 import org.junit.Test;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 
 import static org.junit.Assert.assertFalse;
@@ -24,13 +25,60 @@ public class ModelStoreTargetTest {
         assertTrue(ModelStore.claimTarget(dest));
         try {
             assertFalse("same file claimed twice", ModelStore.claimTarget(dest));
-            assertFalse("alternate spelling of one file claimed",
+            assertFalse("dot segment gives a second lock",
                     ModelStore.claimTarget(new File(dir, "." + File.separator + "model.gguf")));
+            assertFalse("parent segment gives a second lock",
+                    ModelStore.claimTarget(new File(dir,
+                            "sub" + File.separator + ".." + File.separator + "model.gguf")));
         } finally {
             ModelStore.releaseTarget(dest);
         }
 
         assertTrue("release must free the target", ModelStore.claimTarget(dest));
+        ModelStore.releaseTarget(dest);
+    }
+
+    /** Claim and release must use the same key even when the paths differ. */
+    @Test
+    public void releaseWithAnotherSpellingFreesTheTarget() throws Exception {
+        File dir = Files.createTempDirectory("voxflow-targets").toFile();
+        File dest = new File(dir, "model.gguf");
+        File spelling = new File(dir, "." + File.separator + "model.gguf");
+
+        assertTrue(ModelStore.claimTarget(dest));
+        ModelStore.releaseTarget(spelling);
+
+        assertTrue("released target can be claimed again", ModelStore.claimTarget(dest));
+        ModelStore.releaseTarget(dest);
+    }
+
+    /**
+     * The key must not depend on a filesystem call that can fail once. Claim
+     * and release used to ask for the canonical path separately, so a single
+     * IOException could give them different keys: the release then freed
+     * another operation's lock and left its own taken. This File fails the
+     * first canonicalization only, as a temporary error does.
+     */
+    @Test
+    public void claimAndReleaseDoNotTouchTheFilesystem() throws Exception {
+        File dir = Files.createTempDirectory("voxflow-targets").toFile();
+        File dest = new File(dir, "model.gguf") {
+            private int canonicalCalls;
+
+            @Override public String getCanonicalPath() throws IOException {
+                if (canonicalCalls++ == 0) {
+                    throw new IOException("temporary canonicalization failure");
+                }
+                return super.getCanonicalPath();
+            }
+        };
+
+        assertTrue(ModelStore.claimTarget(dest));
+        assertFalse("the same failing File still holds one key",
+                ModelStore.claimTarget(dest));
+        ModelStore.releaseTarget(dest);
+
+        assertTrue("release used the claim key", ModelStore.claimTarget(dest));
         ModelStore.releaseTarget(dest);
     }
 

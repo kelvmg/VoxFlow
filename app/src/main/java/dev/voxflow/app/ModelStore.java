@@ -111,10 +111,12 @@ public final class ModelStore {
      * the other one verified, and the checksum marker would describe neither.
      * Returns false when another operation already holds the path.
      *
-     * <p>The key is the canonical path, so two spellings of one file, for
-     * example {@code dir/model.gguf} and {@code dir/./model.gguf}, cannot get
-     * separate locks. Import additionally rejects path components in the file
-     * name, see {@link ModelCatalog#safeFileName(String)}.
+     * <p>The key is the absolute normalized path, so two spellings of one
+     * file, for example {@code dir/model.gguf} and {@code dir/./model.gguf},
+     * cannot get separate locks. Normalization is lexical and does no I/O, so
+     * claim and release always compute the same key; a failed filesystem call
+     * cannot make them disagree. Import additionally rejects path components
+     * in the file name, see {@link ModelCatalog#safeFileName(String)}.
      */
     public static boolean claimTarget(File dest) {
         return dest != null && ACTIVE_TARGETS.add(targetKey(dest));
@@ -125,13 +127,9 @@ public final class ModelStore {
         if (dest != null) ACTIVE_TARGETS.remove(targetKey(dest));
     }
 
-    /** One stable key per file, falling back to the absolute path on an I/O error. */
+    /** One stable key per file, computed without touching the filesystem. */
     private static String targetKey(File dest) {
-        try {
-            return dest.getCanonicalPath();
-        } catch (IOException e) {
-            return dest.getAbsolutePath();
-        }
+        return dest.toPath().toAbsolutePath().normalize().toString();
     }
 
     /**
