@@ -156,7 +156,12 @@ public final class ModelStore {
         synchronized (ACTIVE_PARTS) {
             for (File part : parts) {
                 if (ACTIVE_PARTS.contains(part.getAbsolutePath())) continue;
-                if (!part.delete()) Log.w(TAG, "Failed to delete " + part.getName());
+                try {
+                    if (!part.delete()) Log.w(TAG, "Failed to delete " + part.getName());
+                } catch (RuntimeException e) {
+                    // A refused delete must not stop the screen from opening.
+                    Log.w(TAG, "Failed to delete " + part.getName(), e);
+                }
             }
         }
     }

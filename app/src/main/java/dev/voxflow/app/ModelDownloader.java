@@ -153,7 +153,7 @@ public final class ModelDownloader {
         if (dir == null) {
             return new Result(Failure.SAVE, "no parent directory");
         }
-        part.delete();
+        deleteQuietly(part);
 
         long required = requiredFreeSpace(expectedBytes, freeSpaceMargin);
         long usable = dir.getUsableSpace();
@@ -248,14 +248,24 @@ public final class ModelDownloader {
                 }
             }
             if (result.failure != Failure.NONE) {
-                try {
-                    part.delete();
-                } catch (RuntimeException e) {
-                    // Best effort. The result still reports why it failed.
-                }
+                deleteQuietly(part);
             }
         }
         return result;
+    }
+
+    /**
+     * Removes a partial file without letting a file-system refusal replace the
+     * outcome the caller has to show. A model is either published whole or not
+     * at all, but a delete that throws must not skip the result and the
+     * remaining cleanup.
+     */
+    static void deleteQuietly(File file) {
+        try {
+            file.delete();
+        } catch (RuntimeException e) {
+            // Best effort: the caller still reports the transfer result.
+        }
     }
 
     /**
@@ -310,19 +320,19 @@ public final class ModelDownloader {
     static Failure finish(File part, File dest, long received, String actualSha256,
                           long expectedBytes, String expectedSha256) {
         if (received != expectedBytes) {
-            part.delete();
+            deleteQuietly(part);
             return Failure.SIZE;
         }
         if (!actualSha256.equalsIgnoreCase(expectedSha256)) {
-            part.delete();
+            deleteQuietly(part);
             return Failure.CHECKSUM;
         }
         if (dest.exists()) {
-            part.delete();
+            deleteQuietly(part);
             return Failure.SAVE;
         }
         if (!part.renameTo(dest)) {
-            part.delete();
+            deleteQuietly(part);
             return Failure.SAVE;
         }
         return Failure.NONE;

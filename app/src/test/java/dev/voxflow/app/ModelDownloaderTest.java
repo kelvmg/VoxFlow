@@ -426,4 +426,53 @@ public class ModelDownloaderTest {
         assertEquals(500, ModelDownloader.freeSpaceShortfall(500, 400, 600));
         assertEquals(1_000, ModelDownloader.requiredFreeSpace(400, 600));
     }
+
+    /**
+     * A refused delete of an old partial file must not abort the transfer
+     * before the result reaches the screen; the new file is still published.
+     */
+    @Test
+    public void refusedDeleteOfOldPartDoesNotStopTheDownload() throws Exception {
+        File dir = tempDir();
+        File dest = new File(dir, "model.gguf");
+        File part = new UndeletableFile(dir, "model.gguf.part");
+
+        ModelDownloader.Result result = new ModelDownloader().download(
+                "https://example.invalid/model.gguf",
+                url -> new FakeConnection(url, BODY, BODY.length),
+                dest, part, BODY.length, ModelDownloader.sha256Hex(BODY), 0,
+                (received, total) -> { });
+
+        assertEquals(ModelDownloader.Failure.NONE, result.failure);
+        assertTrue(dest.isFile());
+        assertEquals(BODY.length, dest.length());
+    }
+
+    /** The same refusal must not replace the size failure in finish(). */
+    @Test
+    public void refusedDeleteKeepsTheSizeFailure() throws Exception {
+        File dir = tempDir();
+        File dest = new File(dir, "model.gguf");
+        File part = new UndeletableFile(dir, "model.gguf.part");
+        Files.write(part.toPath(), BODY);
+
+        ModelDownloader.Failure result = ModelDownloader.finish(part, dest,
+                BODY.length - 1, ModelDownloader.sha256Hex(BODY), BODY.length,
+                ModelDownloader.sha256Hex(BODY));
+
+        assertEquals(ModelDownloader.Failure.SIZE, result);
+        assertFalse(dest.exists());
+    }
+
+    /** A partial file whose deletion the file system refuses. */
+    private static final class UndeletableFile extends File {
+        UndeletableFile(File dir, String name) {
+            super(dir, name);
+        }
+
+        @Override
+        public boolean delete() {
+            throw new SecurityException("delete refused");
+        }
+    }
 }
