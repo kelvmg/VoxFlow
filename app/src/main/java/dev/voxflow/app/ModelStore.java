@@ -146,9 +146,11 @@ public final class ModelStore {
     }
 
     /**
-     * Removes leftovers of downloads and imports killed with the process.
-     * Temporary files of operations still running in this process are kept, so
-     * opening a second screen does not delete an active download.
+     * Removes inactive temporary files of downloads and imports: ones left by
+     * a process killed mid-operation and ones left by an earlier refused
+     * delete. Files of operations still running in this process are kept, so
+     * opening a second screen does not delete an active download. A refused
+     * delete is logged and does not stop the screen from opening.
      */
     public static void cleanupPartialDownloads(Context ctx) {
         File[] parts = modelsDir(ctx).listFiles((dir, name) -> name.endsWith(".part"));
