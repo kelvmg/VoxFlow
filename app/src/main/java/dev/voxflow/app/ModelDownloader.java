@@ -21,7 +21,9 @@ import java.util.Locale;
  * with the expected size and digest is renamed to its final name; every other
  * outcome removes the partial file, and a file system that refuses the delete
  * leaves it behind without hiding the result. There is no resume: a broken
- * connection starts over, which keeps the state on disk either absent or valid.
+ * connection starts over, which keeps the published model either absent or
+ * valid. Only a refused delete can leave a temporary file, and the next
+ * cleanup tries to remove it again.
  *
  * <p>Runs on a worker thread. {@link #cancel()} may be called from any thread.
  */
