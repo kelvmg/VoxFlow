@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{bail, ensure, Context, Result};
+use once_cell::sync::OnceCell;
 use ort::environment::Environment;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::{Session, SessionInputValue};
@@ -16,23 +17,27 @@ const DECODER_WIDTH: i64 = 320;
 const BLANK: usize = 1024;
 const MAX_TOKENS_PER_FRAME: usize = 10;
 
+// ORT permits one environment per process, even after all sessions are dropped.
+static ORT_ENVIRONMENT: OnceCell<Environment> = OnceCell::new();
+
 pub struct Model {
     frontend: Session,
     encoder: Session,
     decoder: Session,
     joint: Session,
     pieces: Vec<String>,
-    _environment: Environment,
 }
 
 impl Model {
     pub fn load(directory: &Path, library: &Path) -> Result<Self> {
         let pieces = read_pieces(&directory.join("rnnt_320ms_e2e_tokenizer.model"))?;
-        let environment = ort::init_from(library)?
-            .with_name("voxflow-streaming")
-            .build()?;
+        let environment = ORT_ENVIRONMENT.get_or_try_init(|| -> Result<Environment> {
+            Ok(ort::init_from(library)?
+                .with_name("voxflow-streaming")
+                .build()?)
+        })?;
         let load = |name: &str| -> Result<Session> {
-            let mut builder = Session::builder(&environment)?
+            let mut builder = Session::builder(environment)?
                 .with_intra_threads(1)
                 .and_then(|builder| builder.with_inter_threads(1))
                 .and_then(|builder| builder.with_optimization_level(GraphOptimizationLevel::Level3))
@@ -47,7 +52,6 @@ impl Model {
             decoder: load("rnnt_320ms_e2e_decoder.onnx")?,
             joint: load("rnnt_320ms_e2e_joint.onnx")?,
             pieces,
-            _environment: environment,
         };
         for (session, inputs, outputs) in [
             (&model.frontend, 6, 6),
