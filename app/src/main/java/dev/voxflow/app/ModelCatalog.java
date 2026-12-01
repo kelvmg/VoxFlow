@@ -127,10 +127,19 @@ public final class ModelCatalog {
         return value;
     }
 
-    /** Only a plain file name in the models directory: no path separators. */
+    /**
+     * Only a plain file name in the models directory: no path separators and
+     * no control characters. A document provider can return a name with a
+     * NUL byte, and Java refuses to build a path from it. Reject the name here
+     * so the import shows a message instead of failing while taking the lock.
+     */
     static boolean safeFileName(String name) {
-        return name.length() <= 128
-                && name.toLowerCase(Locale.ROOT).endsWith(".gguf")
+        if (name.isEmpty() || name.length() > 128) return false;
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c < 0x20 || c == 0x7f) return false;
+        }
+        return name.toLowerCase(Locale.ROOT).endsWith(".gguf")
                 && !name.startsWith(".")
                 && name.indexOf('/') < 0
                 && name.indexOf('\\') < 0

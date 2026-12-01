@@ -7,6 +7,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -119,12 +120,24 @@ public final class ModelStore {
      * in the file name, see {@link ModelCatalog#safeFileName(String)}.
      */
     public static boolean claimTarget(File dest) {
-        return dest != null && ACTIVE_TARGETS.add(targetKey(dest));
+        if (dest == null) return false;
+        try {
+            return ACTIVE_TARGETS.add(targetKey(dest));
+        } catch (InvalidPathException e) {
+            // A name Java cannot turn into a path, for example one with a NUL
+            // byte, must fail the operation instead of escaping as a crash.
+            return false;
+        }
     }
 
     /** Releases the final path after the file and its marker are in place. */
     public static void releaseTarget(File dest) {
-        if (dest != null) ACTIVE_TARGETS.remove(targetKey(dest));
+        if (dest == null) return;
+        try {
+            ACTIVE_TARGETS.remove(targetKey(dest));
+        } catch (InvalidPathException e) {
+            // Nothing was claimed under an invalid path, so nothing to free.
+        }
     }
 
     /** One stable key per file, computed without touching the filesystem. */

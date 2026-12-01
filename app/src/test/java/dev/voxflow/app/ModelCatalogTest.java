@@ -152,6 +152,23 @@ public class ModelCatalogTest {
         assertFalse(ModelCatalog.safeFileName("dir\\model.gguf"));
         assertFalse(ModelCatalog.safeFileName("model.gguf "));
         assertFalse(ModelCatalog.safeFileName(".."));
+        assertFalse(ModelCatalog.safeFileName(""));
+        assertFalse("NUL byte", ModelCatalog.safeFileName("model\u0000.gguf"));
+        assertFalse("newline", ModelCatalog.safeFileName("model\n.gguf"));
+        assertFalse("delete character", ModelCatalog.safeFileName("model\u007f.gguf"));
+    }
+
+    @Test
+    public void rejectsFileNamesWithControlCharacters() {
+        // The escape reaches JSONObject as a real NUL byte in the decoded name.
+        String text = json("model.gguf", 1, SHA, "https://example.org/m.gguf")
+                .replace("\"model.gguf\"", "\"model\\u0000.gguf\"");
+        try {
+            ModelCatalog.parse(text);
+            fail("accepted a NUL byte in the file name");
+        } catch (JSONException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("file"));
+        }
     }
 
     /** The catalog shipped in the APK must be valid, not only hand-written samples. */

@@ -62,7 +62,10 @@ public class ModelStoreTargetTest {
     @Test
     public void claimAndReleaseDoNotTouchTheFilesystem() throws Exception {
         File dir = Files.createTempDirectory("voxflow-targets").toFile();
-        File dest = new File(dir, "model.gguf") {
+        // The dot segment makes the absolute and the canonical spelling differ
+        // even when the temporary directory is already canonical. Without it
+        // the old implementation could pass on one machine and fail on another.
+        File dest = new File(dir, "." + File.separator + "model.gguf") {
             private int canonicalCalls;
 
             @Override public String getCanonicalPath() throws IOException {
@@ -80,6 +83,23 @@ public class ModelStoreTargetTest {
 
         assertTrue("release used the claim key", ModelStore.claimTarget(dest));
         ModelStore.releaseTarget(dest);
+    }
+
+    /**
+     * A document provider can return a name with a NUL byte. Java refuses to
+     * turn it into a path, so the lock must answer "no" instead of throwing on
+     * the interface thread.
+     */
+    @Test
+    public void invalidPathIsRefusedInsteadOfThrown() throws Exception {
+        File dir = Files.createTempDirectory("voxflow-targets").toFile();
+        File dest = new File(dir, "model\u0000.gguf");
+
+        assertFalse(ModelStore.claimTarget(dest));
+        ModelStore.releaseTarget(dest);
+        assertTrue("a valid neighbour still works",
+                ModelStore.claimTarget(new File(dir, "model.gguf")));
+        ModelStore.releaseTarget(new File(dir, "model.gguf"));
     }
 
     @Test

@@ -660,20 +660,25 @@ public class ModelsActivity extends AppCompatActivity {
 
         new Thread(() -> {
             boolean ok = false;
-            try (InputStream in = getContentResolver().openInputStream(uri);
-                 OutputStream out = new FileOutputStream(tmp)) {
-                byte[] buf = new byte[1024 * 1024];
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                // A provider may return null after an internal failure. An
+                // empty temporary file must never replace the installed model.
+                if (in == null) throw new IOException("document provider returned no stream");
                 long copied = 0;
-                int read;
-                while (in != null && (read = in.read(buf)) != -1) {
-                    out.write(buf, 0, read);
-                    copied += read;
-                    if (size > 0) {
-                        int pct = (int) (copied * 100 / size);
-                        runOnUiThread(() -> importBar.setProgress(pct));
+                try (OutputStream out = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[1024 * 1024];
+                    int read;
+                    while ((read = in.read(buf)) != -1) {
+                        out.write(buf, 0, read);
+                        copied += read;
+                        if (size > 0) {
+                            int pct = (int) (copied * 100 / size);
+                            runOnUiThread(() -> importBar.setProgress(pct));
+                        }
                     }
                 }
-                ok = true;
+                ok = copied > 0;
+                if (!ok) Log.w(TAG, "Model import read no bytes");
             } catch (IOException e) {
                 Log.e(TAG, "Model import failed", e);
             }
