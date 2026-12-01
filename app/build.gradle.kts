@@ -89,6 +89,7 @@ android {
 
     packaging {
         jniLibs {
+            excludes += "**/libonnxruntime4j_jni.so"
             useLegacyPackaging = false          // extractNativeLibs=false (16KB safe)
             // Already stripped of debug info by cargoNdkBuild; AGP's stripping
             // would also remove the function names native crash traces show.
@@ -116,6 +117,9 @@ if (!isBundle) {
 }
 
 dependencies {
+    // The streaming prototype uses the native C API through Rust.
+    debugImplementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+
     // Material Components (Material 3 / Material You). Pulls in AppCompat.
     implementation("com.google.android.material:material:1.12.0")
 

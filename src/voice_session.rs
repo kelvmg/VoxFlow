@@ -46,7 +46,7 @@ fn notify_status(env: &mut JNIEnv, obj: &JObject, msg: &str) {
     }
 }
 
-fn notify_level(env: &mut JNIEnv, obj: &JObject, level: f32) {
+pub(crate) fn notify_level(env: &mut JNIEnv, obj: &JObject, level: f32) {
     let _ = env.call_method(obj, "onAudioLevel", "(F)V", &[level.into()]);
 }
 
@@ -72,7 +72,7 @@ fn notify_no_text(env: &mut JNIEnv, obj: &JObject, capture_id: i32) {
     );
 }
 
-pub fn init_session(env: JNIEnv, target: JObject) -> VoiceSessionState {
+pub fn init_session(env: JNIEnv, target: JObject, preload: bool) -> VoiceSessionState {
     android_logger::init_once(
         android_logger::Config::default().with_max_level(log::LevelFilter::Info),
     );
@@ -92,12 +92,11 @@ pub fn init_session(env: JNIEnv, target: JObject) -> VoiceSessionState {
     };
 
     // Load engine in background
-    let vm_clone = vm_arc.clone();
-    let target_ref_clone = target_ref.clone();
-
-    std::thread::spawn(move || {
-        let _ = engine::ensure_loaded_from_thread(&vm_clone, &target_ref_clone);
-    });
+    if preload {
+        std::thread::spawn(move || {
+            let _ = engine::ensure_loaded_from_thread(&vm_arc, &target_ref);
+        });
+    }
 
     state
 }

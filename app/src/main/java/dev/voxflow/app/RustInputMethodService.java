@@ -139,6 +139,7 @@ public class RustInputMethodService extends InputMethodService {
     /** Server settings and the chosen variant captured when the capture starts. */
     private PostProcessor.Config dictationConfig;
     private int pendingTranscriptSeq = -1;
+    private StreamingComposition streaming;
     private EditorTarget targetEditor = null;
     // Incremented on every onStartInput. When a field exposes no stable view id
     // or field name, two different fields can carry identical EditorInfo; an
@@ -163,7 +164,7 @@ public class RustInputMethodService extends InputMethodService {
         mainHandler = new Handler(Looper.getMainLooper());
         Log.d(TAG, "Service onCreate");
         try {
-            initNative(this);
+            initNative(this, !StreamingSettings.enabled(this));
         } catch (Throwable t) {
             // Native may be unavailable (e.g. wrong-ABI emulator); don't crash the IME.
             Log.e(TAG, "Error in initNative", t);
@@ -301,6 +302,7 @@ public class RustInputMethodService extends InputMethodService {
             spaceButton.setOnClickListener(v -> insertSpace());
 
             enterButton.setOnClickListener(v -> {
+                if (streaming != null) cancelStreaming(true);
                 InputConnection ic = getCurrentInputConnection();
                 if (ic != null) {
                     android.view.inputmethod.EditorInfo editorInfo = getCurrentInputEditorInfo();
@@ -340,21 +342,10 @@ public class RustInputMethodService extends InputMethodService {
                     return;
                 }
 
-                if (!isRecording && !ModelStore.hasAnyModel(this)) {
-                    updateUiState();
-                    return;
-                }
-
                 if (isRecording) {
                     finishCapture();
                 } else {
-                    beginDictation();
-                    if (isPauseAudioEnabled()) {
-                        audioPauser.request(this);
-                        pauseAudioActive = true;
-                    }
-                    startRecording(dictationSeq);
-                    updateRecordButtonUI(true);
+                    startCapture();
                 }
             });
 
@@ -424,6 +415,10 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void cancelCurrent() {
+        if (streaming != null) {
+            cancelStreaming(true);
+            return;
+        }
         if (isRecording) {
             try {
                 cancelRecording();
@@ -516,6 +511,7 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void deleteBackward() {
+        if (streaming != null) cancelStreaming(true);
         InputConnection ic = getCurrentInputConnection();
         if (ic != null) {
             ic.sendKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DEL));
@@ -524,10 +520,58 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void insertSpace() {
+        if (streaming != null) cancelStreaming(true);
         InputConnection ic = getCurrentInputConnection();
         if (ic != null) {
             ic.commitText(" ", 1);
         }
+    }
+
+    private void startCapture() {
+        boolean useStreaming = StreamingSettings.enabled(this);
+        File model = null;
+        String runtime = null;
+        if (useStreaming) {
+            model = StreamingSettings.modelDirectory(this);
+            if (!StreamingSettings.hasModel(model)) {
+                showNotice(getString(R.string.streaming_model_missing,
+                        StreamingSettings.expectedPath(this, model)));
+                return;
+            }
+            runtime = StreamingSettings.runtimePath(this);
+            if (runtime == null) {
+                showNotice(getString(R.string.streaming_runtime_missing));
+                return;
+            }
+            InputConnection connection = getCurrentInputConnection();
+            if (!inputActive || connection == null) return;
+            streaming = new StreamingComposition(connection);
+        } else if (!ModelStore.hasAnyModel(this)) {
+            updateUiState();
+            return;
+        }
+
+        beginDictation();
+        if (isPauseAudioEnabled()) {
+            audioPauser.request(this);
+            pauseAudioActive = true;
+        }
+        if (useStreaming) {
+            startStreaming(dictationSeq, model.getAbsolutePath(), runtime);
+        } else {
+            startRecording(dictationSeq);
+        }
+        updateRecordButtonUI(true);
+    }
+
+    private void cancelStreaming(boolean restoreSelection) {
+        if (restoreSelection) streaming.restore();
+        streaming = null;
+        cancelRecording();
+        pendingSwitchBack = false;
+        invalidateDictation();
+        releaseAudioFocus();
+        updateRecordButtonUI(false);
     }
 
     /**
@@ -629,13 +673,7 @@ public class RustInputMethodService extends InputMethodService {
         if (new File(getFilesDir(), "auto_record").exists()) {
             if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                     == PackageManager.PERMISSION_GRANTED) {
-                beginDictation();
-                if (isPauseAudioEnabled()) {
-                    audioPauser.request(this);
-                    pauseAudioActive = true;
-                }
-                startRecording(dictationSeq);
-                updateRecordButtonUI(true);
+                startCapture();
             }
         }
     }
@@ -644,6 +682,10 @@ public class RustInputMethodService extends InputMethodService {
     public void onWindowHidden() {
         super.onWindowHidden();
         windowVisible = false;
+        if (streaming != null) {
+            cancelStreaming(true);
+            return;
+        }
         if (!isRecording && (awaitingTranscript || postProcessingActive) && isStopOnHideEnabled()) {
             // "Stop on hide" also means: do not paste a result after the user
             // has left the field. This covers the gap between stopping the
@@ -675,6 +717,7 @@ public class RustInputMethodService extends InputMethodService {
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
+        if (streaming != null) cancelStreaming(false);
         inputSession++;
         inputActive = isTextEditor(attribute);
 
@@ -744,8 +787,26 @@ public class RustInputMethodService extends InputMethodService {
 
     @Override
     public void onFinishInput() {
+        if (streaming != null) cancelStreaming(true);
         super.onFinishInput();
         inputActive = false;
+    }
+
+    @Override
+    public void onFinishInputView(boolean finishingInput) {
+        if (streaming != null) cancelStreaming(true);
+        super.onFinishInputView(finishingInput);
+    }
+
+    @Override
+    public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd,
+                                  int candidatesStart, int candidatesEnd) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
+                candidatesStart, candidatesEnd);
+        if (streaming != null && streaming.selectionMoved(
+                oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)) {
+            cancelStreaming(candidatesStart >= 0);
+        }
     }
 
     private void updateRecordButtonUI(boolean recording) {
@@ -854,6 +915,7 @@ public class RustInputMethodService extends InputMethodService {
 
     @Override
     public void onDestroy() {
+        if (streaming != null) cancelStreaming(inputActive);
         super.onDestroy();
         cancelPostProcessing();
         cleanupNative(this);
@@ -861,13 +923,65 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     // Native methods
-    private native void initNative(RustInputMethodService service);
+    private native void initNative(RustInputMethodService service, boolean preloadOffline);
     private native void cleanupNative(RustInputMethodService self);
     // The dictation number is echoed back with the transcript so a late
     // result from an aborted dictation can never be used for a newer one.
     private native void startRecording(int captureId);
     private native void stopRecording();
     private native void cancelRecording();
+    private native void startStreaming(int captureId, String modelDirectory, String runtimePath);
+    private static native void releaseStreamingModel();
+
+    static void dropStreamingModel() {
+        try {
+            releaseStreamingModel();
+        } catch (UnsatisfiedLinkError e) {
+            Log.w(TAG, "Native library unavailable", e);
+        }
+    }
+
+    public void onStreamingResult(String text, int captureId, boolean finished, boolean failed) {
+        mainHandler.post(() -> {
+            if (streaming == null || captureId != dictationSeq || !inputActive
+                    || targetInputSession != inputSession) return;
+            if (finished && !failed && captureId != pendingTranscriptSeq) return;
+            if (!finished && !isRecording) return;
+            if (failed) {
+                cancelStreaming(true);
+                showNotice(getString(R.string.ime_recognize_failed));
+                return;
+            }
+
+            if (!finished) {
+                if (!streaming.update(text)) {
+                    cancelStreaming(true);
+                    showNotice(getString(R.string.streaming_editor_unavailable));
+                }
+                return;
+            }
+
+            if (text.isEmpty()) {
+                streaming.restore();
+                streaming = null;
+                pendingTranscriptSeq = -1;
+                handleNoSpeech();
+                return;
+            }
+            InputConnection connection = streaming.connection;
+            String committed = streaming.prepare(text + " ");
+            if (committed == null || !connection.commitText(committed, 1)) {
+                cancelStreaming(true);
+                showNotice(getString(R.string.streaming_editor_unavailable));
+                return;
+            }
+            streaming = null;
+            pendingTranscriptSeq = -1;
+            committedText = committed;
+            selectCommittedText(connection, committed);
+            finishDictationUi();
+        });
+    }
 
     // Called from Rust
     public void onStatusUpdate(String status) {
@@ -916,8 +1030,11 @@ public class RustInputMethodService extends InputMethodService {
      */
     private void updateStatusRow() {
         if (statusView == null || styleChipView == null) return;
-        boolean enabled = PostProcessingSettings.isEnabled(this);
-        boolean noModel = !isRecording && !ModelStore.hasAnyModel(this);
+        boolean streamingEnabled = StreamingSettings.enabled(this);
+        boolean enabled = !streamingEnabled && PostProcessingSettings.isEnabled(this);
+        boolean noModel = !isRecording && (streamingEnabled
+                ? !StreamingSettings.hasModel(StreamingSettings.modelDirectory(this))
+                : !ModelStore.hasAnyModel(this));
         String chip = VariantStore.shortLabel(this, VariantStore.getSelected(this));
         int dot;
         if (noModel || (enabled && !PostProcessingSettings.isConfigured(this))) {
@@ -1358,7 +1475,7 @@ public class RustInputMethodService extends InputMethodService {
         targetInputSession = inputSession;
         // The variant and the server settings belong to this dictation. A
         // change made in the panel while it runs must not rewrite the request.
-        dictationConfig = PostProcessor.Config.freeze(this);
+        dictationConfig = streaming == null ? PostProcessor.Config.freeze(this) : null;
     }
 
     /** Cancels the current dictation and every late result it could produce. */
@@ -1394,7 +1511,10 @@ public class RustInputMethodService extends InputMethodService {
         }
         ic.commitText(committed, 1);
         committedText = committed;
+        selectCommittedText(ic, committed);
+    }
 
+    private void selectCommittedText(InputConnection ic, String committed) {
         if (!pendingSwitchBack && new File(getFilesDir(), "select_transcription").exists()) {
             android.view.inputmethod.ExtractedText et = ic.getExtractedText(
                 new android.view.inputmethod.ExtractedTextRequest(), 0);

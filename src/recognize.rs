@@ -14,7 +14,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RecognizeActivity_initNative(
     _class: JClass,
     activity: JObject,
 ) {
-    let state = voice_session::init_session(env, activity);
+    let state = voice_session::init_session(env, activity, true);
     *RECOG_STATE.lock().unwrap() = Some(state);
 }
 
