@@ -119,6 +119,23 @@ public class PostProcessingLogicTest {
         assertEquals("", PostProcessingLogic.sanitizeOutput(null));
     }
 
+    /**
+     * The instruction forbids em and en dashes, but a model can still return
+     * them. The answer must not reach the field with a long dash: a plain
+     * hyphen keeps the words apart without inventing new punctuation.
+     */
+    @Test
+    public void replacesLongAndEnDashesWithAPlainHyphen() {
+        assertEquals("Это - проверка.",
+                PostProcessingLogic.sanitizeOutput("Это \u2014 проверка."));
+        assertEquals("Это - проверка.",
+                PostProcessingLogic.sanitizeOutput("Это \u2013 проверка."));
+        assertEquals("Москва-река и a-b остаются.",
+                PostProcessingLogic.sanitizeOutput("Москва-река и a-b остаются."));
+        assertEquals("слово-слово",
+                PostProcessingLogic.sanitizeOutput("слово\u2014слово"));
+    }
+
     @Test
     public void detectsFillerOnlyText() {
         assertTrue(PostProcessingLogic.isFillerOnly("Эээ, ммм, эээ."));

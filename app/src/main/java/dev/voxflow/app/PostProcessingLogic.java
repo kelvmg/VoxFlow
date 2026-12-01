@@ -445,6 +445,10 @@ final class PostProcessingLogic {
      * content), and a Markdown code fence wrapped around the whole answer.
      * The instruction itself forbids these; this is a safety net, not a licence
      * to rewrite the model's wording.
+     *
+     * <p>The instruction also forbids em and en dashes, but a model can return
+     * them anyway. Both become a plain hyphen: the words stay apart and no new
+     * comma, full stop or wording is invented. Ordinary hyphens are untouched.
      */
     static String sanitizeOutput(String raw) {
         if (raw == null) return "";
@@ -467,7 +471,7 @@ final class PostProcessingLogic {
                 text = text.substring(firstNewline + 1, text.length() - 3).trim();
             }
         }
-        return text;
+        return text.replace('\u2014', '-').replace('\u2013', '-');
     }
 
     /**
