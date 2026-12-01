@@ -41,3 +41,6 @@ app/src/main/jniLibs/
 # macOS
 .DS_Store
 ._*
+
+# Synthetic audio for recognition checks stays out of Git
+.agentic-kit/evidence/audio/
