@@ -209,6 +209,31 @@ public class ModelDownloaderTest {
         assertFalse(dest.exists());
     }
 
+    /**
+     * The whole download path rejects a body larger than the catalog says, not
+     * only the copy helper. A broken size check in download() would let extra
+     * bytes keep filling the disk.
+     */
+    @Test
+    public void downloadRejectsOversizedBodyAndLeavesNoFiles() throws Exception {
+        File dir = tempDir();
+        File dest = new File(dir, "model.gguf");
+        File part = new File(dir, "model.gguf.part");
+        byte[] oversized = Arrays.copyOf(BODY, BODY.length + 8);
+
+        ModelDownloader.Result result = new ModelDownloader().download(
+                "https://example.invalid/model.gguf",
+                url -> new FakeConnection(url, oversized, BODY.length),
+                dest, part, BODY.length, ModelDownloader.sha256Hex(BODY), 0,
+                (received, total) -> { });
+
+        assertEquals(ModelDownloader.Failure.SIZE, result.failure);
+        assertEquals(oversized.length, result.received);
+        assertEquals(BODY.length, result.expected);
+        assertFalse(part.exists());
+        assertFalse(dest.exists());
+    }
+
     @Test
     public void cancelledDownloadPublishesNothing() throws Exception {
         File dir = tempDir();
@@ -227,7 +252,6 @@ public class ModelDownloaderTest {
         assertFalse(part.exists());
         assertFalse(dest.exists());
     }
-
     /** An existing model, for example an import, must not be replaced. */
     @Test
     public void finishDoesNotReplaceAnExistingModel() throws Exception {

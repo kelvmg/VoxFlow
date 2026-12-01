@@ -621,7 +621,10 @@ public class ModelsActivity extends AppCompatActivity {
         String name = queryDisplayName(uri);
         long size = querySize(uri);
 
-        if (name == null || !ModelStore.isGguf(name)) {
+        // A document provider chooses the display name. It must be one plain
+        // file name in files/models/: path components would escape the model
+        // directory and could give one file two different lock keys.
+        if (name == null || !ModelCatalog.safeFileName(name)) {
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.models_import_bad_title)
                     .setMessage(R.string.models_import_bad_body)

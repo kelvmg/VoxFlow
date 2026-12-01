@@ -110,14 +110,28 @@ public final class ModelStore {
      * never publish to the same file: the later rename would replace the bytes
      * the other one verified, and the checksum marker would describe neither.
      * Returns false when another operation already holds the path.
+     *
+     * <p>The key is the canonical path, so two spellings of one file, for
+     * example {@code dir/model.gguf} and {@code dir/./model.gguf}, cannot get
+     * separate locks. Import additionally rejects path components in the file
+     * name, see {@link ModelCatalog#safeFileName(String)}.
      */
     public static boolean claimTarget(File dest) {
-        return dest != null && ACTIVE_TARGETS.add(dest.getAbsolutePath());
+        return dest != null && ACTIVE_TARGETS.add(targetKey(dest));
     }
 
     /** Releases the final path after the file and its marker are in place. */
     public static void releaseTarget(File dest) {
-        if (dest != null) ACTIVE_TARGETS.remove(dest.getAbsolutePath());
+        if (dest != null) ACTIVE_TARGETS.remove(targetKey(dest));
+    }
+
+    /** One stable key per file, falling back to the absolute path on an I/O error. */
+    private static String targetKey(File dest) {
+        try {
+            return dest.getCanonicalPath();
+        } catch (IOException e) {
+            return dest.getAbsolutePath();
+        }
     }
 
     /**
