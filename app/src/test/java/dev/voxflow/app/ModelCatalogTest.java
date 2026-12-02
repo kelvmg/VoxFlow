@@ -200,6 +200,23 @@ public class ModelCatalogTest {
         assertRejected(root, "duplicate streaming model");
     }
 
+    @Test
+    public void rejectsUnexpectedMultilingualCompanion() throws Exception {
+        JSONObject root = new JSONObject(json(ModelCatalog.MULTILINGUAL_V2, 1, SHA,
+                "https://example.org/multilingual_v2_rnnt_encoder.int8.onnx"));
+        JSONObject metadata = new JSONObject().put("bytes", 1).put("sha256", SHA);
+        JSONObject entry = root.getJSONArray("models").getJSONObject(0);
+        JSONObject companions = new JSONObject().put("multilingual_v2_rnnt_advance.onnx", metadata);
+        entry.put("companion_files", companions);
+        assertRejected(root, "wrong Multilingual v2 companion files");
+
+        companions.put("../tokens.txt", metadata);
+        assertRejected(root, "multilingual_v2_rnnt_e2e_vocab.txt");
+        companions.remove("../tokens.txt");
+        companions.put("multilingual_v2_rnnt_e2e_vocab.txt", metadata);
+        assertTrue(ModelCatalog.parse(root.toString()).get(0).isBundle());
+    }
+
     private static void assertRejected(JSONObject root, String reason) {
         try {
             ModelCatalog.parse(root.toString());
@@ -218,12 +235,13 @@ public class ModelCatalogTest {
 
         String text = new String(Files.readAllBytes(asset.toPath()), StandardCharsets.UTF_8);
         List<ModelCatalog.Entry> entries = ModelCatalog.parse(text);
-        assertEquals(9, entries.size());
+        assertEquals(10, entries.size());
 
         Set<String> ids = new HashSet<>();
         Set<String> files = new HashSet<>();
         int streaming = 0;
         int ordinaryV4 = 0;
+        int multilingual = 0;
         for (ModelCatalog.Entry e : entries) {
             assertNotNull(e.id);
             assertTrue(e.bytes > 0);
@@ -239,6 +257,12 @@ public class ModelCatalogTest {
                 assertEquals(242080937, e.bytes);
                 assertFalse(ModelCatalog.safeFileName(e.file));
             }
+            if (e.isBundle()) {
+                multilingual++;
+                assertEquals(ModelCatalog.MULTILINGUAL_V2, e.file);
+                assertEquals(3, e.bundleFiles.size());
+                assertEquals(803752058L, e.downloadBytes());
+            }
             if (e.isStreaming()) {
                 streaming++;
                 assertEquals("gigaam-v4-stream-320-int8", e.id);
@@ -249,6 +273,7 @@ public class ModelCatalogTest {
         }
         assertEquals(1, streaming);
         assertEquals(1, ordinaryV4);
+        assertEquals(1, multilingual);
 
         // The removable GigaAM v3 must keep the file name used by earlier versions.
         for (ModelCatalog.Entry e : entries) {

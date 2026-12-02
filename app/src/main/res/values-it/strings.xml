@@ -18,7 +18,10 @@
     <string name="setting_auto_stop_desc">Chiudi la finestra di immissione vocale automaticamente ~2 secondi dopo la fine del parlato</string>
 
     <string name="models_title">Modelli vocali</string>
-    <string name="models_active_section">Modelli da file</string>
+    <string name="models_active_section">Modelli scaricati</string>
+    <string name="models_none_installed">Nessun modello scaricato</string>
+    <string name="models_select_named">Seleziona %1$s</string>
+    <string name="models_select_failed">Impossibile selezionare il modello</string>
     <string name="models_desc">Scarica un modello qui sotto o importa un file GGUF già presente. Viene scaricato solo il file del modello; l\'audio non viene mai inviato. Il testo riconosciuto va al tuo server solo se l\'elaborazione del testo è attiva.</string>
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
@@ -30,6 +33,7 @@
     <string name="models_catalog_installing">Installazione del modello…</string>
     <string name="models_catalog_retry">Riprova</string>
     <string name="models_catalog_use">Usa</string>
+    <string name="models_checksum_unverified">Somma di controllo non verificata</string>
     <string name="models_catalog_active">In uso</string>
     <string name="models_catalog_sub">%1$s · %2$s · %3$s</string>
     <string name="models_catalog_sub_installed">Scaricato · %1$s · %2$s · %3$s</string>
@@ -53,6 +57,7 @@
     <string name="models_catalog_source">Pagina del modello</string>
     <string name="models_catalog_license">Termini della licenza</string>
     <string name="models_catalog_close">Chiudi</string>
+    <string name="models_lang_gigaam21">%1$d lingue</string>
     <string name="models_lang_ru">Russo</string>
     <string name="models_lang_ru_en">Russo, inglese</string>
     <string name="models_lang_en">Inglese</string>

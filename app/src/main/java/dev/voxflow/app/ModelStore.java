@@ -112,8 +112,28 @@ public final class ModelStore {
                 if (f.isFile()) names.add(f.getName());
             }
         }
+        if (onnx) {
+            try {
+                for (ModelCatalog.Entry entry : ModelCatalog.load(ctx)) {
+                    if (entry.isBundle() && isInstalled(ctx, entry)) names.add(entry.file);
+                }
+            } catch (IOException | org.json.JSONException e) {
+                Log.w(TAG, "Failed to read model bundles", e);
+            }
+        }
         names.sort(String.CASE_INSENSITIVE_ORDER);
         return names;
+    }
+
+    static boolean isInstalled(Context context, ModelCatalog.Entry entry) {
+        if (entry.isStreaming()) return StreamingSettings.hasModel(context);
+        File path = new File(modelsDir(context), entry.file);
+        if (!entry.isBundle()) return path.isFile();
+        for (ModelCatalog.DownloadFile part : entry.bundleFiles) {
+            File file = new File(path, part.name);
+            if (!file.isFile() || !file.canRead() || file.length() != part.bytes) return false;
+        }
+        return true;
     }
 
     static boolean isGguf(String name) {
@@ -191,8 +211,8 @@ public final class ModelStore {
             for (File part : parts) {
                 if (ACTIVE_PARTS.contains(part.getAbsolutePath())) continue;
                 try {
-                    if (!part.delete()) Log.w(TAG, "Failed to delete " + part.getName());
-                } catch (RuntimeException e) {
+                    deleteDirectory(part);
+                } catch (IOException | RuntimeException e) {
                     // A refused delete must not stop the screen from opening.
                     Log.w(TAG, "Failed to delete " + part.getName(), e);
                 }
@@ -214,8 +234,7 @@ public final class ModelStore {
     /** The ordinary model for the next recording, or null if none is ready. */
     static String ordinaryModelName(Context ctx) {
         String selection = ensureValidSelection(ctx);
-        if (!ModelCatalog.safeFileName(selection)
-                && !ModelCatalog.ORDINARY_GIGAAM_V4.equals(selection)) return null;
+        if (selection.isEmpty()) return null;
         try {
             return ModelCatalog.nameForFile(ModelCatalog.load(ctx), selection);
         } catch (IOException | org.json.JSONException e) {

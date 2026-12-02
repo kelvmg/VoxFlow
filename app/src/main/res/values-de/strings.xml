@@ -18,7 +18,10 @@
     <string name="setting_auto_stop_desc">Spracheingabe-Popup automatisch ~2 Sekunden nach dem Sprechende beenden</string>
 
     <string name="models_title">Sprachmodelle</string>
-    <string name="models_active_section">Modelle aus Dateien</string>
+    <string name="models_active_section">Heruntergeladene Modelle</string>
+    <string name="models_none_installed">Noch keine Modelle heruntergeladen</string>
+    <string name="models_select_named">%1$s auswählen</string>
+    <string name="models_select_failed">Modell konnte nicht ausgewählt werden</string>
     <string name="models_desc">Lade unten ein Modell herunter oder importiere eine vorhandene GGUF-Datei. Heruntergeladen wird nur die Modelldatei; Audio wird nie gesendet. Erkannter Text geht nur bei aktivierter Textverarbeitung an deinen Server.</string>
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
@@ -30,6 +33,7 @@
     <string name="models_catalog_installing">Modell wird installiert…</string>
     <string name="models_catalog_retry">Wiederholen</string>
     <string name="models_catalog_use">Verwenden</string>
+    <string name="models_checksum_unverified">Prüfsumme nicht überprüft</string>
     <string name="models_catalog_active">Aktiv</string>
     <string name="models_catalog_sub">%1$s · %2$s · %3$s</string>
     <string name="models_catalog_sub_installed">Heruntergeladen · %1$s · %2$s · %3$s</string>
@@ -53,6 +57,7 @@
     <string name="models_catalog_source">Modellseite</string>
     <string name="models_catalog_license">Lizenzbedingungen</string>
     <string name="models_catalog_close">Schließen</string>
+    <string name="models_lang_gigaam21">%1$d Sprachen</string>
     <string name="models_lang_ru">Russisch</string>
     <string name="models_lang_ru_en">Russisch, Englisch</string>
     <string name="models_lang_en">Englisch</string>

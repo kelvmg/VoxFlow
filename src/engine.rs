@@ -15,7 +15,7 @@ use std::time::SystemTime;
 use jni::objects::{GlobalRef, JObject, JString, JValue};
 use jni::JNIEnv;
 
-use crate::{assets, gigaam_ctc};
+use crate::{assets, gigaam_ctc, gigaam_multilingual};
 
 /// File in filesDir naming the imported GGUF (a file under `models/`) to use
 /// instead of the bundled model. Absent or empty = bundled model.
@@ -198,6 +198,7 @@ pub struct Engine(Backend);
 enum Backend {
     Gguf(GgufEngine),
     GigaamV4(gigaam_ctc::Model),
+    MultilingualV2(gigaam_multilingual::Model),
 }
 
 impl Engine {
@@ -209,7 +210,8 @@ impl Engine {
         translate: bool,
         threads: i32,
     ) -> Result<Self, String> {
-        if model_path.file_name().and_then(|name| name.to_str()) != Some(gigaam_ctc::FILE_NAME) {
+        let model_name = model_path.file_name().and_then(|name| name.to_str());
+        if !matches!(model_name, Some(gigaam_ctc::FILE_NAME | gigaam_multilingual::DIRECTORY)) {
             return GgufEngine::load(model_path, language, translate, threads)
                 .map(|model| Self(Backend::Gguf(model)));
         }
@@ -248,16 +250,21 @@ impl Engine {
             .get_string(&JString::from(runtime))
             .map_err(|error| error.to_string())?
             .into();
-        gigaam_ctc::Model::load(model_path, Path::new(&library), threads)
-            .map(|model| Self(Backend::GigaamV4(model)))
-            .map_err(|error| error.to_string())
+        let library = Path::new(&library);
+        let backend = if model_name == Some(gigaam_multilingual::DIRECTORY) {
+            gigaam_multilingual::Model::load(model_path, library, language.as_deref(), threads)
+                .map(Backend::MultilingualV2)
+        } else {
+            gigaam_ctc::Model::load(model_path, library, threads).map(Backend::GigaamV4)
+        };
+        backend.map(Self).map_err(|error| error.to_string())
     }
 
     fn ready_status(&self, translate: bool) -> &'static str {
         match &self.0 {
             Backend::Gguf(model) => model.ready_status,
-            Backend::GigaamV4(_) if translate => "Ready (this model can't translate)",
-            Backend::GigaamV4(_) => "Ready",
+            _ if translate => "Ready (this model can't translate)",
+            _ => "Ready",
         }
     }
 
@@ -265,6 +272,7 @@ impl Engine {
         match &mut self.0 {
             Backend::Gguf(model) => model.run(samples),
             Backend::GigaamV4(model) => model.transcribe(samples).map_err(|error| error.to_string()),
+            Backend::MultilingualV2(model) => model.transcribe(samples).map_err(|error| error.to_string()),
         }
     }
 
@@ -273,6 +281,7 @@ impl Engine {
         let limit = match &self.0 {
             Backend::Gguf(_) => MAX_RUN_SAMPLES,
             Backend::GigaamV4(_) => gigaam_ctc::MAX_SAMPLES,
+            Backend::MultilingualV2(_) => gigaam_multilingual::MAX_SAMPLES,
         };
         if samples.len() <= limit {
             return self.run(&samples);

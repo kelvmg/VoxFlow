@@ -15,7 +15,7 @@
     },
     {
       "id": "gigaam-v4-ctc-e2e-int8",
-      "name": "GigaAM v4 CTC E2E",
+      "name": "GigaAM v4 CTC",
       "file": "gigaam-v4-ctc-e2e-int8.onnx",
       "bytes": 242080937,
       "sha256": "0f61ec8ca69517cb68e24531c5000053b80ab84cf7071cc294571edfae493462",
@@ -27,7 +27,7 @@
     },
     {
       "id": "gigaam-v4-stream-320-int8",
-      "name": "GigaAM v4",
+      "name": "GigaAM v4 RNN-T",
       "file": "VoxFlow_GigaAM-v4_stream-320-int8.zip",
       "bytes": 243249264,
       "sha256": "93212c7b59a0d630cdeefbb564d4dd397f44b356e7f80e968e3835eb3e9a8e97",
@@ -42,6 +42,28 @@
         "rnnt_320ms_e2e_decoder.onnx": 1159270,
         "rnnt_320ms_e2e_joint.onnx": 687998,
         "rnnt_320ms_e2e_tokenizer.model": 14686
+      }
+    },
+    {
+      "id": "gigaam-multilingual-v2-rnnt",
+      "name": "GigaAM Multilingual v2 RNN-T",
+      "file": "gigaam-multilingual-v2-rnnt",
+      "bytes": 780700803,
+      "sha256": "0929f08fb05cf7c18ea11a30318770377fe1de3879d07722c16c662b85a15082",
+      "url": "https://huggingface.co/TypeWhisper/gigaam-multilingual-v2-onnx/resolve/6d6976b2e2cd53290f822501b3d68ebcdf5c9bb6/multilingual_v2_rnnt_encoder.int8.onnx",
+      "source": "https://huggingface.co/TypeWhisper/gigaam-multilingual-v2-onnx",
+      "license": "MIT",
+      "license_url": "https://github.com/salute-developers/GigaAM/blob/main/LICENSE",
+      "languages": "gigaam21",
+      "companion_files": {
+        "multilingual_v2_rnnt_advance.onnx": {
+          "bytes": 23010854,
+          "sha256": "32eac2abd4c5fbcc3cded3a4f62280ff719b11f2e4353bef69fe4a7151e90d30"
+        },
+        "multilingual_v2_rnnt_e2e_vocab.txt": {
+          "bytes": 40401,
+          "sha256": "0d6873073f5ba056dcd2ecd57654f27ff84c2474c7b399b6d39a9dfecdf533f1"
+        }
       }
     },
     {

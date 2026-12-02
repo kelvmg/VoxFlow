@@ -26,7 +26,7 @@
     <string name="models_mode_ordinary">Standard dictation</string>
     <string name="models_mode_streaming">Streaming dictation</string>
     <string name="models_configure_streaming">Settings</string>
-    <string name="models_active_section">Models from files</string>
+    <string name="models_active_section">Downloaded models</string>
     <string name="models_desc">Download a model from the catalog or import a GGUF file.</string>
     <string name="models_loading">Loading model…</string>
     <string name="models_import">Import model file (.gguf)</string>
@@ -46,7 +46,12 @@
     <string name="models_catalog_cancel">Cancel</string>
     <string name="models_catalog_retry">Retry</string>
     <string name="models_catalog_use">Use</string>
-    <string name="models_catalog_active">In use</string>
+    <string name="models_none_installed">No downloaded models yet</string>
+    <string name="models_catalog_metadata" translatable="false">%1$s · %2$s</string>
+    <string name="models_select_named">Select %1$s</string>
+    <string name="models_select_failed">Could not select the model</string>
+    <string name="models_checksum_unverified">Checksum not verified</string>
+    <string name="models_catalog_active">Active</string>
     <string name="models_catalog_sub">%1$s · %2$s · %3$s</string>
     <string name="models_catalog_sub_installed">Downloaded · %1$s · %2$s · %3$s</string>
     <string name="models_catalog_sub_unverified">Checksum not verified · %1$s · %2$s · %3$s</string>
@@ -69,6 +74,7 @@
     <string name="models_catalog_source">Model page</string>
     <string name="models_catalog_license">License terms</string>
     <string name="models_catalog_close">Close</string>
+    <string name="models_lang_gigaam21">%1$d languages</string>
     <string name="models_lang_ru">Russian</string>
     <string name="models_lang_ru_en">Russian, English</string>
     <string name="models_lang_en">English</string>
@@ -172,7 +178,7 @@
     <string name="home_model_missing">No speech model</string>
     <string name="home_model_ordinary">%1$s · Standard mode</string>
     <string name="home_model_streaming">%1$s · Streaming mode</string>
-    <string name="model_gigaam_v4" translatable="false">GigaAM v4</string>
+    <string name="model_gigaam_v4" translatable="false">GigaAM v4 RNN-T</string>
     <string name="home_processing">Text processing</string>
     <string name="home_processing_on">On · %1$s</string>
     <string name="home_processing_off">Off · raw transcript</string>

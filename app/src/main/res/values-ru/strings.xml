@@ -18,10 +18,10 @@
     <string name="setting_auto_stop_desc">Автоматически закрывать окно голосового ввода примерно через 2 секунды после окончания речи</string>
 
     <string name="models_title">Речевые модели</string>
-    <string name="models_mode_ordinary">Обычная диктовка</string>
-    <string name="models_mode_streaming">Потоковая диктовка</string>
+    <string name="models_mode_ordinary">Обычная</string>
+    <string name="models_mode_streaming">Потоковая</string>
     <string name="models_configure_streaming">Настроить</string>
-    <string name="models_active_section">Модели из файлов</string>
+    <string name="models_active_section">Скачанные модели</string>
     <string name="models_desc">Скачайте модель из каталога или импортируйте файл GGUF.</string>
 
     <!-- Каталог моделей: загрузка в приложении с проверкой размера и SHA-256 -->
@@ -32,7 +32,11 @@
     <string name="models_catalog_cancel">Отмена</string>
     <string name="models_catalog_retry">Повторить</string>
     <string name="models_catalog_use">Выбрать</string>
-    <string name="models_catalog_active">Выбрана</string>
+    <string name="models_none_installed">Скачанных моделей пока нет</string>
+    <string name="models_select_named">Выбрать %1$s</string>
+    <string name="models_select_failed">Не удалось выбрать модель</string>
+    <string name="models_checksum_unverified">Контрольная сумма не проверена</string>
+    <string name="models_catalog_active">Активна</string>
     <string name="models_catalog_sub">%1$s · %2$s · %3$s</string>
     <string name="models_catalog_sub_installed">Скачана · %1$s · %2$s · %3$s</string>
     <string name="models_catalog_sub_unverified">Сумма не проверена · %1$s · %2$s · %3$s</string>
@@ -55,6 +59,7 @@
     <string name="models_catalog_source">Страница модели</string>
     <string name="models_catalog_license">Условия лицензии</string>
     <string name="models_catalog_close">Закрыть</string>
+    <string name="models_lang_gigaam21">%1$d язык</string>
     <string name="models_lang_ru">Русский</string>
     <string name="models_lang_ru_en">Русский, английский</string>
     <string name="models_lang_en">Английский</string>

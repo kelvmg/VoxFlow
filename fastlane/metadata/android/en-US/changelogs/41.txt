@@ -1,0 +1,1 @@
+The speech model catalog shows downloaded models and highlights the active one. Select ordinary or streaming dictation by choosing a model in the catalog. The standard build adds GigaAM Multilingual v2 RNN-T for ordinary dictation and audio files in 21 languages.

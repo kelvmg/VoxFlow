@@ -3,6 +3,7 @@ pub mod audio;
 pub mod endpoint;
 pub mod engine;
 mod gigaam_ctc;
+mod gigaam_multilingual;
 pub mod ime;
 pub mod models;
 mod ort_runtime;

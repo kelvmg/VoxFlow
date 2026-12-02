@@ -6,6 +6,13 @@
     android:paddingTop="4dp"
     android:paddingBottom="4dp">
 
+    <View
+        android:id="@+id/catalog_divider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="?attr/colorOutlineVariant"
+        android:visibility="gone" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -30,7 +37,7 @@
                 android:id="@+id/txt_catalog_name"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textAppearance="?attr/textAppearanceBodyLarge"/>
+                android:textAppearance="?attr/textAppearanceTitleSmall"/>
 
             <TextView
                 android:id="@+id/txt_catalog_sub"
@@ -48,6 +55,16 @@
             android:minWidth="0dp"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"/>
+
+        <TextView
+            android:id="@+id/catalog_active"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:text="@string/models_catalog_active"
+            android:textAppearance="?attr/textAppearanceLabelMedium"
+            android:textColor="?attr/colorPrimary"
+            android:visibility="gone" />
 
         <ImageButton
             android:id="@+id/btn_catalog_delete"

@@ -15,7 +15,6 @@ import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.RadioButton;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -48,7 +47,6 @@ import java.util.Locale;
  *   - {@code model_language}: optional language hint for GGUF models.
  */
 public class ModelsActivity extends AppCompatActivity {
-    static final String EXTRA_SHOW_STREAMING = "show_streaming";
     private static final String TAG = "ModelsActivity";
     private static final int REQ_PICK_MODEL = 301;
     /** Keep this much free space beyond the model file itself. */
@@ -85,13 +83,13 @@ public class ModelsActivity extends AppCompatActivity {
     private long downloadingReceived;
     private long downloadingTotal;
     private int downloadingPermille;
-    private boolean showStreaming;
     private boolean installingArchive;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_models);
+        findViewById(R.id.btn_back).setOnClickListener(v -> finish());
 
         modelList = findViewById(R.id.model_list);
         statusText = findViewById(R.id.txt_model_status);
@@ -102,7 +100,6 @@ public class ModelsActivity extends AppCompatActivity {
         languageSpinner = findViewById(R.id.spinner_language);
         catalogList = findViewById(R.id.catalog_list);
         catalogErrorText = findViewById(R.id.txt_catalog_error);
-        showStreaming = getIntent().getBooleanExtra(EXTRA_SHOW_STREAMING, false);
 
         try {
             catalog = ModelCatalog.load(this);
@@ -260,19 +257,7 @@ public class ModelsActivity extends AppCompatActivity {
     }
 
     private void refreshList() {
-        modelList.removeAllViews();
-        String active = ModelStore.ensureValidSelection(this);
-        List<String> names = ModelStore.importedModels(this);
-
-        findViewById(R.id.no_model_area).setVisibility(
-                names.isEmpty() ? View.VISIBLE : View.GONE);
-
-        for (String name : names) {
-            if (catalogContains(name)) continue;
-            String size = Formatter.formatShortFileSize(
-                    this, new File(ModelStore.modelsDir(this), name).length());
-            addModelRow(catalogName(name), size, name, name.equals(active));
-        }
+        ModelStore.ensureValidSelection(this);
         refreshCatalog();
     }
 
@@ -283,33 +268,67 @@ public class ModelsActivity extends AppCompatActivity {
 
     private boolean catalogContains(String fileName) {
         for (ModelCatalog.Entry entry : catalog) {
-            if (!entry.isStreaming() && entry.file.equals(fileName)) return true;
+            if (entry.file.equals(fileName)) return true;
         }
         return false;
     }
 
-    private void addModelRow(String title, String subtitle, String fileName, boolean checked) {
-        View row = getLayoutInflater().inflate(R.layout.item_model, modelList, false);
-        ((TextView) row.findViewById(R.id.txt_model_name)).setText(title);
-        ((TextView) row.findViewById(R.id.txt_model_sub)).setText(subtitle);
-
-        RadioButton radio = row.findViewById(R.id.radio_model);
-        radio.setChecked(checked);
-        row.setOnClickListener(v -> {
-            if (!checked) selectModel(fileName);
-        });
-
-        ImageButton delete = row.findViewById(R.id.btn_model_delete);
+    private void addImportedRow(String fileName, boolean active) {
+        View row = getLayoutInflater().inflate(R.layout.item_model_catalog, modelList, false);
+        ((TextView) row.findViewById(R.id.txt_catalog_name)).setText(fileName);
+        ((TextView) row.findViewById(R.id.txt_catalog_sub)).setText(
+                formattedSize(new File(ModelStore.modelsDir(this), fileName).length()));
+        View info = row.findViewById(R.id.catalog_info);
+        info.setClickable(false);
+        info.setFocusable(false);
+        View delete = row.findViewById(R.id.btn_catalog_delete);
+        delete.setVisibility(View.VISIBLE);
+        delete.setContentDescription(getString(R.string.models_delete_named, fileName));
         delete.setOnClickListener(v -> confirmDelete(fileName, false));
-
-        modelList.addView(row);
+        bindSelection(row, fileName, false, active);
+        addModelRow(modelList, row);
     }
 
-    private void selectModel(String fileNameOrNull) {
-        ModelStore.setActiveModel(this, fileNameOrNull);
+    private void bindSelection(View row, String fileName, boolean streaming, boolean active) {
+        Button action = row.findViewById(R.id.btn_catalog_action);
+        if (active) {
+            action.setVisibility(View.GONE);
+            row.findViewById(R.id.catalog_active).setVisibility(View.VISIBLE);
+        } else {
+            action.setText(R.string.models_catalog_use);
+            action.setContentDescription(getString(R.string.models_select_named, catalogName(fileName)));
+            action.setOnClickListener(v -> selectModel(fileName, streaming));
+        }
+    }
+
+    private void selectModel(String fileName, boolean streaming) {
+        boolean wasStreaming = StreamingSettings.enabled(this);
+        if (streaming && (!StreamingSettings.available(this) || !StreamingSettings.hasModel(this))) {
+            refreshList();
+            return;
+        }
+        if (!streaming) {
+            ModelStore.setActiveModel(this, fileName);
+            if (!fileName.equals(ModelStore.activeModel(this))) {
+                snackbar(getString(R.string.models_select_failed));
+                refreshList();
+                return;
+            }
+        }
+        MarkerPrefs.setEnabled(this, MarkerPrefs.STREAMING_MODE, false, streaming);
+        if (StreamingSettings.enabled(this) != streaming) {
+            snackbar(getString(R.string.models_select_failed));
+            refreshList();
+            return;
+        }
+        if (wasStreaming && !streaming) RustInputMethodService.dropStreamingModel();
         refreshList();
-        setStatus(getString(R.string.models_loading));
-        reloadModelNative(this);
+        if (streaming) {
+            setStatus("");
+        } else {
+            setStatus(getString(R.string.models_loading));
+            reloadModelNative(this);
+        }
     }
 
     private void confirmDelete(String fileName, boolean streaming) {
@@ -322,7 +341,7 @@ public class ModelsActivity extends AppCompatActivity {
                             removeStreamingModel();
                             return;
                         }
-                        Files.deleteIfExists(new File(ModelStore.modelsDir(this), fileName).toPath());
+                        ModelStore.deleteDirectory(new File(ModelStore.modelsDir(this), fileName));
                     } catch (IOException | RuntimeException e) {
                         Log.w(TAG, "Failed to delete model " + fileName, e);
                         snackbar(getString(R.string.models_delete_failed));
@@ -330,10 +349,11 @@ public class ModelsActivity extends AppCompatActivity {
                         return;
                     }
                     ModelStore.forgetVerified(this, fileName);
-                    if (fileName.equals(ModelStore.activeModel(this))) {
-                        selectModel(null);
-                    } else {
-                        refreshList();
+                    boolean removedOrdinarySelection = fileName.equals(ModelStore.activeModel(this));
+                    refreshList();
+                    if (removedOrdinarySelection && !StreamingSettings.enabled(this)) {
+                        setStatus(getString(R.string.models_loading));
+                        reloadModelNative(this);
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
@@ -355,29 +375,39 @@ public class ModelsActivity extends AppCompatActivity {
     // --- Model catalog -----------------------------------------------------
 
     private void refreshCatalog() {
-        if (catalogList == null) return;
         catalogList.removeAllViews();
+        modelList.removeAllViews();
         if (catalogError != null) {
             catalogErrorText.setText(getString(R.string.models_catalog_broken, catalogError));
             catalogErrorText.setVisibility(View.VISIBLE);
-            return;
+        } else {
+            catalogErrorText.setVisibility(View.GONE);
         }
-        catalogErrorText.setVisibility(View.GONE);
 
+        boolean useStreaming = StreamingSettings.enabled(this);
         String active = ModelStore.activeModel(this);
+        boolean hasRuntime = StreamingSettings.runtimePath(this) != null;
         for (ModelCatalog.Entry entry : catalog) {
             boolean streaming = entry.isStreaming();
-            if (streaming && !StreamingSettings.available(this)) continue;
-            if (ModelCatalog.ORDINARY_GIGAAM_V4.equals(entry.file)
-                    && StreamingSettings.runtimePath(this) == null) continue;
-            boolean installed = streaming ? StreamingSettings.hasModel(this)
-                    : new File(ModelStore.modelsDir(this), entry.file).isFile();
-            addCatalogRow(entry, installed, installed && entry.file.equals(active));
+            if ((streaming || entry.isBundle() || ModelCatalog.ORDINARY_GIGAAM_V4.equals(entry.file))
+                    && !hasRuntime) continue;
+            boolean installed = ModelStore.isInstalled(this, entry);
+            boolean selected = installed && (streaming ? useStreaming
+                    : !useStreaming && entry.file.equals(active));
+            addCatalogRow(entry, installed, selected);
         }
+        for (String fileName : ModelStore.importedModels(this)) {
+            if (!catalogContains(fileName)) {
+                addImportedRow(fileName, !useStreaming && fileName.equals(active));
+            }
+        }
+        findViewById(R.id.no_model_area).setVisibility(
+                modelList.getChildCount() == 0 ? View.VISIBLE : View.GONE);
     }
 
     private void addCatalogRow(ModelCatalog.Entry entry, boolean installed, boolean active) {
-        View row = getLayoutInflater().inflate(R.layout.item_model_catalog, catalogList, false);
+        LinearLayout list = installed ? modelList : catalogList;
+        View row = getLayoutInflater().inflate(R.layout.item_model_catalog, list, false);
         TextView name = row.findViewById(R.id.txt_catalog_name);
         TextView sub = row.findViewById(R.id.txt_catalog_sub);
         Button action = row.findViewById(R.id.btn_catalog_action);
@@ -391,7 +421,7 @@ public class ModelsActivity extends AppCompatActivity {
         String languages = getString(streaming ? R.string.models_mode_streaming
                 : R.string.models_mode_ordinary) + " · "
                 + languagesLabel(entry.languages);
-        String size = formattedSize(entry.bytes);
+        String size = formattedSize(entry.downloadBytes());
         View delete = row.findViewById(R.id.btn_catalog_delete);
         if (installed) {
             delete.setVisibility(View.VISIBLE);
@@ -416,46 +446,29 @@ public class ModelsActivity extends AppCompatActivity {
             downloadingSub = sub;
             downloadingButton = action;
         } else if (installed) {
-            boolean verified = streaming || ModelStore.isVerified(this, entry.file, entry.sha256);
-            sub.setText(verified
-                    ? getString(R.string.models_catalog_sub_installed,
-                            languages, entry.license, size)
-                    : getString(R.string.models_catalog_sub_unverified,
-                            languages, entry.license, size));
-            if (streaming) {
-                action.setText(R.string.models_configure_streaming);
-                action.setOnClickListener(v ->
-                        startActivity(new Intent(this, RecordingSettingsActivity.class)));
-            } else if (active) {
-                action.setText(R.string.models_catalog_active);
-                action.setEnabled(false);
-            } else {
-                action.setText(R.string.models_catalog_use);
-                action.setOnClickListener(v -> selectModel(entry.file));
-            }
+            sub.setText(getString(R.string.models_catalog_metadata, languages, size));
+            bindSelection(row, entry.file, streaming, active);
         } else if (downloadErrors.containsKey(entry.id)) {
             sub.setText(getString(R.string.models_catalog_sub_error,
                     downloadErrors.get(entry.id), size));
             action.setText(R.string.models_catalog_retry);
             action.setOnClickListener(v -> startDownload(entry));
         } else {
-            sub.setText(getString(R.string.models_catalog_sub, languages, entry.license, size));
+            sub.setText(getString(R.string.models_catalog_metadata, languages, size));
             action.setText(R.string.models_catalog_download);
             action.setOnClickListener(v -> startDownload(entry));
         }
-        catalogList.addView(row);
-        if (streaming && showStreaming) {
-            showStreaming = false;
-            action.post(() -> {
-                action.requestFocus();
-                action.requestRectangleOnScreen(
-                        new android.graphics.Rect(0, 0, action.getWidth(), action.getHeight()));
-            });
-        }
+        addModelRow(list, row);
+    }
+
+    private void addModelRow(LinearLayout list, View row) {
+        if (list.getChildCount() != 0) row.findViewById(R.id.catalog_divider).setVisibility(View.VISIBLE);
+        list.addView(row);
     }
 
     private String languagesLabel(String key) {
         switch (key) {
+            case "gigaam21": return getString(R.string.models_lang_gigaam21, 21);
             case "ru": return getString(R.string.models_lang_ru);
             case "ru-en": return getString(R.string.models_lang_ru_en);
             case "en": return getString(R.string.models_lang_en);
@@ -481,13 +494,13 @@ public class ModelsActivity extends AppCompatActivity {
         File dest = new File(streaming ? getCacheDir() : ModelStore.modelsDir(this), entry.file);
         // The catalog only offers a download while the file is absent, but an
         // import may have published it since the last redraw.
-        if (streaming ? StreamingSettings.hasModel(this) : dest.exists()) {
+        if (ModelStore.isInstalled(this, entry)) {
             refreshList();
             return;
         }
         long usable = getFilesDir().getUsableSpace();
         long margin = FREE_SPACE_MARGIN + (streaming ? StreamingSettings.installedBytes(entry) : 0);
-        long shortfall = ModelDownloader.freeSpaceShortfall(usable, entry.bytes, margin);
+        long shortfall = ModelDownloader.freeSpaceShortfall(usable, entry.downloadBytes(), margin);
         if (shortfall > 0) {
             downloadErrors.put(entry.id, getString(R.string.models_catalog_failed_space,
                     formattedSize(shortfall)));
@@ -505,7 +518,7 @@ public class ModelsActivity extends AppCompatActivity {
         downloadErrors.remove(entry.id);
         downloadingId = entry.id;
         downloadingReceived = 0;
-        downloadingTotal = entry.bytes;
+        downloadingTotal = entry.downloadBytes();
         downloadingPermille = 0;
         refreshCatalog();
 
@@ -515,11 +528,15 @@ public class ModelsActivity extends AppCompatActivity {
         new Thread(() -> {
             ModelDownloader.Result result;
             try {
-                if (streaming) Files.deleteIfExists(dest.toPath());
-                result = d.download(
-                        entry.url, dest, part, entry.bytes, entry.sha256, margin,
-                        (received, total) -> runOnUiThread(
-                                () -> onDownloadProgress(entry.id, received, total)));
+                if (entry.isBundle()) {
+                    result = downloadBundle(entry, dest, part, d);
+                } else {
+                    if (streaming) Files.deleteIfExists(dest.toPath());
+                    result = d.download(
+                            entry.url, dest, part, entry.bytes, entry.sha256, margin,
+                            (received, total) -> runOnUiThread(
+                                    () -> onDownloadProgress(entry.id, received, total)));
+                }
                 // Record the check here, not in the UI callback: the screen may be
                 // gone by the time a long download ends, and the marker belongs to
                 // the file, not to this instance.
@@ -548,6 +565,13 @@ public class ModelsActivity extends AppCompatActivity {
                     ModelDownloader.deleteQuietly(dest);
                     ModelDownloader.deleteQuietly(part);
                 } else {
+                    if (entry.isBundle()) {
+                        try {
+                            ModelStore.deleteDirectory(part);
+                        } catch (IOException | RuntimeException e) {
+                            Log.w(TAG, "Failed to remove partial bundle", e);
+                        }
+                    }
                     ModelStore.releasePart(part);
                 }
                 ModelStore.releaseTarget(dest);
@@ -555,6 +579,29 @@ public class ModelsActivity extends AppCompatActivity {
             ModelDownloader.Result completed = result;
             runOnUiThread(() -> onDownloadFinished(entry, completed));
         }, "model-download").start();
+    }
+
+    private ModelDownloader.Result downloadBundle(ModelCatalog.Entry entry, File dest,
+                                                  File staging, ModelDownloader transfer)
+            throws IOException {
+        Files.createDirectory(staging.toPath());
+        long completed = 0;
+        long downloadBytes = entry.downloadBytes();
+        for (ModelCatalog.DownloadFile file : entry.bundleFiles) {
+            long base = completed;
+            File target = new File(staging, file.name);
+            File partial = new File(staging, file.name + ".part");
+            ModelDownloader.Result result = transfer.download(file.url, target, partial,
+                    file.bytes, file.sha256, FREE_SPACE_MARGIN + downloadBytes - base - file.bytes,
+                    (received, total) -> runOnUiThread(
+                            () -> onDownloadProgress(entry.id, base + received, downloadBytes)));
+            if (result.failure != ModelDownloader.Failure.NONE) return result;
+            completed += file.bytes;
+        }
+        // The target claim prevents another install from modifying this directory.
+        ModelStore.deleteDirectory(dest);
+        transfer.publishInstallation(staging.toPath(), dest.toPath());
+        return new ModelDownloader.Result(ModelDownloader.Failure.NONE, "");
     }
 
     private void cancelDownload() {
@@ -606,7 +653,7 @@ public class ModelsActivity extends AppCompatActivity {
         // engine has to reload just like after an import.
         String before = ModelStore.activeModel(this);
         refreshList();
-        if (!before.equals(ModelStore.activeModel(this))) {
+        if (!before.equals(ModelStore.activeModel(this)) && !StreamingSettings.enabled(this)) {
             setStatus(getString(R.string.models_loading));
             reloadModelNative(this);
         }
@@ -641,7 +688,11 @@ public class ModelsActivity extends AppCompatActivity {
 
     private void showCatalogDetails(ModelCatalog.Entry entry) {
         String message = getString(R.string.models_catalog_details,
-                formattedSize(entry.bytes), entry.license, entry.source);
+                formattedSize(entry.downloadBytes()), entry.license, entry.source);
+        if (!entry.isStreaming() && ModelStore.isInstalled(this, entry)
+                && !ModelStore.isVerified(this, entry.file, entry.sha256)) {
+            message += "\n\n" + getString(R.string.models_checksum_unverified);
+        }
         MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
                 .setTitle(entry.name)
                 .setMessage(message)
@@ -787,7 +838,7 @@ public class ModelsActivity extends AppCompatActivity {
                     String before = ModelStore.activeModel(this);
                     refreshList();
                     // Without a bundled model, the first import becomes active.
-                    if (!before.equals(ModelStore.activeModel(this))) {
+                    if (!before.equals(ModelStore.activeModel(this)) && !StreamingSettings.enabled(this)) {
                         setStatus(getString(R.string.models_loading));
                         reloadModelNative(this);
                     }

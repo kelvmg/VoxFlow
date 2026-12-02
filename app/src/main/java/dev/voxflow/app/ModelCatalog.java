@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -32,7 +33,25 @@ import java.util.Set;
 public final class ModelCatalog {
     static final String ASSET = "models.json";
     static final String ORDINARY_GIGAAM_V4 = "gigaam-v4-ctc-e2e-int8.onnx";
+    static final String MULTILINGUAL_V2 = "gigaam-multilingual-v2-rnnt";
+    private static final String MULTILINGUAL_ENCODER = "multilingual_v2_rnnt_encoder.int8.onnx";
+    private static final List<String> MULTILINGUAL_COMPANIONS = Arrays.asList(
+            "multilingual_v2_rnnt_advance.onnx", "multilingual_v2_rnnt_e2e_vocab.txt");
     private static List<Entry> cachedEntries;
+
+    static final class DownloadFile {
+        final String name;
+        final long bytes;
+        final String sha256;
+        final String url;
+
+        DownloadFile(String name, long bytes, String sha256, String url) {
+            this.name = name;
+            this.bytes = bytes;
+            this.sha256 = sha256;
+            this.url = url;
+        }
+    }
 
     /** One catalog entry. Streaming entries are model archives, not GGUF files. */
     public static final class Entry {
@@ -47,10 +66,11 @@ public final class ModelCatalog {
         public final String licenseUrl;
         public final String languages;
         public final Map<String, Long> streamingFiles;
+        final List<DownloadFile> bundleFiles;
 
         Entry(String id, String name, String file, long bytes, String sha256,
               String url, String source, String license, String licenseUrl,
-              String languages, Map<String, Long> streamingFiles) {
+              String languages, Map<String, Long> streamingFiles, List<DownloadFile> bundleFiles) {
             this.id = id;
             this.name = name;
             this.file = file;
@@ -62,6 +82,18 @@ public final class ModelCatalog {
             this.licenseUrl = licenseUrl;
             this.languages = languages;
             this.streamingFiles = Collections.unmodifiableMap(streamingFiles);
+            this.bundleFiles = Collections.unmodifiableList(bundleFiles);
+        }
+
+        boolean isBundle() {
+            return !bundleFiles.isEmpty();
+        }
+
+        long downloadBytes() {
+            if (!isBundle()) return bytes;
+            long total = 0;
+            for (DownloadFile file : bundleFiles) total += file.bytes;
+            return total;
         }
 
         public boolean isStreaming() {
@@ -130,13 +162,38 @@ public final class ModelCatalog {
                 }
             }
 
+            List<DownloadFile> bundle = new ArrayList<>();
+            if (MULTILINGUAL_V2.equals(file)) {
+                if (streaming || !url.endsWith("/" + MULTILINGUAL_ENCODER)) {
+                    throw new JSONException(where + ": invalid Multilingual v2 encoder");
+                }
+                bundle.add(new DownloadFile(MULTILINGUAL_ENCODER, bytes, sha256, url));
+                String base = url.substring(0, url.lastIndexOf('/') + 1);
+                JSONObject companions = o.getJSONObject("companion_files");
+                if (companions.length() != MULTILINGUAL_COMPANIONS.size()) {
+                    throw new JSONException(where + ": wrong Multilingual v2 companion files");
+                }
+                for (String part : MULTILINGUAL_COMPANIONS) {
+                    JSONObject item = companions.getJSONObject(part);
+                    long partBytes = item.getLong("bytes");
+                    String partSha = item.getString("sha256");
+                    if (partBytes <= 0 || partBytes > Integer.MAX_VALUE
+                            || !partSha.matches("[0-9a-f]{64}")) {
+                        throw new JSONException(where + ": invalid metadata for " + part);
+                    }
+                    bundle.add(new DownloadFile(part, partBytes, partSha, base + part));
+                }
+            } else if (o.has("companion_files")) {
+                throw new JSONException(where + ": unexpected companion files");
+            }
+
             if (!ids.add(id)) throw new JSONException(where + ": duplicate id " + id);
             if (!files.add(file)) throw new JSONException(where + ": duplicate file " + file);
             if (streaming ? !file.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,122}\\.zip")
-                    : !safeFileName(file) && !ORDINARY_GIGAAM_V4.equals(file)) {
+                    : !safeFileName(file) && !ORDINARY_GIGAAM_V4.equals(file) && bundle.isEmpty()) {
                 throw new JSONException(where + ": unsafe file name " + file);
             }
-            if (bytes <= 0) throw new JSONException(where + ": bytes must be positive");
+            if (bytes <= 0 || (!bundle.isEmpty() && bytes > Integer.MAX_VALUE)) throw new JSONException(where + ": bytes must be positive");
             if (!sha256.matches("[0-9a-f]{64}")) {
                 throw new JSONException(where + ": sha256 must be 64 hex characters");
             }
@@ -151,7 +208,7 @@ public final class ModelCatalog {
             }
 
             entries.add(new Entry(id, name, file, bytes, sha256, url, source,
-                    license, licenseUrl, languages, streamingFiles));
+                    license, licenseUrl, languages, streamingFiles, bundle));
         }
         return entries;
     }
