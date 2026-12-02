@@ -64,9 +64,9 @@ android {
             // is absent; it must never be used for distribution.
             val debugSignedRelease =
                 providers.gradleProperty("releaseWithDebugKey").orNull == "true"
-            signingConfig = signingConfigs.getByName(
-                if (debugSignedRelease) "debug" else "release"
-            )
+            val signingName = if (debugSignedRelease) "debug" else "release"
+            // fdroidserver removes this assignment one line at a time.
+            signingConfig = signingConfigs.getByName(signingName)
         }
     }
 
