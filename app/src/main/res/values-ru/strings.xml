@@ -18,8 +18,8 @@
     <string name="setting_auto_stop_desc">Автоматически закрывать окно голосового ввода примерно через 2 секунды после окончания речи</string>
 
     <string name="models_title">Речевые модели</string>
-    <string name="models_mode_ordinary">Обычная</string>
-    <string name="models_mode_streaming">Потоковая</string>
+    <string name="models_mode_ordinary">Обычная диктовка</string>
+    <string name="models_mode_streaming">Потоковая диктовка</string>
     <string name="models_configure_streaming">Настроить</string>
     <string name="models_active_section">Скачанные модели</string>
     <string name="models_desc">Скачайте модель из каталога или импортируйте файл GGUF.</string>
@@ -28,6 +28,11 @@
     <string name="models_catalog_section">Доступные модели</string>
     <string name="models_catalog_desc">Загрузка идёт в приложении. Перед появлением в списке файл сверяется с размером и суммой SHA-256 из каталога. Нажмите на модель, чтобы увидеть источник и лицензию.</string>
     <string name="models_catalog_browse">Другие модели на Hugging Face</string>
+    <string name="models_catalog_translates_to_english">Перевод на английский</string>
+    <string name="models_icon_legend">Что значат значки</string>
+    <string name="models_advanced">Дополнительно</string>
+    <string name="models_expanded">Развёрнуто</string>
+    <string name="models_collapsed">Свёрнуто</string>
     <string name="models_catalog_download">Скачать</string>
     <string name="models_catalog_cancel">Отмена</string>
     <string name="models_catalog_retry">Повторить</string>
@@ -82,14 +87,14 @@
     <string name="models_delete_named">Удалить %1$s</string>
     <string name="models_delete_failed">Не удалось удалить модель.</string>
     <string name="models_streaming_removed">Потоковая модель удалена. В обычном режиме используется %1$s.</string>
-    <string name="models_language_section">Язык</string>
-    <string name="models_language_desc">Язык, передаваемый модели. «Автоматически» позволяет модели решать сама. Whisper и другие модели, которым можно задать язык, его учитывают; модели Parakeet и GigaAM всегда определяют язык сами (GigaAM понимает только русский) и игнорируют эту настройку. Языки, не поддерживаемые активной моделью, игнорируются.</string>
+    <string name="models_language_section">Язык распознавания</string>
+    <string name="models_language_desc">Укажите язык, если модель часто ошибается при автоопределении. Настройку учитывают модели с выбором языка.</string>
     <string name="models_language_auto">Автоматически</string>
     <string name="models_language_saved">Язык сохранён</string>
     <string name="models_translate">Переводить на английский</string>
     <string name="models_translate_desc">Для моделей с поддержкой перевода (например, Whisper): речь на любом языке становится английским текстом, в том числе в субтитрах. Остальные модели игнорируют эту настройку.</string>
-    <string name="models_threads_section">Потоки ЦП</string>
-    <string name="models_threads_desc">Потоки, используемые для распознавания. «Автоматически» подбирает значение под процессор этого устройства. Если распознавание медленное, попробуйте другие значения; больше потоков не всегда быстрее.</string>
+    <string name="models_threads_section">Потоки процессора</string>
+    <string name="models_threads_desc">Приложение подбирает число потоков для вашего устройства. Его можно изменить, если обычная диктовка работает медленно.</string>
     <string name="models_threads_auto">Автоматически</string>
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_ordinary_model_title">Модель для обычной диктовки не установлена</string>

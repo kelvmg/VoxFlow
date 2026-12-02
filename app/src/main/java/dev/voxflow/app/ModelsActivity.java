@@ -9,17 +9,17 @@ import android.provider.OpenableColumns;
 import android.text.format.Formatter;
 import android.util.Log;
 import android.view.View;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.Spinner;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.ViewCompat;
 
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 
@@ -48,6 +48,8 @@ import java.util.Locale;
  */
 public class ModelsActivity extends AppCompatActivity {
     private static final String TAG = "ModelsActivity";
+    private static final String LEGEND_EXPANDED = "legend_expanded";
+    private static final String ADVANCED_EXPANDED = "advanced_expanded";
     private static final int REQ_PICK_MODEL = 301;
     /** Keep this much free space beyond the model file itself. */
     private static final long FREE_SPACE_MARGIN = 64L * 1024 * 1024;
@@ -67,8 +69,6 @@ public class ModelsActivity extends AppCompatActivity {
     private ProgressBar importBar;
     private TextView importText;
     private Button importButton;
-    private Spinner languageSpinner;
-
     private LinearLayout catalogList;
     private TextView catalogErrorText;
     private List<ModelCatalog.Entry> catalog = new ArrayList<>();
@@ -97,7 +97,6 @@ public class ModelsActivity extends AppCompatActivity {
         importBar = findViewById(R.id.import_progress);
         importText = findViewById(R.id.txt_import);
         importButton = findViewById(R.id.btn_import);
-        languageSpinner = findViewById(R.id.spinner_language);
         catalogList = findViewById(R.id.catalog_list);
         catalogErrorText = findViewById(R.id.txt_catalog_error);
 
@@ -118,8 +117,12 @@ public class ModelsActivity extends AppCompatActivity {
 
         findViewById(R.id.btn_browse_models).setOnClickListener(v ->
                 openInBrowser("https://huggingface.co/handy-computer"));
-        setupLanguageSpinner();
-        setupThreadsSpinner();
+        setupDisclosure(R.id.btn_model_icon_legend, R.id.model_icon_legend,
+                savedInstanceState != null && savedInstanceState.getBoolean(LEGEND_EXPANDED));
+        setupDisclosure(R.id.btn_model_advanced, R.id.model_advanced,
+                savedInstanceState != null && savedInstanceState.getBoolean(ADVANCED_EXPANDED));
+        setupLanguageChoice();
+        setupThreadsChoice();
 
         com.google.android.material.materialswitch.MaterialSwitch translateSwitch =
                 findViewById(R.id.switch_translate);
@@ -131,6 +134,38 @@ public class ModelsActivity extends AppCompatActivity {
         });
 
         refreshList();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean(LEGEND_EXPANDED, findViewById(R.id.model_icon_legend).isShown());
+        outState.putBoolean(ADVANCED_EXPANDED, findViewById(R.id.model_advanced).isShown());
+    }
+
+    private void setupDisclosure(int buttonId, int contentId, boolean expanded) {
+        MaterialButton button = findViewById(buttonId);
+        View content = findViewById(contentId);
+        setExpanded(button, content, expanded);
+        button.setOnClickListener(v -> {
+            boolean open = content.getVisibility() != View.VISIBLE;
+            setExpanded(button, content, open);
+            if (open) {
+                content.post(() -> {
+                    if (content.isShown()) {
+                        content.requestRectangleOnScreen(
+                                new android.graphics.Rect(0, 0, content.getWidth(), content.getHeight()));
+                    }
+                });
+            }
+        });
+    }
+
+    private void setExpanded(MaterialButton button, View content, boolean expanded) {
+        content.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        button.setIconResource(expanded ? R.drawable.ic_chevron_up : R.drawable.ic_chevron_down);
+        ViewCompat.setStateDescription(button, getString(expanded
+                ? R.string.models_expanded : R.string.models_collapsed));
     }
 
     // --- Language selection -------------------------------------------------
@@ -149,7 +184,7 @@ public class ModelsActivity extends AppCompatActivity {
             "ar-SA", "zh-CN", "hi-IN", "ja-JP", "ko-KR", "tr-TR",
     };
 
-    private void setupLanguageSpinner() {
+    private void setupLanguageChoice() {
         String stored = readConfig("model_language");
 
         List<String> tags = new ArrayList<>(Arrays.asList(LANGUAGE_TAGS));
@@ -165,26 +200,8 @@ public class ModelsActivity extends AppCompatActivity {
                     : Locale.forLanguageTag(tag).getDisplayName() + " (" + tag + ")");
         }
 
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(
-                this, android.R.layout.simple_spinner_item, labels);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        languageSpinner.setAdapter(adapter);
-        languageSpinner.setSelection(Math.max(0, tags.indexOf(stored)), false);
-        languageSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                String tag = tags.get(position);
-                if (tag.equals(readConfig("model_language"))) return;
-                writeConfig("model_language", tag);
-                snackbar(getString(R.string.models_language_saved));
-                setStatus(getString(R.string.models_loading));
-                reloadModelNative(ModelsActivity.this);
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
+        setupConfigChoice(R.id.btn_model_language, R.string.models_language_section,
+                "model_language", tags, labels, R.string.models_language_saved);
     }
 
     // --- Inference threads --------------------------------------------------
@@ -195,8 +212,7 @@ public class ModelsActivity extends AppCompatActivity {
      * cover the realistic range on phones; the engine treats anything invalid
      * as automatic.
      */
-    private void setupThreadsSpinner() {
-        Spinner spinner = findViewById(R.id.spinner_threads);
+    private void setupThreadsChoice() {
         String stored = readConfig("model_threads");
 
         List<String> values = new ArrayList<>(
@@ -210,25 +226,30 @@ public class ModelsActivity extends AppCompatActivity {
             labels.add(v.isEmpty() ? getString(R.string.models_threads_auto) : v);
         }
 
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(
-                this, android.R.layout.simple_spinner_item, labels);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(adapter);
-        spinner.setSelection(Math.max(0, values.indexOf(stored)), false);
-        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                String value = values.get(position);
-                if (value.equals(readConfig("model_threads"))) return;
-                writeConfig("model_threads", value);
-                setStatus(getString(R.string.models_loading));
-                reloadModelNative(ModelsActivity.this);
-            }
+        setupConfigChoice(R.id.btn_model_threads, R.string.models_threads_section,
+                "model_threads", values, labels, 0);
+    }
 
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
+    private void setupConfigChoice(int buttonId, int title, String key, List<String> values,
+                                   List<String> labels, int savedMessage) {
+        MaterialButton button = findViewById(buttonId);
+        button.setText(labels.get(Math.max(0, values.indexOf(readConfig(key)))));
+        CharSequence[] choices = labels.toArray(new CharSequence[0]);
+        button.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
+                .setTitle(title)
+                .setSingleChoiceItems(choices, Math.max(0, values.indexOf(readConfig(key))),
+                        (dialog, position) -> {
+                            dialog.dismiss();
+                            String value = values.get(position);
+                            if (value.equals(readConfig(key))) return;
+                            writeConfig(key, value);
+                            button.setText(labels.get(position));
+                            if (savedMessage != 0) snackbar(getString(savedMessage));
+                            setStatus(getString(R.string.models_loading));
+                            reloadModelNative(this);
+                        })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show());
     }
 
     // --- Model list -------------------------------------------------------
@@ -276,6 +297,7 @@ public class ModelsActivity extends AppCompatActivity {
     private void addImportedRow(String fileName, boolean active) {
         View row = getLayoutInflater().inflate(R.layout.item_model_catalog, modelList, false);
         ((TextView) row.findViewById(R.id.txt_catalog_name)).setText(fileName);
+        showCapabilities(row, false, false);
         ((TextView) row.findViewById(R.id.txt_catalog_sub)).setText(
                 formattedSize(new File(ModelStore.modelsDir(this), fileName).length()));
         View info = row.findViewById(R.id.catalog_info);
@@ -418,10 +440,9 @@ public class ModelsActivity extends AppCompatActivity {
                 .setOnClickListener(v -> showCatalogDetails(entry));
 
         boolean streaming = entry.isStreaming();
-        String languages = getString(streaming ? R.string.models_mode_streaming
-                : R.string.models_mode_ordinary) + " · "
-                + languagesLabel(entry.languages);
         String size = formattedSize(entry.downloadBytes());
+        String metadata = getString(R.string.models_catalog_metadata,
+                languagesLabel(entry.languages), size);
         View delete = row.findViewById(R.id.btn_catalog_delete);
         if (installed) {
             delete.setVisibility(View.VISIBLE);
@@ -446,7 +467,9 @@ public class ModelsActivity extends AppCompatActivity {
             downloadingSub = sub;
             downloadingButton = action;
         } else if (installed) {
-            sub.setText(getString(R.string.models_catalog_metadata, languages, size));
+            sub.setText(metadata);
+            showCapabilities(row, streaming, entry.translatesToEnglish
+                    && ModelStore.isVerified(this, entry.file, entry.sha256));
             bindSelection(row, entry.file, streaming, active);
         } else if (downloadErrors.containsKey(entry.id)) {
             sub.setText(getString(R.string.models_catalog_sub_error,
@@ -454,11 +477,23 @@ public class ModelsActivity extends AppCompatActivity {
             action.setText(R.string.models_catalog_retry);
             action.setOnClickListener(v -> startDownload(entry));
         } else {
-            sub.setText(getString(R.string.models_catalog_metadata, languages, size));
+            sub.setText(metadata);
+            showCapabilities(row, streaming, entry.translatesToEnglish);
             action.setText(R.string.models_catalog_download);
             action.setOnClickListener(v -> startDownload(entry));
         }
         addModelRow(list, row);
+    }
+
+    private void showCapabilities(View row, boolean streaming, boolean translatesToEnglish) {
+        ImageView mode = row.findViewById(R.id.catalog_mode_icon);
+        mode.setImageResource(streaming ? R.drawable.ic_waveform : R.drawable.ic_file);
+        mode.setContentDescription(getString(streaming
+                ? R.string.models_mode_streaming : R.string.models_mode_ordinary));
+        mode.setVisibility(View.VISIBLE);
+        if (translatesToEnglish) {
+            row.findViewById(R.id.catalog_translate_icon).setVisibility(View.VISIBLE);
+        }
     }
 
     private void addModelRow(LinearLayout list, View row) {

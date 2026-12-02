@@ -28,6 +28,13 @@
     <string name="models_catalog_section">Modelli disponibili</string>
     <string name="models_catalog_desc">Il download avviene nell\'app. Prima di comparire nell\'elenco, il file viene confrontato con dimensione e SHA-256 del catalogo. Tocca un modello per vedere origine e licenza.</string>
     <string name="models_catalog_browse">Altri modelli su Hugging Face</string>
+    <string name="models_catalog_translates_to_english">Traduzione in inglese</string>
+    <string name="models_mode_ordinary">Dettatura standard</string>
+    <string name="models_mode_streaming">Dettatura in tempo reale</string>
+    <string name="models_icon_legend">Significato delle icone</string>
+    <string name="models_advanced">Impostazioni avanzate</string>
+    <string name="models_expanded">Espanso</string>
+    <string name="models_collapsed">Compresso</string>
     <string name="models_catalog_download">Scarica</string>
     <string name="models_catalog_cancel">Annulla</string>
     <string name="models_catalog_installing">Installazione del modello…</string>
@@ -77,14 +84,14 @@
     <string name="models_no_browser">Nessun browser trovato per aprire il link.</string>
     <string name="models_delete">Elimina modello</string>
     <string name="models_delete_confirm">Eliminare %1$s dall\'archivio dell\'app?</string>
-    <string name="models_language_section">Lingua</string>
-    <string name="models_language_desc">La lingua passata al modello. «Automatico» lascia decidere al modello. Whisper e gli altri modelli a cui si può indicare la lingua la rispettano; i modelli Parakeet e GigaAM riconoscono sempre la lingua da soli (GigaAM capisce solo il russo) e ignorano questa impostazione. Le lingue non supportate dal modello attivo vengono ignorate.</string>
+    <string name="models_language_section">Lingua di riconoscimento</string>
+    <string name="models_language_desc">Scegli una lingua se il modello spesso la rileva male. Vale per i modelli che consentono di scegliere la lingua.</string>
     <string name="models_language_auto">Automatico</string>
     <string name="models_language_saved">Lingua salvata</string>
     <string name="models_translate">Traduci in inglese</string>
     <string name="models_translate_desc">Per i modelli che lo supportano (es. Whisper): il parlato in qualsiasi lingua diventa testo inglese, anche nei sottotitoli in tempo reale. Gli altri modelli lo ignorano.</string>
-    <string name="models_threads_section">Thread CPU</string>
-    <string name="models_threads_desc">Thread usati per la trascrizione. «Automatico» sceglie un valore in base alla CPU di questo dispositivo. Se la trascrizione è lenta, prova altri valori; più thread non è sempre più veloce.</string>
+    <string name="models_threads_section">Thread della CPU</string>
+    <string name="models_threads_desc">L’app adatta il numero di thread al dispositivo. Puoi cambiarlo se la dettatura standard è lenta.</string>
     <string name="models_threads_auto">Automatico</string>
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_model_title">Nessun modello vocale installato</string>

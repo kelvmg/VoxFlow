@@ -31,7 +31,8 @@
             android:paddingEnd="8dp"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
-            android:focusable="true">
+            android:focusable="true"
+            android:screenReaderFocusable="true">
 
             <TextView
                 android:id="@+id/txt_catalog_name"
@@ -39,12 +40,43 @@
                 android:layout_height="wrap_content"
                 android:textAppearance="?attr/textAppearanceTitleSmall"/>
 
-            <TextView
-                android:id="@+id/txt_catalog_sub"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textAppearance="?attr/textAppearanceBodySmall"
-                android:textColor="?attr/colorOnSurfaceVariant"/>
+                android:layout_marginTop="2dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/catalog_mode_icon"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_model_capability"
+                    android:padding="3dp"
+                    android:tint="?attr/colorOnSurfaceVariant"
+                    android:visibility="gone" />
+
+                <ImageView
+                    android:id="@+id/catalog_translate_icon"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_model_capability"
+                    android:contentDescription="@string/models_catalog_translates_to_english"
+                    android:padding="3dp"
+                    android:src="@drawable/ic_translate"
+                    android:tint="?attr/colorOnSurfaceVariant"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/txt_catalog_sub"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
         </LinearLayout>
 
         <Button

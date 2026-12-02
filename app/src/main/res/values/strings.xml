@@ -42,6 +42,11 @@
     <string name="models_catalog_section">Available models</string>
     <string name="models_catalog_desc">Downloads happen in the app and are checked against the file size and SHA-256 from the catalog before the model appears in the list. Tap a model to see its source and license.</string>
     <string name="models_catalog_browse">More models on Hugging Face</string>
+    <string name="models_catalog_translates_to_english">Translation to English</string>
+    <string name="models_icon_legend">What the icons mean</string>
+    <string name="models_advanced">Advanced</string>
+    <string name="models_expanded">Expanded</string>
+    <string name="models_collapsed">Collapsed</string>
     <string name="models_catalog_download">Download</string>
     <string name="models_catalog_cancel">Cancel</string>
     <string name="models_catalog_retry">Retry</string>
@@ -89,14 +94,14 @@
     <string name="models_delete_named">Delete %1$s</string>
     <string name="models_delete_failed">Could not delete the model.</string>
     <string name="models_streaming_removed">Streaming model removed. Standard mode uses %1$s.</string>
-    <string name="models_language_section">Language</string>
-    <string name="models_language_desc">The language passed to the model. “Automatic” lets the model decide. Whisper and other models that can be told the language follow it; Parakeet and GigaAM models always detect the language themselves (GigaAM understands Russian only) and ignore this setting. Languages the active model doesn\'t support are ignored.</string>
+    <string name="models_language_section">Recognition language</string>
+    <string name="models_language_desc">Leave on Automatic or choose a language if the model often guesses wrong. Applies to models that accept a language setting.</string>
     <string name="models_language_auto">Automatic</string>
     <string name="models_language_saved">Language saved</string>
     <string name="models_translate">Translate to English</string>
     <string name="models_translate_desc">For models that support it (e.g. Whisper): speech in any language becomes English text, including in live subtitles. Ignored by other models.</string>
     <string name="models_threads_section">CPU threads</string>
-    <string name="models_threads_desc">Threads used for transcription. “Automatic” picks a value based on this device\'s CPU. If transcription is slow, try different values; more threads is not always faster.</string>
+    <string name="models_threads_desc">Automatic uses a setting for your device. Adjust if standard dictation is slow.</string>
     <string name="models_threads_auto">Automatic</string>
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_ordinary_model_title">No standard dictation model installed</string>

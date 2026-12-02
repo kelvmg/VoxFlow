@@ -100,7 +100,8 @@
       "source": "https://huggingface.co/handy-computer/whisper-small-gguf",
       "license": "Apache 2.0",
       "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
-      "languages": "whisper"
+      "languages": "whisper",
+      "translates_to_english": true
     },
     {
       "id": "nemotron-streaming-0.6b",

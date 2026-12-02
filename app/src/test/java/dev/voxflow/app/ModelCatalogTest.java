@@ -50,6 +50,7 @@ public class ModelCatalogTest {
         assertEquals("MIT", e.license);
         assertEquals("ru", e.languages);
         assertFalse(e.isStreaming());
+        assertFalse(e.translatesToEnglish);
     }
 
     @Test
@@ -217,6 +218,17 @@ public class ModelCatalogTest {
         assertTrue(ModelCatalog.parse(root.toString()).get(0).isBundle());
     }
 
+    @Test
+    public void requiresBooleanTranslationCapability() throws Exception {
+        JSONObject root = new JSONObject(json(
+                "model.gguf", 1, SHA, "https://example.org/model.gguf"));
+        JSONObject entry = root.getJSONArray("models").getJSONObject(0);
+        entry.put("translates_to_english", "true");
+        assertRejected(root, "translates_to_english");
+        entry.put("translates_to_english", true);
+        assertTrue(ModelCatalog.parse(root.toString()).get(0).translatesToEnglish);
+    }
+
     private static void assertRejected(JSONObject root, String reason) {
         try {
             ModelCatalog.parse(root.toString());
@@ -244,6 +256,7 @@ public class ModelCatalogTest {
         int multilingual = 0;
         for (ModelCatalog.Entry e : entries) {
             assertNotNull(e.id);
+            assertEquals("whisper-small".equals(e.id), e.translatesToEnglish);
             assertTrue(e.bytes > 0);
             assertTrue(e.sha256.matches("[0-9a-f]{64}"));
             assertTrue(e.url.startsWith("https://"));

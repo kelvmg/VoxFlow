@@ -65,12 +65,14 @@ public final class ModelCatalog {
         public final String license;
         public final String licenseUrl;
         public final String languages;
+        public final boolean translatesToEnglish;
         public final Map<String, Long> streamingFiles;
         final List<DownloadFile> bundleFiles;
 
         Entry(String id, String name, String file, long bytes, String sha256,
               String url, String source, String license, String licenseUrl,
-              String languages, Map<String, Long> streamingFiles, List<DownloadFile> bundleFiles) {
+              String languages, boolean translatesToEnglish, Map<String, Long> streamingFiles,
+              List<DownloadFile> bundleFiles) {
             this.id = id;
             this.name = name;
             this.file = file;
@@ -81,6 +83,7 @@ public final class ModelCatalog {
             this.license = license;
             this.licenseUrl = licenseUrl;
             this.languages = languages;
+            this.translatesToEnglish = translatesToEnglish;
             this.streamingFiles = Collections.unmodifiableMap(streamingFiles);
             this.bundleFiles = Collections.unmodifiableList(bundleFiles);
         }
@@ -143,6 +146,11 @@ public final class ModelCatalog {
             String license = required(o, "license", where);
             String licenseUrl = o.optString("license_url", "").trim();
             String languages = required(o, "languages", where);
+            Object translation = o.opt("translates_to_english");
+            if (o.has("translates_to_english") && !(translation instanceof Boolean)) {
+                throw new JSONException(where + ": translates_to_english must be a boolean");
+            }
+            boolean translatesToEnglish = Boolean.TRUE.equals(translation);
             long bytes = o.optLong("bytes", -1);
             Map<String, Long> streamingFiles = new LinkedHashMap<>();
             boolean streaming = o.has("streaming_files");
@@ -208,7 +216,7 @@ public final class ModelCatalog {
             }
 
             entries.add(new Entry(id, name, file, bytes, sha256, url, source,
-                    license, licenseUrl, languages, streamingFiles, bundle));
+                    license, licenseUrl, languages, translatesToEnglish, streamingFiles, bundle));
         }
         return entries;
     }
