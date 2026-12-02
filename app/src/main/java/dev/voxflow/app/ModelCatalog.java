@@ -11,9 +11,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -28,9 +31,9 @@ import java.util.Set;
  */
 public final class ModelCatalog {
     static final String ASSET = "models.json";
+    private static List<Entry> cachedEntries;
 
-    /** One download entry. {@code builtin} marks the model that standard
-     *  builds bundle, which is not offered again there. */
+    /** One catalog entry. Streaming entries are model archives, not GGUF files. */
     public static final class Entry {
         public final String id;
         public final String name;
@@ -42,11 +45,11 @@ public final class ModelCatalog {
         public final String license;
         public final String licenseUrl;
         public final String languages;
-        public final boolean builtin;
+        public final Map<String, Long> streamingFiles;
 
         Entry(String id, String name, String file, long bytes, String sha256,
               String url, String source, String license, String licenseUrl,
-              String languages, boolean builtin) {
+              String languages, Map<String, Long> streamingFiles) {
             this.id = id;
             this.name = name;
             this.file = file;
@@ -57,16 +60,30 @@ public final class ModelCatalog {
             this.license = license;
             this.licenseUrl = licenseUrl;
             this.languages = languages;
-            this.builtin = builtin;
+            this.streamingFiles = Collections.unmodifiableMap(streamingFiles);
+        }
+
+        public boolean isStreaming() {
+            return !streamingFiles.isEmpty();
         }
     }
 
     private ModelCatalog() {}
 
-    public static List<Entry> load(Context ctx) throws IOException, JSONException {
-        try (InputStream in = ctx.getAssets().open(ASSET)) {
-            return parse(readUtf8(in));
+    public static synchronized List<Entry> load(Context ctx) throws IOException, JSONException {
+        if (cachedEntries == null) {
+            try (InputStream in = ctx.getAssets().open(ASSET)) {
+                cachedEntries = Collections.unmodifiableList(parse(readUtf8(in)));
+            }
         }
+        return cachedEntries;
+    }
+
+    static String nameForFile(List<Entry> entries, String fileName) {
+        for (Entry entry : entries) {
+            if (entry.file.equals(fileName)) return entry.name;
+        }
+        return fileName;
     }
 
     static List<Entry> parse(String json) throws JSONException {
@@ -79,6 +96,7 @@ public final class ModelCatalog {
         List<Entry> entries = new ArrayList<>(array.length());
         Set<String> ids = new HashSet<>();
         Set<String> files = new HashSet<>();
+        boolean hasStreamingEntry = false;
         for (int i = 0; i < array.length(); i++) {
             JSONObject o = array.getJSONObject(i);
             String where = "models[" + i + "]";
@@ -93,11 +111,28 @@ public final class ModelCatalog {
             String licenseUrl = o.optString("license_url", "").trim();
             String languages = required(o, "languages", where);
             long bytes = o.optLong("bytes", -1);
-            boolean builtin = o.optBoolean("builtin", false);
+            Map<String, Long> streamingFiles = new LinkedHashMap<>();
+            boolean streaming = o.has("streaming_files");
+            if (streaming) {
+                if (hasStreamingEntry) throw new JSONException(where + ": duplicate streaming model");
+                hasStreamingEntry = true;
+                JSONObject parts = o.getJSONObject("streaming_files");
+                if (parts.length() != 5) throw new JSONException(where + ": expected 5 streaming files");
+                java.util.Iterator<String> names = parts.keys();
+                while (names.hasNext()) {
+                    String part = names.next();
+                    long size = parts.getLong(part);
+                    if (size <= 0 || !part.matches("rnnt_320ms_[a-z0-9_]+\\.(onnx|model)")) {
+                        throw new JSONException(where + ": invalid streaming file " + part);
+                    }
+                    streamingFiles.put(part, size);
+                }
+            }
 
             if (!ids.add(id)) throw new JSONException(where + ": duplicate id " + id);
             if (!files.add(file)) throw new JSONException(where + ": duplicate file " + file);
-            if (!safeFileName(file)) {
+            if (streaming ? !file.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,122}\\.zip")
+                    : !safeFileName(file)) {
                 throw new JSONException(where + ": unsafe file name " + file);
             }
             if (bytes <= 0) throw new JSONException(where + ": bytes must be positive");
@@ -115,7 +150,7 @@ public final class ModelCatalog {
             }
 
             entries.add(new Entry(id, name, file, bytes, sha256, url, source,
-                    license, licenseUrl, languages, builtin));
+                    license, licenseUrl, languages, streamingFiles));
         }
         return entries;
     }

@@ -49,7 +49,7 @@ public class ModelCatalogTest {
         assertEquals(SHA, e.sha256);
         assertEquals("MIT", e.license);
         assertEquals("ru", e.languages);
-        assertFalse(e.builtin);
+        assertFalse(e.isStreaming());
     }
 
     @Test
@@ -180,11 +180,11 @@ public class ModelCatalogTest {
 
         String text = new String(Files.readAllBytes(asset.toPath()), StandardCharsets.UTF_8);
         List<ModelCatalog.Entry> entries = ModelCatalog.parse(text);
-        assertEquals(7, entries.size());
+        assertEquals(8, entries.size());
 
         Set<String> ids = new HashSet<>();
         Set<String> files = new HashSet<>();
-        int builtin = 0;
+        int streaming = 0;
         for (ModelCatalog.Entry e : entries) {
             assertNotNull(e.id);
             assertTrue(e.bytes > 0);
@@ -194,14 +194,19 @@ public class ModelCatalogTest {
             assertFalse(e.license.isEmpty());
             assertTrue(ids.add(e.id));
             assertTrue(files.add(e.file));
-            if (e.builtin) builtin++;
+            if (e.isStreaming()) {
+                streaming++;
+                assertEquals("gigaam-v4-stream-320-int8", e.id);
+                assertTrue(e.file.endsWith(".zip"));
+                assertFalse(ModelCatalog.safeFileName(e.file));
+                assertEquals(5, e.streamingFiles.size());
+            }
         }
-        assertEquals("exactly the bundled GigaAM model is marked builtin", 1, builtin);
+        assertEquals(1, streaming);
 
-        // The catalog's own entry for the bundled model must match the download
-        // link the app used before the catalog existed.
+        // The removable GigaAM v3 must keep the file name used by earlier versions.
         for (ModelCatalog.Entry e : entries) {
-            if (e.builtin) {
+            if (e.id.equals("gigaam-v3-e2e-rnnt")) {
                 assertEquals("gigaam-v3-e2e-rnnt-Q6_K.gguf", e.file);
                 assertEquals(227953952, e.bytes);
             }

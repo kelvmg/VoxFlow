@@ -18,9 +18,11 @@
     <string name="setting_auto_stop_desc">Автоматически закрывать окно голосового ввода примерно через 2 секунды после окончания речи</string>
 
     <string name="models_title">Речевые модели</string>
-    <string name="models_active_section">Активная модель</string>
-    <string name="models_builtin_sub">Встроена в приложение · русский язык, пунктуация и регистр</string>
-    <string name="models_desc">Встроенная модель работает сразу. Другую модель можно скачать ниже или импортировать файл GGUF, который уже есть на телефоне. Скачивается только файл модели, звук не отправляется. Распознанный текст уходит на ваш сервер только при включённой обработке текста.</string>
+    <string name="models_mode_ordinary">Обычная диктовка</string>
+    <string name="models_mode_streaming">Потоковая диктовка</string>
+    <string name="models_configure_streaming">Настроить</string>
+    <string name="models_active_section">Модели из файлов</string>
+    <string name="models_desc">Скачайте модель из каталога или импортируйте файл GGUF.</string>
 
     <!-- Каталог моделей: загрузка в приложении с проверкой размера и SHA-256 -->
     <string name="models_catalog_section">Доступные модели</string>
@@ -71,6 +73,9 @@
     <string name="models_no_browser">Не найден браузер для открытия ссылки.</string>
     <string name="models_delete">Удалить модель</string>
     <string name="models_delete_confirm">Удалить %1$s из хранилища приложения?</string>
+    <string name="models_delete_named">Удалить %1$s</string>
+    <string name="models_delete_failed">Не удалось удалить модель.</string>
+    <string name="models_streaming_removed">Потоковая модель удалена. В обычном режиме используется %1$s.</string>
     <string name="models_language_section">Язык</string>
     <string name="models_language_desc">Язык, передаваемый модели. «Автоматически» позволяет модели решать сама. Whisper и другие модели, которым можно задать язык, его учитывают; модели Parakeet и GigaAM всегда определяют язык сами (GigaAM понимает только русский) и игнорируют эту настройку. Языки, не поддерживаемые активной моделью, игнорируются.</string>
     <string name="models_language_auto">Автоматически</string>
@@ -82,8 +87,7 @@
     <string name="models_threads_auto">Автоматически</string>
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_model_title">Речевая модель не установлена</string>
-    <string name="no_model_steps">1. В разделе «Доступные модели» ниже нажмите «Скачать» рядом с моделью. Приложение скачает файл и проверит размер и сумму SHA-256.\n2. Первая скачанная модель станет активной автоматически.\n\nУчётная запись не нужна. Скачивается только файл модели, звук не отправляется. Распознанный текст уходит на ваш сервер только при включённой обработке текста.</string>
-    <string name="models_desc_no_builtin">Скачайте модель ниже или импортируйте файл GGUF, который уже есть на телефоне. Скачивается только файл модели, звук не отправляется. Распознанный текст уходит на ваш сервер только при включённой обработке текста.</string>
+    <string name="no_model_steps">1. В разделе «Доступные модели» ниже нажмите «Скачать» рядом с моделью. Приложение скачает файл и проверит размер и сумму SHA-256.\n2. Первая скачанная модель для обычной диктовки выбирается автоматически. Потоковый режим включается отдельно в разделе «Распознавание».\n\nУчётная запись не нужна. Скачивается только файл модели, звук не отправляется. Распознанный текст уходит на ваш сервер только при включённой обработке текста.</string>
     <string name="no_model_short">Речевая модель не установлена. Откройте VoxFlow, чтобы добавить её.</string>
 
     <!-- Voice panel, keyboard, file transcription and live subtitles -->
@@ -155,16 +159,23 @@
     <string name="home_model">Речевая модель</string>
     <string name="home_model_ok">Речевая модель готова</string>
     <string name="home_model_missing">Нет речевой модели</string>
-    <string name="home_model_builtin">Встроенная · офлайн</string>
+    <string name="home_model_ordinary">%1$s · Обычный режим</string>
+    <string name="home_model_streaming">%1$s · Потоковый режим</string>
     <string name="home_processing">Обработка текста</string>
     <string name="home_processing_on">Включена · %1$s</string>
     <string name="home_processing_off">Выключена · только текст</string>
+    <string name="home_processing_streaming">Недоступна в потоковом режиме</string>
     <string name="home_processing_unconfigured">Включена · %1$s, нет сервера</string>
     <string name="home_settings">Настройки</string>
-    <string name="home_recording">Запись</string>
+    <string name="home_recording">Распознавание</string>
     <string name="home_recording_value">Автозапуск, фон, тишина</string>
-    <string name="recording_title">Параметры записи</string>
+    <string name="recording_title">Распознавание</string>
     <string name="recording_intro">Изменения применяются сразу, но часть из них вступит в силу только со следующей диктовки.</string>
+    <string name="recognition_ordinary_model">Обычный режим · %1$s</string>
+    <string name="recognition_streaming_model">Потоковый режим · %1$s</string>
+    <string name="recognition_model_to_download">%1$s (нужно скачать)</string>
+    <string name="recognition_download_streaming">Найти GigaAM v4 в каталоге</string>
+    <string name="streaming_runtime_missing_short">Недоступен</string>
     <string name="home_subtitles">Субтитры поверх экрана</string>
     <string name="home_subtitles_value">2 строки</string>
     <string name="home_subtitles_lines">%1$d строки</string>
@@ -321,10 +332,8 @@
     <string name="variants_row_edit">Изменить вариант</string>
     <string name="processing_key_other_host">Сохранённый ключ относится к другому серверу. Введите его заново для этого адреса.</string>
     <string name="setting_streaming">Потоковое распознавание</string>
-    <string name="setting_streaming_desc">Встроенная GigaAM v4 показывает текст во время речи. Сетевая обработка текста в этом режиме отключена.</string>
-    <string name="streaming_model_missing">Откройте параметры записи и включите потоковый режим заново.</string>
+    <string name="setting_streaming_desc">Текст появляется во время речи. Сетевая обработка текста в этом режиме отключена.</string>
+    <string name="streaming_model_missing">Скачайте GigaAM v4 в разделе «Речевые модели».</string>
     <string name="streaming_runtime_missing">В этой сборке потоковое распознавание недоступно.</string>
     <string name="streaming_editor_unavailable">Это поле не поддерживает потоковую диктовку.</string>
-    <string name="streaming_preparing">Подготовка встроенной модели…</string>
-    <string name="streaming_prepare_failed">Не удалось подготовить модель. Проверьте свободное место и попробуйте ещё раз.</string>
 </resources>

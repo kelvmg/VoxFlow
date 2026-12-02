@@ -16,13 +16,13 @@ height="80">](https://github.com/kelvmg/VoxFlow/releases/latest)
 ## Features
 
 - **Voice input in any app:** Tap the microphone on the keyboard you already use (SwiftKey, etc.) or a website's voice search, and your speech is transcribed straight into the text field. The app registers as your device's speech-to-text provider.
-- **Offline by default & private:** The built-in GigaAM model runs entirely on-device. Audio never leaves your phone and dictation needs no network. The app uses the network only when you download a model or turn on text processing.
+- **Offline by default & private:** Downloaded models run entirely on-device. Audio never leaves your phone and dictation needs no network. The app uses the network only when you download a model or turn on text processing.
 - **Optional text processing:** Recognised text can be sent to your own OpenAI-compatible server for cleanup. Off by default; audio is never sent.
 - **Live Subtitles:** Real-time captions for any audio/video playing on your device.
 - **Optional voice keyboard:** A built-in keyboard you can switch to for voice input wherever you prefer it.
-- **Supported Languages:** Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Slovak, Slovenian, Spanish, Swedish, Russian, Ukrainian. The built-in GigaAM model covers Russian; other languages need an additional model from the in-app catalog.
-- **Model catalog:** Download Whisper, Parakeet, SenseVoice or Nemotron models in the app. Every file is checked against its size and SHA-256 before it can be selected. You can still import any [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) GGUF file you already have.
-- **Efficient native backend:** All models run through [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (ggml), wrapped in a safe Rust core.
+- **Supported Languages:** Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Slovak, Slovenian, Spanish, Swedish, Russian, Ukrainian. The catalog lists the languages supported by each model.
+- **Model catalog:** Download or remove GigaAM, Whisper, Parakeet, SenseVoice and Nemotron models in the app. Every file is checked against its size and SHA-256 before it can be selected. You can still import any [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) GGUF file you already have.
+- **Efficient native backend:** Ordinary GGUF models run through [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (ggml), wrapped in a safe Rust core.
 
 ## Screenshots
 
@@ -81,13 +81,18 @@ This relies on the undocumented `PROJECT_MEDIA` app-op; on some OEM builds it ma
 
 ### Speech models
 
-The built-in GigaAM model transcribes Russian with punctuation and casing out of the box. The `fdroid` flavor has no built-in model because it is built from source only: the catalog offers the same GigaAM model as a download, and the first downloaded model becomes active.
+Откройте «Речевая модель» и скачайте модель. GigaAM v3 подходит для обычной
+диктовки на русском языке. Первую скачанную обычную модель приложение
+выбирает автоматически. После загрузки распознавание работает без сети.
 
-Open **Manage speech models** to download another model. The catalog is bundled with the app, so the list cannot change without an app update. Each row shows size, languages and licence. Downloads go into the app's private storage, and the file must match the size and SHA-256 from the catalog before it appears in the model list; a partial or damaged file is deleted. Tapping a model opens its source page and licence.
+Стандартная сборка также поддерживает потоковую GigaAM v4. Скачайте её из
+того же списка и включите «Потоковое распознавание» в разделе
+«Распознавание». Для каждой модели в каталоге виден поддерживаемый
+режим. Скачанные модели можно удалить и скачать снова.
 
-You can also import a `.gguf` file you already have through the system file picker. Imported files are copied as is, so their checksum is not verified and the row says so. An optional language hint (e.g. `en-US`, or automatic) can be set for imported models.
-
-Standard releases include GigaAM v4 for streaming dictation. Enable it in **Recording settings** to see text while you speak. The app prepares the built-in files locally when you first enable the mode. Ordinary GigaAM v3 dictation is still the default. The GGUF catalog uses transcribe.cpp; streaming GigaAM v4 uses ONNX Runtime.
+При загрузке приложение сверяет размер и SHA-256. В этом же разделе можно
+импортировать собственный файл GGUF через системный диалог. Для обычных
+моделей используется transcribe.cpp, для потоковой GigaAM v4 ONNX Runtime.
 
 ### Обработка текста
 
@@ -141,18 +146,13 @@ The app has two build flavors: `standard` (GitHub releases) bundles the GigaAM m
 # Output: app/build/outputs/apk/standard/release/app-standard-release.apk
 ```
 
-Build the APK and the AAB in separate runs. If `bundleStandardRelease` is in
-the same invocation as `assembleStandardRelease`, Gradle treats it as a bundle
-build and the APK ships without the built-in model. Check the size: the
-standard release APK is about 226 MB.
-
 ### Release AAB (store bundle)
 ```bash
 ./gradlew bundleStandardRelease
 # Output: app/build/outputs/bundle/standardRelease/app-standard-release.aab
 ```
 
-### F-Droid flavor (no bundled model)
+### F-Droid flavor
 ```bash
 ./gradlew assembleFdroidRelease
 # Output: app/build/outputs/apk/fdroid/release/app-fdroid-release.apk
@@ -168,9 +168,11 @@ export KEY_PASS=yourpassword
 export STORE_PASS=yourpassword
 ```
 
-### Model Assets
+### Speech model files
 
-The built-in GigaAM v3 GGUF model (~228 MB) is automatically downloaded from HuggingFace during the first `standard` build via a Gradle task. The checksum is verified with SHA-256. No manual download is needed. `fdroid` builds never download it.
+Gradle builds the app without speech model weights. Users download models
+from the in-app catalog. The `standard` flavor includes ONNX Runtime for
+streaming GigaAM v4.
 
 ## Project Structure
 

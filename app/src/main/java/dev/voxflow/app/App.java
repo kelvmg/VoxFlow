@@ -14,6 +14,8 @@ public class App extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        ModelStore.migrateLegacyModel(this);
+        StreamingSettings.cleanupIncompleteInstall(this);
         ThemePrefs.apply(this);
     }
 }

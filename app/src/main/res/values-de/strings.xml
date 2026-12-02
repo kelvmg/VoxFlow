@@ -18,9 +18,8 @@
     <string name="setting_auto_stop_desc">Spracheingabe-Popup automatisch ~2 Sekunden nach dem Sprechende beenden</string>
 
     <string name="models_title">Sprachmodelle</string>
-    <string name="models_active_section">Aktives Modell</string>
-    <string name="models_builtin_sub">In der App enthalten · Russisch mit Zeichensetzung</string>
-    <string name="models_desc">Das integrierte Modell funktioniert sofort. Du kannst unten ein weiteres Modell herunterladen oder eine vorhandene GGUF-Datei importieren. Heruntergeladen wird nur die Modelldatei; Audio wird nie gesendet. Erkannter Text geht nur bei aktivierter Textverarbeitung an deinen Server.</string>
+    <string name="models_active_section">Modelle aus Dateien</string>
+    <string name="models_desc">Lade unten ein Modell herunter oder importiere eine vorhandene GGUF-Datei. Heruntergeladen wird nur die Modelldatei; Audio wird nie gesendet. Erkannter Text geht nur bei aktivierter Textverarbeitung an deinen Server.</string>
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
     <string name="models_catalog_section">Verfügbare Modelle</string>
@@ -82,8 +81,7 @@
     <string name="models_threads_auto">Automatisch</string>
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_model_title">Kein Sprachmodell installiert</string>
-    <string name="no_model_steps">1. Tippe unten unter „Verfügbare Modelle“ neben einem Modell auf „Herunterladen“. Die App lädt die Datei und prüft Größe und SHA-256.\n2. Das erste heruntergeladene Modell wird automatisch aktiv.\n\nEin Konto ist nicht nötig. Heruntergeladen wird nur die Modelldatei; Audio wird nie gesendet. Erkannter Text geht nur bei aktivierter Textverarbeitung an deinen Server.</string>
-    <string name="models_desc_no_builtin">Lade unten ein Modell herunter oder importiere eine vorhandene GGUF-Datei. Heruntergeladen wird nur die Modelldatei; Audio wird nie gesendet. Erkannter Text geht nur bei aktivierter Textverarbeitung an deinen Server.</string>
+    <string name="no_model_steps">1. Tippe unten unter „Verfügbare Modelle“ neben einem Modell auf „Herunterladen“. Die App lädt die Datei und prüft Größe und SHA-256.\n2. Das erste heruntergeladene Modell für das Standarddiktat wird automatisch aktiv.\n\nEin Konto ist nicht nötig. Heruntergeladen wird nur die Modelldatei; Audio wird nie gesendet. Erkannter Text geht nur bei aktivierter Textverarbeitung an deinen Server.</string>
     <string name="no_model_short">Kein Sprachmodell installiert. Öffne VoxFlow, um eines hinzuzufügen.</string>
 
     <!-- Voice panel, keyboard, file transcription and live subtitles -->

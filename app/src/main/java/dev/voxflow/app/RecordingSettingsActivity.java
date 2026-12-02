@@ -1,15 +1,10 @@
 package dev.voxflow.app;
 
-import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
-import android.util.Log;
 import android.view.View;
 import android.widget.CompoundButton;
 import android.widget.TextView;
-import android.widget.Toast;
-
-import java.io.IOException;
-import java.util.concurrent.CompletableFuture;
 
 import androidx.appcompat.app.AppCompatActivity;
 
@@ -20,10 +15,6 @@ import androidx.appcompat.app.AppCompatActivity;
  * capture code, so this screen and a running dictation always agree.
  */
 public class RecordingSettingsActivity extends AppCompatActivity {
-    // Accessed on the UI thread. A recreated screen observes the same copy.
-    private static CompletableFuture<Boolean> preparation;
-    private CompletableFuture<Boolean> observedPreparation;
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -36,66 +27,38 @@ public class RecordingSettingsActivity extends AppCompatActivity {
         bind(R.id.switch_pause_audio, MarkerPrefs.PAUSE_AUDIO, false);
         bind(R.id.switch_record_background, MarkerPrefs.STOP_ON_HIDE, true);
         bind(R.id.switch_auto_stop, MarkerPrefs.AUTO_STOP, false);
-        if (StreamingSettings.available(this)) {
-            findViewById(R.id.row_streaming).setVisibility(View.VISIBLE);
-            findViewById(R.id.divider_streaming).setVisibility(View.VISIBLE);
-        }
+        findViewById(R.id.download_streaming_model).setOnClickListener(v ->
+                startActivity(new Intent(this, ModelsActivity.class)
+                        .putExtra(ModelsActivity.EXTRA_SHOW_STREAMING, true)));
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        bindStreaming();
-    }
-
-    private void bindStreaming() {
-        if (!StreamingSettings.available(this)) return;
+        String ordinary = ModelStore.ordinaryModelName(this);
+        ((TextView) findViewById(R.id.recognition_ordinary_model)).setText(
+                getString(R.string.recognition_ordinary_model,
+                        ordinary == null ? getString(R.string.home_model_missing) : ordinary));
+        TextView streamingModel = findViewById(R.id.recognition_streaming_model);
+        boolean available = StreamingSettings.available(this);
+        boolean installed = available && StreamingSettings.hasModel(this);
+        streamingModel.setText(getString(R.string.recognition_streaming_model,
+                !available ? getString(R.string.streaming_runtime_missing_short)
+                        : installed ? getString(R.string.model_gigaam_v4)
+                        : getString(R.string.recognition_model_to_download,
+                                getString(R.string.model_gigaam_v4))));
+        findViewById(R.id.download_streaming_model).setVisibility(
+                available && !installed ? View.VISIBLE : View.GONE);
+        findViewById(R.id.row_streaming).setVisibility(available ? View.VISIBLE : View.GONE);
+        findViewById(R.id.divider_streaming).setVisibility(available ? View.VISIBLE : View.GONE);
         CompoundButton toggle = findViewById(R.id.switch_streaming);
-        TextView description = findViewById(R.id.streaming_description);
-        CompletableFuture<Boolean> task = preparation;
-        boolean pending = task != null && !task.isDone();
         toggle.setOnCheckedChangeListener(null);
-        toggle.setChecked(pending || StreamingSettings.enabled(this));
-        toggle.setEnabled(!pending);
-        description.setText(pending ? R.string.streaming_preparing : R.string.setting_streaming_desc);
-        toggle.setOnCheckedChangeListener(this::onStreamingChanged);
-
-        if (task != null && task != observedPreparation) {
-            observedPreparation = task;
-            task.thenAccept(success -> runOnUiThread(() -> {
-                if (isDestroyed() || preparation != task) return;
-                preparation = null;
-                bindStreaming();
-                if (!success && !isFinishing()) {
-                    Toast.makeText(this, R.string.streaming_prepare_failed, Toast.LENGTH_LONG).show();
-                }
-            }));
-        }
-    }
-
-    private void onStreamingChanged(CompoundButton toggle, boolean checked) {
-        if (!checked) {
-            MarkerPrefs.setEnabled(this, MarkerPrefs.STREAMING_MODE, false, false);
-            RustInputMethodService.dropStreamingModel();
-            return;
-        }
-        if (StreamingSettings.hasModel(this)) {
-            MarkerPrefs.setEnabled(this, MarkerPrefs.STREAMING_MODE, false, true);
-            return;
-        }
-
-        Context app = getApplicationContext();
-        preparation = CompletableFuture.supplyAsync(() -> {
-            try {
-                StreamingSettings.prepare(app);
-                MarkerPrefs.setEnabled(app, MarkerPrefs.STREAMING_MODE, false, true);
-                return StreamingSettings.enabled(app);
-            } catch (IOException | RuntimeException e) {
-                Log.w("RecordingSettings", "Cannot prepare bundled streaming model", e);
-                return false;
-            }
+        toggle.setChecked(StreamingSettings.enabled(this));
+        toggle.setEnabled(installed);
+        toggle.setOnCheckedChangeListener((button, checked) -> {
+            MarkerPrefs.setEnabled(this, MarkerPrefs.STREAMING_MODE, false, checked);
+            if (!checked) RustInputMethodService.dropStreamingModel();
         });
-        bindStreaming();
     }
 
     private void bind(int switchId, String fileName, boolean inverted) {

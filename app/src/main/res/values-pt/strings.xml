@@ -18,9 +18,8 @@
     <string name="setting_auto_stop_desc">Fechar a janela de entrada de voz automaticamente ~2 segundos após você parar de falar</string>
 
     <string name="models_title">Modelos de voz</string>
-    <string name="models_active_section">Modelo ativo</string>
-    <string name="models_builtin_sub">Incluído no app · russo com pontuação</string>
-    <string name="models_desc">O modelo integrado funciona imediatamente. Você pode baixar outro modelo abaixo ou importar um arquivo GGUF que já tenha. Apenas o arquivo do modelo é baixado; o áudio nunca é enviado. O texto reconhecido vai para o seu servidor apenas se o processamento de texto estiver ativado.</string>
+    <string name="models_active_section">Modelos importados</string>
+    <string name="models_desc">Baixe um modelo abaixo ou importe um arquivo GGUF que já tenha. Apenas o arquivo do modelo é baixado; o áudio nunca é enviado. O texto reconhecido vai para o seu servidor apenas se o processamento de texto estiver ativado.</string>
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
     <string name="models_catalog_section">Modelos disponíveis</string>
@@ -82,8 +81,7 @@
     <string name="models_threads_auto">Automático</string>
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_model_title">Nenhum modelo de voz instalado</string>
-    <string name="no_model_steps">1. Em «Modelos disponíveis» abaixo, toque em «Baixar» ao lado de um modelo. O app baixa o arquivo e confere o tamanho e o SHA-256.\n2. O primeiro modelo baixado fica ativo automaticamente.\n\nNão é preciso conta. Apenas o arquivo do modelo é baixado; o áudio nunca é enviado. O texto reconhecido vai para o seu servidor apenas se o processamento de texto estiver ativado.</string>
-    <string name="models_desc_no_builtin">Baixe um modelo abaixo ou importe um arquivo GGUF que já tenha. Apenas o arquivo do modelo é baixado; o áudio nunca é enviado. O texto reconhecido vai para o seu servidor apenas se o processamento de texto estiver ativado.</string>
+    <string name="no_model_steps">1. Em «Modelos disponíveis» abaixo, toque em «Baixar» ao lado de um modelo. O app baixa o arquivo e confere o tamanho e o SHA-256.\n2. O primeiro modelo baixado para o ditado padrão fica ativo automaticamente.\n\nNão é preciso conta. Apenas o arquivo do modelo é baixado; o áudio nunca é enviado. O texto reconhecido vai para o seu servidor apenas se o processamento de texto estiver ativado.</string>
     <string name="no_model_short">Nenhum modelo de voz instalado. Abra o VoxFlow para adicionar um.</string>
 
     <!-- Voice panel, keyboard, file transcription and live subtitles -->

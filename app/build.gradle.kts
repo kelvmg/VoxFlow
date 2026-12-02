@@ -1,9 +1,3 @@
-import java.io.FileInputStream
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
-import java.util.zip.ZipFile
-
 plugins {
     id("com.android.application")
 }
@@ -29,9 +23,7 @@ android {
         }
     }
 
-    // "standard" (GitHub releases, Google Play) ships the GigaAM model;
-    // "fdroid" is the same app without it: F-Droid builds everything from
-    // source, so users import a model they downloaded in their browser.
+    // The standard flavor includes the runtime for streaming dictation.
     flavorDimensions += "distribution"
     productFlavors {
         create("standard") {
@@ -100,23 +92,6 @@ android {
         }
     }
 
-    // Play Asset Delivery: large model files go into a separate asset pack
-    // so the base module stays under the 200 MB Play Store limit. Only the
-    // standard flavor is built as a bundle.
-    assetPacks += listOf(":model_assets")
-}
-
-// For APK builds (assemble/install), asset packs are ignored by AGP so we
-// must include the asset-pack assets as an extra source directory.  For
-// bundle builds the asset pack module handles delivery and we must NOT add
-// the directory here (would cause duplicate-resource errors).
-val isBundle = gradle.startParameter.taskNames.any {
-    it.contains("bundle", ignoreCase = true)
-}
-if (!isBundle) {
-    android.sourceSets.getByName("standard") {
-        assets.srcDirs(rootProject.file("model_assets/src/main/assets"))
-    }
 }
 
 dependencies {
@@ -239,190 +214,4 @@ val cargoNdkBuild by tasks.registering(Exec::class) {
 // Wire the cargo-ndk build into the Android build lifecycle
 tasks.named("preBuild") {
     dependsOn(cargoNdkBuild)
-}
-
-// ---------------------------------------------------------------------------
-// Model asset download task
-// ---------------------------------------------------------------------------
-
-data class ModelFile(val name: String, val sha256: String)
-
-// The bundled GGUF goes into the model_assets asset pack so the base module
-// stays small. The default model is GigaAM v3 (Russian, punctuation and
-// casing). Parakeet is no longer bundled but stays downloadable for users who
-// need other languages.
-val modelPackFiles = listOf(
-    ModelFile("gigaam-v3-e2e-rnnt-Q6_K.gguf",
-        "1ef0f771d9ab0b0675c45ce67a3e5b79ac7497fe35ebb08a51704c4ee423edce"),
-)
-
-val huggingFaceRepo = "https://huggingface.co/handy-computer/gigaam-v3-e2e-rnnt-gguf/resolve/main"
-
-fun downloadToDir(assetsDir: File, files: List<ModelFile>) {
-    assetsDir.mkdirs()
-    // A leftover model from an earlier default would make the asset directory
-    // contain two GGUFs, which the extractor refuses to load.
-    val keep = files.map { it.name }.toSet()
-    assetsDir.listFiles { file ->
-        file.isFile && file.name.endsWith(".gguf", ignoreCase = true) && file.name !in keep
-    }?.forEach { stale ->
-        println("  - Removing previous model ${stale.name}")
-        stale.delete()
-    }
-    files.forEach { model ->
-        val destFile = File(assetsDir, model.name)
-        if (destFile.exists() && model.sha256.isNotEmpty()) {
-            val digest = MessageDigest.getInstance("SHA-256")
-            FileInputStream(destFile).use { fis ->
-                val buf = ByteArray(8192)
-                var read: Int
-                while (fis.read(buf).also { read = it } != -1) {
-                    digest.update(buf, 0, read)
-                }
-            }
-            val hash = digest.digest().joinToString("") { "%02x".format(it) }
-            if (hash == model.sha256) {
-                println("  ✓ ${model.name} already downloaded and verified")
-                return@forEach
-            } else {
-                println("  ✗ ${model.name} checksum mismatch, re-downloading...")
-                destFile.delete()
-            }
-        }
-
-        if (!destFile.exists()) {
-            println("  ↓ Downloading ${model.name}...")
-            val downloadUrl = "$huggingFaceRepo/${model.name}?download=true"
-            val proc = ProcessBuilder("curl", "-L", "-f", "-o", destFile.absolutePath, downloadUrl)
-                .inheritIO()
-                .start()
-            val exitCode = proc.waitFor()
-            if (exitCode != 0) {
-                throw GradleException("Failed to download ${model.name} (curl exit code $exitCode)")
-            }
-
-            if (model.sha256.isNotEmpty()) {
-                val digest = MessageDigest.getInstance("SHA-256")
-                FileInputStream(destFile).use { fis ->
-                    val buf = ByteArray(8192)
-                    var read: Int
-                    while (fis.read(buf).also { read = it } != -1) {
-                        digest.update(buf, 0, read)
-                    }
-                }
-                val hash = digest.digest().joinToString("") { "%02x".format(it) }
-                if (hash != model.sha256) {
-                    throw GradleException(
-                        "Checksum verification failed for ${model.name}:\n" +
-                        "  Expected: ${model.sha256}\n" +
-                        "  Got:      $hash"
-                    )
-                }
-                println("  ✓ ${model.name} verified")
-            }
-        }
-    }
-}
-
-val downloadModels by tasks.registering {
-    description = "Download the built-in speech model (GGUF)"
-    group = "build"
-
-    // The GGUF -> asset pack (separate install-time delivery)
-    val packAssetsDir = rootProject.file("model_assets/src/main/assets/builtin-model")
-
-    outputs.dir(packAssetsDir)
-
-    doLast {
-        downloadToDir(packAssetsDir, modelPackFiles)
-    }
-}
-
-val streamingArchiveName = "VoxFlow_GigaAM-v4_stream-320-int8.zip"
-val streamingModelRelease = "model-gigaam-v4-stream-320-int8-r1"
-val streamingArchiveSha = "93212c7b59a0d630cdeefbb564d4dd397f44b356e7f80e968e3835eb3e9a8e97"
-val streamingArchiveOverride = providers.gradleProperty("streamingModelArchive")
-val streamingAssets = rootProject.file("model_assets/src/main/assets/stream-320-int8")
-
-val stageStreamingModel by tasks.registering {
-    description = "Verify and stage the built-in streaming GigaAM v4 assets"
-    group = "build"
-
-    inputs.property("archiveSha256", streamingArchiveSha)
-    inputs.property("sourceRelease", streamingModelRelease)
-    streamingArchiveOverride.orNull?.let { inputs.file(rootProject.file(it)) }
-    outputs.dir(streamingAssets)
-
-    doLast {
-        val digest = MessageDigest.getInstance("SHA-256")
-        fun checksum(file: File): String {
-            digest.reset()
-            file.inputStream().use { input ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    digest.update(buffer, 0, read)
-                }
-            }
-            return digest.digest().joinToString("") { "%02x".format(it) }
-        }
-
-        val localPath = streamingArchiveOverride.orNull
-        val archive = if (localPath != null) {
-            rootProject.file(localPath)
-        } else {
-            val cache = layout.buildDirectory.file("model-downloads/$streamingArchiveName").get().asFile
-            if (!cache.isFile || checksum(cache) != streamingArchiveSha) {
-                cache.parentFile.mkdirs()
-                val part = File(cache.parentFile, cache.name + ".part")
-                val url = "https://github.com/kelvmg/VoxFlow/releases/download/$streamingModelRelease/$streamingArchiveName"
-                try {
-                    val fetch = ProcessBuilder("curl", "-fL", "-o", part.absolutePath, url)
-                        .inheritIO().start()
-                    if (fetch.waitFor() != 0 || checksum(part) != streamingArchiveSha) {
-                        throw GradleException("Could not download verified GigaAM v4 model $streamingModelRelease; " +
-                            "see docs/model-catalog.md or pass -PstreamingModelArchive")
-                    }
-                    Files.move(part.toPath(), cache.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                } finally {
-                    part.delete()
-                }
-            }
-            cache
-        }
-        if (!archive.isFile || checksum(archive) != streamingArchiveSha) {
-            throw GradleException("GigaAM v4 archive has the wrong SHA-256: $archive")
-        }
-
-        val names = listOf(
-            "rnnt_320ms_stream_frontend.onnx",
-            "rnnt_320ms_stream_step.onnx",
-            "rnnt_320ms_e2e_decoder.onnx",
-            "rnnt_320ms_e2e_joint.onnx",
-            "rnnt_320ms_e2e_tokenizer.model",
-            "GigaAM-LICENSE.txt",
-        )
-        streamingAssets.mkdirs()
-        val manifest = StringBuilder("revision=$streamingArchiveSha\n")
-        ZipFile(archive).use { zip ->
-            for (name in names) {
-                val entry = zip.getEntry(name)
-                    ?: throw GradleException("Missing GigaAM v4 asset: $name")
-                if (name.endsWith(".onnx") || name.endsWith(".model")) {
-                    manifest.append("$name=${entry.size}\n")
-                }
-                zip.getInputStream(entry).use { source ->
-                    File(streamingAssets, name).outputStream().use { output -> source.copyTo(output) }
-                }
-            }
-        }
-        File(streamingAssets, "manifest.properties").writeText(manifest.toString())
-    }
-}
-
-// The standalone APK and the install-time asset pack share these assets.
-// Only the standard flavor bundles the model; fdroid builds never download it.
-tasks.matching { it.name.matches(Regex("preStandard\\w*Build")) }.configureEach {
-    dependsOn(downloadModels, stageStreamingModel)
 }

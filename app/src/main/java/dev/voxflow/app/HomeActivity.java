@@ -108,22 +108,23 @@ public class HomeActivity extends AppCompatActivity {
                 : R.string.home_keyboard_off);
         paintStatus(keyboardIcon, keyboardOn);
 
-        boolean hasModel = ModelStore.hasAnyModel(this);
-        if (hasModel) {
-            String active = ModelStore.activeModel(this);
-            modelStatus.setText(active.isEmpty()
-                    ? getString(R.string.home_model_builtin)
-                    : active);
-        } else {
-            modelStatus.setText(R.string.home_model_missing);
-        }
-        paintStatus(modelIcon, hasModel);
+        boolean streaming = StreamingSettings.enabled(this);
+        String model = streaming ? getString(R.string.model_gigaam_v4)
+                : ModelStore.ordinaryModelName(this);
+        modelStatus.setText(model == null ? getString(R.string.home_model_missing)
+                : getString(streaming ? R.string.home_model_streaming : R.string.home_model_ordinary,
+                        model));
+        modelIcon.setContentDescription(getString(
+                model == null ? R.string.home_model_missing : R.string.home_model_ok));
+        paintStatus(modelIcon, model != null);
 
         int variant = VariantStore.getSelected(this);
         boolean processingOn = PostProcessingSettings.isEnabled(this);
         String label = VariantStore.shortLabel(this, variant) + " · "
                 + VariantStore.getName(this, variant);
-        if (!processingOn) {
+        if (streaming) {
+            processingStatus.setText(R.string.home_processing_streaming);
+        } else if (!processingOn) {
             processingStatus.setText(R.string.home_processing_off);
         } else if (!PostProcessingSettings.isConfigured(this)) {
             processingStatus.setText(getString(R.string.home_processing_unconfigured, label));
@@ -131,7 +132,7 @@ public class HomeActivity extends AppCompatActivity {
             processingStatus.setText(getString(R.string.home_processing_on, label));
         }
         paintStatus(processingIcon,
-                processingOn && PostProcessingSettings.isConfigured(this));
+                !streaming && processingOn && PostProcessingSettings.isConfigured(this));
 
         int lines = SubtitlePrefs.getMaxLines(this);
         subtitlesStatus.setText(lines == 0

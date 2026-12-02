@@ -11,8 +11,26 @@
       "source": "https://huggingface.co/handy-computer/gigaam-v3-e2e-rnnt-gguf",
       "license": "MIT",
       "license_url": "https://opensource.org/license/mit",
+      "languages": "ru"
+    },
+    {
+      "id": "gigaam-v4-stream-320-int8",
+      "name": "GigaAM v4",
+      "file": "VoxFlow_GigaAM-v4_stream-320-int8.zip",
+      "bytes": 243249264,
+      "sha256": "93212c7b59a0d630cdeefbb564d4dd397f44b356e7f80e968e3835eb3e9a8e97",
+      "url": "https://github.com/kelvmg/VoxFlow/releases/download/model-gigaam-v4-stream-320-int8-r1/VoxFlow_GigaAM-v4_stream-320-int8.zip",
+      "source": "https://huggingface.co/ai-sage/GigaAM-v4",
+      "license": "MIT",
+      "license_url": "https://opensource.org/license/mit",
       "languages": "ru",
-      "builtin": true
+      "streaming_files": {
+        "rnnt_320ms_stream_frontend.onnx": 979466,
+        "rnnt_320ms_stream_step.onnx": 240405989,
+        "rnnt_320ms_e2e_decoder.onnx": 1159270,
+        "rnnt_320ms_e2e_joint.onnx": 687998,
+        "rnnt_320ms_e2e_tokenizer.model": 14686
+      }
     },
     {
       "id": "parakeet-tdt-110m",

@@ -18,9 +18,8 @@
     <string name="setting_auto_stop_desc">Fermer automatiquement la fenêtre de saisie vocale ~2 secondes après la fin de la parole</string>
 
     <string name="models_title">Modèles vocaux</string>
-    <string name="models_active_section">Modèle actif</string>
-    <string name="models_builtin_sub">Inclus dans l\'application · russe avec ponctuation</string>
-    <string name="models_desc">Le modèle intégré fonctionne immédiatement. Vous pouvez télécharger un autre modèle ci-dessous ou importer un fichier GGUF déjà présent. Seul le fichier du modèle est téléchargé ; l\'audio n\'est jamais envoyé. Le texte reconnu part vers votre serveur uniquement si le traitement du texte est activé.</string>
+    <string name="models_active_section">Modèles importés</string>
+    <string name="models_desc">Téléchargez un modèle ci-dessous ou importez un fichier GGUF déjà présent. Seul le fichier du modèle est téléchargé ; l\'audio n\'est jamais envoyé. Le texte reconnu part vers votre serveur uniquement si le traitement du texte est activé.</string>
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
     <string name="models_catalog_section">Modèles disponibles</string>
@@ -82,8 +81,7 @@
     <string name="models_threads_auto">Automatique</string>
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_model_title">Aucun modèle vocal installé</string>
-    <string name="no_model_steps">1. Dans « Modèles disponibles » ci-dessous, touchez « Télécharger » à côté d\'un modèle. L\'application télécharge le fichier et vérifie sa taille et son SHA-256.\n2. Le premier modèle téléchargé devient actif automatiquement.\n\nAucun compte n\'est nécessaire. Seul le fichier du modèle est téléchargé ; l\'audio n\'est jamais envoyé. Le texte reconnu part vers votre serveur uniquement si le traitement du texte est activé.</string>
-    <string name="models_desc_no_builtin">Téléchargez un modèle ci-dessous ou importez un fichier GGUF déjà présent. Seul le fichier du modèle est téléchargé ; l\'audio n\'est jamais envoyé. Le texte reconnu part vers votre serveur uniquement si le traitement du texte est activé.</string>
+    <string name="no_model_steps">1. Dans « Modèles disponibles » ci-dessous, touchez « Télécharger » à côté d\'un modèle. L\'application télécharge le fichier et vérifie sa taille et son SHA-256.\n2. Le premier modèle téléchargé pour la dictée standard devient actif automatiquement.\n\nAucun compte n\'est nécessaire. Seul le fichier du modèle est téléchargé ; l\'audio n\'est jamais envoyé. Le texte reconnu part vers votre serveur uniquement si le traitement du texte est activé.</string>
     <string name="no_model_short">Aucun modèle vocal installé. Ouvrez VoxFlow pour en ajouter un.</string>
 
     <!-- Voice panel, keyboard, file transcription and live subtitles -->

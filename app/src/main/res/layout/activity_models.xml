@@ -62,8 +62,7 @@
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:layout_marginBottom="8dp"/>
 
-                    <!-- Shown while no model is available (F-Droid builds start
-                         without one): the catalog below offers the recommended one. -->
+                    <!-- Shown before the first model is installed. -->
                     <LinearLayout
                         android:id="@+id/no_model_area"
                         android:layout_width="match_parent"

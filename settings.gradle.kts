@@ -16,4 +16,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "VoxFlow"
 include(":app")
-include(":model_assets")

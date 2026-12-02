@@ -17,16 +17,13 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Which speech models the app can use: the bundled GigaAM model (absent in
- * F-Droid builds) and GGUF files imported into {@code files/models/}. The
- * selection is the {@code active_model} marker file read by the Rust engine
- * loader: the file name of an imported model, absent/empty = bundled model.
+ * Ordinary GGUF models live in {@code files/models/}. The
+ * {@code active_model} marker is shared with the Rust engine loader.
  */
 public final class ModelStore {
     private static final String TAG = "ModelStore";
     private static final String ACTIVE_MODEL_FILE = "active_model";
-    /** Asset directory of the bundled model (see src/assets.rs). */
-    private static final String BUILTIN_ASSET_DIR = "builtin-model";
+    private static final String LEGACY_MODEL_DIR = "builtin-model";
 
     /** Engine status when there is nothing to load (NO_MODEL_STATUS in src/engine.rs). */
     public static final String NO_MODEL_STATUS = "Error: no speech model installed";
@@ -40,31 +37,43 @@ public final class ModelStore {
     private static final Set<String> ACTIVE_TARGETS =
             Collections.synchronizedSet(new HashSet<>());
 
-    private static Boolean builtin;
-
     private ModelStore() {}
 
-    /** True if this build bundles a model (F-Droid builds don't). */
-    public static synchronized boolean hasBuiltinModel(Context ctx) {
-        if (builtin == null) {
-            boolean found = false;
-            try {
-                String[] names = ctx.getAssets().list(BUILTIN_ASSET_DIR);
-                if (names != null) {
-                    for (String name : names) {
-                        if (isGguf(name)) found = true;
+    /** Reuses an already extracted GigaAM v3 from 0.7.0 without a download. */
+    static void migrateLegacyModel(Context ctx) {
+        File legacy = new File(ctx.getFilesDir(), LEGACY_MODEL_DIR);
+        File marker = new File(legacy, ".extraction_complete");
+        if (!marker.isFile()) return;
+        try {
+            for (ModelCatalog.Entry entry : ModelCatalog.load(ctx)) {
+                if (!entry.id.equals("gigaam-v3-e2e-rnnt")) continue;
+                File source = new File(legacy, entry.file);
+                File target = new File(modelsDir(ctx), entry.file);
+                if (source.isFile() && source.length() == entry.bytes) {
+                    if (target.isFile()) {
+                        // Keep the user's existing download or import.
+                        Files.delete(source.toPath());
+                    } else {
+                        Files.move(source.toPath(), target.toPath());
                     }
                 }
-            } catch (IOException e) {
-                Log.w(TAG, "Failed to list bundled model assets", e);
+                if (target.isFile() && activeModel(ctx).isEmpty()) {
+                    setActiveModel(ctx, entry.file);
+                    if (!entry.file.equals(activeModel(ctx))) return;
+                }
+                if (target.isFile()) {
+                    Files.deleteIfExists(marker.toPath());
+                    legacy.delete();
+                }
+                return;
             }
-            builtin = found;
+        } catch (IOException | org.json.JSONException e) {
+            Log.w(TAG, "Failed to move the prepared GigaAM v3 model", e);
         }
-        return builtin;
     }
 
     public static boolean hasAnyModel(Context ctx) {
-        return hasBuiltinModel(ctx) || !importedModels(ctx).isEmpty();
+        return !importedModels(ctx).isEmpty();
     }
 
     public static File modelsDir(Context ctx) {
@@ -78,7 +87,9 @@ public final class ModelStore {
         List<String> names = new ArrayList<>();
         File[] files = modelsDir(ctx).listFiles((dir, name) -> isGguf(name));
         if (files != null) {
-            for (File f : files) names.add(f.getName());
+            for (File f : files) {
+                if (f.isFile()) names.add(f.getName());
+            }
         }
         names.sort(String.CASE_INSENSITIVE_ORDER);
         return names;
@@ -168,7 +179,7 @@ public final class ModelStore {
         }
     }
 
-    /** The selected imported model, or "" for the bundled one. */
+    /** The selected ordinary model, or an empty string. */
     public static String activeModel(Context ctx) {
         File f = new File(ctx.getFilesDir(), ACTIVE_MODEL_FILE);
         if (!f.exists()) return "";
@@ -179,7 +190,19 @@ public final class ModelStore {
         }
     }
 
-    /** Selects an imported model; null or "" selects the bundled one. */
+    /** The ordinary model for the next recording, or null if none is ready. */
+    static String ordinaryModelName(Context ctx) {
+        String selection = ensureValidSelection(ctx);
+        if (!ModelCatalog.safeFileName(selection)) return null;
+        try {
+            return ModelCatalog.nameForFile(ModelCatalog.load(ctx), selection);
+        } catch (IOException | org.json.JSONException e) {
+            Log.w(TAG, "Failed to read model name", e);
+            return selection;
+        }
+    }
+
+    /** Selects an ordinary model; null or "" clears the selection. */
     public static void setActiveModel(Context ctx, String fileName) {
         File f = new File(ctx.getFilesDir(), ACTIVE_MODEL_FILE);
         if (fileName == null || fileName.isEmpty()) {
@@ -240,17 +263,14 @@ public final class ModelStore {
     }
 
     /**
-     * Keeps the selection pointing at a model that exists: a deleted model
-     * falls back to the bundled one, or without one to the first imported
-     * model. Returns the (possibly updated) selection.
+     * Keeps the selection pointing at a model that exists. A deleted model
+     * falls back to the first available ordinary model.
      */
     public static String ensureValidSelection(Context ctx) {
         String active = activeModel(ctx);
         List<String> names = importedModels(ctx);
         if (!active.isEmpty() && names.contains(active)) return active;
-        if (active.isEmpty() && hasBuiltinModel(ctx)) return active;
-
-        String fallback = hasBuiltinModel(ctx) || names.isEmpty() ? "" : names.get(0);
+        String fallback = names.isEmpty() ? "" : names.get(0);
         if (!fallback.equals(active)) setActiveModel(ctx, fallback);
         return fallback;
     }

@@ -48,6 +48,15 @@
             android:minWidth="0dp"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"/>
+
+        <ImageButton
+            android:id="@+id/btn_catalog_delete"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:src="@drawable/ic_delete"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/models_delete"
+            android:visibility="gone" />
     </LinearLayout>
 
     <ProgressBar
