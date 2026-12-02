@@ -120,7 +120,7 @@ public class StreamingCompositionTest {
         return fragment;
     }
 
-    private static final class TestConnection extends BaseInputConnection {
+    static final class TestConnection extends BaseInputConnection {
         private final Editable text;
         private boolean rejectCommit;
 

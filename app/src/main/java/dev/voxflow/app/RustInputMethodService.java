@@ -434,9 +434,7 @@ public class RustInputMethodService extends InputMethodService {
         }
         if (awaitingTranscript || postProcessingActive) {
             invalidateDictation();
-            awaitingTranscript = false;
-            updateRecordButtonUI(false);
-            updateUiState();
+            finishDictationUi();
         }
     }
 
@@ -696,6 +694,7 @@ public class RustInputMethodService extends InputMethodService {
             // has left the field. This covers the gap between stopping the
             // recording and the transcript arriving, before post-processing
             // has started.
+            pendingSwitchBack = false;
             invalidateDictation();
             updateUiState();
         } else if (isRecording) {
@@ -731,6 +730,7 @@ public class RustInputMethodService extends InputMethodService {
         // is focused now.
         if (inputActive && postProcessingTask != null && targetEditor != null
                 && !isSameField(targetEditor, attribute, targetInputSession)) {
+            pendingSwitchBack = false;
             cancelPostProcessing();
             showNotice(getString(R.string.ime_field_changed));
             updateUiState();
@@ -981,20 +981,21 @@ public class RustInputMethodService extends InputMethodService {
                 return;
             }
             PostProcessor.Config config = dictationConfig;
-            StreamingComposition.CommittedText inserted = !pendingSwitchBack && config.enabled
+            StreamingComposition.CommittedText inserted = config.enabled
                     ? streaming.trackCommit(committed) : null;
             streaming = null;
             pendingTranscriptSeq = -1;
             committedText = committed;
             selectCommittedText(connection, committed);
-            finishDictationUi();
-            if (inserted != null) {
-                if (config.isConfigured()) {
-                    startPostProcessing(text, captureId, targetEditor, committed, config, inserted);
-                } else {
-                    showNotice(getString(R.string.ime_not_configured));
-                }
+            if (inserted != null && config.isConfigured()) {
+                // Keep the original editor attached until processing finishes.
+                // A requested keyboard switch is performed by finishDictationUi.
+                awaitingTranscript = false;
+                startPostProcessing(text, captureId, targetEditor, committed, config, inserted);
+                return;
             }
+            finishDictationUi();
+            if (inserted != null) showNotice(getString(R.string.ime_not_configured));
         });
     }
 
@@ -1247,7 +1248,11 @@ public class RustInputMethodService extends InputMethodService {
             postProcessingActive = false;
             clearRetry();
             setNotice(NOTICE_NONE, null, 0);
-            if (replaceInserted == null) deliverDictationText(rawText, seq, target);
+            if (replaceInserted == null) {
+                deliverDictationText(rawText, seq, target);
+            } else if (streamingText != null) {
+                finishDictationUi();
+            }
             updateUiState();
             return;
         }
@@ -1267,11 +1272,12 @@ public class RustInputMethodService extends InputMethodService {
             postProcessingActive = false;
 
             if (streamingText != null && "disabled".equals(error)) {
-                updateUiState();
+                finishDictationUi();
                 return;
             }
             if (error != null) {
                 if (replaceInserted != null) {
+                    if (streamingText != null) finishDictationUi();
                     rememberRetry(rawText, target, streamingText);
                 } else if (deliverDictationText(rawText, seq, target)) {
                     rememberRetry(rawText, target, streamingText);
@@ -1286,6 +1292,7 @@ public class RustInputMethodService extends InputMethodService {
                     && !PostProcessingLogic.isFillerOnly(cleaned);
             if (!usable) {
                 if (replaceInserted != null) {
+                    if (streamingText != null) finishDictationUi();
                     rememberRetry(rawText, target, streamingText);
                     showNotice(getString(R.string.ime_empty));
                 } else if (PostProcessingLogic.isFillerOnly(rawText)) {

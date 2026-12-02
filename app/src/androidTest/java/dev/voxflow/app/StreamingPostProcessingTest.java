@@ -7,9 +7,16 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Instrumentation;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.text.InputType;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -20,6 +27,7 @@ import org.junit.runner.RunWith;
 import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -28,6 +36,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 @RunWith(AndroidJUnit4.class)
 public class StreamingPostProcessingTest {
@@ -96,6 +105,110 @@ public class StreamingPostProcessingTest {
                 assertEquals("disabled", results.poll(5, TimeUnit.SECONDS));
             }
             assertNoRequest(server);
+        }
+    }
+
+    @Test
+    public void stoppingWithTheKeyboardSwitchProcessesBeforeSwitching() throws Exception {
+        String body = "{\"choices\":[{\"message\":{\"content\":\"" + CLEANED + "\"}}]}";
+        checkKeyboardSwitch(200, body, CLEANED);
+    }
+
+    @Test
+    public void stoppingWithTheKeyboardSwitchKeepsRawTextOnServerError() throws Exception {
+        checkKeyboardSwitch(500, "{\"error\":\"Test failure\"}", RAW);
+    }
+
+    private static void checkKeyboardSwitch(int status, String body, String finalText)
+            throws Exception {
+        try (ServerSocket server = openServer()) {
+            Context context = settings(server);
+            PostProcessingSettings.setEnabled(context, true);
+            Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+            AtomicReference<TestIme> ime = new AtomicReference<>();
+            instrumentation.runOnMainSync(() -> {
+                TestIme service = new TestIme(context);
+                ime.set(service);
+                set(service, "mainHandler", new Handler(Looper.getMainLooper()));
+                set(service, "inputActive", true);
+                set(service, "targetInputSession", 0);
+                set(service, "streaming", new StreamingComposition(service.editor));
+                set(service, "dictationConfig", PostProcessor.Config.freeze(context));
+                // State after the keyboard button requested a stop. The native
+                // callback is synthetic so no microphone is needed for this test.
+                set(service, "pendingSwitchBack", true);
+                set(service, "awaitingTranscript", true);
+                set(service, "pendingTranscriptSeq", 0);
+                service.onStreamingResult(RAW, 0, true, false);
+            });
+            TestIme service = ime.get();
+            instrumentation.runOnMainSync(() -> {
+                assertEquals(RAW + " ", service.editor.getEditable().toString());
+                assertTrue((Boolean) get(service, "pendingSwitchBack"));
+                assertTrue((Boolean) get(service, "postProcessingActive"));
+            });
+            assertTrue(reply(server, status, body).contains(RAW));
+            AtomicReference<Boolean> pending = new AtomicReference<>(true);
+            long deadline = SystemClock.uptimeMillis() + 5_000;
+            do {
+                instrumentation.runOnMainSync(() ->
+                        pending.set((Boolean) get(service, "pendingSwitchBack")));
+                if (pending.get()) Thread.sleep(20);
+            } while (pending.get() && SystemClock.uptimeMillis() < deadline);
+            assertFalse(pending.get());
+            instrumentation.runOnMainSync(() -> {
+                assertEquals(finalText + " ", service.editor.getEditable().toString());
+                assertFalse((Boolean) get(service, "postProcessingActive"));
+            });
+            assertNoRequest(server);
+        }
+    }
+
+    private static Field field(String name) throws ReflectiveOperationException {
+        Field field = RustInputMethodService.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
+    }
+
+    private static void set(TestIme service, String name, Object value) {
+        try {
+            field(name).set(service, value);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static Object get(TestIme service, String name) {
+        try {
+            return field(name).get(service);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static final class TestIme extends RustInputMethodService {
+        final StreamingCompositionTest.TestConnection editor =
+                new StreamingCompositionTest.TestConnection("");
+        private final EditorInfo info = new EditorInfo();
+
+        TestIme(Context context) {
+            attachBaseContext(context);
+            info.inputType = InputType.TYPE_CLASS_TEXT;
+        }
+
+        @Override
+        public InputConnection getCurrentInputConnection() {
+            return editor;
+        }
+
+        @Override
+        public EditorInfo getCurrentInputEditorInfo() {
+            return info;
+        }
+
+        @Override
+        public Object getSystemService(String name) {
+            return INPUT_METHOD_SERVICE.equals(name) ? null : super.getSystemService(name);
         }
     }
 
