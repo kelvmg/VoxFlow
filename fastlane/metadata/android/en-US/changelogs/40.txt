@@ -1,0 +1,1 @@
+The existing text processing switch now applies to streaming dictation. The raw transcript appears immediately and stays in the field if processing fails. Stopping with the keyboard switch processes the final transcript before switching.
