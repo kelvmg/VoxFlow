@@ -26,3 +26,8 @@
 # line numbers need the build's mapping.txt; building the release tag again
 # reproduces it.
 -dontobfuscate
+
+# The ordinary GigaAM v4 engine asks Java for the packaged ONNX Runtime path.
+-keep class dev.voxflow.app.StreamingSettings {
+    static java.lang.String runtimePath(android.content.Context);
+}

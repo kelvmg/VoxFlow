@@ -2,12 +2,11 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{bail, ensure, Context, Result};
-use once_cell::sync::OnceCell;
-use ort::environment::Environment;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::{Session, SessionInputValue};
 use ort::value::{Tensor, TensorElementType, Value};
 
+use crate::ort_runtime;
 use crate::streaming_mel::{Mel, HOP, N_FFT, N_MELS};
 
 const FRAMES: usize = 32;
@@ -16,9 +15,6 @@ const ENCODER_WIDTH: i64 = 768;
 const DECODER_WIDTH: i64 = 320;
 const BLANK: usize = 1024;
 const MAX_TOKENS_PER_FRAME: usize = 10;
-
-// ORT permits one environment per process, even after all sessions are dropped.
-static ORT_ENVIRONMENT: OnceCell<Environment> = OnceCell::new();
 
 pub struct Model {
     frontend: Session,
@@ -31,11 +27,7 @@ pub struct Model {
 impl Model {
     pub fn load(directory: &Path, library: &Path) -> Result<Self> {
         let pieces = read_pieces(&directory.join("rnnt_320ms_e2e_tokenizer.model"))?;
-        let environment = ORT_ENVIRONMENT.get_or_try_init(|| -> Result<Environment> {
-            Ok(ort::init_from(library)?
-                .with_name("voxflow-streaming")
-                .build()?)
-        })?;
+        let environment = ort_runtime::environment(library)?;
         let load = |name: &str| -> Result<Session> {
             let mut builder = Session::builder(environment)?
                 .with_intra_threads(1)

@@ -70,6 +70,7 @@
     <string name="models_catalog_license">License terms</string>
     <string name="models_catalog_close">Close</string>
     <string name="models_lang_ru">Russian</string>
+    <string name="models_lang_ru_en">Russian, English</string>
     <string name="models_lang_en">English</string>
     <string name="models_lang_asia">Chinese, Cantonese, English, Japanese, Korean</string>
     <string name="models_lang_whisper">99 languages</string>

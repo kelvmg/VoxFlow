@@ -367,6 +367,8 @@ public class ModelsActivity extends AppCompatActivity {
         for (ModelCatalog.Entry entry : catalog) {
             boolean streaming = entry.isStreaming();
             if (streaming && !StreamingSettings.available(this)) continue;
+            if (ModelCatalog.ORDINARY_GIGAAM_V4.equals(entry.file)
+                    && StreamingSettings.runtimePath(this) == null) continue;
             boolean installed = streaming ? StreamingSettings.hasModel(this)
                     : new File(ModelStore.modelsDir(this), entry.file).isFile();
             addCatalogRow(entry, installed, installed && entry.file.equals(active));
@@ -452,6 +454,7 @@ public class ModelsActivity extends AppCompatActivity {
     private String languagesLabel(String key) {
         switch (key) {
             case "ru": return getString(R.string.models_lang_ru);
+            case "ru-en": return getString(R.string.models_lang_ru_en);
             case "en": return getString(R.string.models_lang_en);
             case "asia": return getString(R.string.models_lang_asia);
             case "whisper": return getString(R.string.models_lang_whisper);

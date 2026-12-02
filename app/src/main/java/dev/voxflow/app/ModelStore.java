@@ -85,7 +85,9 @@ public final class ModelStore {
     /** File names of the imported models, sorted for display. */
     public static List<String> importedModels(Context ctx) {
         List<String> names = new ArrayList<>();
-        File[] files = modelsDir(ctx).listFiles((dir, name) -> isGguf(name));
+        boolean onnx = StreamingSettings.runtimePath(ctx) != null;
+        File[] files = modelsDir(ctx).listFiles((dir, name) ->
+                isGguf(name) || onnx && ModelCatalog.ORDINARY_GIGAAM_V4.equals(name));
         if (files != null) {
             for (File f : files) {
                 if (f.isFile()) names.add(f.getName());
@@ -193,7 +195,8 @@ public final class ModelStore {
     /** The ordinary model for the next recording, or null if none is ready. */
     static String ordinaryModelName(Context ctx) {
         String selection = ensureValidSelection(ctx);
-        if (!ModelCatalog.safeFileName(selection)) return null;
+        if (!ModelCatalog.safeFileName(selection)
+                && !ModelCatalog.ORDINARY_GIGAAM_V4.equals(selection)) return null;
         try {
             return ModelCatalog.nameForFile(ModelCatalog.load(ctx), selection);
         } catch (IOException | org.json.JSONException e) {

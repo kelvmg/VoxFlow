@@ -180,11 +180,12 @@ public class ModelCatalogTest {
 
         String text = new String(Files.readAllBytes(asset.toPath()), StandardCharsets.UTF_8);
         List<ModelCatalog.Entry> entries = ModelCatalog.parse(text);
-        assertEquals(8, entries.size());
+        assertEquals(9, entries.size());
 
         Set<String> ids = new HashSet<>();
         Set<String> files = new HashSet<>();
         int streaming = 0;
+        int ordinaryV4 = 0;
         for (ModelCatalog.Entry e : entries) {
             assertNotNull(e.id);
             assertTrue(e.bytes > 0);
@@ -194,6 +195,12 @@ public class ModelCatalogTest {
             assertFalse(e.license.isEmpty());
             assertTrue(ids.add(e.id));
             assertTrue(files.add(e.file));
+            if (e.file.equals(ModelCatalog.ORDINARY_GIGAAM_V4)) {
+                ordinaryV4++;
+                assertFalse(e.isStreaming());
+                assertEquals(242080937, e.bytes);
+                assertFalse(ModelCatalog.safeFileName(e.file));
+            }
             if (e.isStreaming()) {
                 streaming++;
                 assertEquals("gigaam-v4-stream-320-int8", e.id);
@@ -203,6 +210,7 @@ public class ModelCatalogTest {
             }
         }
         assertEquals(1, streaming);
+        assertEquals(1, ordinaryV4);
 
         // The removable GigaAM v3 must keep the file name used by earlier versions.
         for (ModelCatalog.Entry e : entries) {

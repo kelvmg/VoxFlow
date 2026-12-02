@@ -1,4 +1,4 @@
-//! Loads and serves the speech-to-text engine (transcribe.cpp, GGUF models).
+//! Loads and serves ordinary speech recognition for GGUF and GigaAM v4 ONNX.
 //!
 //! The engine is a process-wide singleton behind `Arc<Mutex<..>>`: a
 //! transcribe.cpp session may only be used by one thread at a time, which the
@@ -12,10 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::SystemTime;
 
-use jni::objects::{GlobalRef, JObject};
+use jni::objects::{GlobalRef, JObject, JString, JValue};
 use jni::JNIEnv;
 
-use crate::assets;
+use crate::{assets, gigaam_ctc};
 
 /// File in filesDir naming the imported GGUF (a file under `models/`) to use
 /// instead of the bundled model. Absent or empty = bundled model.
@@ -60,7 +60,7 @@ pub fn exceeds_one_run(samples: &[f32]) -> bool {
 }
 
 /// A loaded transcribe.cpp session plus the options applied to every run.
-pub struct Engine {
+struct GgufEngine {
     session: transcribe_cpp::Session,
     language: Option<String>,
     task: transcribe_cpp::Task,
@@ -72,13 +72,13 @@ pub struct Engine {
     ready_status: &'static str,
 }
 
-impl Engine {
+impl GgufEngine {
     fn load(
         model_path: &Path,
         language: Option<String>,
         translate: bool,
         threads: i32,
-    ) -> Result<Engine, String> {
+    ) -> Result<Self, String> {
         if !model_path.is_file() {
             return Err(format!("model file not found: {}", model_path.display()));
         }
@@ -141,37 +141,13 @@ impl Engine {
             ..Default::default()
         };
         let session = model.session_with(&options).map_err(|e| e.to_string())?;
-        Ok(Engine {
+        Ok(Self {
             session,
             language,
             task,
             run_ext,
             ready_status,
         })
-    }
-
-    /// Transcribes 16 kHz mono f32 samples to text. Input longer than
-    /// [`MAX_RUN_SAMPLES`] is transcribed in quiet-point chunks.
-    pub fn transcribe(&mut self, samples: Vec<f32>) -> Result<String, String> {
-        if samples.len() <= MAX_RUN_SAMPLES {
-            return self.run(&samples);
-        }
-
-        let mut text = String::new();
-        let mut rest: &[f32] = &samples;
-        while !rest.is_empty() {
-            let take = next_run_len(rest);
-            let piece = self.run(&rest[..take])?;
-            let piece = piece.trim();
-            if !piece.is_empty() {
-                if !text.is_empty() {
-                    text.push(' ');
-                }
-                text.push_str(piece);
-            }
-            rest = &rest[take..];
-        }
-        Ok(text)
     }
 
     /// One model run. A rejected language hint is degraded instead of
@@ -216,6 +192,112 @@ impl Engine {
 /// Holds the loaded engine singleton.
 static GLOBAL_ENGINE: Lazy<Mutex<Option<Arc<Mutex<Engine>>>>> =
     Lazy::new(|| Mutex::new(None));
+
+pub struct Engine(Backend);
+
+enum Backend {
+    Gguf(GgufEngine),
+    GigaamV4(gigaam_ctc::Model),
+}
+
+impl Engine {
+    fn load(
+        env: &mut JNIEnv,
+        context: &JObject,
+        model_path: &Path,
+        language: Option<String>,
+        translate: bool,
+        threads: i32,
+    ) -> Result<Self, String> {
+        if model_path.file_name().and_then(|name| name.to_str()) != Some(gigaam_ctc::FILE_NAME) {
+            return GgufEngine::load(model_path, language, translate, threads)
+                .map(|model| Self(Backend::Gguf(model)));
+        }
+
+        let runtime = (|| -> jni::errors::Result<JObject> {
+            // Loader threads are attached from Rust. Use the Android app
+            // class loader instead of FindClass's default system loader.
+            let loader = env
+                .call_method(context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
+                .l()?;
+            let name = env.new_string("dev.voxflow.app.StreamingSettings")?;
+            let class = env
+                .call_method(
+                    loader,
+                    "loadClass",
+                    "(Ljava/lang/String;)Ljava/lang/Class;",
+                    &[JValue::Object(&name)],
+                )?
+                .l()?;
+            env.call_static_method(
+                jni::objects::JClass::from(class),
+                "runtimePath",
+                "(Landroid/content/Context;)Ljava/lang/String;",
+                &[JValue::Object(context)],
+            )?
+            .l()
+        })()
+        .map_err(|error| {
+            let _ = env.exception_clear();
+            format!("find ONNX Runtime: {error}")
+        })?;
+        if runtime.is_null() {
+            return Err("ONNX Runtime is unavailable".to_string());
+        }
+        let library: String = env
+            .get_string(&JString::from(runtime))
+            .map_err(|error| error.to_string())?
+            .into();
+        gigaam_ctc::Model::load(model_path, Path::new(&library), threads)
+            .map(|model| Self(Backend::GigaamV4(model)))
+            .map_err(|error| error.to_string())
+    }
+
+    fn ready_status(&self, translate: bool) -> &'static str {
+        match &self.0 {
+            Backend::Gguf(model) => model.ready_status,
+            Backend::GigaamV4(_) if translate => "Ready (this model can't translate)",
+            Backend::GigaamV4(_) => "Ready",
+        }
+    }
+
+    fn run(&mut self, samples: &[f32]) -> Result<String, String> {
+        match &mut self.0 {
+            Backend::Gguf(model) => model.run(samples),
+            Backend::GigaamV4(model) => model.transcribe(samples).map_err(|error| error.to_string()),
+        }
+    }
+
+    /// Transcribes 16 kHz mono samples, splitting long inputs at quiet points.
+    pub fn transcribe(&mut self, samples: Vec<f32>) -> Result<String, String> {
+        let limit = match &self.0 {
+            Backend::Gguf(_) => MAX_RUN_SAMPLES,
+            Backend::GigaamV4(_) => gigaam_ctc::MAX_SAMPLES,
+        };
+        if samples.len() <= limit {
+            return self.run(&samples);
+        }
+        let mut text = String::new();
+        let mut rest = samples.as_slice();
+        while !rest.is_empty() {
+            let take = if rest.len() <= limit {
+                rest.len()
+            } else {
+                crate::audio::find_quietest_split(rest, limit - SPLIT_SEARCH_SAMPLES, limit)
+            };
+            let piece = self.run(&rest[..take])?;
+            let piece = piece.trim();
+            if !piece.is_empty() {
+                if !text.is_empty() {
+                    text.push(' ');
+                }
+                text.push_str(piece);
+            }
+            rest = &rest[take..];
+        }
+        Ok(text)
+    }
+}
 
 /// The settings the loaded engine was built from, and where they live.
 /// Comparing against the files on disk before transcribing makes any user of
@@ -631,9 +713,9 @@ fn do_load(env: &mut JNIEnv, context: &JObject) -> Result<(), String> {
     if let Some(name) = config.active_model.clone() {
         let path = files_dir.join("models").join(&name);
         notify_status(env, context, &format!("Loading model {}...", name));
-        match Engine::load(&path, language.clone(), translate, threads) {
+        match Engine::load(env, context, &path, language.clone(), translate, threads) {
             Ok(engine) => {
-                let status = engine.ready_status;
+                let status = engine.ready_status(translate);
                 *GLOBAL_ENGINE.lock().unwrap() = Some(Arc::new(Mutex::new(engine)));
                 *LOADED_CONFIG.lock().unwrap() = Some((files_dir, config));
                 notify_status(env, context, status);
@@ -671,9 +753,9 @@ fn do_load(env: &mut JNIEnv, context: &JObject) -> Result<(), String> {
 
     notify_status(env, context, "Loading model...");
 
-    match Engine::load(&path, language, translate, threads) {
+    match Engine::load(env, context, &path, language, translate, threads) {
         Ok(engine) => {
-            let status = engine.ready_status;
+            let status = engine.ready_status(translate);
             *GLOBAL_ENGINE.lock().unwrap() = Some(Arc::new(Mutex::new(engine)));
             *LOADED_CONFIG.lock().unwrap() = Some((files_dir, config));
             notify_status(env, context, status);

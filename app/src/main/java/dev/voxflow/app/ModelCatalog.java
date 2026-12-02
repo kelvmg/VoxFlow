@@ -31,6 +31,7 @@ import java.util.Set;
  */
 public final class ModelCatalog {
     static final String ASSET = "models.json";
+    static final String ORDINARY_GIGAAM_V4 = "gigaam-v4-ctc-e2e-int8.onnx";
     private static List<Entry> cachedEntries;
 
     /** One catalog entry. Streaming entries are model archives, not GGUF files. */
@@ -132,7 +133,7 @@ public final class ModelCatalog {
             if (!ids.add(id)) throw new JSONException(where + ": duplicate id " + id);
             if (!files.add(file)) throw new JSONException(where + ": duplicate file " + file);
             if (streaming ? !file.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,122}\\.zip")
-                    : !safeFileName(file)) {
+                    : !safeFileName(file) && !ORDINARY_GIGAAM_V4.equals(file)) {
                 throw new JSONException(where + ": unsafe file name " + file);
             }
             if (bytes <= 0) throw new JSONException(where + ": bytes must be positive");

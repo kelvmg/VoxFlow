@@ -56,6 +56,7 @@
     <string name="models_catalog_license">Условия лицензии</string>
     <string name="models_catalog_close">Закрыть</string>
     <string name="models_lang_ru">Русский</string>
+    <string name="models_lang_ru_en">Русский, английский</string>
     <string name="models_lang_en">Английский</string>
     <string name="models_lang_asia">Китайский, кантонский, английский, японский, корейский</string>
     <string name="models_lang_whisper">99 языков</string>

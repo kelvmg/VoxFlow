@@ -15,6 +15,7 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         ModelStore.migrateLegacyModel(this);
+        ModelStore.ensureValidSelection(this);
         StreamingSettings.cleanupIncompleteInstall(this);
         ThemePrefs.apply(this);
     }

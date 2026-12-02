@@ -14,6 +14,18 @@
       "languages": "ru"
     },
     {
+      "id": "gigaam-v4-ctc-e2e-int8",
+      "name": "GigaAM v4 CTC E2E",
+      "file": "gigaam-v4-ctc-e2e-int8.onnx",
+      "bytes": 242080937,
+      "sha256": "0f61ec8ca69517cb68e24531c5000053b80ab84cf7071cc294571edfae493462",
+      "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/d39e2a200f596315acef7003d246b65a73e9a327/ctc-e2e/model.int8.onnx",
+      "source": "https://huggingface.co/ai-babai/gigaam-v4-onnx/tree/d39e2a200f596315acef7003d246b65a73e9a327/ctc-e2e",
+      "license": "MIT",
+      "license_url": "https://huggingface.co/ai-sage/GigaAM-v4/blob/5b81216afa29c8b5a1a3e64c424c8416e18c1e5b/LICENSE",
+      "languages": "ru-en"
+    },
+    {
       "id": "gigaam-v4-stream-320-int8",
       "name": "GigaAM v4",
       "file": "VoxFlow_GigaAM-v4_stream-320-int8.zip",
