@@ -1,7 +1,6 @@
 # Макеты интерфейса: три направления
 
-Источник: `docs/design/mockups.pen` (pen.dev), растровые копии рядом:
-`concept-a.png`, `concept-b.png`, `concept-c.png`.
+Источник: `docs/design/mockups.pen` (pen.dev), растровые копии: [A](design/concept-a.png), [B](design/concept-b.png), [C](design/concept-c.png).
 
 Макеты сделаны до кода и не являются реализацией. Проверены только на
 канве, на телефоне не открывались.

@@ -1,205 +1,60 @@
-# VoxFlow (Android)
+# VoxFlow для Android
 
-Голосовой ввод и субтитры на устройстве, без облака. Приложение распознаёт
-речь локально и вставляет текст в любое поле. Есть клавиатура, окно
-распознавания и живые субтитры. По желанию распознанный текст можно отправить
-своей языковой модели для обработки: аудио остаётся на телефоне.
+VoxFlow превращает речь в текст на телефоне. Можно диктовать с голосовой клавиатуры, расшифровывать аудиофайлы и выводить субтитры поверх других приложений. После скачивания речевой модели распознавание работает без интернета.
 
-Проект вырос из `notune/android_transcribe_app` версии 0.2.3 и развивается
-как отдельный форк под именем VoxFlow. Пакет `dev.voxflow.app`, поэтому
-приложение ставится рядом со старой версией и не обновляет её.
+[Скачать APK для Android ARM64 из последнего выпуска](https://github.com/kelvmg/VoxFlow/releases/latest)
 
-[<img src="https://i.ibb.co/q0mdc4Z/get-it-on-github.png"
-alt="Скачать с GitHub"
-height="80">](https://github.com/kelvmg/VoxFlow/releases/latest)
+## Как начать диктовку
 
-## Features
+1. Откройте **Речевая модель**, скачайте модель и выберите её. Отметка **Активна** показывает, какая модель используется голосовой клавиатурой.
+2. На главном экране откройте **Голосовая клавиатура** и включите VoxFlow в системном списке клавиатур.
+3. Откройте текстовое поле и выберите VoxFlow через системное меню клавиатур. Нажмите микрофон, разрешите запись звука при первом запросе и продиктуйте фразу. Нажмите ещё раз, чтобы завершить запись.
 
-- **Voice input in any app:** Tap the microphone on the keyboard you already use (SwiftKey, etc.) or a website's voice search, and your speech is transcribed straight into the text field. The app registers as your device's speech-to-text provider.
-- **Offline by default & private:** Downloaded models run entirely on-device. Audio never leaves your phone and dictation needs no network. The app uses the network only when you download a model or turn on text processing.
-- **Optional text processing:** Recognised text can be sent to your own OpenAI-compatible server for cleanup. Off by default; audio is never sent.
-- **Live Subtitles:** Real-time captions for any audio/video playing on your device.
-- **Optional voice keyboard:** A built-in keyboard you can switch to for voice input wherever you prefer it.
-- **Supported Languages:** Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Slovak, Slovenian, Spanish, Swedish, Russian, Ukrainian. The catalog lists the languages supported by each model.
-- **Model catalog:** Download or remove GigaAM, Whisper, Parakeet, SenseVoice and Nemotron models in the app. Every file is checked against its size and SHA-256 before it can be selected. You can still import any [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) GGUF file you already have.
-- **Efficient native backend:** Ordinary GGUF models run through [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (ggml), wrapped in a safe Rust core.
-
-## Screenshots
-
-<p float="left">
-  <img src=".screenshots/screenshot_home.png" width="30%" />
-  <img src=".screenshots/screenshot_recording.png" width="30%" />
-  <img src=".screenshots/screenshot_subtitles.png" width="30%" />
-</p>
-
-## Usage
-
-### Voice input in any app (recommended)
-
-1. Open **VoxFlow** once and grant the microphone permission. The home screen shows a **Voice input** status — green when you're ready to go.
-2. In any app, tap the **microphone** on your keyboard (e.g. Microsoft SwiftKey) or the voice-search mic on a website. A compact panel slides up over the app you're in, you speak, and your words are inserted as text. Tap to stop — or enable *Auto-stop after silence* in the app's settings to have it stop by itself.
-
-The app plugs into Android's speech-to-text in **three** ways, so it works with a wide range of keyboards and apps:
-
-| Path | Who uses it | What happens |
+| Главный экран | Выбор модели | Настройки распознавания |
 |---|---|---|
-| **Voice-input popup** (`RECOGNIZE_SPEECH`) | SwiftKey, website voice search, many apps | The compact bottom panel opens over the current app |
-| **System speech service** (`RecognitionService`) | Keyboards/apps using Android's `SpeechRecognizer` | Recognition runs invisibly in the background with automatic endpointing |
-| **Voice keyboard (IME)** | Any keyboard, via the keyboard switcher — also HeliBoard/AnySoftKeyboard-style "switch to voice IME" mic keys | The dedicated voice keyboard opens |
+| ![Главный экран VoxFlow](fastlane/metadata/android/en-US/images/phoneScreenshots/1.png) | ![Каталог речевых моделей](fastlane/metadata/android/en-US/images/phoneScreenshots/2.png) | ![Настройки распознавания](fastlane/metadata/android/en-US/images/phoneScreenshots/3.png) |
 
-Tap **Try voice input** on the home screen to test the whole flow in one tap.
+## Модели и режимы
 
-**Keyboard notes** (mic-key behavior verified against each keyboard's source and tested in the emulator):
+Для обычной диктовки подходят, например, GigaAM v3 и GigaAM v4 CTC. Фраза появляется после остановки записи. Для потоковой диктовки выберите **GigaAM v4 RNN-T**: черновик будет появляться по мере речи. В каталоге рядом с языком и размером показаны значки доступных функций. У Whisper Small есть перевод речи на английский.
 
-- **Microsoft SwiftKey** (not open source) opens the compact voice panel directly, like website voice search does. If SwiftKey's own voice typing opens instead, go to SwiftKey Settings → *Rich input* → turn off **Multi-modal voice typing**.
-- **AnySoftKeyboard** is the open-source way to get the panel: its mic key fires the standard speech intent as long as no *voice keyboard* is enabled on the system. (If one is enabled — ours or Google's — it switches to that instead.)
-- **HeliBoard, FlorisBoard, OpenBoard, Fossify Keyboard, Unexpected Keyboard:** their mic key never opens the panel — it switches to the system *voice input keyboard*. Enable the **VoxFlow** keyboard (see below) and it opens automatically; its keyboard-switch key takes you back. **FUTO Keyboard** ships its own built-in voice input.
-- **Gboard:** only uses Google's own voice typing, so it can't hand speech to this app at all.
-- If Android shows a chooser, pick **VoxFlow** and tap **Always**. If another app always opens, clear its default in *Settings → Apps*.
+Выбор потоковой модели относится к клавиатуре. Для расшифровки файлов, субтитров и системного распознавания нужна скачанная обычная модель. Приложение запоминает последнюю выбранную обычную модель. Файлы из каталога проверяются по размеру и контрольной сумме SHA-256. Можно также импортировать совместимую модель GGUF. [Как устроен каталог](docs/model-catalog.md)
 
-### Dedicated voice keyboard (optional)
+## Другие способы распознавания
 
-Prefer voice input as its own keyboard? Enable the **VoxFlow** keyboard via *Open Keyboard Settings* on the home screen, switch to it from your keyboard switcher, then tap **Tap to Record**. By default the recording keeps running even if you switch apps or the keyboard closes (turn off *Record in background* in settings if you don't want that) — the text is inserted when you come back.
+- **Из другой клавиатуры или приложения.** VoxFlow предоставляет Android панель голосового ввода и системную службу распознавания. Доступность этих способов зависит от того, как вызывающее приложение запускает микрофон.
+- **Аудиофайл.** Откройте файл с помощью VoxFlow или передайте его приложению через «Поделиться».
+- **Субтитры.** На Android 10 и новее откройте **Субтитры поверх экрана**, разрешите наложение и нажмите **Запустить**. Android запросит разрешение на захват воспроизведения. Источник звука должен разрешать захват.
 
-### Live subtitles
+## Обработка текста
 
-Tap **Start Live Subtitles** and choose *Share entire screen* to get real-time, on-device captions for any audio or video playing on your device.
+По умолчанию в поле попадает результат локального распознавания. В разделе **Обработка текста** можно включить обработку через свой OpenAI-совместимый сервер, указать адрес, языковую модель и ключ. На сервер передаются текст и инструкция. Аудио остаётся на устройстве. Настройка действует и для обычной, и для потоковой диктовки. [Архитектура и путь диктовки](docs/architecture.md)
 
-**Advanced: skip the screen-capture dialog.** Android shows a "Start recording or casting?" consent dialog every time subtitles start. You can pre-approve it once via adb — after that, subtitles start instantly and the setting survives reboots (USB debugging can be turned off again afterwards):
+## Сборка из исходников
 
-```bash
-adb shell appops set --user 0 dev.voxflow.app PROJECT_MEDIA allow
+Понадобятся JDK 17, Android SDK (платформа 36), Android NDK, CMake, Ninja и Rust с целью `aarch64-linux-android`. Сборка вызывает `cargo-ndk`. Версия NDK в GitHub Actions: `28.0.13004108`.
+
+```sh
+rustup target add aarch64-linux-android
+cargo install cargo-ndk
+./gradlew :app:assembleStandardDebug
 ```
 
-To undo it:
+Укажите путь к Android SDK в `local.properties` (строка `sdk.dir=/путь/к/sdk`) или в `ANDROID_HOME`. Для выбора установленного NDK можно задать `ANDROID_NDK_HOME`. CMake и Ninja должны быть доступны через `PATH`.
 
-```bash
-adb shell appops set --user 0 dev.voxflow.app PROJECT_MEDIA default
-```
+| Что собрать | Задача Gradle | Файл в `app/build/outputs/` |
+|---|---|---|
+| Отладочный APK | `:app:assembleStandardDebug` | `apk/standard/debug/app-standard-debug.apk` |
+| APK для выпуска | `:app:assembleStandardRelease` | `apk/standard/release/app-standard-release.apk` |
+| Android App Bundle | `:app:bundleStandardRelease` | `bundle/standardRelease/app-standard-release.aab` |
+| APK варианта F-Droid | `:app:assembleFdroidRelease` | `apk/fdroid/release/app-fdroid-release.apk` |
 
-This relies on the undocumented `PROJECT_MEDIA` app-op; on some OEM builds it may not work or may get reset by the system — the normal dialog remains the fallback. The same instructions are shown in-app under *Skip the permission dialog (advanced)*.
+Для подписи выпуска сборка читает `release.keystore` из корня проекта и переменные `KEY_ALIAS`, `KEY_PASS`, `STORE_PASS`. Тестовая версия устанавливается под отдельным именем пакета `dev.voxflow.app.debug`.
 
-### Speech models
+Обе сборки работают с моделями GGUF через transcribe.cpp. Вариант `standard` дополнительно включает ONNX Runtime для GigaAM v4 и GigaAM Multilingual v2. Веса моделей пользователь скачивает после установки. [Архитектура](docs/architecture.md) · [Проверка на телефоне](docs/post-processing-phone-check.md) · [Изменения по версиям](CHANGELOG.md)
 
-Open **Speech model** to download a model. Select a downloaded model to use
-it for the voice keyboard. The active model is marked in the catalog. The
-icons next to the language and download size show whether VoxFlow supports
-ordinary dictation, streaming dictation or translation to English with that model.
+## Происхождение и лицензия
 
-In the standard build, choose GigaAM v4 RNN-T for text as you speak.
-GigaAM v4 CTC and GigaAM Multilingual v2 RNN-T support ordinary dictation.
-When streaming is active on the keyboard, audio files, subtitles and the
-system speech service continue to use the last selected ordinary model.
+VoxFlow развивается в репозитории `kelvmg/VoxFlow` и использует идентификатор Android `dev.voxflow.app`. Основа проекта: `notune/android_transcribe_app` версии 0.2.3, коммит `7abe07a`. История разработки и авторское уведомление сохранены. [Лицензия MIT](LICENSE)
 
-Downloads are checked against the catalog size and SHA-256. Models can be
-removed and downloaded again. You can also import a compatible GGUF file
-using the system file picker.
-
-### Обработка текста
-
-Обработка выключена по умолчанию. Если её включить, на ваш сервер уходит
-только распознанный текст, без аудио. Подходят серверы, совместимые с OpenAI
-(`/v1/chat/completions`): адрес, модель и ключ задаются в настройках, ключ
-хранится в Android Keystore. Если сервер не ответил, можно повторить запрос
-или вставить исходный текст без обработки. Подробности в
-`docs/handy-post-processing.md`.
-
-## Prerequisites
-
-| Dependency | Installation |
-|---|---|
-| **JDK 17** | Android Studio (bundled) or `sudo pacman -S jdk17-openjdk` |
-| **Android SDK** | Via Android Studio or `sdkmanager` |
-| **Android NDK** | `sdkmanager "ndk;28.0.13004108"` |
-| **Rust** | [rustup.rs](https://rustup.rs) + `rustup target add aarch64-linux-android` |
-| **cargo-ndk** | `cargo install cargo-ndk` |
-
-### Local Configuration
-
-Create a `local.properties` file in the project root (this file is gitignored):
-
-```properties
-sdk.dir=/path/to/your/Android/Sdk
-```
-
-Use the Gradle wrapper with JDK 17. Set `JAVA_HOME` or configure the JDK in your user-level `~/.gradle/gradle.properties`:
-
-```properties
-org.gradle.java.home=/path/to/jdk17
-# Examples:
-#   /opt/android-studio/jbr          (Android Studio bundled JBR, if it is JDK 17/21)
-#   /usr/lib/jvm/java-17-openjdk     (System JDK 17)
-```
-
-## Building
-
-Both flavors build without model weights and offer GGUF models through
-transcribe.cpp. The standard build also includes ONNX Runtime for the
-GigaAM v4 and GigaAM Multilingual v2 models.
-
-### Debug APK
-```bash
-./gradlew assembleStandardDebug
-# Output: app/build/outputs/apk/standard/debug/app-standard-debug.apk
-```
-
-### Release APK
-```bash
-./gradlew assembleStandardRelease
-# Output: app/build/outputs/apk/standard/release/app-standard-release.apk
-```
-
-### Release AAB (store bundle)
-```bash
-./gradlew bundleStandardRelease
-# Output: app/build/outputs/bundle/standardRelease/app-standard-release.aab
-```
-
-### F-Droid flavor
-```bash
-./gradlew assembleFdroidRelease
-# Output: app/build/outputs/apk/fdroid/release/app-fdroid-release.apk
-```
-
-### Signing
-
-For release builds, place a `release.keystore` in the project root and set these environment variables:
-
-```bash
-export KEY_ALIAS=release
-export KEY_PASS=yourpassword
-export STORE_PASS=yourpassword
-```
-
-## Project Structure
-
-```
-├── app/
-│   └── src/main/
-│       ├── AndroidManifest.xml
-│       ├── java/dev/voxflow/app/   # Android Java code
-│       ├── res/                          # Resources (layouts, drawables, etc.)
-│       ├── assets/                       # Model catalog and license
-│       └── jniLibs/                      # Native .so files (built by cargo-ndk)
-├── src/                                  # Rust source code (cdylib)
-├── Cargo.toml                            # Rust crate manifest
-├── build.gradle.kts                      # Root Gradle config
-├── app/build.gradle.kts                  # App module config (AGP 8.13.2)
-├── settings.gradle.kts
-├── gradle.properties
-└── fastlane/metadata/android/            # Store listing (fastlane)
-```
-
-[Архитектура приложения](docs/architecture.md) · [Каталог моделей](docs/model-catalog.md)
-
-## Acknowledgments
-
-- **Speech Model:** [GigaAM v3](https://huggingface.co/ai-sage/GigaAM-v3) by Sber.
-    - GGUF conversion by [handy-computer](https://huggingface.co/handy-computer/gigaam-v3-e2e-rnnt-gguf).
-    - Licensed under [MIT](https://opensource.org/licenses/MIT).
-- **Downloadable models:** [Parakeet TDT](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA (CC BY 4.0), [SenseVoice](https://github.com/FunAudioLLM/SenseVoice) by FunAudioLLM (FunAudioLLM model licence), [Whisper](https://github.com/openai/whisper) by OpenAI (MIT or Apache 2.0), [Nemotron 3.5 Streaming](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) by NVIDIA (OpenMDW 1.1). GGUF conversions by [handy-computer](https://huggingface.co/handy-computer). The app shows the exact licence and source for every entry.
-- **Inference Backend:** [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) by CJ Pais / Handy Computer.
-
-## License
-
-[MIT](LICENSE)
+Модели распространяются на условиях их авторов. Ссылки на источник и лицензию каждой модели доступны в каталоге приложения. [Записи каталога](app/src/main/assets/models.json)

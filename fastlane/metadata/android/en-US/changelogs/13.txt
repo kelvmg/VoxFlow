@@ -1,3 +1,0 @@
-- Expose VoxFlow to external keyboards (e.g. SwiftKey)
-- Add animation for voice input (RecognizeActivity)
-- Improve build process (moved to Gradle)

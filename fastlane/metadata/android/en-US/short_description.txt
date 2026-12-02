@@ -1,1 +1,1 @@
-Private, offline speech-to-text for your keyboard, with live subtitles
+Offline voice typing and subtitles, with optional text cleanup on your server
