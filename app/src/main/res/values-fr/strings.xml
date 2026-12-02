@@ -22,11 +22,9 @@
     <string name="models_none_installed">Aucun modèle téléchargé</string>
     <string name="models_select_named">Sélectionner %1$s</string>
     <string name="models_select_failed">Impossible de sélectionner le modèle</string>
-    <string name="models_desc">Téléchargez un modèle ci-dessous ou importez un fichier GGUF déjà présent. Seul le fichier du modèle est téléchargé ; l\'audio n\'est jamais envoyé. Le texte reconnu part vers votre serveur uniquement si le traitement du texte est activé.</string>
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
     <string name="models_catalog_section">Modèles disponibles</string>
-    <string name="models_catalog_desc">Le téléchargement se fait dans l\'application. Avant d\'apparaître dans la liste, le fichier est vérifié avec la taille et le SHA-256 du catalogue. Touchez un modèle pour voir sa source et sa licence.</string>
     <string name="models_catalog_browse">Autres modèles sur Hugging Face</string>
     <string name="models_catalog_translates_to_english">Traduction en anglais</string>
     <string name="models_mode_ordinary">Dictée standard</string>
@@ -42,9 +40,6 @@
     <string name="models_catalog_use">Utiliser</string>
     <string name="models_checksum_unverified">Somme de contrôle non vérifiée</string>
     <string name="models_catalog_active">Utilisé</string>
-    <string name="models_catalog_sub">%1$s · %2$s · %3$s</string>
-    <string name="models_catalog_sub_installed">Téléchargé · %1$s · %2$s · %3$s</string>
-    <string name="models_catalog_sub_unverified">Somme non vérifiée · %1$s · %2$s · %3$s</string>
     <string name="models_catalog_sub_error">%1$s · %2$s</string>
     <string name="models_catalog_progress">%1$d%% · %2$s sur %3$s</string>
     <string name="models_catalog_done">%1$s téléchargé</string>
@@ -95,8 +90,6 @@
     <string name="models_threads_auto">Automatique</string>
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_model_title">Aucun modèle vocal installé</string>
-    <string name="no_ordinary_model_title">Aucun modèle installé pour la dictée standard</string>
-    <string name="no_model_steps">1. Dans « Modèles disponibles » ci-dessous, touchez « Télécharger » à côté d\'un modèle. L\'application télécharge le fichier et vérifie sa taille et son SHA-256.\n2. Le premier modèle téléchargé pour la dictée standard devient actif automatiquement.\n\nAucun compte n\'est nécessaire. Seul le fichier du modèle est téléchargé ; l\'audio n\'est jamais envoyé. Le texte reconnu part vers votre serveur uniquement si le traitement du texte est activé.</string>
     <string name="no_model_short">Aucun modèle vocal installé. Ouvrez VoxFlow pour en ajouter un.</string>
 
     <!-- Voice panel, keyboard, file transcription and live subtitles -->

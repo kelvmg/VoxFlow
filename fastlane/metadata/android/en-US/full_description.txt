@@ -10,17 +10,15 @@ TRANSCRIBE AUDIO FILES
 Share an audio file to VoxFlow (or open it with the app) to turn the recording into text.
 
 SPEECH MODELS
-F-Droid builds everything from source, so this version comes without a speech model. On first start, the app walks you through adding one in two steps: your browser downloads the recommended model (NVIDIA Parakeet TDT 0.6B v3, 485 MB, 25 European languages), then you import the file. You can also import any other transcribe.cpp GGUF model, for example Whisper for 99 languages or a small English-only Parakeet. The app itself never goes online.
+Open Speech model to download a compatible model or import your own GGUF file. Select a downloaded model to make it active, or delete it to free up space. Each catalog entry lists its languages and size. Catalog downloads are checked against their expected size and SHA-256.
 
 FEATURES
-• 100% offline: works in airplane mode, nothing is ever uploaded
-• Private by design: audio is processed on-device and never stored or sent
+• Offline speech recognition after downloading a model
+• Audio is processed on your phone. Optional text processing sends recognised text to the server you configure.
 • Optional auto-stop after silence and pausing of playing media while you speak
-• Translation to English with Whisper models
+• Translation to English with Whisper Small
 • Material You design with dark mode
 • Free and open source (MIT License)
-
-Languages of the recommended model: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Ukrainian.
 
 Note: some keyboards (such as Gboard) only use their own voice typing and can't pass speech to other apps. With those, use the included voice keyboard.
 

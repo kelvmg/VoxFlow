@@ -15,8 +15,6 @@ import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-import dalvik.system.BaseDexClassLoader;
-
 final class StreamingSettings {
     private static final String TAG = "StreamingSettings";
     private static final String MODEL_DIR = "stream-320-int8";
@@ -138,8 +136,6 @@ final class StreamingSettings {
     }
 
     static String runtimePath(Context context) {
-        ClassLoader loader = context.getClassLoader();
-        return loader instanceof BaseDexClassLoader
-                ? ((BaseDexClassLoader) loader).findLibrary("onnxruntime") : null;
+        return OnnxRuntimeLibrary.path(context);
     }
 }

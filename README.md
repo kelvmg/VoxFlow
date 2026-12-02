@@ -81,19 +81,19 @@ This relies on the undocumented `PROJECT_MEDIA` app-op; on some OEM builds it ma
 
 ### Speech models
 
-Open **Speech model** to download a model. GigaAM v3 supports ordinary
-Russian dictation. The app selects the first ordinary model you download.
-Once downloaded, speech recognition works offline.
+Open **Speech model** to download a model. Select a downloaded model to use
+it for the voice keyboard. The active model is marked in the catalog. The
+icons next to the language and download size show whether VoxFlow supports
+ordinary dictation, streaming dictation or translation to English with that model.
 
-The standard build offers two GigaAM v4 models. GigaAM v4 CTC E2E
-processes the recording after you stop. The streaming model shows text
-as you speak. To use it, download the model and turn on **Streaming
-recognition** under **Recognition**. The catalog shows which mode each
-model supports. You can delete and download the models again.
+In the standard build, choose GigaAM v4 RNN-T for text as you speak.
+GigaAM v4 CTC and GigaAM Multilingual v2 RNN-T support ordinary dictation.
+When streaming is active on the keyboard, audio files, subtitles and the
+system speech service continue to use the last selected ordinary model.
 
-The app verifies the file size and SHA-256 during download. You can also
-import a GGUF file using the system file picker. Ordinary GGUF models use
-transcribe.cpp. Both GigaAM v4 models use ONNX Runtime.
+Downloads are checked against the catalog size and SHA-256. Models can be
+removed and downloaded again. You can also import a compatible GGUF file
+using the system file picker.
 
 ### Обработка текста
 
@@ -122,7 +122,7 @@ Create a `local.properties` file in the project root (this file is gitignored):
 sdk.dir=/path/to/your/Android/Sdk
 ```
 
-Gradle uses `JAVA_HOME`. If your default Java is not JDK 17 (Gradle 8.9 can't run on JDK 22+), point Gradle at one in your user-level `~/.gradle/gradle.properties` instead of the project file:
+Use the Gradle wrapper with JDK 17. Set `JAVA_HOME` or configure the JDK in your user-level `~/.gradle/gradle.properties`:
 
 ```properties
 org.gradle.java.home=/path/to/jdk17
@@ -133,9 +133,9 @@ org.gradle.java.home=/path/to/jdk17
 
 ## Building
 
-Both build flavors download model weights from the in-app catalog.
-`standard` (GitHub releases) includes ONNX Runtime for GigaAM v4.
-`fdroid` offers GGUF models such as GigaAM v3.
+Both flavors build without model weights and offer GGUF models through
+transcribe.cpp. The standard build also includes ONNX Runtime for the
+GigaAM v4 and GigaAM Multilingual v2 models.
 
 ### Debug APK
 ```bash
@@ -171,12 +171,6 @@ export KEY_PASS=yourpassword
 export STORE_PASS=yourpassword
 ```
 
-### Speech model files
-
-Gradle builds the app without speech model weights. Users download models
-from the in-app catalog. The `standard` flavor includes ONNX Runtime for
-both ordinary and streaming GigaAM v4.
-
 ## Project Structure
 
 ```
@@ -185,7 +179,7 @@ both ordinary and streaming GigaAM v4.
 │       ├── AndroidManifest.xml
 │       ├── java/dev/voxflow/app/   # Android Java code
 │       ├── res/                          # Resources (layouts, drawables, etc.)
-│       ├── assets/                       # Model files (downloaded at build time)
+│       ├── assets/                       # Model catalog and license
 │       └── jniLibs/                      # Native .so files (built by cargo-ndk)
 ├── src/                                  # Rust source code (cdylib)
 ├── Cargo.toml                            # Rust crate manifest
@@ -195,6 +189,8 @@ both ordinary and streaming GigaAM v4.
 ├── gradle.properties
 └── fastlane/metadata/android/            # Store listing (fastlane)
 ```
+
+[Архитектура приложения](docs/architecture.md) · [Каталог моделей](docs/model-catalog.md)
 
 ## Acknowledgments
 

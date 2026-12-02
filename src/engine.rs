@@ -1,11 +1,9 @@
-//! Loads and serves ordinary speech recognition for GGUF and GigaAM v4 ONNX.
+//! Loads and serves ordinary speech recognition for GGUF and GigaAM ONNX.
 //!
 //! The engine is a process-wide singleton behind `Arc<Mutex<..>>`: a
 //! transcribe.cpp session may only be used by one thread at a time, which the
 //! mutex guarantees. Model selection is read from marker files in filesDir.
-//! The selected model is a downloaded GGUF or GigaAM v4 ONNX file, or an
-//! imported GGUF file. Builds with a bundled-model asset can still use the
-//! legacy fallback. Current builds do not ship that asset.
+//! ModelStore maintains the selected model under filesDir/models.
 
 use once_cell::sync::Lazy;
 use std::path::{Path, PathBuf};
@@ -15,10 +13,9 @@ use std::time::SystemTime;
 use jni::objects::{GlobalRef, JObject, JString, JValue};
 use jni::JNIEnv;
 
-use crate::{assets, gigaam_ctc, gigaam_multilingual};
+use crate::{gigaam_ctc, gigaam_multilingual};
 
-/// File in filesDir naming the imported GGUF (a file under `models/`) to use
-/// instead of the bundled model. Absent or empty = bundled model.
+/// Name of the selected model under filesDir/models.
 const ACTIVE_MODEL_FILE: &str = "active_model";
 /// File in filesDir with an optional language hint — a locale like `en-US`
 /// or `auto`. Absent or empty = let the model autodetect.
@@ -28,7 +25,7 @@ const MODEL_LANGUAGE_FILE: &str = "model_language";
 /// Ignored by models without translation support.
 const MODEL_TRANSLATE_FILE: &str = "model_translate";
 /// Optional file in filesDir with the CPU thread count for inference.
-/// Absent/invalid/0 = default (all cores).
+/// Absent/invalid/0 = automatic thread selection.
 const MODEL_THREADS_FILE: &str = "model_threads";
 
 /// Longest audio passed to the model in one run (60 s). Offline conformer
@@ -424,8 +421,7 @@ impl Drop for InteractiveTurn {
     }
 }
 
-/// Transcribes for someone waiting on the result (voice input, a shared
-/// file, the benchmark): takes precedence over live subtitles.
+/// Gives voice input and shared files priority over live subtitles.
 pub fn transcribe_shared(engine: &Arc<Mutex<Engine>>, samples: Vec<f32>) -> Result<String, String> {
     let _turn = InteractiveTurn::begin();
     transcribe_guarded(engine, samples)
@@ -695,88 +691,62 @@ fn read_config(path: &Path) -> Option<String> {
     }
 }
 
-/// Status reported when there is nothing to load: no imported model is
-/// selected and this build bundles none (F-Droid). The app matches this exact
-/// text (`ModelStore.NO_MODEL_STATUS`) to show its translated hint instead.
+/// Resolves the app's `filesDir` via the given Context.
+fn files_dir(env: &mut JNIEnv, context: &JObject) -> anyhow::Result<PathBuf> {
+    let files_dir_obj = env
+        .call_method(context, "getFilesDir", "()Ljava/io/File;", &[])?
+        .l()?;
+    let path_str_obj = env
+        .call_method(
+            &files_dir_obj,
+            "getAbsolutePath",
+            "()Ljava/lang/String;",
+            &[],
+        )?
+        .l()?;
+    let path_string: String = env.get_string(&path_str_obj.into())?.into();
+    Ok(PathBuf::from(path_string))
+}
+
+/// Matched by ModelStore to display the localized empty state.
 const NO_MODEL_STATUS: &str = "Error: no speech model installed";
 
-/// Performs the model load: the selected imported GGUF if any (falling back
-/// to the bundled model on failure), otherwise the bundled model.
 fn do_load(env: &mut JNIEnv, context: &JObject) -> Result<(), String> {
     if let Err(msg) = check_cpu_features() {
         notify_status(env, context, &format!("Error: {}", msg));
         return Err(msg);
     }
 
-    let files_dir = assets::files_dir(env, context).map_err(|e| {
+    let files_dir = files_dir(env, context).map_err(|e| {
         let msg = format!("Failed to resolve filesDir: {}", e);
         notify_status(env, context, &format!("Error: {}", msg));
         msg
     })?;
     let config = EngineConfig::read(&files_dir);
-    let language = config.language.clone();
-    let translate = config.translate;
-    let threads = config.threads.unwrap_or_else(performance_core_count);
-    let has_builtin = assets::has_builtin_model(env, context);
-
-    if let Some(name) = config.active_model.clone() {
-        let path = files_dir.join("models").join(&name);
-        notify_status(env, context, &format!("Loading model {}...", name));
-        match Engine::load(env, context, &path, language.clone(), translate, threads) {
-            Ok(engine) => {
-                let status = engine.ready_status(translate);
-                *GLOBAL_ENGINE.lock().unwrap() = Some(Arc::new(Mutex::new(engine)));
-                *LOADED_CONFIG.lock().unwrap() = Some((files_dir, config));
-                notify_status(env, context, status);
-                return Ok(());
-            }
-            Err(e) => {
-                log::error!("Imported model {} failed to load: {}", path.display(), e);
-                if !has_builtin {
-                    let msg = format!("Error loading {}: {}", name, e);
-                    notify_status(env, context, &msg);
-                    return Err(msg);
-                }
-                notify_status(
-                    env,
-                    context,
-                    &format!("Error loading {}: {} — using built-in model", name, e),
-                );
-                // fall through to the bundled model
-            }
-        }
-    }
-
-    if !has_builtin {
+    let Some(name) = config.active_model.as_deref() else {
         notify_status(env, context, NO_MODEL_STATUS);
         return Err(NO_MODEL_STATUS.trim_start_matches("Error: ").to_string());
-    }
-
-    notify_status(env, context, "Checking assets...");
-
-    let path = assets::extract_builtin_model(env, context).map_err(|e| {
-        let msg = format!("Asset error: {}", e);
-        notify_status(env, context, &format!("Error: {}", msg));
-        msg
+    };
+    let path = files_dir.join("models").join(name);
+    let threads = config.threads.unwrap_or_else(performance_core_count);
+    notify_status(env, context, &format!("Loading model {}...", name));
+    let engine = Engine::load(
+        env,
+        context,
+        &path,
+        config.language.clone(),
+        config.translate,
+        threads,
+    )
+    .map_err(|error| {
+        log::error!("Failed to load {}: {}", path.display(), error);
+        let message = format!("Error loading {}: {}", name, error);
+        notify_status(env, context, &message);
+        message
     })?;
-
-    notify_status(env, context, "Loading model...");
-
-    match Engine::load(env, context, &path, language, translate, threads) {
-        Ok(engine) => {
-            let status = engine.ready_status(translate);
-            *GLOBAL_ENGINE.lock().unwrap() = Some(Arc::new(Mutex::new(engine)));
-            *LOADED_CONFIG.lock().unwrap() = Some((files_dir, config));
-            notify_status(env, context, status);
-            Ok(())
-        }
-        Err(e) => {
-            // Load failed — likely corrupt/incomplete extraction. Invalidate
-            // it so the next attempt re-extracts from the APK.
-            assets::invalidate_builtin_model(&path);
-            let msg = format!("Model error: {}", e);
-            notify_status(env, context, &format!("Error: {}", msg));
-            Err(msg)
-        }
-    }
+    let status = engine.ready_status(config.translate);
+    *GLOBAL_ENGINE.lock().unwrap() = Some(Arc::new(Mutex::new(engine)));
+    *LOADED_CONFIG.lock().unwrap() = Some((files_dir, config));
+    notify_status(env, context, status);
+    Ok(())
 }

@@ -22,11 +22,9 @@
     <string name="models_none_installed">Noch keine Modelle heruntergeladen</string>
     <string name="models_select_named">%1$s auswählen</string>
     <string name="models_select_failed">Modell konnte nicht ausgewählt werden</string>
-    <string name="models_desc">Lade unten ein Modell herunter oder importiere eine vorhandene GGUF-Datei. Heruntergeladen wird nur die Modelldatei; Audio wird nie gesendet. Erkannter Text geht nur bei aktivierter Textverarbeitung an deinen Server.</string>
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
     <string name="models_catalog_section">Verfügbare Modelle</string>
-    <string name="models_catalog_desc">Der Download läuft in der App. Vor dem Eintrag in die Liste wird die Datei mit Größe und SHA-256 aus dem Katalog verglichen. Tippe auf ein Modell, um Quelle und Lizenz zu sehen.</string>
     <string name="models_catalog_browse">Weitere Modelle auf Hugging Face</string>
     <string name="models_catalog_translates_to_english">Übersetzung ins Englische</string>
     <string name="models_mode_ordinary">Standarddiktat</string>
@@ -42,9 +40,6 @@
     <string name="models_catalog_use">Verwenden</string>
     <string name="models_checksum_unverified">Prüfsumme nicht überprüft</string>
     <string name="models_catalog_active">Aktiv</string>
-    <string name="models_catalog_sub">%1$s · %2$s · %3$s</string>
-    <string name="models_catalog_sub_installed">Heruntergeladen · %1$s · %2$s · %3$s</string>
-    <string name="models_catalog_sub_unverified">Prüfsumme nicht geprüft · %1$s · %2$s · %3$s</string>
     <string name="models_catalog_sub_error">%1$s · %2$s</string>
     <string name="models_catalog_progress">%1$d%% · %2$s von %3$s</string>
     <string name="models_catalog_done">%1$s heruntergeladen</string>
@@ -95,8 +90,6 @@
     <string name="models_threads_auto">Automatisch</string>
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_model_title">Kein Sprachmodell installiert</string>
-    <string name="no_ordinary_model_title">Kein Modell für das Standarddiktat installiert</string>
-    <string name="no_model_steps">1. Tippe unten unter „Verfügbare Modelle“ neben einem Modell auf „Herunterladen“. Die App lädt die Datei und prüft Größe und SHA-256.\n2. Das erste heruntergeladene Modell für das Standarddiktat wird automatisch aktiv.\n\nEin Konto ist nicht nötig. Heruntergeladen wird nur die Modelldatei; Audio wird nie gesendet. Erkannter Text geht nur bei aktivierter Textverarbeitung an deinen Server.</string>
     <string name="no_model_short">Kein Sprachmodell installiert. Öffne VoxFlow, um eines hinzuzufügen.</string>
 
     <!-- Voice panel, keyboard, file transcription and live subtitles -->

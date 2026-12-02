@@ -1,0 +1,1 @@
+The model catalog shows icons for ordinary dictation, streaming and translation to English. Tap the legend for details. The language selector has been updated, and the CPU thread setting is now under Advanced.

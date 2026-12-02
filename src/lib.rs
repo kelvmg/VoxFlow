@@ -1,4 +1,3 @@
-pub mod assets;
 pub mod audio;
 pub mod endpoint;
 pub mod engine;

@@ -23,7 +23,7 @@ android {
         }
     }
 
-    // The standard flavor includes the runtime for streaming dictation.
+    // The standard flavor includes ONNX Runtime for ordinary and streaming GigaAM models.
     flavorDimensions += "distribution"
     productFlavors {
         create("standard") {

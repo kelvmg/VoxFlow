@@ -21,7 +21,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 /**
- * Ordinary GGUF models live in {@code files/models/}. The
+ * Ordinary speech models live in {@code files/models/}. The
  * {@code active_model} marker is shared with the Rust engine loader.
  */
 public final class ModelStore {

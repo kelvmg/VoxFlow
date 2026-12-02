@@ -29,9 +29,9 @@ release.keystore.base64
 # Native libs (built by cargo-ndk at build time)
 app/src/main/jniLibs/
 
-# Model files (downloaded at build time)
+# Local model weights and the retired asset-pack module
 *.gguf
-/model_assets/src/main/assets/stream-320-int8/
+/model_assets/
 
 # Build outputs
 *.apk
@@ -45,3 +45,11 @@ app/src/main/jniLibs/
 
 # Synthetic audio for recognition checks stays out of Git
 .agentic-kit/evidence/audio/
+
+# Local screenshots for design and acceptance checks
+/.screenshots/current/
+/.screenshots/instruction/
+/.screenshots/mockups-current/
+
+# Raw build logs from local acceptance checks
+/.agentic-kit/evidence/**/*.log
