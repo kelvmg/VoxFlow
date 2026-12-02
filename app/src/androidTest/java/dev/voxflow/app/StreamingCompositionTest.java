@@ -2,6 +2,8 @@ package dev.voxflow.app;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.text.Editable;
@@ -65,8 +67,62 @@ public class StreamingCompositionTest {
         assertEquals("Начало", text.toString());
     }
 
+    @Test
+    public void processedTextReplacesTheOriginalRangeOnce() {
+        TestConnection editor = new TestConnection("До после");
+        Selection.setSelection(editor.getEditable(), "До".length());
+        StreamingComposition.CommittedText fragment = commitStreaming(editor);
+        assertEquals("До семь встреч.  после", editor.getEditable().toString());
+
+        assertEquals(" 7 встреч. ", fragment.replace(editor, "7 встреч."));
+        assertEquals("До 7 встреч.  после", editor.getEditable().toString());
+        assertNull(fragment.replace(editor, "другой ответ"));
+    }
+
+    @Test
+    public void movedCursorAndChangedTextDoNotGetReplaced() {
+        TestConnection editor = new TestConnection(" семь встреч. ");
+        StreamingComposition.CommittedText fragment = commitStreaming(editor);
+        Editable text = editor.getEditable();
+
+        Selection.setSelection(text, " семь встреч. ".length());
+        assertNull(fragment.replace(editor, "другой ответ"));
+        assertEquals(" семь встреч. семь встреч. ", text.toString());
+
+        Selection.setSelection(text, text.length());
+        text.replace(text.length() - "встреч. ".length(), text.length(), "звонков ");
+        assertNull(fragment.replace(editor, "другой ответ"));
+        assertEquals(" семь встреч. семь звонков ", text.toString());
+        assertNull(fragment.replace(new TestConnection(text.toString()), "другой ответ"));
+    }
+
+    @Test
+    public void replaceKeepsTheOriginalWhenTheEditorRejectsCommit() {
+        TestConnection editor = new TestConnection("");
+        StreamingComposition.CommittedText fragment = commitStreaming(editor);
+        Editable text = editor.getEditable();
+        Selection.setSelection(text, 0, text.length());
+        editor.rejectCommit = true;
+
+        assertNull(fragment.replace(editor, "другой ответ"));
+        assertEquals("семь встреч. ", text.toString());
+        assertEquals(0, Selection.getSelectionStart(text));
+        assertEquals(text.length(), Selection.getSelectionEnd(text));
+    }
+
+    private static StreamingComposition.CommittedText commitStreaming(TestConnection editor) {
+        StreamingComposition composition = new StreamingComposition(editor);
+        assertTrue(composition.update("семь встреч"));
+        String original = composition.prepare("семь встреч. ");
+        assertTrue(editor.commitText(original, 1));
+        StreamingComposition.CommittedText fragment = composition.trackCommit(original);
+        assertNotNull(fragment);
+        return fragment;
+    }
+
     private static final class TestConnection extends BaseInputConnection {
         private final Editable text;
+        private boolean rejectCommit;
 
         TestConnection(String initial) {
             super(new View(InstrumentationRegistry.getInstrumentation().getTargetContext()), true);
@@ -80,6 +136,11 @@ public class StreamingCompositionTest {
             snapshot.selectionStart = Selection.getSelectionStart(text);
             snapshot.selectionEnd = Selection.getSelectionEnd(text);
             return snapshot;
+        }
+
+        @Override
+        public boolean commitText(CharSequence text, int newCursorPosition) {
+            return !rejectCommit && super.commitText(text, newCursorPosition);
         }
 
         @Override

@@ -65,14 +65,26 @@ final class PostProcessor {
      */
     static Task run(String transcript, Config config, boolean reportSkipped,
                     Callback callback) {
+        return run(transcript, config, reportSkipped, true, callback);
+    }
+
+    /** Sends the final streaming transcript once and reports withdrawn consent. */
+    static Task runOnce(String transcript, Config config, Callback callback) {
+        return run(transcript, config, true, false, callback);
+    }
+
+    private static Task run(String transcript, Config config, boolean reportSkipped,
+                            boolean retryRejectedFields, Callback callback) {
         Task task = new Task();
         task.app = config.app;
-        EXECUTOR.execute(() -> execute(task, config, transcript, callback, reportSkipped));
+        EXECUTOR.execute(() -> execute(task, config, transcript, callback, reportSkipped,
+                retryRejectedFields));
         return task;
     }
 
     private static void execute(Task task, Config config, String transcript,
-                                Callback callback, boolean reportSkipped) {
+                                Callback callback, boolean reportSkipped,
+                                boolean retryRejectedFields) {
         if (task.isUserCancelled()) return;
         task.app = config.app;
         task.consentEpoch = config.consentEpoch;
@@ -111,7 +123,8 @@ final class PostProcessor {
         OpenAiCompatibleClient.Result result;
         try {
             result = completeWithFallback(
-                    task, endpoint, model, apiKey, transcript, prompt, timeoutMs, params);
+                    task, endpoint, model, apiKey, transcript, prompt, timeoutMs,
+                    params, retryRejectedFields);
         } catch (RuntimeException e) {
             // The exception text is not logged: it can echo a header value,
             // and the key must never reach the journal.
@@ -160,14 +173,15 @@ final class PostProcessor {
      */
     private static OpenAiCompatibleClient.Result completeWithFallback(
             Task task, String endpoint, String model, String apiKey,
-            String transcript, String prompt, int timeoutMs, ModelParams params) {
+            String transcript, String prompt, int timeoutMs, ModelParams params,
+            boolean retryRejectedFields) {
         boolean reasoning = params != null;
         boolean optional = params != null;
         OpenAiCompatibleClient.Result result = OpenAiCompatibleClient.complete(
                 endpoint, model, apiKey, transcript, prompt, timeoutMs,
                 params, reasoning, optional, task);
-        while (mayBeFieldRejection(result, params, reasoning, optional)
-                && (reasoning || optional)) {
+        while (retryRejectedFields && (reasoning || optional)
+                && mayBeFieldRejection(result, params, reasoning, optional)) {
             if (task.isCancelled()) return result;
             if (reasoning) {
                 reasoning = false;

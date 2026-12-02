@@ -85,16 +85,82 @@ final class StreamingComposition {
         return before != null && composing.contentEquals(before);
     }
 
-    private int selectionStart() {
-        if (Build.VERSION.SDK_INT >= 31) {
-            SurroundingText surrounding = connection.getSurroundingText(0, 0, 0);
-            if (surrounding != null && surrounding.getOffset() >= 0) {
-                return surrounding.getOffset()
-                        + Math.min(surrounding.getSelectionStart(), surrounding.getSelectionEnd());
+    CommittedText trackCommit(String original) {
+        if (composingStart < 0) return null;
+        CommittedText committed = new CommittedText(connection, composingStart, original, prefix);
+        return committed.matches(connection) ? committed : null;
+    }
+
+    /** Replaces only the original range in the connection that received it. */
+    static final class CommittedText {
+        private final InputConnection connection;
+        private final int start;
+        private final String original;
+        private final String prefix;
+
+        private CommittedText(InputConnection connection, int start, String original, String prefix) {
+            this.connection = connection;
+            this.start = start;
+            this.original = original;
+            this.prefix = prefix;
+        }
+
+        boolean matches(InputConnection current) {
+            return current == connection && matchesSelection(selection(current));
+        }
+
+        private boolean matchesSelection(int[] selection) {
+            if (selection == null) return false;
+            int end = start + original.length();
+            int left = Math.min(selection[0], selection[1]);
+            int right = Math.max(selection[0], selection[1]);
+            if (left == end && right == end) {
+                return sameText(connection.getTextBeforeCursor(original.length(), 0));
+            }
+            return left == start && right == end && sameText(connection.getSelectedText(0));
+        }
+
+        private boolean sameText(CharSequence text) {
+            return text != null && original.contentEquals(text);
+        }
+
+        String replace(InputConnection current, String cleaned) {
+            if (current != connection) return null;
+            int[] previous = selection(current);
+            if (!matchesSelection(previous)) return null;
+            String replacement = prefix + cleaned + " ";
+            current.beginBatchEdit();
+            try {
+                if (!current.setSelection(start, start + original.length())) return null;
+                if (sameText(current.getSelectedText(0)) && current.commitText(replacement, 1)) {
+                    return replacement;
+                }
+                current.setSelection(previous[0], previous[1]);
+                return null;
+            } finally {
+                current.endBatchEdit();
             }
         }
-        ExtractedText extracted = connection.getExtractedText(new ExtractedTextRequest(), 0);
-        if (extracted == null || extracted.selectionStart < 0 || extracted.selectionEnd < 0) return -1;
-        return extracted.startOffset + Math.min(extracted.selectionStart, extracted.selectionEnd);
+    }
+
+    private int selectionStart() {
+        int[] selection = selection(connection);
+        return selection == null ? -1 : Math.min(selection[0], selection[1]);
+    }
+
+    private static int[] selection(InputConnection connection) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            SurroundingText text = connection.getSurroundingText(0, 0, 0);
+            if (text != null && text.getOffset() >= 0
+                    && text.getSelectionStart() >= 0 && text.getSelectionEnd() >= 0) {
+                return new int[] { text.getOffset() + text.getSelectionStart(),
+                        text.getOffset() + text.getSelectionEnd() };
+            }
+        }
+        ExtractedText text = connection.getExtractedText(new ExtractedTextRequest(), 0);
+        if (text == null || text.startOffset < 0
+                || text.selectionStart < 0 || text.selectionEnd < 0) return null;
+        return new int[] { text.startOffset + text.selectionStart,
+                text.startOffset + text.selectionEnd };
     }
 }

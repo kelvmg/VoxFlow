@@ -86,6 +86,7 @@ public class RustInputMethodService extends InputMethodService {
     private String committedText;
     private boolean retryAvailable = false;
     private String retryRaw;
+    private StreamingComposition.CommittedText retryStreamingText;
     private EditorTarget retryTarget;
     private int retrySession = -1;
     private long recordingStartedAt = 0;
@@ -442,7 +443,9 @@ public class RustInputMethodService extends InputMethodService {
     private void retryProcessing() {
         if (!retryAvailable || retryRaw == null) return;
         InputConnection ic = getCurrentInputConnection();
-        if (ic == null || !editorStillSame(retryTarget, retrySession)) {
+        if (ic == null || !editorStillSame(retryTarget, retrySession)
+                || (retryStreamingText != null && (retrySession != inputSession
+                || !retryStreamingText.matches(ic)))) {
             clearRetry();
             showNotice(getString(R.string.ime_field_changed));
             return;
@@ -455,12 +458,14 @@ public class RustInputMethodService extends InputMethodService {
         }
         String raw = retryRaw;
         EditorTarget target = retryTarget;
+        StreamingComposition.CommittedText streamingText = retryStreamingText;
+        PostProcessor.Config config = PostProcessor.Config.freeze(this);
         clearRetry();
         setNotice(NOTICE_NONE, null, 0);
         // Keep the raw transcript in the field until the new answer is ready:
         // a cancelled or failed retry must not leave the user with an empty
         // field.
-        startPostProcessing(raw, dictationSeq, target, inserted);
+        startPostProcessing(raw, dictationSeq, target, inserted, config, streamingText);
     }
 
     private boolean editorStillSame(EditorTarget target, int session) {
@@ -497,6 +502,7 @@ public class RustInputMethodService extends InputMethodService {
     private void clearRetry() {
         retryAvailable = false;
         retryRaw = null;
+        retryStreamingText = null;
         retryTarget = null;
         retrySession = -1;
     }
@@ -974,11 +980,21 @@ public class RustInputMethodService extends InputMethodService {
                 showNotice(getString(R.string.streaming_editor_unavailable));
                 return;
             }
+            PostProcessor.Config config = dictationConfig;
+            StreamingComposition.CommittedText inserted = !pendingSwitchBack && config.enabled
+                    ? streaming.trackCommit(committed) : null;
             streaming = null;
             pendingTranscriptSeq = -1;
             committedText = committed;
             selectCommittedText(connection, committed);
             finishDictationUi();
+            if (inserted != null) {
+                if (config.isConfigured()) {
+                    startPostProcessing(text, captureId, targetEditor, committed, config, inserted);
+                } else {
+                    showNotice(getString(R.string.ime_not_configured));
+                }
+            }
         });
     }
 
@@ -1030,7 +1046,7 @@ public class RustInputMethodService extends InputMethodService {
     private void updateStatusRow() {
         if (statusView == null || styleChipView == null) return;
         boolean streamingEnabled = StreamingSettings.enabled(this);
-        boolean enabled = !streamingEnabled && PostProcessingSettings.isEnabled(this);
+        boolean enabled = PostProcessingSettings.isEnabled(this);
         boolean noModel = !isRecording && (streamingEnabled
                 ? !StreamingSettings.hasModel(this)
                 : !ModelStore.hasAnyModel(this));
@@ -1196,7 +1212,7 @@ public class RustInputMethodService extends InputMethodService {
                 showNotice(getString(R.string.ime_not_configured));
                 return;
             }
-            startPostProcessing(text, seq, targetEditor, null, config);
+            startPostProcessing(text, seq, targetEditor, null, config, null);
         });
     }
 
@@ -1217,31 +1233,12 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     /**
-     * Runs the optional clean-up request. The raw text is kept aside: every
-     * failure path (network, timeout, HTTP error, truncated or empty answer)
-     * inserts it unchanged.
-     */
-    private void startPostProcessing(String rawText, int seq, EditorTarget target) {
-        startPostProcessing(rawText, seq, target, null);
-    }
-
-    /**
-     * Runs the optional clean-up request. The raw text is kept aside: every
-     * failure path (network, timeout, HTTP error, truncated or empty answer)
-     * leaves it in the field.
-     *
-     * @param replaceInserted exact fragment already in the field, when this is
-     *     a retry. It is replaced only by a usable answer and stays untouched
-     *     if the request fails or is cancelled.
+     * Processes the final transcript. If it is already in the field, keep it
+     * there until a usable answer can replace the original fragment.
      */
     private void startPostProcessing(String rawText, int seq, EditorTarget target,
-                                     String replaceInserted) {
-        startPostProcessing(rawText, seq, target, replaceInserted,
-                PostProcessor.Config.freeze(this));
-    }
-
-    private void startPostProcessing(String rawText, int seq, EditorTarget target,
-                                     String replaceInserted, PostProcessor.Config config) {
+                                     String replaceInserted, PostProcessor.Config config,
+                                     StreamingComposition.CommittedText streamingText) {
         if (!config.enabled
                 || !PostProcessingSettings.isConsentCurrent(this, config.consentEpoch)) {
             // Consent was withdrawn before the request started, even if the
@@ -1259,7 +1256,7 @@ public class RustInputMethodService extends InputMethodService {
         setNotice(NOTICE_NONE, null, 0);
         updateUiState();
 
-        postProcessingTask = PostProcessor.run(rawText, config, (cleaned, error) -> {
+        PostProcessor.Callback callback = (cleaned, error) -> {
             // The callback is on the main thread already.
             if (seq != dictationSeq) {
                 // Post-processing was cancelled or a new dictation started;
@@ -1269,11 +1266,15 @@ public class RustInputMethodService extends InputMethodService {
             postProcessingTask = null;
             postProcessingActive = false;
 
+            if (streamingText != null && "disabled".equals(error)) {
+                updateUiState();
+                return;
+            }
             if (error != null) {
                 if (replaceInserted != null) {
-                    rememberRetry(rawText, target);
+                    rememberRetry(rawText, target, streamingText);
                 } else if (deliverDictationText(rawText, seq, target)) {
-                    rememberRetry(rawText, target);
+                    rememberRetry(rawText, target, streamingText);
                 }
                 showNotice(postProcessingFailure(error, config.timeoutMs));
                 return;
@@ -1285,13 +1286,13 @@ public class RustInputMethodService extends InputMethodService {
                     && !PostProcessingLogic.isFillerOnly(cleaned);
             if (!usable) {
                 if (replaceInserted != null) {
-                    rememberRetry(rawText, target);
+                    rememberRetry(rawText, target, streamingText);
                     showNotice(getString(R.string.ime_empty));
                 } else if (PostProcessingLogic.isFillerOnly(rawText)) {
                     handleNoSpeech();
                 } else {
                     if (deliverDictationText(rawText, seq, target)) {
-                        rememberRetry(rawText, target);
+                        rememberRetry(rawText, target, streamingText);
                     }
                     showNotice(getString(R.string.ime_empty));
                 }
@@ -1299,12 +1300,15 @@ public class RustInputMethodService extends InputMethodService {
             }
             boolean delivered = replaceInserted == null
                     ? deliverDictationText(cleaned, seq, target, rawText)
-                    : replaceDictationText(cleaned, seq, target, replaceInserted);
+                    : replaceDictationText(cleaned, seq, target, replaceInserted, streamingText);
             if (delivered) {
                 clearRetry();
                 setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
             }
-        });
+        };
+        postProcessingTask = streamingText == null
+                ? PostProcessor.run(rawText, config, callback)
+                : PostProcessor.runOnce(rawText, config, callback);
     }
 
     /**
@@ -1324,16 +1328,26 @@ public class RustInputMethodService extends InputMethodService {
      * notice instead.
      */
     private boolean replaceDictationText(String text, int seq, EditorTarget target,
-                                         String inserted) {
+                                         String inserted, StreamingComposition.CommittedText streamingText) {
         if (seq != dictationSeq) return false;
         InputConnection ic = getCurrentInputConnection();
         EditorInfo info = getCurrentInputEditorInfo();
         boolean editorActive = inputActive && ic != null && isTextEditor(info);
-        if (editorActive && isSameField(target, info, targetInputSession)
-                && removeInserted(ic, inserted) != null) {
-            commitTranscribedText(ic, text + " ");
-            finishDictationUi();
-            return true;
+        if (editorActive && isSameField(target, info, targetInputSession)) {
+            if (streamingText == null && removeInserted(ic, inserted) != null) {
+                commitTranscribedText(ic, text + " ");
+                finishDictationUi();
+                return true;
+            }
+            if (streamingText != null && targetInputSession == inputSession) {
+                String replacement = streamingText.replace(ic, text);
+                if (replacement != null) {
+                    committedText = replacement;
+                    selectCommittedText(ic, replacement);
+                    finishDictationUi();
+                    return true;
+                }
+            }
         }
         finishDictationUi();
         clearRetry();
@@ -1341,9 +1355,11 @@ public class RustInputMethodService extends InputMethodService {
         return false;
     }
 
-    private void rememberRetry(String raw, EditorTarget target) {
+    private void rememberRetry(String raw, EditorTarget target,
+                               StreamingComposition.CommittedText streamingText) {
         retryAvailable = true;
         retryRaw = raw;
+        retryStreamingText = streamingText;
         retryTarget = target;
         retrySession = targetInputSession;
     }
@@ -1474,7 +1490,7 @@ public class RustInputMethodService extends InputMethodService {
         targetInputSession = inputSession;
         // The variant and the server settings belong to this dictation. A
         // change made in the panel while it runs must not rewrite the request.
-        dictationConfig = streaming == null ? PostProcessor.Config.freeze(this) : null;
+        dictationConfig = PostProcessor.Config.freeze(this);
     }
 
     /** Cancels the current dictation and every late result it could produce. */

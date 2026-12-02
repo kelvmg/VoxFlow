@@ -167,7 +167,6 @@
     <string name="home_processing">Обработка текста</string>
     <string name="home_processing_on">Включена · %1$s</string>
     <string name="home_processing_off">Выключена · только текст</string>
-    <string name="home_processing_streaming">Недоступна в потоковом режиме</string>
     <string name="home_processing_unconfigured">Включена · %1$s, нет сервера</string>
     <string name="home_settings">Настройки</string>
     <string name="home_recording">Распознавание</string>
@@ -335,7 +334,7 @@
     <string name="variants_row_edit">Изменить вариант</string>
     <string name="processing_key_other_host">Сохранённый ключ относится к другому серверу. Введите его заново для этого адреса.</string>
     <string name="setting_streaming">Потоковое распознавание</string>
-    <string name="setting_streaming_desc">Текст появляется во время речи. Сетевая обработка текста в этом режиме отключена.</string>
+    <string name="setting_streaming_desc">Текст появляется во время речи. Если обработка текста включена, итог отправляется на ваш сервер после остановки.</string>
     <string name="streaming_model_missing">Скачайте GigaAM v4 в разделе «Речевые модели».</string>
     <string name="streaming_runtime_missing">В этой сборке потоковое распознавание недоступно.</string>
     <string name="streaming_editor_unavailable">Это поле не поддерживает потоковую диктовку.</string>

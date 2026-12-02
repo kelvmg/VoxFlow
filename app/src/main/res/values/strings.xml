@@ -176,7 +176,6 @@
     <string name="home_processing">Text processing</string>
     <string name="home_processing_on">On · %1$s</string>
     <string name="home_processing_off">Off · raw transcript</string>
-    <string name="home_processing_streaming">Unavailable in streaming mode</string>
     <string name="home_processing_unconfigured">On · %1$s, server missing</string>
     <string name="home_settings">Settings</string>
     <string name="home_recording">Recognition</string>
@@ -344,7 +343,7 @@
     <string name="variants_row_edit">Edit the variant</string>
     <string name="processing_key_other_host">The saved key belongs to another server. Enter it again for this address.</string>
     <string name="setting_streaming">Streaming recognition</string>
-    <string name="setting_streaming_desc">See text as you speak. Online text processing is off in this mode.</string>
+    <string name="setting_streaming_desc">See text as you speak. If text processing is on, the final text is sent to your server after you stop.</string>
     <string name="streaming_model_missing">Download GigaAM v4 from Speech models.</string>
     <string name="streaming_runtime_missing">Streaming recognition is unavailable in this build.</string>
     <string name="streaming_editor_unavailable">This text field does not support live dictation.</string>
