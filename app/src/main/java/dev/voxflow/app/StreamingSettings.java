@@ -2,6 +2,7 @@ package dev.voxflow.app;
 
 import android.content.Context;
 import android.util.Log;
+import dalvik.system.BaseDexClassLoader;
 
 import org.json.JSONException;
 
@@ -136,6 +137,8 @@ final class StreamingSettings {
     }
 
     static String runtimePath(Context context) {
-        return OnnxRuntimeLibrary.path(context);
+        ClassLoader loader = context.getClassLoader();
+        return loader instanceof BaseDexClassLoader
+                ? ((BaseDexClassLoader) loader).findLibrary("onnxruntime") : null;
     }
 }

@@ -90,7 +90,7 @@
     <string name="models_threads_section">Потоки процессора</string>
     <string name="models_threads_desc">Приложение подбирает число потоков для вашего устройства. Его можно изменить, если обычная диктовка работает медленно.</string>
     <string name="models_threads_auto">Автоматически</string>
-    <!-- No model available (F-Droid builds start without one) -->
+    <!-- No speech model installed -->
     <string name="models_catalog_installing">Распаковка модели…</string>
     <string name="no_model_title">Речевая модель не установлена</string>
     <string name="no_model_short">Речевая модель не установлена. Откройте VoxFlow, чтобы добавить её.</string>

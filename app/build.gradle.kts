@@ -23,17 +23,6 @@ android {
         }
     }
 
-    // The standard flavor includes ONNX Runtime for ordinary and streaming GigaAM models.
-    flavorDimensions += "distribution"
-    productFlavors {
-        create("standard") {
-            dimension = "distribution"
-        }
-        create("fdroid") {
-            dimension = "distribution"
-        }
-    }
-
     signingConfigs {
         create("release") {
             val ksFile = rootProject.file("release.keystore")
@@ -65,7 +54,6 @@ android {
             val debugSignedRelease =
                 providers.gradleProperty("releaseWithDebugKey").orNull == "true"
             val signingName = if (debugSignedRelease) "debug" else "release"
-            // fdroidserver removes this assignment one line at a time.
             signingConfig = signingConfigs.getByName(signingName)
         }
     }
@@ -95,8 +83,8 @@ android {
 }
 
 dependencies {
-    // Standard builds use the native C API through Rust.
-    add("standardImplementation", "com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    // VoxFlow uses the native C API through Rust.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
     // Material Components (Material 3 / Material You). Pulls in AppCompat.
     implementation("com.google.android.material:material:1.12.0")
@@ -167,12 +155,12 @@ val cargoNdkBuild by tasks.registering(Exec::class) {
     // libc++ alone carries 7.5 MB of it. The symbol tables stay, so native crash
     // traces keep their function names. Stripped here with the NDK's own tool,
     // not by AGP, whose stripping quietly does nothing when it doesn't find the
-    // NDK it expects; builds must come out the same everywhere (F-Droid).
+    // NDK it expects; builds must come out the same everywhere.
     doLast {
         val ndkPath = environment["ANDROID_NDK_HOME"] as String
         val triples = mapOf("arm64-v8a" to "aarch64-linux-android", "x86_64" to "x86_64-linux-android")
         // The NDK names its prebuilt folder after the build host. Releases are
-        // built on Linux (and F-Droid too); a macOS checkout has darwin-x86_64
+        // built on Linux; a macOS checkout has darwin-x86_64
         // even on Apple Silicon. Pick whichever exists instead of hardcoding.
         val prebuiltHost = listOf("linux-x86_64", "darwin-x86_64", "darwin-aarch64")
             .firstOrNull { file("$ndkPath/toolchains/llvm/prebuilt/$it").isDirectory }

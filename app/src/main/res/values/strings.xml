@@ -97,7 +97,7 @@
     <string name="models_threads_section">CPU threads</string>
     <string name="models_threads_desc">Automatic uses a setting for your device. Adjust if standard dictation is slow.</string>
     <string name="models_threads_auto">Automatic</string>
-    <!-- No model available (F-Droid builds start without one) -->
+    <!-- No speech model installed -->
     <string name="models_catalog_installing">Installing model…</string>
     <string name="no_model_title">No speech model installed</string>
     <string name="no_model_short">No speech model installed. Open VoxFlow to add one.</string>

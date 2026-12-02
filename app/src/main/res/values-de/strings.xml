@@ -88,7 +88,7 @@
     <string name="models_threads_section">CPU-Threads</string>
     <string name="models_threads_desc">Die App passt die Anzahl an dein Gerät an. Du kannst sie ändern, wenn das Standarddiktat langsam ist.</string>
     <string name="models_threads_auto">Automatisch</string>
-    <!-- No model available (F-Droid builds start without one) -->
+    <!-- No speech model installed -->
     <string name="no_model_title">Kein Sprachmodell installiert</string>
     <string name="no_model_short">Kein Sprachmodell installiert. Öffne VoxFlow, um eines hinzuzufügen.</string>
 

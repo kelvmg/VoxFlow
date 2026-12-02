@@ -7,7 +7,7 @@
 
 - Телефон на Android 8.0 или новее с ARM64.
 - Свободное место: под приложение, скачивание и установку выбранной модели (размер указан в каталоге).
-- Тестовый APK: `app/build/outputs/apk/standard/debug/app-standard-debug.apk`.
+- Тестовый APK: `app/build/outputs/apk/debug/app-debug.apk`.
 - Адрес OpenAI-совместимого сервера, имя модели и ключ, если сервер его
   требует. Ключ и личные настройки не пересылайте в переписку и не добавляйте
   в Git.
@@ -190,7 +190,7 @@ debug. Поэтому она устанавливается рядом с `dev.v
 устройстве. Тесты постобработки используют локальный тестовый сервер. Живую диктовку проверьте отдельно.
 
 ```
-./gradlew :app:connectedStandardDebugAndroidTest \
+./gradlew :app:connectedDebugAndroidTest \
   -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
 ```
 

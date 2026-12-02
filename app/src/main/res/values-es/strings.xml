@@ -88,7 +88,7 @@
     <string name="models_threads_section">Hilos de CPU</string>
     <string name="models_threads_desc">La aplicación ajusta el número de hilos al dispositivo. Puedes cambiarlo si el dictado normal va lento.</string>
     <string name="models_threads_auto">Automático</string>
-    <!-- No model available (F-Droid builds start without one) -->
+    <!-- No speech model installed -->
     <string name="no_model_title">No hay ningún modelo de voz instalado</string>
     <string name="no_model_short">No hay ningún modelo de voz instalado. Abre VoxFlow para añadir uno.</string>
 

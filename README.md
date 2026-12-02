@@ -37,21 +37,20 @@ VoxFlow превращает речь в текст на телефоне. Мо�
 ```sh
 rustup target add aarch64-linux-android
 cargo install cargo-ndk
-./gradlew :app:assembleStandardDebug
+./gradlew :app:assembleDebug
 ```
 
 Укажите путь к Android SDK в `local.properties` (строка `sdk.dir=/путь/к/sdk`) или в `ANDROID_HOME`. Для выбора установленного NDK можно задать `ANDROID_NDK_HOME`. CMake и Ninja должны быть доступны через `PATH`.
 
 | Что собрать | Задача Gradle | Файл в `app/build/outputs/` |
 |---|---|---|
-| Отладочный APK | `:app:assembleStandardDebug` | `apk/standard/debug/app-standard-debug.apk` |
-| APK для выпуска | `:app:assembleStandardRelease` | `apk/standard/release/app-standard-release.apk` |
-| Android App Bundle | `:app:bundleStandardRelease` | `bundle/standardRelease/app-standard-release.aab` |
-| APK варианта F-Droid | `:app:assembleFdroidRelease` | `apk/fdroid/release/app-fdroid-release.apk` |
+| Отладочный APK | `:app:assembleDebug` | `apk/debug/app-debug.apk` |
+| APK для выпуска | `:app:assembleRelease` | `apk/release/app-release.apk` |
+| Android App Bundle | `:app:bundleRelease` | `bundle/release/app-release.aab` |
 
 Для подписи выпуска сборка читает `release.keystore` из корня проекта и переменные `KEY_ALIAS`, `KEY_PASS`, `STORE_PASS`. Тестовая версия устанавливается под отдельным именем пакета `dev.voxflow.app.debug`.
 
-Обе сборки работают с моделями GGUF через transcribe.cpp. Вариант `standard` дополнительно включает ONNX Runtime для GigaAM v4 и GigaAM Multilingual v2. Веса моделей пользователь скачивает после установки. [Архитектура](docs/architecture.md) · [Проверка на телефоне](docs/post-processing-phone-check.md) · [Изменения по версиям](CHANGELOG.md)
+VoxFlow выпускается через GitHub Releases. Приложение использует transcribe.cpp для моделей GGUF и ONNX Runtime для GigaAM v4 и GigaAM Multilingual v2. Веса моделей пользователь скачивает после установки. [Архитектура](docs/architecture.md) · [Проверка на телефоне](docs/post-processing-phone-check.md) · [Изменения по версиям](CHANGELOG.md)
 
 ## Происхождение и лицензия
 
