@@ -1,0 +1,1 @@
+The standard VoxFlow build now includes GigaAM v4 for offline streaming dictation. Enable it in Recording settings to see text while speaking.

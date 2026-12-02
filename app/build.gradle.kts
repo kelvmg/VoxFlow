@@ -1,5 +1,8 @@
 import java.io.FileInputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
@@ -18,8 +21,8 @@ android {
         applicationId = "dev.voxflow.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 37
-        versionName = "0.6.1"
+        versionCode = 38
+        versionName = "0.7.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += targetAbis
@@ -117,8 +120,8 @@ if (!isBundle) {
 }
 
 dependencies {
-    // The streaming prototype uses the native C API through Rust.
-    debugImplementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    // Standard builds use the native C API through Rust.
+    add("standardImplementation", "com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
     // Material Components (Material 3 / Material You). Pulls in AppCompat.
     implementation("com.google.android.material:material:1.12.0")
@@ -335,7 +338,83 @@ val downloadModels by tasks.registering {
     }
 }
 
+val streamingArchiveName = "VoxFlow_GigaAM-v4_stream-320-int8.zip"
+val streamingArchiveSha = "93212c7b59a0d630cdeefbb564d4dd397f44b356e7f80e968e3835eb3e9a8e97"
+val streamingArchiveOverride = providers.gradleProperty("streamingModelArchive")
+val streamingAssets = rootProject.file("model_assets/src/main/assets/stream-320-int8")
+
+val stageStreamingModel by tasks.registering {
+    description = "Verify and stage the built-in streaming GigaAM v4 assets"
+    group = "build"
+
+    inputs.property("archiveSha256", streamingArchiveSha)
+    streamingArchiveOverride.orNull?.let { inputs.file(rootProject.file(it)) }
+    outputs.dir(streamingAssets)
+
+    doLast {
+        val digest = MessageDigest.getInstance("SHA-256")
+        fun checksum(file: File): String {
+            digest.reset()
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        val localPath = streamingArchiveOverride.orNull
+        val archive = if (localPath != null) {
+            rootProject.file(localPath)
+        } else {
+            val cache = layout.buildDirectory.file("model-downloads/$streamingArchiveName").get().asFile
+            if (!cache.isFile || checksum(cache) != streamingArchiveSha) {
+                cache.parentFile.mkdirs()
+                val part = File(cache.parentFile, cache.name + ".part")
+                val url = "https://github.com/kelvmg/VoxFlow/releases/download/v0.7.0/$streamingArchiveName"
+                try {
+                    val fetch = ProcessBuilder("curl", "-fL", "-o", part.absolutePath, url)
+                        .inheritIO().start()
+                    if (fetch.waitFor() != 0 || checksum(part) != streamingArchiveSha) {
+                        throw GradleException("Could not download the verified GigaAM v4 archive")
+                    }
+                    Files.move(part.toPath(), cache.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                } finally {
+                    part.delete()
+                }
+            }
+            cache
+        }
+        if (!archive.isFile || checksum(archive) != streamingArchiveSha) {
+            throw GradleException("GigaAM v4 archive has the wrong SHA-256: $archive")
+        }
+
+        val names = listOf(
+            "rnnt_320ms_stream_frontend.onnx",
+            "rnnt_320ms_stream_step.onnx",
+            "rnnt_320ms_e2e_decoder.onnx",
+            "rnnt_320ms_e2e_joint.onnx",
+            "rnnt_320ms_e2e_tokenizer.model",
+            "GigaAM-LICENSE.txt",
+        )
+        streamingAssets.mkdirs()
+        ZipFile(archive).use { zip ->
+            for (name in names) {
+                val entry = zip.getEntry(name)
+                    ?: throw GradleException("Missing GigaAM v4 asset: $name")
+                zip.getInputStream(entry).use { source ->
+                    File(streamingAssets, name).outputStream().use { output -> source.copyTo(output) }
+                }
+            }
+        }
+    }
+}
+
+// The standalone APK and the install-time asset pack share these assets.
 // Only the standard flavor bundles the model; fdroid builds never download it.
 tasks.matching { it.name.matches(Regex("preStandard\\w*Build")) }.configureEach {
-    dependsOn(downloadModels)
+    dependsOn(downloadModels, stageStreamingModel)
 }

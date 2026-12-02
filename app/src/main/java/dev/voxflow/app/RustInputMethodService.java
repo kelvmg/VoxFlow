@@ -534,8 +534,7 @@ public class RustInputMethodService extends InputMethodService {
         if (useStreaming) {
             model = StreamingSettings.modelDirectory(this);
             if (!StreamingSettings.hasModel(model)) {
-                showNotice(getString(R.string.streaming_model_missing,
-                        StreamingSettings.expectedPath(this, model)));
+                showNotice(getString(R.string.streaming_model_missing));
                 return;
             }
             runtime = StreamingSettings.runtimePath(this);

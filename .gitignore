@@ -31,6 +31,7 @@ app/src/main/jniLibs/
 
 # Model files (downloaded at build time)
 *.gguf
+/model_assets/src/main/assets/stream-320-int8/
 
 # Build outputs
 *.apk
