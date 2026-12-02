@@ -74,14 +74,6 @@ jobs:
       run: |
         echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
 
-    - name: Fetch the streaming model archive
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: |
-        model_file=VoxFlow_GigaAM-v4_stream-320-int8.zip
-        gh release download v0.7.0 --repo "$GITHUB_REPOSITORY" --pattern "$model_file" --dir "$RUNNER_TEMP"
-        echo "ORG_GRADLE_PROJECT_streamingModelArchive=$RUNNER_TEMP/$model_file" >> "$GITHUB_ENV"
-
     # The standard flavor (bundled model) is what releases ship; the fdroid
     # flavor is built too so a change that breaks it shows up on any branch.
     # (The published F-Droid APK comes from the fdroid job below.)

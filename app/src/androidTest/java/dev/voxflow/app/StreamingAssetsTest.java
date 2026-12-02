@@ -27,13 +27,21 @@ public class StreamingAssetsTest {
         File partial = new File(directory, tokenizer.getName() + ".part");
         Files.write(tokenizer.toPath(), new byte[] {0});
         Files.write(partial.toPath(), new byte[] {0});
-        assertFalse(StreamingSettings.hasModel(directory));
+        boolean previousMarker = MarkerPrefs.isEnabled(context, MarkerPrefs.STREAMING_MODE, false);
+        MarkerPrefs.setEnabled(context, MarkerPrefs.STREAMING_MODE, false, true);
+        try {
+            assertFalse(StreamingSettings.hasModel(context));
+            assertFalse(StreamingSettings.enabled(context));
 
-        StreamingSettings.prepare(context);
-        assertTrue(StreamingSettings.hasModel(directory));
-        assertFalse(partial.exists());
+            StreamingSettings.prepare(context);
+            assertTrue(StreamingSettings.hasModel(context));
+            assertTrue(StreamingSettings.enabled(context));
+            assertFalse(partial.exists());
 
-        StreamingSettings.prepare(context);
-        assertTrue(StreamingSettings.hasModel(directory));
+            StreamingSettings.prepare(context);
+            assertTrue(StreamingSettings.hasModel(context));
+        } finally {
+            MarkerPrefs.setEnabled(context, MarkerPrefs.STREAMING_MODE, false, previousMarker);
+        }
     }
 }

@@ -339,6 +339,7 @@ val downloadModels by tasks.registering {
 }
 
 val streamingArchiveName = "VoxFlow_GigaAM-v4_stream-320-int8.zip"
+val streamingModelRelease = "model-gigaam-v4-stream-320-int8-r1"
 val streamingArchiveSha = "93212c7b59a0d630cdeefbb564d4dd397f44b356e7f80e968e3835eb3e9a8e97"
 val streamingArchiveOverride = providers.gradleProperty("streamingModelArchive")
 val streamingAssets = rootProject.file("model_assets/src/main/assets/stream-320-int8")
@@ -348,6 +349,7 @@ val stageStreamingModel by tasks.registering {
     group = "build"
 
     inputs.property("archiveSha256", streamingArchiveSha)
+    inputs.property("sourceRelease", streamingModelRelease)
     streamingArchiveOverride.orNull?.let { inputs.file(rootProject.file(it)) }
     outputs.dir(streamingAssets)
 
@@ -374,12 +376,13 @@ val stageStreamingModel by tasks.registering {
             if (!cache.isFile || checksum(cache) != streamingArchiveSha) {
                 cache.parentFile.mkdirs()
                 val part = File(cache.parentFile, cache.name + ".part")
-                val url = "https://github.com/kelvmg/VoxFlow/releases/download/v0.7.0/$streamingArchiveName"
+                val url = "https://github.com/kelvmg/VoxFlow/releases/download/$streamingModelRelease/$streamingArchiveName"
                 try {
                     val fetch = ProcessBuilder("curl", "-fL", "-o", part.absolutePath, url)
                         .inheritIO().start()
                     if (fetch.waitFor() != 0 || checksum(part) != streamingArchiveSha) {
-                        throw GradleException("Could not download the verified GigaAM v4 archive")
+                        throw GradleException("Could not download verified GigaAM v4 model $streamingModelRelease; " +
+                            "see docs/model-catalog.md or pass -PstreamingModelArchive")
                     }
                     Files.move(part.toPath(), cache.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 } finally {
@@ -401,15 +404,20 @@ val stageStreamingModel by tasks.registering {
             "GigaAM-LICENSE.txt",
         )
         streamingAssets.mkdirs()
+        val manifest = StringBuilder("revision=$streamingArchiveSha\n")
         ZipFile(archive).use { zip ->
             for (name in names) {
                 val entry = zip.getEntry(name)
                     ?: throw GradleException("Missing GigaAM v4 asset: $name")
+                if (name.endsWith(".onnx") || name.endsWith(".model")) {
+                    manifest.append("$name=${entry.size}\n")
+                }
                 zip.getInputStream(entry).use { source ->
                     File(streamingAssets, name).outputStream().use { output -> source.copyTo(output) }
                 }
             }
         }
+        File(streamingAssets, "manifest.properties").writeText(manifest.toString())
     }
 }
 

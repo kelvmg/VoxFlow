@@ -533,7 +533,7 @@ public class RustInputMethodService extends InputMethodService {
         String runtime = null;
         if (useStreaming) {
             model = StreamingSettings.modelDirectory(this);
-            if (!StreamingSettings.hasModel(model)) {
+            if (!StreamingSettings.hasModel(this)) {
                 showNotice(getString(R.string.streaming_model_missing));
                 return;
             }
@@ -1032,7 +1032,7 @@ public class RustInputMethodService extends InputMethodService {
         boolean streamingEnabled = StreamingSettings.enabled(this);
         boolean enabled = !streamingEnabled && PostProcessingSettings.isEnabled(this);
         boolean noModel = !isRecording && (streamingEnabled
-                ? !StreamingSettings.hasModel(StreamingSettings.modelDirectory(this))
+                ? !StreamingSettings.hasModel(this)
                 : !ModelStore.hasAnyModel(this));
         String chip = VariantStore.shortLabel(this, VariantStore.getSelected(this));
         int dot;

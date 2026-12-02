@@ -87,7 +87,7 @@ Open **Manage speech models** to download another model. The catalog is bundled 
 
 You can also import a `.gguf` file you already have through the system file picker. Imported files are copied as is, so their checksum is not verified and the row says so. An optional language hint (e.g. `en-US`, or automatic) can be set for imported models.
 
-GigaAM v4 is not offered yet: it uses a Zapformer encoder that the current transcribe.cpp release cannot load. The catalog entry will appear together with engine support. The list currently covers Parakeet TDT 110M and 0.6B v3, SenseVoice Small, Whisper Small and Large-v3-Turbo, and Nemotron 3.5 Streaming 0.6B.
+Standard releases include GigaAM v4 for streaming dictation. Enable it in **Recording settings** to see text while you speak. The app prepares the built-in files locally when you first enable the mode. Ordinary GigaAM v3 dictation is still the default. The GGUF catalog uses transcribe.cpp; streaming GigaAM v4 uses ONNX Runtime.
 
 ### Обработка текста
 

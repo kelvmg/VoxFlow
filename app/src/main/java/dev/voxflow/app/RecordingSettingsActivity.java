@@ -9,6 +9,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.IOException;
+import java.util.concurrent.CompletableFuture;
 
 import androidx.appcompat.app.AppCompatActivity;
 
@@ -19,6 +20,9 @@ import androidx.appcompat.app.AppCompatActivity;
  * capture code, so this screen and a running dictation always agree.
  */
 public class RecordingSettingsActivity extends AppCompatActivity {
+    // Accessed on the UI thread. A recreated screen observes the same copy.
+    private static CompletableFuture<Boolean> preparation;
+    private CompletableFuture<Boolean> observedPreparation;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -41,12 +45,32 @@ public class RecordingSettingsActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        bindStreaming();
+    }
+
+    private void bindStreaming() {
         if (!StreamingSettings.available(this)) return;
         CompoundButton toggle = findViewById(R.id.switch_streaming);
-        if (!toggle.isEnabled()) return;
+        TextView description = findViewById(R.id.streaming_description);
+        CompletableFuture<Boolean> task = preparation;
+        boolean pending = task != null && !task.isDone();
         toggle.setOnCheckedChangeListener(null);
-        toggle.setChecked(StreamingSettings.enabled(this));
+        toggle.setChecked(pending || StreamingSettings.enabled(this));
+        toggle.setEnabled(!pending);
+        description.setText(pending ? R.string.streaming_preparing : R.string.setting_streaming_desc);
         toggle.setOnCheckedChangeListener(this::onStreamingChanged);
+
+        if (task != null && task != observedPreparation) {
+            observedPreparation = task;
+            task.thenAccept(success -> runOnUiThread(() -> {
+                if (isDestroyed() || preparation != task) return;
+                preparation = null;
+                bindStreaming();
+                if (!success && !isFinishing()) {
+                    Toast.makeText(this, R.string.streaming_prepare_failed, Toast.LENGTH_LONG).show();
+                }
+            }));
+        }
     }
 
     private void onStreamingChanged(CompoundButton toggle, boolean checked) {
@@ -55,38 +79,23 @@ public class RecordingSettingsActivity extends AppCompatActivity {
             RustInputMethodService.dropStreamingModel();
             return;
         }
-        if (StreamingSettings.hasModel(StreamingSettings.modelDirectory(this))) {
+        if (StreamingSettings.hasModel(this)) {
             MarkerPrefs.setEnabled(this, MarkerPrefs.STREAMING_MODE, false, true);
             return;
         }
 
-        TextView description = findViewById(R.id.streaming_description);
-        description.setText(R.string.streaming_preparing);
-        toggle.setEnabled(false);
         Context app = getApplicationContext();
-        new Thread(() -> {
-            boolean ready = false;
+        preparation = CompletableFuture.supplyAsync(() -> {
             try {
                 StreamingSettings.prepare(app);
-                ready = true;
-            } catch (IOException e) {
+                MarkerPrefs.setEnabled(app, MarkerPrefs.STREAMING_MODE, false, true);
+                return StreamingSettings.enabled(app);
+            } catch (IOException | RuntimeException e) {
                 Log.w("RecordingSettings", "Cannot prepare bundled streaming model", e);
+                return false;
             }
-            boolean success = ready;
-            runOnUiThread(() -> {
-                if (isDestroyed()) return;
-                toggle.setEnabled(true);
-                description.setText(R.string.setting_streaming_desc);
-                if (success) {
-                    MarkerPrefs.setEnabled(this, MarkerPrefs.STREAMING_MODE, false, true);
-                } else {
-                    toggle.setOnCheckedChangeListener(null);
-                    toggle.setChecked(false);
-                    toggle.setOnCheckedChangeListener(this::onStreamingChanged);
-                    Toast.makeText(this, R.string.streaming_prepare_failed, Toast.LENGTH_LONG).show();
-                }
-            });
-        }, "prepare-streaming-model").start();
+        });
+        bindStreaming();
     }
 
     private void bind(int switchId, String fileName, boolean inverted) {

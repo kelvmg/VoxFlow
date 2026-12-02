@@ -8,71 +8,98 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.util.Arrays;
-import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.TreeMap;
 
 import dalvik.system.BaseDexClassLoader;
 
 final class StreamingSettings {
     private static final String TAG = "StreamingSettings";
     private static final String ASSET_DIR = "stream-320-int8";
-    // Separate installations of model revisions, including packages with equal file sizes.
-    private static final String MODEL_DIR = ASSET_DIR + "-93212c7b";
-    private static final String[] MODEL_FILES = {
-            "rnnt_320ms_stream_frontend.onnx",
-            "rnnt_320ms_stream_step.onnx",
-            "rnnt_320ms_e2e_decoder.onnx",
-            "rnnt_320ms_e2e_joint.onnx",
-            "rnnt_320ms_e2e_tokenizer.model"
-    };
-    private static final long[] MODEL_SIZES = {979466, 240405989, 1159270, 687998, 14686};
+    private static volatile ModelAssets cachedAssets;
 
     private StreamingSettings() {}
 
-    static boolean available(Context context) {
-        if (runtimePath(context) == null) return false;
-        try {
-            String[] entries = context.getAssets().list(ASSET_DIR);
-            if (entries == null) return false;
-            List<String> names = Arrays.asList(entries);
-            return names.containsAll(Arrays.asList(MODEL_FILES));
-        } catch (IOException e) {
-            Log.w(TAG, "Could not list bundled streaming assets", e);
-            return false;
+    private static final class ModelAssets {
+        final String revision;
+        final Map<String, Long> sizes;
+
+        ModelAssets(String revision, Map<String, Long> sizes) {
+            this.revision = revision;
+            this.sizes = sizes;
         }
+    }
+
+    private static ModelAssets assets(Context context) {
+        ModelAssets existing = cachedAssets;
+        if (existing != null) return existing;
+        try (InputStream source = context.getAssets().open(ASSET_DIR + "/manifest.properties")) {
+            Properties properties = new Properties();
+            properties.load(source);
+            String revision = (String) properties.remove("revision");
+            if (revision == null || !revision.matches("[0-9a-f]{64}")) return null;
+            Map<String, Long> sizes = new TreeMap<>();
+            for (String name : properties.stringPropertyNames()) {
+                long size = Long.parseLong(properties.getProperty(name));
+                if (size <= 0 || !name.matches("rnnt_320ms_[a-z_]+\\.(onnx|model)")) return null;
+                sizes.put(name, size);
+            }
+            if (sizes.size() != 5) return null;
+            ModelAssets model = new ModelAssets(revision, sizes);
+            cachedAssets = model;
+            return model;
+        } catch (IOException | IllegalArgumentException e) {
+            Log.w(TAG, "Could not read built-in streaming model metadata", e);
+            return null;
+        }
+    }
+
+    static boolean available(Context context) {
+        return runtimePath(context) != null && assets(context) != null;
     }
 
     static boolean enabled(Context context) {
         return MarkerPrefs.isEnabled(context, MarkerPrefs.STREAMING_MODE, false)
-                && available(context);
+                && available(context) && hasModel(context);
     }
 
     static File modelDirectory(Context context) {
-        return new File(context.getNoBackupFilesDir(), MODEL_DIR);
+        ModelAssets model = assets(context);
+        return model == null ? null : modelDirectory(context, model);
     }
 
-    static boolean hasModel(File directory) {
-        for (int i = 0; i < MODEL_FILES.length; i++) {
-            if (!isComplete(new File(directory, MODEL_FILES[i]), MODEL_SIZES[i])) return false;
+    private static File modelDirectory(Context context, ModelAssets model) {
+        return new File(context.getNoBackupFilesDir(), ASSET_DIR + "-" + model.revision);
+    }
+
+    static boolean hasModel(Context context) {
+        ModelAssets model = assets(context);
+        if (model == null) return false;
+        File directory = modelDirectory(context, model);
+        for (Map.Entry<String, Long> entry : model.sizes.entrySet()) {
+            if (!isComplete(new File(directory, entry.getKey()), entry.getValue())) return false;
         }
         return true;
     }
 
-    // Called on a worker. The APK dispatcher provides signed, build-verified
-    // assets. Each file becomes visible only after it has been copied in full.
+    // Each build-verified file becomes visible only after a complete local copy.
     static synchronized void prepare(Context context) throws IOException {
-        File directory = modelDirectory(context);
+        ModelAssets model = assets(context);
+        if (model == null) throw new IOException("Missing built-in streaming model");
+        File directory = modelDirectory(context, model);
         Files.createDirectories(directory.toPath());
-        for (int i = 0; i < MODEL_FILES.length; i++) {
-            String name = MODEL_FILES[i];
+        for (Map.Entry<String, Long> entry : model.sizes.entrySet()) {
+            String name = entry.getKey();
+            long size = entry.getValue();
             File dest = new File(directory, name);
             File part = new File(directory, name + ".part");
             Files.deleteIfExists(part.toPath());
-            if (isComplete(dest, MODEL_SIZES[i])) continue;
+            if (isComplete(dest, size)) continue;
             try {
                 try (InputStream source = context.getAssets().open(ASSET_DIR + "/" + name)) {
                     long copied = Files.copy(source, part.toPath());
-                    if (copied != MODEL_SIZES[i]) throw new IOException("Wrong asset size: " + name);
+                    if (copied != size) throw new IOException("Wrong asset size: " + name);
                 }
                 Files.move(part.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING);
