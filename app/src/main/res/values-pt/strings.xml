@@ -27,6 +27,7 @@
     <string name="models_catalog_browse">Mais modelos no Hugging Face</string>
     <string name="models_catalog_download">Baixar</string>
     <string name="models_catalog_cancel">Cancelar</string>
+    <string name="models_catalog_installing">Instalando o modelo…</string>
     <string name="models_catalog_retry">Tentar novamente</string>
     <string name="models_catalog_use">Usar</string>
     <string name="models_catalog_active">Em uso</string>
@@ -53,6 +54,7 @@
     <string name="models_catalog_license">Termos da licença</string>
     <string name="models_catalog_close">Fechar</string>
     <string name="models_lang_ru">Russo</string>
+    <string name="models_lang_ru_en">Russo, inglês</string>
     <string name="models_lang_en">Inglês</string>
     <string name="models_lang_asia">Chinês, cantonês, inglês, japonês, coreano</string>
     <string name="models_lang_whisper">99 idiomas</string>
@@ -81,6 +83,7 @@
     <string name="models_threads_auto">Automático</string>
     <!-- No model available (F-Droid builds start without one) -->
     <string name="no_model_title">Nenhum modelo de voz instalado</string>
+    <string name="no_ordinary_model_title">Nenhum modelo instalado para o ditado padrão</string>
     <string name="no_model_steps">1. Em «Modelos disponíveis» abaixo, toque em «Baixar» ao lado de um modelo. O app baixa o arquivo e confere o tamanho e o SHA-256.\n2. O primeiro modelo baixado para o ditado padrão fica ativo automaticamente.\n\nNão é preciso conta. Apenas o arquivo do modelo é baixado; o áudio nunca é enviado. O texto reconhecido vai para o seu servidor apenas se o processamento de texto estiver ativado.</string>
     <string name="no_model_short">Nenhum modelo de voz instalado. Abra o VoxFlow para adicionar um.</string>
 

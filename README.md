@@ -175,7 +175,7 @@ export STORE_PASS=yourpassword
 
 Gradle builds the app without speech model weights. Users download models
 from the in-app catalog. The `standard` flavor includes ONNX Runtime for
-streaming GigaAM v4.
+both ordinary and streaming GigaAM v4.
 
 ## Project Structure
 

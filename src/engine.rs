@@ -2,10 +2,10 @@
 //!
 //! The engine is a process-wide singleton behind `Arc<Mutex<..>>`: a
 //! transcribe.cpp session may only be used by one thread at a time, which the
-//! mutex guarantees. Model selection is read from marker files in filesDir
-//! (written by `ModelsActivity`): an imported GGUF if one is selected, the
-//! bundled model otherwise — with the bundled model as fallback if the
-//! imported one fails to load.
+//! mutex guarantees. Model selection is read from marker files in filesDir.
+//! The selected model is a downloaded GGUF or GigaAM v4 ONNX file, or an
+//! imported GGUF file. Builds with a bundled-model asset can still use the
+//! legacy fallback. Current builds do not ship that asset.
 
 use once_cell::sync::Lazy;
 use std::path::{Path, PathBuf};
