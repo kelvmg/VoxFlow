@@ -251,8 +251,14 @@ def changed_paths(root, base):
 
 
 def has_ui_change(paths):
-    return any(Path(p).suffix.lower() in UI_SUFFIXES or "/components/" in "/" + p.lower()
-               for p in paths)
+    for name in paths:
+        path = Path(name)
+        # VoxFlow keeps standalone architecture notes directly under docs/.
+        if path.parent == Path("docs") and path.suffix.lower() == ".html":
+            continue
+        if path.suffix.lower() in UI_SUFFIXES or "/components/" in "/" + name.lower():
+            return True
+    return False
 
 
 def scope_problems(root, task, base=None, required_profile=None):
