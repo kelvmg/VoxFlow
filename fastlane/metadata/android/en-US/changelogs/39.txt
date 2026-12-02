@@ -1,0 +1,1 @@
+Download and remove speech models from one catalog. The standard build adds GigaAM v4 for ordinary dictation alongside streaming GigaAM v4. Recognition settings show which model each mode uses.
