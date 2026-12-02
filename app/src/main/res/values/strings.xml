@@ -93,6 +93,8 @@
     <string name="models_threads_desc">Threads used for transcription. “Automatic” picks a value based on this device\'s CPU. If transcription is slow, try different values; more threads is not always faster.</string>
     <string name="models_threads_auto">Automatic</string>
     <!-- No model available (F-Droid builds start without one) -->
+    <string name="no_ordinary_model_title">No standard dictation model installed</string>
+    <string name="models_catalog_installing">Installing model…</string>
     <string name="no_model_title">No speech model installed</string>
     <string name="no_model_steps">1. In “Available models” below, tap “Download” next to a model. The app downloads the file and checks its size and SHA-256.\n2. The first downloaded standard model is selected automatically. Enable streaming separately in Recognition.\n\nNo account is needed. Only the model file is downloaded; audio is never sent. Recognized text goes to your server only when text processing is enabled.</string>
     <string name="no_model_short">No speech model installed. Open VoxFlow to add one.</string>

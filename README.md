@@ -81,21 +81,19 @@ This relies on the undocumented `PROJECT_MEDIA` app-op; on some OEM builds it ma
 
 ### Speech models
 
-Откройте «Речевая модель» и скачайте модель. GigaAM v3 подходит для обычной
-диктовки на русском языке. Первую скачанную обычную модель приложение
-выбирает автоматически. После загрузки распознавание работает без сети.
+Open **Speech model** to download a model. GigaAM v3 supports ordinary
+Russian dictation. The app selects the first ordinary model you download.
+Once downloaded, speech recognition works offline.
 
-Стандартная сборка предлагает в каталоге два варианта GigaAM v4.
-GigaAM v4 CTC E2E обрабатывает запись после остановки. Потоковый вариант
-показывает текст во время речи. Чтобы использовать его, скачайте модель
-и включите «Потоковое распознавание» в разделе «Распознавание».
-Для каждого варианта виден поддерживаемый режим. Скачанные модели
-можно удалить и скачать снова.
+The standard build offers two GigaAM v4 models. GigaAM v4 CTC E2E
+processes the recording after you stop. The streaming model shows text
+as you speak. To use it, download the model and turn on **Streaming
+recognition** under **Recognition**. The catalog shows which mode each
+model supports. You can delete and download the models again.
 
-При загрузке приложение сверяет размер и SHA-256. В этом же разделе можно
-импортировать собственный файл GGUF через системный диалог. Для обычных
-моделей GGUF используется transcribe.cpp. Оба варианта GigaAM v4 используют
-ONNX Runtime.
+The app verifies the file size and SHA-256 during download. You can also
+import a GGUF file using the system file picker. Ordinary GGUF models use
+transcribe.cpp. Both GigaAM v4 models use ONNX Runtime.
 
 ### Обработка текста
 
@@ -135,7 +133,9 @@ org.gradle.java.home=/path/to/jdk17
 
 ## Building
 
-The app has two build flavors: `standard` (GitHub releases) bundles the GigaAM model, `fdroid` is the same app without it.
+Both build flavors download model weights from the in-app catalog.
+`standard` (GitHub releases) includes ONNX Runtime for GigaAM v4.
+`fdroid` offers GGUF models such as GigaAM v3.
 
 ### Debug APK
 ```bash

@@ -171,6 +171,44 @@ public class ModelCatalogTest {
         }
     }
 
+    @Test
+    public void rejectsInvalidStreamingMetadata() throws Exception {
+        JSONObject root = new JSONObject(json(
+                "streaming.zip", 123, SHA, "https://example.org/streaming.zip"));
+        JSONArray models = root.getJSONArray("models");
+        JSONObject entry = models.getJSONObject(0);
+        JSONObject parts = new JSONObject()
+                .put("rnnt_320ms_frontend.onnx", 1)
+                .put("rnnt_320ms_encoder.onnx", 2)
+                .put("rnnt_320ms_decoder.onnx", 3)
+                .put("rnnt_320ms_joint.onnx", 4);
+        entry.put("streaming_files", parts);
+        assertRejected(root, "expected 5 streaming files");
+
+        parts.put("../rnnt_320ms_e2e_tokenizer.model", 5);
+        assertRejected(root, "invalid streaming file");
+        parts.remove("../rnnt_320ms_e2e_tokenizer.model");
+        parts.put("rnnt_320ms_e2e_tokenizer.model", 5);
+
+        entry.put("file", "streaming.gguf");
+        assertRejected(root, "unsafe file name");
+        entry.put("file", "streaming.zip");
+        assertTrue(ModelCatalog.parse(root.toString()).get(0).isStreaming());
+
+        models.put(new JSONObject(entry.toString())
+                .put("id", "other").put("file", "other.zip"));
+        assertRejected(root, "duplicate streaming model");
+    }
+
+    private static void assertRejected(JSONObject root, String reason) {
+        try {
+            ModelCatalog.parse(root.toString());
+            fail("Accepted catalog with " + reason);
+        } catch (JSONException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains(reason));
+        }
+    }
+
     /** The catalog shipped in the APK must be valid, not only hand-written samples. */
     @Test
     public void bundledCatalogIsValid() throws Exception {

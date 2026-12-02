@@ -74,7 +74,7 @@ jobs:
       run: |
         echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
 
-    # The standard flavor (bundled model) is what releases ship; the fdroid
+    # The standard flavor (with ONNX Runtime) is what releases ship; the fdroid
     # flavor is built too so a change that breaks it shows up on any branch.
     # (The published F-Droid APK comes from the fdroid job below.)
     - name: Build Release APKs

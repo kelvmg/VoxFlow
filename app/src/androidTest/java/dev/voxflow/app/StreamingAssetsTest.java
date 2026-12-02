@@ -15,6 +15,7 @@ import org.junit.runner.RunWith;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.nio.file.Files;
 import java.util.Collections;
 import java.util.UUID;
@@ -23,6 +24,28 @@ import java.util.zip.ZipOutputStream;
 
 @RunWith(AndroidJUnit4.class)
 public class StreamingAssetsTest {
+    @Test
+    public void cancellationPreventsPublishingAfterExtraction() throws Exception {
+        Context context = ApplicationProvider.getApplicationContext();
+        File parent = Files.createTempDirectory(context.getCacheDir().toPath(), "publish-").toFile();
+        File staging = new File(parent, "staging");
+        File destination = new File(parent, "installed");
+        try {
+            Files.createDirectory(staging.toPath());
+            ModelDownloader downloader = new ModelDownloader();
+            downloader.cancel();
+            try {
+                downloader.publishInstallation(staging.toPath(), destination.toPath());
+                fail("Cancelled installation was published");
+            } catch (InterruptedIOException expected) {
+                assertTrue(staging.isDirectory());
+                assertFalse(destination.exists());
+            }
+        } finally {
+            ModelStore.deleteDirectory(parent);
+        }
+    }
+
     @Test
     public void installsOnlyTheCatalogFilesAndRecoversAfterCancellation() throws Exception {
         Context context = ApplicationProvider.getApplicationContext();
@@ -44,19 +67,21 @@ public class StreamingAssetsTest {
                 zip.write(99);
                 zip.closeEntry();
             }
+            ModelDownloader cancelled = new ModelDownloader();
+            cancelled.cancel();
             try {
-                StreamingSettings.installVerifiedArchive(context, model, archive, () -> true);
+                StreamingSettings.installVerifiedArchive(context, model, archive, cancelled);
                 fail("Cancelled installation was accepted");
             } catch (IOException expectedCancellation) {
                 assertFalse(directory.exists());
                 assertFalse(new File(directory.getPath() + ".part").exists());
             }
-            StreamingSettings.installVerifiedArchive(context, model, archive, () -> false);
+            StreamingSettings.installVerifiedArchive(context, model, archive, new ModelDownloader());
             assertTrue(directory.isDirectory());
             assertArrayEquals(expected, Files.readAllBytes(installed.toPath()));
             assertFalse(unexpected.exists());
 
-            StreamingSettings.installVerifiedArchive(context, model, archive, () -> true);
+            StreamingSettings.installVerifiedArchive(context, model, archive, cancelled);
             assertArrayEquals(expected, Files.readAllBytes(installed.toPath()));
         } finally {
             Files.deleteIfExists(installed.toPath());

@@ -4,9 +4,13 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
@@ -132,6 +136,14 @@ public final class ModelDownloader {
                 // The transfer still sees the cancel flag. A broken connection
                 // must not escape into the screen that asked for the cancel.
             }
+        }
+    }
+
+    /** The archive is verified already; publishing its contents shares cancellation's lock. */
+    void publishInstallation(Path staging, Path destination) throws IOException {
+        synchronized (commitLock) {
+            if (cancelled) throw new InterruptedIOException();
+            Files.move(staging, destination, StandardCopyOption.ATOMIC_MOVE);
         }
     }
 

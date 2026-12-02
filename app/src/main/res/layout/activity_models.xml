@@ -74,7 +74,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/no_model_title"
+                            android:text="@string/no_ordinary_model_title"
                             android:textAppearance="?attr/textAppearanceTitleMedium"
                             android:textColor="?attr/colorError"
                             android:layout_marginBottom="4dp"/>

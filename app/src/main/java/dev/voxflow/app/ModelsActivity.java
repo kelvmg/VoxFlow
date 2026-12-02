@@ -86,6 +86,7 @@ public class ModelsActivity extends AppCompatActivity {
     private long downloadingTotal;
     private int downloadingPermille;
     private boolean showStreaming;
+    private boolean installingArchive;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -264,7 +265,7 @@ public class ModelsActivity extends AppCompatActivity {
         List<String> names = ModelStore.importedModels(this);
 
         findViewById(R.id.no_model_area).setVisibility(
-                !names.isEmpty() || StreamingSettings.hasModel(this) ? View.GONE : View.VISIBLE);
+                names.isEmpty() ? View.VISIBLE : View.GONE);
 
         for (String name : names) {
             if (catalogContains(name)) continue;
@@ -401,12 +402,14 @@ public class ModelsActivity extends AppCompatActivity {
         if (entry.id.equals(downloadingId)) {
             // Render the last known progress, not zero: this row is rebuilt
             // whenever the list changes, for example after selecting a model.
-            sub.setText(getString(R.string.models_catalog_progress,
-                    downloadingPermille / 10, formattedSize(downloadingReceived),
-                    formattedSize(Math.max(0, downloadingTotal))));
+            sub.setText(installingArchive ? getString(R.string.models_catalog_installing)
+                    : getString(R.string.models_catalog_progress, downloadingPermille / 10,
+                            formattedSize(downloadingReceived),
+                            formattedSize(Math.max(0, downloadingTotal))));
             action.setText(R.string.models_catalog_cancel);
             action.setOnClickListener(v -> cancelDownload());
             progress.setVisibility(View.VISIBLE);
+            progress.setIndeterminate(installingArchive);
             progress.setMax(1000);
             progress.setProgress(downloadingPermille);
             downloadingBar = progress;
@@ -522,7 +525,15 @@ public class ModelsActivity extends AppCompatActivity {
                 // the file, not to this instance.
                 if (result.failure == ModelDownloader.Failure.NONE) {
                     if (streaming) {
-                        StreamingSettings.installVerifiedArchive(app, entry, dest, d::isCancelled);
+                        runOnUiThread(() -> {
+                            if (isDestroyed() || !entry.id.equals(downloadingId)) return;
+                            installingArchive = true;
+                            if (downloadingSub != null) {
+                                downloadingSub.setText(R.string.models_catalog_installing);
+                            }
+                            if (downloadingBar != null) downloadingBar.setIndeterminate(true);
+                        });
+                        StreamingSettings.installVerifiedArchive(app, entry, dest, d);
                     } else {
                         ModelStore.markVerified(app, entry.file, entry.sha256);
                     }
@@ -574,6 +585,7 @@ public class ModelsActivity extends AppCompatActivity {
         downloadingTotal = 0;
         downloadingPermille = 0;
         downloader = null;
+        installingArchive = false;
 
         switch (result.failure) {
             case NONE:

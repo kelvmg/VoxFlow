@@ -8,13 +8,17 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * Ordinary GGUF models live in {@code files/models/}. The
@@ -41,7 +45,14 @@ public final class ModelStore {
 
     /** Reuses an already extracted GigaAM v3 from 0.7.0 without a download. */
     static void migrateLegacyModel(Context ctx) {
-        File legacy = new File(ctx.getFilesDir(), LEGACY_MODEL_DIR);
+        File filesDir = ctx.getFilesDir();
+        try {
+            deleteDirectory(new File(filesDir, ".builtin-model.tmp"));
+            Files.deleteIfExists(new File(filesDir, ".builtin-model.lock").toPath());
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "Failed to clean up old extraction files", e);
+        }
+        File legacy = new File(filesDir, LEGACY_MODEL_DIR);
         File marker = new File(legacy, ".extraction_complete");
         if (!marker.isFile()) return;
         try {
@@ -56,19 +67,27 @@ public final class ModelStore {
                     } else {
                         Files.move(source.toPath(), target.toPath());
                     }
+                } else {
+                    Files.deleteIfExists(source.toPath());
                 }
                 if (target.isFile() && activeModel(ctx).isEmpty()) {
                     setActiveModel(ctx, entry.file);
                     if (!entry.file.equals(activeModel(ctx))) return;
                 }
-                if (target.isFile()) {
-                    Files.deleteIfExists(marker.toPath());
-                    legacy.delete();
-                }
+                Files.deleteIfExists(marker.toPath());
+                legacy.delete();
                 return;
             }
         } catch (IOException | org.json.JSONException e) {
             Log.w(TAG, "Failed to move the prepared GigaAM v3 model", e);
+        }
+    }
+
+    static void deleteDirectory(File directory) throws IOException {
+        if (!directory.exists()) return;
+        try (Stream<Path> paths = Files.walk(directory.toPath())) {
+            Iterator<Path> deepestFirst = paths.sorted(Comparator.reverseOrder()).iterator();
+            while (deepestFirst.hasNext()) Files.deleteIfExists(deepestFirst.next());
         }
     }
 

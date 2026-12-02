@@ -11,13 +11,7 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.util.Comparator;
-import java.util.Iterator;
 import java.util.Map;
-import java.util.function.BooleanSupplier;
-import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -85,9 +79,9 @@ final class StreamingSettings {
         try {
             if (!hasFiles(directory, model)) {
                 MarkerPrefs.setEnabled(context, MarkerPrefs.STREAMING_MODE, false, false);
-                deleteDirectory(directory);
+                ModelStore.deleteDirectory(directory);
             }
-            deleteDirectory(new File(directory.getPath() + ".part"));
+            ModelStore.deleteDirectory(new File(directory.getPath() + ".part"));
         } catch (IOException | RuntimeException e) {
             Log.w(TAG, "Failed to clean up an incomplete streaming model", e);
         }
@@ -98,12 +92,12 @@ final class StreamingSettings {
 
     /** Publishes the complete model atomically after ModelDownloader verified the archive. */
     static synchronized void installVerifiedArchive(Context context, ModelCatalog.Entry model,
-                                                    File archive, BooleanSupplier cancelled)
+                                                    File archive, ModelDownloader downloader)
             throws IOException {
         File directory = modelDirectory(context, model);
         if (hasFiles(directory, model)) return;
         File staging = new File(directory.getPath() + ".part");
-        deleteDirectory(staging);
+        ModelStore.deleteDirectory(staging);
         Files.createDirectory(staging.toPath());
         try (ZipFile zip = new ZipFile(archive)) {
             byte[] buffer = new byte[64 * 1024];
@@ -120,7 +114,7 @@ final class StreamingSettings {
                     long remaining = expected;
                     int count;
                     while ((count = source.read(buffer)) != -1) {
-                        if (cancelled.getAsBoolean()) throw new InterruptedIOException();
+                        if (downloader.isCancelled()) throw new InterruptedIOException();
                         if (count > remaining) throw new IOException("Too much model data: " + name);
                         output.write(buffer, 0, count);
                         remaining -= count;
@@ -128,11 +122,10 @@ final class StreamingSettings {
                     if (remaining != 0) throw new IOException("Incomplete model file: " + name);
                 }
             }
-            if (cancelled.getAsBoolean()) throw new InterruptedIOException();
-            deleteDirectory(directory);
-            Files.move(staging.toPath(), directory.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            ModelStore.deleteDirectory(directory);
+            downloader.publishInstallation(staging.toPath(), directory.toPath());
         } finally {
-            deleteDirectory(staging);
+            ModelStore.deleteDirectory(staging);
         }
     }
 
@@ -140,16 +133,8 @@ final class StreamingSettings {
         File directory = modelDirectory(context);
         if (directory == null) return;
         MarkerPrefs.setEnabled(context, MarkerPrefs.STREAMING_MODE, false, false);
-        deleteDirectory(directory);
-        deleteDirectory(new File(directory.getPath() + ".part"));
-    }
-
-    private static void deleteDirectory(File directory) throws IOException {
-        if (!directory.exists()) return;
-        try (Stream<Path> paths = Files.walk(directory.toPath())) {
-            Iterator<Path> deepestFirst = paths.sorted(Comparator.reverseOrder()).iterator();
-            while (deepestFirst.hasNext()) Files.deleteIfExists(deepestFirst.next());
-        }
+        ModelStore.deleteDirectory(directory);
+        ModelStore.deleteDirectory(new File(directory.getPath() + ".part"));
     }
 
     static String runtimePath(Context context) {

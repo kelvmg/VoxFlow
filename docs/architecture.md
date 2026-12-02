@@ -147,7 +147,7 @@ flowchart TB
 | Скорость | RTF 28.85 на CPU Apple M4 Max, это не замер телефона |
 | Длинное аудио | окна по 25 секунд с перекрытием, нарезка внутри модели |
 
-Что это меняет в архитектуре:
+На момент перехода на GigaAM v3 архитектура выглядела так:
 
 - нового рантайма нет: остаётся `transcribe.cpp`, ONNX Runtime и sherpa-onnx
   не нужны;
@@ -301,12 +301,12 @@ flowchart LR
 | Панель | `RecognizeActivity.java` | второй путь, результат через Intent |
 | Служба | `VoiceRecognitionService.java` | третий путь, результат через Callback |
 | Ядро | `src/voice_session.rs` | запись и запуск распознавания |
-| Ядро | `src/engine.rs` | загрузка модели и вывод, сейчас GGUF |
-| Модель | `assets/builtin-model` | GigaAM v3 e2e RNNT Q6_K |
+| Ядро | `src/engine.rs` | загрузка и распознавание обычными моделями GGUF и ONNX |
+| Каталог | `app/src/main/assets/models.json` | модели для загрузки, размеры и SHA-256 |
 | Модели | `ModelsActivity.java` | список моделей для скачивания и импорт GGUF |
-| Модели | `ModelStore.java` | встроенная GigaAM или файл пользователя |
+| Модели | `ModelStore.java` | скачанные и импортированные обычные модели |
 | Инструкция | `VariantStore.java` | четыре варианта, полная инструкция и `${output}` |
-| Сборка | `app/build.gradle.kts` | скачивание GigaAM Q6_K с проверкой SHA-256 |
+| Сборка | `app/build.gradle.kts` | сборки без весов моделей, ONNX Runtime в `standard` |
 
 ## 8. Что важно для полного цикла AEK
 
