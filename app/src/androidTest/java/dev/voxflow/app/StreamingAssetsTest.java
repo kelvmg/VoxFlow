@@ -20,7 +20,8 @@ public class StreamingAssetsTest {
     @Test
     public void preparationReplacesAnIncompleteCopy() throws Exception {
         Context context = ApplicationProvider.getApplicationContext();
-        assumeTrue(StreamingSettings.available(context));
+        assumeTrue(ModelStore.hasBuiltinModel(context));
+        assertTrue(StreamingSettings.available(context));
         File directory = StreamingSettings.modelDirectory(context);
         Files.createDirectories(directory.toPath());
         File tokenizer = new File(directory, "rnnt_320ms_e2e_tokenizer.model");

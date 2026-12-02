@@ -42,7 +42,7 @@ final class StreamingSettings {
             Map<String, Long> sizes = new TreeMap<>();
             for (String name : properties.stringPropertyNames()) {
                 long size = Long.parseLong(properties.getProperty(name));
-                if (size <= 0 || !name.matches("rnnt_320ms_[a-z_]+\\.(onnx|model)")) return null;
+                if (size <= 0 || !name.matches("rnnt_320ms_[a-z0-9_]+\\.(onnx|model)")) return null;
                 sizes.put(name, size);
             }
             if (sizes.size() != 5) return null;
