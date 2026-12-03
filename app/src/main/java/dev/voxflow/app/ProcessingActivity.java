@@ -119,7 +119,13 @@ public class ProcessingActivity extends AppCompatActivity {
         statusTitle = findViewById(R.id.text_status_title);
         statusDesc = findViewById(R.id.text_status_desc);
         statusIcon = findViewById(R.id.img_status);
-        variantsValue = findViewById(R.id.text_variants_value);
+        variantsValue = settingRow(R.id.row_variants, R.string.processing_variants);
+        settingRow(R.id.row_common_rules, R.string.common_rules).setText(R.string.common_desc);
+        settingRow(R.id.btn_glossary, R.string.glossary_title).setText(R.string.dictionary_desc);
+        findViewById(R.id.btn_glossary).setOnClickListener(v ->
+                new GlossaryDialog().show(getSupportFragmentManager(), "glossary"));
+        findViewById(R.id.row_common_rules).setOnClickListener(v ->
+                GlossaryDialog.commonRules().show(getSupportFragmentManager(), "common_rules"));
         cleartextWarning = findViewById(R.id.text_cleartext_warning);
         keyHint = findViewById(R.id.text_key_hint);
         providerNames = getResources().getStringArray(R.array.processing_providers);
@@ -240,6 +246,12 @@ public class ProcessingActivity extends AppCompatActivity {
         });
         findViewById(R.id.btn_params).setOnClickListener(v -> editExtraParams());
         refreshStatus();
+    }
+
+    private TextView settingRow(int id, int title) {
+        android.view.View row = findViewById(id);
+        ((TextView) row.findViewById(R.id.setting_title)).setText(title);
+        return row.findViewById(R.id.setting_value);
     }
 
     @Override

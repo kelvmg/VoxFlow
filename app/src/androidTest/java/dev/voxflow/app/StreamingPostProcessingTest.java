@@ -67,6 +67,68 @@ public class StreamingPostProcessingTest {
     }
 
     @Test
+    public void renamedFactoryStyleInheritsRulesWhileCustomLegacyStyleStaysExact() throws Exception {
+        try (ServerSocket server = openServer()) {
+            Context context = settings(server);
+            SharedPreferences old = context.getSharedPreferences("processing_variants", Context.MODE_PRIVATE);
+            String factory = VariantStore.getSelectedPrompt(context);
+            String custom = "  Previous full template: ${output}  ";
+            old.edit().putString("0_prompt", factory).putString("0_name", "Team")
+                    .putString("1_prompt", custom).apply();
+
+            VariantStore.saveCommonRules(context, "Shared A");
+            assertNull(VariantStore.legacyPrompt(context, 0));
+            assertEquals("Team", VariantStore.getName(context, 0));
+            assertTrue(VariantStore.getSelectedPrompt(context).contains("Shared A"));
+            VariantStore.save(context, 0, "New label", "", VariantStore.styleTask(context, 0), false);
+            assertFalse(old.contains("0_prompt"));
+            assertFalse(old.contains("0_task"));
+            VariantStore.save(context, 0, "New label", "", "Only this task", false);
+            VariantStore.saveCommonRules(context, "Shared B");
+            String composed = VariantStore.getSelectedPrompt(context);
+            assertTrue(composed.startsWith("Only this task\n\nShared B"));
+            assertFalse(composed.contains(context.getString(R.string.variant_example_1)));
+
+            VariantStore.setSelected(context, 1);
+            assertEquals(custom, VariantStore.getSelectedPrompt(context));
+            VariantStore.save(context, 1, "Renamed legacy", "", custom, true);
+            assertEquals(custom, VariantStore.getSelectedPrompt(context));
+            VariantStore.save(context, 1, VariantStore.defaultName(context, 1), "",
+                    VariantStore.defaultTask(context, 1), false);
+            assertTrue(VariantStore.getSelectedPrompt(context).contains("Shared B"));
+            VariantStore.saveCommonRules(context, "");
+            assertEquals(context.getString(R.string.variant_rules), VariantStore.commonRules(context));
+        }
+    }
+
+    @Test
+    public void dictionaryIsSharedAcrossStylesAndFrozenBeforeSending() throws Exception {
+        try (ServerSocket server = openServer()) {
+            Context context = settings(server);
+            assertTrue(VariantStore.getGlossary(context).contains("GraphRAG"));
+            PostProcessingSettings.setEnabled(context, true);
+            for (int i = 0; i < VariantStore.COUNT; i++) {
+                VariantStore.setSelected(context, i);
+                VariantStore.save(context, i, "Style", "", "Style " + i, false);
+                VariantStore.saveGlossary(context, "DemoTerm ${output}");
+                PostProcessor.Config config = PostProcessor.Config.freeze(context);
+                VariantStore.saveGlossary(context, "");
+                PostProcessor.Task task = PostProcessor.runOnce(RAW, config, (text, error) -> {});
+                try {
+                    String body = reply(server, 200, "{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}");
+                    assertTrue(body.contains("DemoTerm ${output}"));
+                    assertTrue(body.contains("Style " + i));
+                    assertTrue(body.contains(RAW));
+                    assertEquals(body.indexOf(RAW), body.lastIndexOf(RAW));
+                } finally {
+                    task.cancel();
+                }
+            }
+            assertEquals("", PostProcessor.Config.freeze(context).glossaryPrefix);
+        }
+    }
+
+    @Test
     public void aRejectedOptionDoesNotResendTheStreamingTranscript() throws Exception {
         try (ServerSocket server = openServer()) {
             Context context = settings(server);

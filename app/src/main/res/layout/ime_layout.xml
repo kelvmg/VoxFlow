@@ -54,6 +54,8 @@
                 <TextView
                     android:id="@+id/ime_style_chip"
                     android:layout_width="wrap_content"
+                    android:maxWidth="112dp"
+                    android:ellipsize="end"
                     android:layout_height="wrap_content"
                     android:maxLines="1"
                     android:textAppearance="?attr/textAppearanceLabelLarge"

@@ -48,7 +48,8 @@ public class VariantsActivity extends AppCompatActivity {
 
             badge.setText(VariantStore.shortLabel(this, i));
             name.setText(VariantStore.getName(this, i));
-            preview.setText(firstLine(VariantStore.getPrompt(this, i)));
+            String old = VariantStore.legacyPrompt(this, i);
+            preview.setText(firstLine(old == null ? VariantStore.styleTask(this, i) : old));
             boolean isSelected = i == selected;
             check.setVisibility(isSelected ? View.VISIBLE : View.GONE);
             // The check mark ignores accessibility, so the row itself must say

@@ -19,6 +19,8 @@ public class VariantEditActivity extends AppCompatActivity {
     static final String EXTRA_INDEX = "variant_index";
 
     private int index;
+    private boolean legacy;
+    private boolean startedLegacy;
     private EditText nameInput;
     private EditText emojiInput;
     private EditText promptInput;
@@ -44,7 +46,11 @@ public class VariantEditActivity extends AppCompatActivity {
 
         startName = VariantStore.getName(this, index);
         startEmoji = VariantStore.getEmoji(this, index);
-        startPrompt = VariantStore.getPrompt(this, index);
+        String old = VariantStore.legacyPrompt(this, index);
+        startedLegacy = old != null;
+        legacy = savedInstanceState == null ? startedLegacy : savedInstanceState.getBoolean("legacy");
+        startPrompt = startedLegacy ? old : VariantStore.styleTask(this, index);
+        updateLabels();
 
         nameInput.setText(startName);
         emojiInput.setText(startEmoji);
@@ -60,8 +66,21 @@ public class VariantEditActivity extends AppCompatActivity {
         confirmExit();
     }
 
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("legacy", legacy);
+    }
+
+    private void updateLabels() {
+        com.google.android.material.textfield.TextInputLayout layout = findViewById(R.id.layout_style_task);
+        layout.setHint(legacy ? R.string.legacy_title : R.string.variant_instruction);
+        android.widget.TextView hint = findViewById(R.id.style_task_hint);
+        hint.setText(legacy ? R.string.legacy_hint : R.string.variant_placeholder_hint);
+    }
+
     private boolean isDirty() {
-        return !TextUtils.equals(startName, nameInput.getText().toString().trim())
+        return legacy != startedLegacy || !TextUtils.equals(startName, nameInput.getText().toString().trim())
                 || !TextUtils.equals(startEmoji, emojiInput.getText().toString().trim())
                 || !TextUtils.equals(startPrompt, promptInput.getText().toString());
     }
@@ -86,7 +105,9 @@ public class VariantEditActivity extends AppCompatActivity {
                 .setPositiveButton(R.string.variant_reset_confirm, (d, w) -> {
                     nameInput.setText(VariantStore.defaultName(this, index));
                     emojiInput.setText(VariantStore.defaultEmoji(index));
-                    promptInput.setText(VariantStore.defaultPrompt(this, index));
+                    legacy = false;
+                    updateLabels();
+                    promptInput.setText(VariantStore.defaultTask(this, index));
                 })
                 .setNegativeButton(R.string.variant_cancel, null)
                 .show();
@@ -105,7 +126,7 @@ public class VariantEditActivity extends AppCompatActivity {
             promptInput.requestFocus();
             return;
         }
-        VariantStore.save(this, index, name, emojiInput.getText().toString(), prompt);
+        VariantStore.save(this, index, name, emojiInput.getText().toString(), prompt, legacy);
         finish();
     }
 }

@@ -658,13 +658,13 @@ public class RecognizeActivity extends AppCompatActivity {
 
     /**
      * Paints the variant chip and keeps the TalkBack name of the style action.
-     * The chip carries the same label as the keyboard's (number and emoji), so
+     * The chip carries the same style name as the keyboard, so
      * one glance at the panel tells which style will be applied.
      */
     private void updateStatusDescription() {
         if (statusGroup == null) return;
         int index = VariantStore.getSelected(this);
-        String chip = VariantStore.shortLabel(this, index);
+        String chip = VariantStore.getName(this, index);
         if (styleChip != null) styleChip.setText(chip);
         // The chip only opens the style panel when the chevron promises it;
         // while the text is on its way the style no longer changes the request.

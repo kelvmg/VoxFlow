@@ -133,7 +133,7 @@ final class OpenAiCompatibleClient {
                            String promptTemplate,
                            int timeoutMs,
                            ConnectionSink sink) {
-        return complete(endpoint, model, apiKey, transcript, promptTemplate,
+        return complete(endpoint, model, apiKey, PostProcessingLogic.fillPrompt(promptTemplate, transcript),
                 timeoutMs, null, false, false, sink);
     }
 
@@ -144,8 +144,7 @@ final class OpenAiCompatibleClient {
     static Result complete(String endpoint,
                            String model,
                            String apiKey,
-                           String transcript,
-                           String promptTemplate,
+                           String prompt,
                            int timeoutMs,
                            ModelParams params,
                            boolean withReasoning,
@@ -155,7 +154,6 @@ final class OpenAiCompatibleClient {
         final String body;
         try {
             url = PostProcessingLogic.buildChatCompletionsUrl(endpoint);
-            String prompt = PostProcessingLogic.fillPrompt(promptTemplate, transcript);
             body = PostProcessingLogic.buildRequestJson(
                     model, prompt, params, withReasoning, withOptional);
         } catch (RuntimeException e) {

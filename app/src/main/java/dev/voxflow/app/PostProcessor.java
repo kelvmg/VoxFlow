@@ -92,7 +92,7 @@ final class PostProcessor {
         String endpoint = config.endpoint;
         String model = config.model;
         String apiKey = config.apiKey;
-        String prompt = config.prompt;
+        String prompt = config.glossaryPrefix + PostProcessingLogic.fillPrompt(config.prompt, transcript);
         int timeoutMs = config.timeoutMs;
         ModelParams params = config.params;
 
@@ -123,7 +123,7 @@ final class PostProcessor {
         OpenAiCompatibleClient.Result result;
         try {
             result = completeWithFallback(
-                    task, endpoint, model, apiKey, transcript, prompt, timeoutMs,
+                    task, endpoint, model, apiKey, prompt, timeoutMs,
                     params, retryRejectedFields);
         } catch (RuntimeException e) {
             // The exception text is not logged: it can echo a header value,
@@ -173,12 +173,12 @@ final class PostProcessor {
      */
     private static OpenAiCompatibleClient.Result completeWithFallback(
             Task task, String endpoint, String model, String apiKey,
-            String transcript, String prompt, int timeoutMs, ModelParams params,
+            String prompt, int timeoutMs, ModelParams params,
             boolean retryRejectedFields) {
         boolean reasoning = params != null;
         boolean optional = params != null;
         OpenAiCompatibleClient.Result result = OpenAiCompatibleClient.complete(
-                endpoint, model, apiKey, transcript, prompt, timeoutMs,
+                endpoint, model, apiKey, prompt, timeoutMs,
                 params, reasoning, optional, task);
         while (retryRejectedFields && (reasoning || optional)
                 && mayBeFieldRejection(result, params, reasoning, optional)) {
@@ -189,7 +189,7 @@ final class PostProcessor {
                 optional = false;
             }
             result = OpenAiCompatibleClient.complete(
-                    endpoint, model, apiKey, transcript, prompt, timeoutMs,
+                    endpoint, model, apiKey, prompt, timeoutMs,
                     params, reasoning, optional, task);
         }
         return result;
@@ -379,6 +379,7 @@ final class PostProcessor {
         final String model;
         final String apiKey;
         final String prompt;
+        final String glossaryPrefix;
         final int timeoutMs;
         /** Reasoning, sampling and custom fields for this endpoint and model. */
         final ModelParams params;
@@ -395,6 +396,7 @@ final class PostProcessor {
             this.model = model;
             this.apiKey = apiKey == null ? "" : apiKey;
             this.prompt = prompt;
+            this.glossaryPrefix = VariantStore.glossaryPrefix(app);
             this.timeoutMs = timeoutMs;
             this.params = params == null ? new ModelParams() : params.copy();
         }

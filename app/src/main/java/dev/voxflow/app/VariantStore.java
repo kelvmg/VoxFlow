@@ -3,14 +3,7 @@ package dev.voxflow.app;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-/**
- * Four editable processing variants shared by the app and the keyboard.
- *
- * <p>A variant is a name, an emoji and a full instruction. The instruction is
- * the whole prompt: there is no hidden base text, so what the editor shows is
- * exactly what the model receives. The numbered slots never move; only the
- * name, the emoji and the text change.
- */
+/** Shared rules, per-style tasks and backward-compatible full instructions. */
 final class VariantStore {
 
     static final int COUNT = 4;
@@ -28,6 +21,11 @@ final class VariantStore {
             R.string.variant_task_3, R.string.variant_task_4
     };
 
+    private static final int[] EXAMPLE_IDS = {
+            R.string.variant_example_1, R.string.variant_example_2,
+            R.string.variant_example_3, R.string.variant_example_4
+    };
+
     private static final String[] DEFAULT_EMOJI = {
             "\u270D\uFE0F", "\uD83D\uDCAC", "\uD83C\uDF82", "\uD83D\uDCCB"
     };
@@ -35,9 +33,46 @@ final class VariantStore {
     private VariantStore() {
     }
 
-    static String defaultPrompt(Context context, int index) {
-        return context.getString(TASK_IDS[clamp(index)])
-                + context.getString(R.string.variant_rules, PostProcessingLogic.PLACEHOLDER);
+    static String defaultTask(Context context, int index) {
+        return context.getString(TASK_IDS[clamp(index)]);
+    }
+
+    static String commonRules(Context context) {
+        return prefs(context).getString("common_rules", context.getString(R.string.variant_rules));
+    }
+
+    static void saveCommonRules(Context context, String text) {
+        String clean = text.trim();
+        SharedPreferences.Editor edit = prefs(context).edit();
+        if (clean.isEmpty() || clean.equals(context.getString(R.string.variant_rules))) {
+            edit.remove("common_rules");
+        } else {
+            edit.putString("common_rules", clean);
+        }
+        edit.apply();
+    }
+
+    private static final int[] LEGACY_TEMPLATES = {
+            R.array.legacy_style_1, R.array.legacy_style_2,
+            R.array.legacy_style_3, R.array.legacy_style_4
+    };
+
+    static String legacyPrompt(Context context, int index) {
+        String text = prefs(context).getString(key(index, "prompt"), null);
+        if (text == null || text.trim().isEmpty()) return null;
+        try {
+            String digest = ModelDownloader.sha256Hex(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            for (String factory : context.getResources().getStringArray(LEGACY_TEMPLATES[clamp(index)])) {
+                if (factory.equals(digest)) return null;
+            }
+        } catch (Exception ignored) {
+            // Preserve the complete user instruction if a factory match cannot be established.
+        }
+        return text;
+    }
+
+    static String styleTask(Context context, int index) {
+        return prefs(context).getString(key(index, "task"), defaultTask(context, index));
     }
 
     static String defaultName(Context context, int index) {
@@ -58,33 +93,17 @@ final class VariantStore {
         return stored == null ? defaultEmoji(index) : stored;
     }
 
-    static String getPrompt(Context context, int index) {
-        String stored = prefs(context).getString(key(index, "prompt"), null);
-        return stored == null || stored.trim().isEmpty() ? defaultPrompt(context, index) : stored;
-    }
+    static void save(Context context, int index, String name, String emoji, String text, boolean legacy) {
+        SharedPreferences.Editor edit = prefs(context).edit();
+        if (name.equals(defaultName(context, index))) edit.remove(key(index, "name"));
+        else edit.putString(key(index, "name"), name);
+        if (emoji.equals(defaultEmoji(index))) edit.remove(key(index, "emoji"));
+        else edit.putString(key(index, "emoji"), emoji);
 
-    static void save(Context context, int index, String name, String emoji, String prompt) {
-        prefs(context).edit()
-                .putString(key(index, "name"), name == null ? "" : name.trim())
-                .putString(key(index, "emoji"), emoji == null ? "" : emoji.trim())
-                .putString(key(index, "prompt"), prompt == null ? "" : prompt)
-                .apply();
-    }
-
-    /** Drops the stored values of one slot, so it falls back to the defaults. */
-    static void reset(Context context, int index) {
-        prefs(context).edit()
-                .remove(key(index, "name"))
-                .remove(key(index, "emoji"))
-                .remove(key(index, "prompt"))
-                .apply();
-    }
-
-    static boolean isCustomised(Context context, int index) {
-        SharedPreferences p = prefs(context);
-        return p.contains(key(index, "name"))
-                || p.contains(key(index, "emoji"))
-                || p.contains(key(index, "prompt"));
+        edit.remove(key(index, "task")).remove(key(index, "prompt"));
+        if (legacy) edit.putString(key(index, "prompt"), text);
+        else if (!text.equals(defaultTask(context, index))) edit.putString(key(index, "task"), text);
+        edit.apply();
     }
 
     static int getSelected(Context context) {
@@ -96,9 +115,31 @@ final class VariantStore {
         prefs(context).edit().putInt(KEY_SELECTED, clamp(index)).apply();
     }
 
-    /** The prompt of the selected variant, sent to the server as is. */
+    static String getGlossary(Context context) {
+        return prefs(context).getString("term_dictionary", context.getString(R.string.default_glossary));
+    }
+
+    static void saveGlossary(Context context, String terms) {
+        prefs(context).edit().putString("term_dictionary", terms.trim()).apply();
+    }
+
+    static String glossaryPrefix(Context context) {
+        String terms = getGlossary(context);
+        if (terms.isEmpty()) return "";
+        return context.getString(R.string.glossary_instruction) + "\n" + terms + "\n\n";
+    }
+
+    /** The editable instruction of the selected variant. */
     static String getSelectedPrompt(Context context) {
-        return getPrompt(context, getSelected(context));
+        int index = getSelected(context);
+        String legacy = legacyPrompt(context, index);
+        if (legacy != null) return legacy;
+        String task = styleTask(context, index);
+        String prompt = task + "\n\n" + commonRules(context);
+        if (task.equals(defaultTask(context, index))) {
+            prompt += "\n\n" + context.getString(EXAMPLE_IDS[index]);
+        }
+        return prompt + "\n\n" + context.getString(R.string.dictation_template, PostProcessingLogic.PLACEHOLDER);
     }
 
     /** The short label shown on the keyboard, for example "1 ✍️". */

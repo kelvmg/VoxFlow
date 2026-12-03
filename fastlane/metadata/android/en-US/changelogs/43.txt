@@ -1,0 +1,1 @@
+Manage styles, shared rules and a 199-term dictionary in Text Processing. The keyboard shows the selected style name. Existing custom instructions are preserved.

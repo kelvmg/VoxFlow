@@ -1,0 +1,33 @@
+<resources>
+    <!-- SHA-256 of unchanged English and Russian factory instructions, oldest through OVI-019. -->
+    <string-array name="legacy_style_1" translatable="false">
+        <item>84489423f381987e9402b5669415af27be2df90377ddf0072fc2cf4b8c17d94b</item>
+        <item>84f2e301ffaa683829fa6d08db2b7b72d4e0058ff6f72c5b73282376216ea1ea</item>
+        <item>cffdc61d3aed6c14d234983e609e2d28858f194763fb5d0c9c4be06c50e4fc8d</item>
+        <item>ed27774ad5ba9f5be5c348e242cc670c1a8c2c340ff6fcda8235c4948a781105</item>
+    </string-array>
+    <string-array name="legacy_style_2" translatable="false">
+        <item>743625486d045b39beccf9cef12c6a933585a6d30de555cae0e525474d164bd3</item>
+        <item>988ec6c423bb691021d796c34363c2263a4905b1f27a7c02953df8a5ace7c16b</item>
+        <item>b0543f0fe66762efb3433a69852ef6edbed5c5db3fafdab238be3f6a2db3a551</item>
+        <item>d5ff5e6ea8231ace121ac6b652793e18a2ec60fdc30b590ebb35370c4bbd5ec5</item>
+    </string-array>
+    <string-array name="legacy_style_3" translatable="false">
+        <item>189a0dfadd037a8e6f6f5c4040414b42397cbb7e366a0398b7223df430c81531</item>
+        <item>3c972c68f65c5b4b5e70aecca90f47d742c8af6774ad97a6dae5573a4ed9f7e4</item>
+        <item>79566e65c5c42697436251d452d7aee7526ba7492f1a05f12c8d38d5cafbb6e2</item>
+        <item>7eabb61c48a79058662f8b3681bc4722e35d3262bf4cd26e3d713fa1539abc47</item>
+        <item>8bc7903a51867bed48356ac11ca709452d5e75edff88793eaff46faa8ed06084</item>
+        <item>9bcc4d9c249a1e6b5fb0eb64b799eb77bdc3724a79ca444e5b59c975d1ac81e6</item>
+        <item>adda94d7d6d51bbe8b02d9f6546ac56cabbe9210535b9ff8723b720d10d73975</item>
+        <item>b8bf2733b8430aa23642045987ac45fe059131835a22c7721dfd1b4053b5b70e</item>
+        <item>c62dde917ef7f53c30dcb412b453b85aa2ce1ed1708b939e7d621f7b6b54e44e</item>
+        <item>dc96fe7c718606654320b68eb199a653275a7d49bd527fb8cf18d1a1586ffaac</item>
+    </string-array>
+    <string-array name="legacy_style_4" translatable="false">
+        <item>74c51c4e729598efcf8a8e38e8d9e88397e8d3db34e0bdd25cd55a2fead44deb</item>
+        <item>7736588ea0f5b65abb8e99406b5cfc646a01571b625eb0171782eda8b5cfcc85</item>
+        <item>c3660dc55b8ffa66887fad569b0ba1b0110e78a8e2955dbb577eb10ab84ce44b</item>
+        <item>d7b760d159dcb374adeb4bb26731b67c221463c5b95d905b5803c1e1f3c09bd6</item>
+    </string-array>
+</resources>

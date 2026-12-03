@@ -1051,7 +1051,7 @@ public class RustInputMethodService extends InputMethodService {
         boolean noModel = !isRecording && (streamingEnabled
                 ? !StreamingSettings.hasModel(this)
                 : !ModelStore.hasAnyModel(this));
-        String chip = VariantStore.shortLabel(this, VariantStore.getSelected(this));
+        String chip = VariantStore.getName(this, VariantStore.getSelected(this));
         int dot;
         if (noModel || (enabled && !PostProcessingSettings.isConfigured(this))) {
             dot = uiColor(R.color.status_warn);
