@@ -341,7 +341,6 @@
     <string name="streaming_runtime_missing">Streaming recognition is unavailable in this build.</string>
     <string name="streaming_editor_unavailable">This text field does not support live dictation.</string>
     <string name="glossary_title">Term dictionary</string>
-    <string name="glossary_hint">One term per line. Text processing sends this list with your transcript to your configured server. Leave it empty to omit the hints.</string>
     <string name="glossary_search">Find a term</string>
     <string name="glossary_add">Add word</string>
     <string name="glossary_edit">Edit term</string>
@@ -360,7 +359,10 @@
     <string name="common_rules">Common rules</string>
     <string name="common_desc">How to process dictation across styles</string>
     <string name="dictionary_desc">Preferred spelling of names and terms</string>
-    <string name="common_hint">These rules apply alongside the style task. Clear the field and save to restore the defaults.</string>
+    <string name="common_hint">These rules apply alongside the selected style task.</string>
+    <string name="rules_instruction">Instruction</string>
+    <string name="rules_restore">Restore</string>
+    <string name="rules_saved">Saved</string>
     <string name="legacy_hint">Your previous full instruction is preserved. Restore the original instruction and save to use the shared rules.</string>
     <string name="legacy_title">Custom full instruction</string>
     <string name="ime_emojis">Emoji</string>

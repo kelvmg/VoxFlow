@@ -30,7 +30,7 @@ public class ProcessingActivity extends AppCompatActivity {
         variant = settingRow(R.id.row_variants, R.string.processing_variants, R.drawable.ic_style_text,
                 v -> startActivity(new Intent(this, VariantsActivity.class)));
         settingRow(R.id.row_common_rules, R.string.common_rules, R.drawable.ic_edit,
-                v -> GlossaryDialog.commonRules().show(getSupportFragmentManager(), "common_rules"))
+                v -> startActivity(new Intent(this, CommonRulesActivity.class)))
                 .setText(R.string.common_desc);
         settingRow(R.id.btn_glossary, R.string.glossary_title, R.drawable.ic_style_notebook,
                 v -> startActivity(new Intent(this, GlossaryActivity.class)))

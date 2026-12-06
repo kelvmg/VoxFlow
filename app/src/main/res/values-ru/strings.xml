@@ -331,7 +331,6 @@
     <string name="streaming_runtime_missing">В этой сборке потоковое распознавание недоступно.</string>
     <string name="streaming_editor_unavailable">Это поле не поддерживает потоковую диктовку.</string>
     <string name="glossary_title">Словарь терминов</string>
-    <string name="glossary_hint">По одному названию на строку. При постобработке весь список отправляется на выбранный сервер вместе с текстом. Пустой список отключает подсказки.</string>
     <string name="glossary_search">Найти термин</string>
     <string name="glossary_add">Добавить слово</string>
     <string name="glossary_edit">Изменить термин</string>
@@ -350,7 +349,10 @@
     <string name="common_rules">Общие правила</string>
     <string name="common_desc">Как обрабатывать диктовку во всех стилях</string>
     <string name="dictionary_desc">Правильное написание названий и терминов</string>
-    <string name="common_hint">Эти правила действуют вместе с задачей выбранного стиля. Очистите поле и сохраните, чтобы вернуть исходные правила.</string>
+    <string name="common_hint">Эти правила применяются вместе с задачей выбранного стиля.</string>
+    <string name="rules_instruction">Инструкция</string>
+    <string name="rules_restore">Восстановить</string>
+    <string name="rules_saved">Сохранено</string>
     <string name="legacy_hint">Сохранена ваша прежняя инструкция. Чтобы перейти к общим правилам, восстановите исходную инструкцию и нажмите «Сохранить».</string>
     <string name="legacy_title">Своя полная инструкция</string>
     <string name="ime_emojis">Эмодзи</string>

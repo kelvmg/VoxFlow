@@ -61,6 +61,12 @@
             android:exported="false" />
 
         <activity
+            android:name=".CommonRulesActivity"
+            android:label="@string/common_rules"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
+            android:exported="false" />
+
+        <activity
             android:name=".GlossaryActivity"
             android:label="@string/glossary_title"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
