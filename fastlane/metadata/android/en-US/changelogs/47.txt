@@ -1,0 +1,1 @@
+Choose English, Chinese or no translation before dictation. VoxFlow applies your writing style first. Cancel a take in the external voice window to choose another language and record again. The keyboard keeps its height when choosing languages, styles or emoji. The speech model catalog now focuses on GigaAM. Previously installed models remain available.
