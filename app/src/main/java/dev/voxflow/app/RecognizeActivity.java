@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -28,6 +29,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.VisibleForTesting;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -61,8 +63,7 @@ public class RecognizeActivity extends AppCompatActivity {
     private static final int STATE_RECOGNIZING = 2;
     private static final int STATE_PROCESSING = 3;
 
-    private static final int ACTION_NONE = 0;
-    private static final int ACTION_RECORD = 1;
+    private static final int STATE_IDLE = 4;
 
     static {
         try {
@@ -77,8 +78,8 @@ public class RecognizeActivity extends AppCompatActivity {
 
     private TextView status;
     private View statusGroup;
-    /** Settings captured when the capture starts; a retry freezes new ones. */
-    private PostProcessor.Config sessionConfig;
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    Capture capture;
     private View statusChevron;
     private View statusDot;
     private ImageView statusIcon;
@@ -93,17 +94,7 @@ public class RecognizeActivity extends AppCompatActivity {
     private StylePanelController styleController;
     private TranslationPanelController translationPanel;
 
-    private int state = STATE_ERROR;
-    private int errorAction = ACTION_NONE;
-
-    private boolean isRecording = false;
-    // Set between stopping the capture and delivering (or dropping) the text.
-    // Leaving the panel in this window must invalidate the dictation before a
-    // late transcript can start a network request.
-    private boolean awaitingTranscript = false;
-    // False as soon as the panel is closing or the dictation is discarded.
-    // Late native callbacks check it before doing any work.
-    private boolean dictationActive = false;
+    private int state = STATE_IDLE;
     private final AudioFocusPauser audioPauser = new AudioFocusPauser();
     private boolean pauseAudioActive = false;
     private PostProcessor.Task postProcessingTask;
@@ -156,7 +147,7 @@ public class RecognizeActivity extends AppCompatActivity {
         // The style panel is the same one the keyboard shows: same tiles, same
         // processing switch, same colors. The window has no keys, so the panel
         // replaces the row and the wave while it is open; the capture keeps
-        // running and the chosen style applies to the text being dictated.
+        // running with the settings frozen for this attempt.
         styleController = new StylePanelController(this, findViewById(R.id.panel), mainPanel,
                 new StylePanelController.Listener() {
                     @Override
@@ -177,13 +168,12 @@ public class RecognizeActivity extends AppCompatActivity {
         translationPanel = new TranslationPanelController(panel, waveform, recordContainer,
                 () -> { /* The external panel has no emoji row. */ });
         statusGroup.setOnClickListener(v -> {
-            if (state == STATE_RECORDING || state == STATE_ERROR) {
+            if (canChooseStyle()) {
                 translationPanel.close();
                 styleController.open();
             }
         });
 
-        dictationActive = true;
         // The panel only returns the text: the calling app or keyboard inserts
         // it. The package is logged so a lost result can be traced to the
         // caller that did not take it (no user text is logged).
@@ -191,7 +181,16 @@ public class RecognizeActivity extends AppCompatActivity {
                 + (getCallingPackage() == null ? "unknown" : getCallingPackage()));
 
         btnClose = findViewById(R.id.btn_close);
-        btnClose.setOnClickListener(v -> cancelAndFinish());
+        btnClose.setOnClickListener(v -> {
+            if (state == STATE_RECORDING) {
+                discardCapture();
+                state = STATE_IDLE;
+                setStatusText("");
+                render();
+            } else {
+                cancelAndFinish();
+            }
+        });
         findViewById(R.id.btn_settings).setOnClickListener(v -> openMainApp());
         // The window is a thin sheet over the caller: a tap beside the panel
         // dismisses it without inserting anything. The panel itself must eat
@@ -225,7 +224,6 @@ public class RecognizeActivity extends AppCompatActivity {
             return;
         }
         ((TextView) findViewById(R.id.voice_model)).setText(ordinaryModel);
-        initNative(this);
         beginRecording();
     }
 
@@ -241,22 +239,9 @@ public class RecognizeActivity extends AppCompatActivity {
 
     /** Starts a capture and paints the recording state. */
     private void beginRecording() {
-        if (postProcessingTask != null) {
-            postProcessingTask.cancel();
-            postProcessingTask = null;
-        }
-        // The variant and the server settings belong to the dictation, not to
-        // the moment the answer arrives: changing them in the panel must not
-        // rewrite a request that has already been started.
-        sessionConfig = PostProcessor.Config.freeze(this);
-        // The request uses this frozen state, so the switch must not move
-        // while the capture is running.
-        if (styleController != null) styleController.setProcessingLocked(true);
-
-        isRecording = true;
-        awaitingTranscript = false;
+        capture = new Capture();
+        styleController.setProcessingLocked(true);
         state = STATE_RECORDING;
-        errorAction = ACTION_NONE;
         recordingStartedAt = SystemClock.elapsedRealtime();
         waveform.reset();
         setStatusText(getString(R.string.ime_listening_timer, "0:00"));
@@ -267,16 +252,13 @@ public class RecognizeActivity extends AppCompatActivity {
             audioPauser.request(this);
             pauseAudioActive = true;
         }
-        startRecording(isAutoStopEnabled());
+        startRecording(capture, isAutoStopEnabled());
     }
 
     /** Stop capture and transcribe, used by both the stop button and auto-stop. */
     private void finishRecording() {
-        if (!isRecording) return;
-        isRecording = false;
-        sessionConfig = sessionConfig.atEndOfCapture();
-        if (styleController != null) styleController.setProcessingLocked(false);
-        awaitingTranscript = true;
+        if (state != STATE_RECORDING) return;
+        styleController.setProcessingLocked(false);
         state = STATE_RECOGNIZING;
         ui.removeCallbacks(recordingTick);
         waveform.reset();
@@ -287,151 +269,107 @@ public class RecognizeActivity extends AppCompatActivity {
         // progress instead of leaving a panel that hides what is happening.
         if (styleController.isOpen()) styleController.close();
         render();
-        stopRecording();
+        stopRecording(capture);
         if (pauseAudioActive) {
             audioPauser.abandon(this);
             pauseAudioActive = false;
         }
     }
 
-    // Called from Rust (monitor thread) when trailing silence is detected.
-    public void onAutoStop() {
-        runOnUiThread(this::finishRecording);
-    }
-
     private void onPrimaryAction() {
         if (state == STATE_RECORDING) {
             finishRecording();
-            return;
+        } else if (state == STATE_IDLE || state == STATE_ERROR) {
+            beginRecording();
         }
-        if (state != STATE_ERROR) return;
-        if (errorAction == ACTION_RECORD) beginRecording();
+    }
+
+    private boolean canChooseStyle() {
+        return state == STATE_IDLE || state == STATE_RECORDING || state == STATE_ERROR;
     }
 
     @Override
     protected void onStop() {
         super.onStop();
-        // The popup is no longer visible (user switched apps or went home).
-        // It runs in its own task (singleTask), so it would otherwise keep
-        // recording invisibly in the background and never reappear. Discard
-        // and close so the next mic tap starts fresh. This also covers the gap
-        // between stopping the capture and the transcript arriving: without
-        // invalidating the dictation here, a late native callback could still
-        // start a network request after the panel is gone.
-        if (!isFinishing() && dictationActive) {
+        // Going home also closes an idle panel, so the next voice request starts fresh.
+        if (isFinishing()) {
+            discardCapture();
+        } else {
             cancelAndFinish();
         }
     }
 
     @Override
     protected void onDestroy() {
+        discardCapture();
         super.onDestroy();
-        dictationActive = false;
-        awaitingTranscript = false;
-        ui.removeCallbacks(recordingTick);
-        if (postProcessingTask != null) {
-            postProcessingTask.cancel();
-            postProcessingTask = null;
-        }
-        if (pauseAudioActive) {
-            audioPauser.abandon(this);
-            pauseAudioActive = false;
-        }
-        try { cleanupNative(this); } catch (Throwable t) { /* ignore */ }
     }
 
-    // Called from Rust
-    public void onStatusUpdate(String s) {
-        runOnUiThread(() -> {
-            if (!dictationActive) return;
-            // Native errors are English diagnostics. The row shows a short
-            // Russian phrase instead of the raw message.
-            if (s != null && s.startsWith("Error")) {
+    /** Each capture has its own native callback target, including the silence monitor. */
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    final class Capture extends ContextWrapper {
+        final PostProcessor.Config config;
+
+        Capture() {
+            super(RecognizeActivity.this.getApplicationContext());
+            config = PostProcessor.Config.freeze(this);
+        }
+
+        private void post(Runnable action) {
+            ui.post(() -> {
+                if (capture == this && !isFinishing() && !isDestroyed()) action.run();
+            });
+        }
+
+        public void onAutoStop() {
+            post(RecognizeActivity.this::finishRecording);
+        }
+
+        public void onAudioLevel(float level) {
+            post(() -> {
+                if (state == STATE_RECORDING) waveform.setLevel(level);
+            });
+        }
+
+        public void onStatusUpdate(String message) {
+            if (message == null || !message.startsWith("Error")) return;
+            post(() -> {
                 if (state == STATE_RECORDING || state == STATE_RECOGNIZING) {
-                    showError(getString(R.string.ime_recognize_failed), ACTION_RECORD);
+                    showError(getString(R.string.ime_recognize_failed));
                 }
-                return;
-            }
-            // Late "Ready"/"Listening" messages must not overwrite a newer
-            // state, for example a pending network request.
-            if (state == STATE_RECORDING) {
-                updateTimerText();
-            } else if (state == STATE_RECOGNIZING) {
-                setStatusText("");
-            } else if (state == STATE_PROCESSING) {
-                setStatusText("");
-            }
-        });
+            });
+        }
+
+        public void onTranscriptionFinished(int captureId) {
+            post(() -> {
+                if (state == STATE_RECOGNIZING) showError(getString(R.string.ime_recognize_failed));
+            });
+        }
+
+        public void onTextTranscribed(String text, int captureId) {
+            post(() -> {
+                if (state == STATE_RECOGNIZING) acceptTranscript(text, config);
+            });
+        }
     }
 
-    // Called from Rust with 0..1
-    public void onAudioLevel(float level) {
-        runOnUiThread(() -> {
-            if (dictationActive && state == STATE_RECORDING) {
-                waveform.setLevel(level);
-            }
-        });
-    }
-
-    /**
-     * Called from Rust with the capture number. The popup runs a single
-     * dictation per capture; the number is kept for the native contract.
-     */
-    public void onTextTranscribed(String text, int captureId) {
-        onTextTranscribed(text);
-    }
-
-    /**
-     * Called from Rust when a stopped capture produced no text. The status
-     * line already reports the failure; this makes the retry explicit even if
-     * the error message itself was missed.
-     */
-    public void onTranscriptionFinished(int captureId) {
-        runOnUiThread(() -> {
-            if (!dictationActive || isFinishing() || isDestroyed()) return;
-            if (state != STATE_RECOGNIZING) return;
-            showError(getString(R.string.ime_recognize_failed), ACTION_RECORD);
-        });
-    }
-
-    // Called from Rust - keep same method name as IME for code reuse
-    public void onTextTranscribed(String text) {
-        runOnUiThread(() -> {
-            if (!dictationActive || isFinishing() || isDestroyed()) {
-                // The panel was closed or left while the engine was still
-                // transcribing; the result belongs to a discarded dictation.
-                return;
-            }
-            if (state != STATE_RECOGNIZING) {
-                // A late result from a capture that was already replaced by a
-                // retry or a new recording.
-                return;
-            }
-            awaitingTranscript = false;
-
-            if (text == null || text.trim().isEmpty()) {
-                showError(getString(R.string.voice_no_speech), ACTION_RECORD);
-                return;
-            }
-
-            String raw = text.trim();
-            PostProcessor.Config config = sessionConfig != null
-                    ? sessionConfig : PostProcessor.Config.freeze(this);
-            // The switch is locked while recording; this second check covers a
-            // setting changed from another screen in the meantime.
-            if (!config.enabled
-                    || !PostProcessingSettings.isConsentCurrent(this, config.consentEpoch)) {
-                deliverResult(raw);
-                return;
-            }
-            if (!config.isConfigured()) {
-                Toast.makeText(getApplicationContext(), R.string.pp_not_configured,
-                        Toast.LENGTH_LONG).show();
-                deliverResult(raw);
-                return;
-            }
-            startProcessing(raw, config);
-        });
+    private void acceptTranscript(String text, PostProcessor.Config config) {
+        if (text == null || text.trim().isEmpty()) {
+            showError(getString(R.string.voice_no_speech));
+            return;
+        }
+        String raw = text.trim();
+        if (!config.enabled || !PostProcessingSettings.isConsentCurrent(this, config.consentEpoch)) {
+            deliverResult(raw);
+            return;
+        }
+        if (!config.isConfigured()) {
+            Toast.makeText(getApplicationContext(), R.string.pp_not_configured,
+                    Toast.LENGTH_LONG).show();
+            deliverResult(raw);
+            return;
+        }
+        startProcessing(raw, config);
     }
 
     private void startProcessing(String raw, PostProcessor.Config config) {
@@ -441,13 +379,13 @@ public class RecognizeActivity extends AppCompatActivity {
             return;
         }
         state = STATE_PROCESSING;
-        awaitingTranscript = false;
         setStatusText("");
         render();
 
         postProcessingTask = PostProcessor.run(raw, config, (cleaned, error) -> {
+            if (capture == null || capture.config != config || isFinishing() || isDestroyed()
+                    || resultDelivered) return;
             postProcessingTask = null;
-            if (!dictationActive || isFinishing() || isDestroyed() || resultDelivered) return;
 
             // The answer can arrive after the switch was turned off and on
             // again. PostProcessor already returns the raw text then, but check
@@ -477,7 +415,7 @@ public class RecognizeActivity extends AppCompatActivity {
                     && !PostProcessingLogic.isFillerOnly(cleaned);
             if (!usable) {
                 if (PostProcessingLogic.isFillerOnly(raw)) {
-                    showError(getString(R.string.voice_no_speech), ACTION_RECORD);
+                    showError(getString(R.string.voice_no_speech));
                 } else {
                     Toast.makeText(getApplicationContext(), R.string.ime_empty,
                             Toast.LENGTH_LONG).show();
@@ -490,21 +428,9 @@ public class RecognizeActivity extends AppCompatActivity {
     }
 
     /** Shows a recoverable failure and the single action that repairs it. */
-    private void showError(String text, int action) {
-        translationPanel.close();
+    private void showError(String text) {
+        discardCapture();
         state = STATE_ERROR;
-        errorAction = action;
-        isRecording = false;
-        // beginRecording locks the switch before the microphone starts. A
-        // failure on that path never reaches finishRecording, so unlock here.
-        if (styleController != null) styleController.setProcessingLocked(false);
-        awaitingTranscript = false;
-        ui.removeCallbacks(recordingTick);
-        if (pauseAudioActive) {
-            audioPauser.abandon(this);
-            pauseAudioActive = false;
-        }
-        waveform.reset();
         setStatusText(text);
         if (styleController != null && styleController.isOpen()) styleController.close();
         render();
@@ -512,7 +438,7 @@ public class RecognizeActivity extends AppCompatActivity {
 
     /** Paints the readiness dot, the state icon, the action button and the wave. */
     private void render() {
-        translationPanel.update(state == STATE_RECORDING, state == STATE_RECOGNIZING || state == STATE_PROCESSING);
+        translationPanel.update(capture == null ? null : capture.config.targetLanguage);
         int dot = readinessDot();
         int circle;
         int iconTint;
@@ -539,8 +465,7 @@ public class RecognizeActivity extends AppCompatActivity {
                     0xFFD7FF4F);
             iconTint = panelColor(com.google.android.material.R.attr.colorOnPrimaryContainer,
                     0xFF14161A);
-            description = R.string.voice_retry_record;
-            enabled = errorAction != ACTION_NONE;
+            if (state == STATE_ERROR) description = R.string.voice_retry_record;
         }
 
         statusDot.setBackgroundTintList(ColorStateList.valueOf(dot));
@@ -560,15 +485,12 @@ public class RecognizeActivity extends AppCompatActivity {
                 : panelColor(com.google.android.material.R.attr.colorOnSurfaceVariant,
                         0xFF8A8C96));
         if (statusChevron != null) {
-            statusChevron.setVisibility(
-                    state == STATE_RECORDING || state == STATE_ERROR
-                            ? View.VISIBLE : View.GONE);
+            statusChevron.setVisibility(canChooseStyle() ? View.VISIBLE : View.GONE);
         }
-        // The cross cancels a capture. While the text is on its way there is
-        // nothing to cancel without losing it, so the cross stays hidden.
-        if (btnClose != null) {
-            btnClose.setVisibility(state == STATE_RECORDING ? View.VISIBLE : View.GONE);
-        }
+        boolean recording = state == STATE_RECORDING;
+        btnClose.setVisibility(recording || state == STATE_IDLE || state == STATE_ERROR
+                ? View.VISIBLE : View.GONE);
+        btnClose.setContentDescription(getString(recording ? R.string.ime_cancel : R.string.models_catalog_close));
         updateStatusDescription();
     }
 
@@ -666,7 +588,7 @@ public class RecognizeActivity extends AppCompatActivity {
         if (styleChip != null) styleChip.setText(chip);
         // The chip only opens the style panel when the chevron promises it;
         // while the text is on its way the style no longer changes the request.
-        boolean opensStyle = state == STATE_RECORDING || state == STATE_ERROR;
+        boolean opensStyle = canChooseStyle();
         statusGroup.setClickable(opensStyle);
         statusGroup.setContentDescription(opensStyle
                 ? getString(R.string.variant_title, index + 1) + ", "
@@ -721,19 +643,14 @@ public class RecognizeActivity extends AppCompatActivity {
         cancelAndFinish();
     }
 
-    private void cancelAndFinish() {
-        dictationActive = false;
-        awaitingTranscript = false;
+    /** Invalidate queued UI callbacks before releasing the microphone or cancelling network work. */
+    private void discardCapture() {
+        Capture old = capture;
+        capture = null;
+        if (old != null) releaseRecording(old);
         ui.removeCallbacks(recordingTick);
-        waveform.reset();
-        if (isRecording) {
-            isRecording = false;
-            try {
-                cancelRecording();
-            } catch (Throwable t) {
-                Log.w(TAG, "cancelRecording failed", t);
-            }
-        }
+        waveResetSafely();
+        if (styleController != null) styleController.setProcessingLocked(false);
         if (postProcessingTask != null) {
             postProcessingTask.cancel();
             postProcessingTask = null;
@@ -742,6 +659,10 @@ public class RecognizeActivity extends AppCompatActivity {
             audioPauser.abandon(this);
             pauseAudioActive = false;
         }
+    }
+
+    private void cancelAndFinish() {
+        discardCapture();
         setResult(Activity.RESULT_CANCELED);
         finish();
     }
@@ -759,10 +680,7 @@ public class RecognizeActivity extends AppCompatActivity {
     private void deliverResult(String text, String rawFallback) {
         if (resultDelivered) return;
         resultDelivered = true;
-        dictationActive = false;
-        awaitingTranscript = false;
-        ui.removeCallbacks(recordingTick);
-        waveResetSafely();
+        discardCapture();
         Intent request = getIntent();
         // Search boxes (e.g. Chrome's omnibox) want a query, not a sentence: a
         // trailing period would turn "example.com" into a search for "example.com.".
@@ -863,9 +781,7 @@ public class RecognizeActivity extends AppCompatActivity {
     }
 
     // Native methods
-    private native void initNative(RecognizeActivity activity);
-    private native void cleanupNative(RecognizeActivity self);
-    private native void startRecording(boolean autoStop);
-    private native void stopRecording();
-    private native void cancelRecording();
+    private native void startRecording(Capture owner, boolean autoStop);
+    private native void stopRecording(Capture owner);
+    private native void releaseRecording(Capture owner);
 }

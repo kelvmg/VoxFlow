@@ -87,7 +87,6 @@ public class VoiceRecognitionService extends RecognitionService {
 
     @Override
     protected void onStopListening(Callback callback) {
-        if (session != null) session.freezeOutputLanguage();
         try {
             stopListening();
         } catch (Throwable t) {
@@ -141,14 +140,7 @@ public class VoiceRecognitionService extends RecognitionService {
         private volatile Callback callback;
         private volatile PostProcessor.Task postProcessingTask;
         /** Frozen when the session starts, so a settings change cannot rewrite it. */
-        private PostProcessor.Config config;
-        private boolean languageFrozen;
-
-        private void freezeOutputLanguage() {
-            if (languageFrozen) return;
-            config = config.atEndOfCapture();
-            languageFrozen = true;
-        }
+        private final PostProcessor.Config config;
 
         Session(Callback callback) {
             this.callback = callback;
@@ -194,10 +186,7 @@ public class VoiceRecognitionService extends RecognitionService {
         }
 
         public void onEndOfSpeech() {
-            post(cb -> {
-                freezeOutputLanguage();
-                cb.endOfSpeech();
-            }, false);
+            post(Callback::endOfSpeech, false);
         }
 
         public void onResults(String text) {
@@ -211,7 +200,6 @@ public class VoiceRecognitionService extends RecognitionService {
         /** Main thread only. */
         private void handleResultsOnMain(String text) {
             if (callback == null) return;
-            freezeOutputLanguage();
             // A session started with processing on must also honour the switch
             // being turned off before the transcript arrives.
             if (!config.enabled

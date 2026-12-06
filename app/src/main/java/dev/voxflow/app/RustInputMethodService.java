@@ -470,7 +470,7 @@ public class RustInputMethodService extends InputMethodService {
         String raw = retryRaw;
         EditorTarget target = retryTarget;
         StreamingComposition.CommittedText streamingText = retryStreamingText;
-        PostProcessor.Config config = PostProcessor.Config.freeze(this).atEndOfCapture();
+        PostProcessor.Config config = dictationConfig.forRetry();
         clearRetry();
         setNotice(NOTICE_NONE, null, 0);
         // Keep the raw transcript in the field until the new answer is ready:
@@ -627,7 +627,6 @@ public class RustInputMethodService extends InputMethodService {
         if (!isRecording) return;
         // The text callback may arrive after the user has already moved on.
         // Remember which dictation it belongs to.
-        dictationConfig = dictationConfig.atEndOfCapture();
         pendingTranscriptSeq = dictationSeq;
         awaitingTranscript = true;
         stopRecording();
@@ -1082,7 +1081,10 @@ public class RustInputMethodService extends InputMethodService {
         // most errors are transient (no audio, storage was full while
         // extracting the model, mic busy), and the next attempt retries.
         boolean busy = awaitingTranscript || postProcessingActive;
-        if (translationPanel != null) translationPanel.update(isRecording, busy);
+        if (translationPanel != null) {
+            translationPanel.update((isRecording || busy) && dictationConfig != null
+                    ? dictationConfig.targetLanguage : null);
+        }
         if (emojiToggle != null) {
             boolean available = !busy && !isRecording;
             if (!available) showEmojiRow(false);

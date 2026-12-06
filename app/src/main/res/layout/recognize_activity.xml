@@ -118,8 +118,6 @@
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorOnSurface" />
                         </LinearLayout>
-
-                        <include layout="@layout/translation_stop" />
                     </LinearLayout>
                 </FrameLayout>
 

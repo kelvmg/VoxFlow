@@ -16,7 +16,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class TranslationPanelTest {
-    @Test public void choicesPreservePanelHeightAndStopRecordingInBothSurfaces() {
+    @Test public void languageIsSelectableOnlyBetweenDictationsInBothPanels() {
         try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
             scenario.onActivity(activity -> {
                 boolean processing = PostProcessingSettings.isEnabled(activity);
@@ -57,7 +57,8 @@ public class TranslationPanelTest {
         TranslationPanelController language = new TranslationPanelController(panel, wave, microphone, () -> {});
         View trigger = root.findViewById(R.id.translation_trigger);
         View choices = root.findViewById(R.id.translation_choices);
-        View stop = root.findViewById(R.id.translation_stop);
+        View arrow = root.findViewById(R.id.translation_arrow);
+        TextView code = root.findViewById(R.id.translation_code);
         LinearLayout items = root.findViewById(R.id.translation_items);
         TextView chip = root.findViewById(keyboard ? R.id.ime_style_chip : R.id.txt_chip);
         chip.setText(VariantStore.shortLabel(themed, 0));
@@ -72,34 +73,55 @@ public class TranslationPanelTest {
         assertEquals(normalHeight, measureAt320dp(root, panel));
         assertEquals(View.GONE, microphone.getVisibility());
         assertEquals(View.GONE, wave.getVisibility());
-        assertEquals(View.GONE, stop.getVisibility());
         assertEquals(View.VISIBLE, choices.getVisibility());
         assertEquals(3, items.getChildCount());
         assertTrue(items.getChildAt(0).isSelected());
-        language.update(true, false);
-        assertEquals(View.VISIBLE, stop.getVisibility());
-        assertEquals(normalHeight, measureAt320dp(root, panel));
-        assertTrue(stop.getWidth() > 0);
-        stop.performClick();
-        assertEquals(1, stops[0]);
         items.getChildAt(1).performClick();
-        assertEquals("zh", TranslationSettings.selected(activity));
-        assertEquals("ZH", ((TextView) root.findViewById(R.id.translation_code)).getText().toString());
+        assertEquals(TranslationSettings.CHINESE, TranslationSettings.selected(activity));
+        assertEquals("ZH", code.getText().toString());
         assertEquals(View.GONE, choices.getVisibility());
+
+        // Capture can begin while the picker is open. Only the language of that session is shown.
         trigger.performClick();
+        language.update(TranslationSettings.CHINESE);
         assertEquals(normalHeight, measureAt320dp(root, panel));
-        Rect bounds = new Rect();
-        String dimensions = (keyboard ? "keyboard" : "external panel") + ", fontScale=" + fontScale;
-        float density = themed.getResources().getDisplayMetrics().density;
-        assertEquals(dimensions, Math.round(44 * density), stop.getWidth());
-        assertEquals(dimensions, Math.round((keyboard ? 48 : 36) * density), stop.getHeight());
-        assertTrue("Stop must be visible in " + dimensions, stop.getLocalVisibleRect(bounds));
-        assertEquals(dimensions, new Rect(0, 0, stop.getWidth(), stop.getHeight()), bounds);
-        language.update(false, true);
-        assertFalse(trigger.isEnabled());
         assertEquals(View.GONE, choices.getVisibility());
         assertEquals(View.VISIBLE, microphone.getVisibility());
-        language.update(false, false);
+        assertEquals(View.VISIBLE, wave.getVisibility());
+        assertEquals(View.VISIBLE, trigger.getVisibility());
+        assertEquals(View.GONE, arrow.getVisibility());
+        assertFalse(trigger.isEnabled());
+        assertFalse(trigger.isClickable());
+        String currentLanguage = activity.getString(R.string.translation_chinese);
+        assertTrue(trigger.getContentDescription().toString().contains(currentLanguage));
+
+        trigger.performClick();
+        items.getChildAt(2).performClick();
+        assertEquals(View.GONE, choices.getVisibility());
+        assertEquals(TranslationSettings.CHINESE, TranslationSettings.selected(activity));
+        // A selection made by the other panel is for the next dictation.
+        TranslationSettings.select(activity, TranslationSettings.ENGLISH);
+        assertEquals("ZH", code.getText().toString());
+        assertTrue(trigger.getContentDescription().toString().contains(currentLanguage));
+        Rect bounds = new Rect();
+        String dimensions = (keyboard ? "keyboard" : "external panel") + ", fontScale=" + fontScale;
+        assertTrue(dimensions, microphone.getLocalVisibleRect(bounds));
+        assertEquals(dimensions, new Rect(0, 0, microphone.getWidth(), microphone.getHeight()), bounds);
+        microphone.performClick();
+        assertEquals(1, stops[0]);
+
+        language.update(null);
+        assertTrue(trigger.isEnabled());
+        assertTrue(trigger.isClickable());
+        assertEquals(View.VISIBLE, arrow.getVisibility());
+        assertEquals("EN", code.getText().toString());
+        trigger.performClick();
+        items.getChildAt(0).performClick();
+        language.update(TranslationSettings.ORIGINAL);
+        assertFalse(trigger.isEnabled());
+        assertEquals(View.GONE, code.getVisibility());
+        assertTrue(trigger.getContentDescription().toString().contains(activity.getString(R.string.translation_none)));
+        language.update(null);
         trigger.performClick();
         PostProcessingSettings.setEnabled(activity, false);
         assertEquals(View.GONE, choices.getVisibility());

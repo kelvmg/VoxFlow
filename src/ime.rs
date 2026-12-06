@@ -23,7 +23,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_initNa
     service: JObject,
     preload_offline: jboolean,
 ) {
-    let voice = voice_session::init_session(env, service, preload_offline != 0);
+    let voice = voice_session::init_session(&env, service, preload_offline != 0);
     *IME_STATE.lock().unwrap() = Some(ImeState {
         voice,
         streaming: None,

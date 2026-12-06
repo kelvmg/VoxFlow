@@ -17,7 +17,6 @@ final class TranslationPanelController {
     private final Context context;
     private final View trigger;
     private final View choices;
-    private final View stop;
     private final View wave;
     private final View microphone;
     private final ImageView icon;
@@ -25,8 +24,8 @@ final class TranslationPanelController {
     private final ImageView arrow;
     private final LinearLayout items;
     private boolean open;
-    private boolean busy;
-    private boolean recording;
+    // Null while the user may choose a language, empty for an untranslated session.
+    private String sessionLanguage;
 
     private final SharedPreferences.OnSharedPreferenceChangeListener settingsListener =
             (prefs, key) -> refresh();
@@ -36,14 +35,8 @@ final class TranslationPanelController {
         this.microphone = microphone;
         context = root.getContext();
         trigger = root.findViewById(R.id.translation_trigger);
-        // Keep the 44 dp touch target, but reclaim decorative padding for the Stop
-        // button when large text makes the adjacent language code wider.
-        if (context.getResources().getConfiguration().fontScale >= 1.5f) {
-            trigger.setPaddingRelative(0, trigger.getPaddingTop(), 0, trigger.getPaddingBottom());
-        }
         choices = root.findViewById(R.id.translation_choices);
         items = root.findViewById(R.id.translation_items);
-        stop = root.findViewById(R.id.translation_stop);
         icon = root.findViewById(R.id.translation_icon);
         code = root.findViewById(R.id.translation_code);
         arrow = root.findViewById(R.id.translation_arrow);
@@ -52,12 +45,11 @@ final class TranslationPanelController {
         addChoice(TranslationSettings.CHINESE, R.string.translation_chinese, "🇨🇳");
         addChoice(TranslationSettings.ENGLISH, R.string.translation_english, "🇬🇧");
         trigger.setOnClickListener(v -> {
-            if (busy || !TranslationSettings.available(context)) return;
+            if (sessionLanguage != null || !TranslationSettings.available(context)) return;
             if (!open) beforeOpen.run();
             open = !open;
             refresh();
         });
-        stop.setOnClickListener(v -> microphone.performClick());
 
         root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override
@@ -91,15 +83,14 @@ final class TranslationPanelController {
         flagView.setVisibility(flag.isEmpty() ? View.GONE : View.VISIBLE);
         tile.findViewById(R.id.translation_off_icon).setVisibility(flag.isEmpty() ? View.VISIBLE : View.GONE);
         tile.setOnClickListener(v -> {
-            if (!open || busy) return;
+            if (!open) return;
             TranslationSettings.select(context, language);
             close();
         });
     }
 
-    void update(boolean recording, boolean busy) {
-        this.recording = recording;
-        this.busy = busy;
+    void update(String sessionLanguage) {
+        this.sessionLanguage = sessionLanguage;
         refresh();
     }
 
@@ -112,13 +103,14 @@ final class TranslationPanelController {
 
     private void refresh() {
         boolean available = TranslationSettings.available(context);
-        String selected = TranslationSettings.selected(context);
-        if (!available || busy) open = false;
+        boolean editable = sessionLanguage == null;
+        String selected = editable ? TranslationSettings.selected(context) : sessionLanguage;
+        if (!available || !editable) open = false;
         trigger.setVisibility(available ? View.VISIBLE : View.GONE);
-        trigger.setEnabled(!busy);
-        trigger.setAlpha(busy ? 0.5f : 1f);
+        trigger.setEnabled(editable);
+        trigger.setClickable(editable);
+        arrow.setVisibility(editable ? View.VISIBLE : View.GONE);
         choices.setVisibility(open ? View.VISIBLE : View.GONE);
-        stop.setVisibility(open && recording ? View.VISIBLE : View.GONE);
         microphone.setVisibility(open ? View.GONE : View.VISIBLE);
         wave.setVisibility(open ? View.GONE : View.VISIBLE);
 

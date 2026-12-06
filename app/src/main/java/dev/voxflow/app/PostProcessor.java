@@ -447,14 +447,9 @@ final class PostProcessor {
                     && !model.isEmpty();
         }
 
-        /** Capture just the target at Stop. All settings governing the first request stay frozen. */
-        Config atEndOfCapture() {
-            if (!enabled || !TranslationSettings.featureEnabled(app)
-                    || TranslationSettings.epoch(app) != translationEpoch) return this;
-            String selected = TranslationSettings.selected(app);
-            if (TranslationSettings.ORIGINAL.equals(selected)) return this;
-            return new Config(app, enabled, endpoint, model, apiKey, prompt, timeoutMs, params,
-                    consentEpoch, translationEpoch, selected, glossaryPrefix);
+        /** Retry the same dictation with its original language and current connection settings. */
+        Config forRetry() {
+            return freeze(app, PostProcessingSettings.getTimeoutMs(app), this);
         }
 
         static Config freeze(Context context) {
@@ -462,6 +457,10 @@ final class PostProcessor {
         }
 
         static Config freeze(Context context, int timeoutMs) {
+            return freeze(context, timeoutMs, null);
+        }
+
+        private static Config freeze(Context context, int timeoutMs, Config retry) {
             Context app = context.getApplicationContext();
             String endpoint = PostProcessingSettings.getEndpoint(app);
             // Read the period before the switch: if the switch changes in
@@ -469,6 +468,12 @@ final class PostProcessor {
             // the request is treated as withdrawn.
             long consentEpoch = PostProcessingSettings.getConsentEpoch(app);
             boolean enabled = PostProcessingSettings.isEnabled(app);
+            long translationEpoch = TranslationSettings.epoch(app);
+            String language = TranslationSettings.ORIGINAL;
+            if (enabled && TranslationSettings.featureEnabled(app)) {
+                if (retry == null) language = TranslationSettings.selected(app);
+                else if (translationEpoch == retry.translationEpoch) language = retry.targetLanguage;
+            }
             String model = PostProcessingSettings.getModel(app);
             return new Config(
                     app,
@@ -479,7 +484,7 @@ final class PostProcessor {
                     PostProcessingSettings.getPrompt(app),
                     timeoutMs,
                     ModelParams.load(app, endpoint, model),
-                    consentEpoch, TranslationSettings.epoch(app), "", VariantStore.glossaryPrefix(app));
+                    consentEpoch, translationEpoch, language, VariantStore.glossaryPrefix(app));
         }
     }
 

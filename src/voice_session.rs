@@ -72,7 +72,7 @@ fn notify_no_text(env: &mut JNIEnv, obj: &JObject, capture_id: i32) {
     );
 }
 
-pub fn init_session(env: JNIEnv, target: JObject, preload: bool) -> VoiceSessionState {
+pub fn init_session(env: &JNIEnv, target: JObject, preload: bool) -> VoiceSessionState {
     android_logger::init_once(
         android_logger::Config::default().with_max_level(log::LevelFilter::Info),
     );

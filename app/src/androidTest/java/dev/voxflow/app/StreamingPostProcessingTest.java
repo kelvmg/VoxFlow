@@ -67,19 +67,19 @@ public class StreamingPostProcessingTest {
     }
 
     @Test
-    public void translatesStyledTextWithTheLanguageChosenAtStop() throws Exception {
+    public void translatesStyledTextWithTheLanguageChosenBeforeRecording() throws Exception {
         try (ServerSocket server = openServer()) {
             Context context = settings(server);
             PostProcessingSettings.setEnabled(context, true);
             TranslationSettings.setEnabled(context, true);
-            TranslationSettings.select(context, TranslationSettings.CHINESE);
-            PostProcessor.Config start = PostProcessor.Config.freeze(context);
             TranslationSettings.select(context, TranslationSettings.ENGLISH);
-            PostProcessor.Config stop = start.atEndOfCapture();
+            PostProcessor.Config start = PostProcessor.Config.freeze(context);
             TranslationSettings.select(context, TranslationSettings.CHINESE);
+            assertEquals(TranslationSettings.ENGLISH, start.forRetry().targetLanguage);
+            assertEquals(TranslationSettings.CHINESE, PostProcessor.Config.freeze(context).targetLanguage);
 
             LinkedBlockingQueue<String[]> results = new LinkedBlockingQueue<>();
-            PostProcessor.runOnce(RAW, stop, (text, error) -> results.add(new String[]{text, error}));
+            PostProcessor.runOnce(RAW, start, (text, error) -> results.add(new String[]{text, error}));
             assertTrue(reply(server, 200, answer(CLEANED)).contains(RAW));
             String expected = "Call Maria at 9. Do not cancel the meeting.";
             String second = reply(server, 200, answer(expected));
@@ -96,6 +96,27 @@ public class StreamingPostProcessingTest {
     }
 
     @Test
+    public void choosingTranslationAfterStartKeepsCurrentDictationInOriginalLanguage() throws Exception {
+        try (ServerSocket server = openServer()) {
+            Context context = settings(server);
+            PostProcessingSettings.setEnabled(context, true);
+            TranslationSettings.setEnabled(context, true);
+            TranslationSettings.select(context, TranslationSettings.ORIGINAL);
+            PostProcessor.Config start = PostProcessor.Config.freeze(context);
+            TranslationSettings.select(context, TranslationSettings.CHINESE);
+
+            LinkedBlockingQueue<String[]> results = new LinkedBlockingQueue<>();
+            PostProcessor.run(RAW, start, (text, error) -> results.add(new String[]{text, error}));
+            assertTrue(reply(server, 200, answer(CLEANED)).contains(RAW));
+            String[] result = results.poll(5, TimeUnit.SECONDS);
+            assertNotNull(result);
+            assertEquals(CLEANED, result[0]);
+            assertNull(result[1]);
+            assertNoRequest(server);
+        }
+    }
+
+    @Test
     public void translationFailurePreservesStyleAndReportsWarning() throws Exception {
         try (ServerSocket server = openServer()) {
             Context context = settings(server);
@@ -103,7 +124,7 @@ public class StreamingPostProcessingTest {
             TranslationSettings.setEnabled(context, true);
             TranslationSettings.select(context, TranslationSettings.CHINESE);
             LinkedBlockingQueue<String[]> results = new LinkedBlockingQueue<>();
-            PostProcessor.run(RAW, PostProcessor.Config.freeze(context).atEndOfCapture(),
+            PostProcessor.run(RAW, PostProcessor.Config.freeze(context),
                     (text, error) -> results.add(new String[]{text, error}));
 
             reply(server, 200, answer(CLEANED));
@@ -123,7 +144,7 @@ public class StreamingPostProcessingTest {
             TranslationSettings.setEnabled(context, true);
             TranslationSettings.select(context, TranslationSettings.CHINESE);
             LinkedBlockingQueue<String[]> results = new LinkedBlockingQueue<>();
-            PostProcessor.runOnce(RAW, PostProcessor.Config.freeze(context).atEndOfCapture(),
+            PostProcessor.runOnce(RAW, PostProcessor.Config.freeze(context),
                     (text, error) -> results.add(new String[]{text, error}));
             reply(server, 200, answer(CLEANED), () -> {
                 TranslationSettings.setEnabled(context, false);
@@ -146,7 +167,7 @@ public class StreamingPostProcessingTest {
             TranslationSettings.setEnabled(context, true);
             TranslationSettings.select(context, TranslationSettings.ENGLISH);
             LinkedBlockingQueue<String[]> results = new LinkedBlockingQueue<>();
-            PostProcessor.runOnce(RAW, PostProcessor.Config.freeze(context, 2_000).atEndOfCapture(),
+            PostProcessor.runOnce(RAW, PostProcessor.Config.freeze(context, 2_000),
                     (text, error) -> results.add(new String[]{text, error}));
             reply(server, 200, answer(CLEANED));
             try (Socket second = server.accept()) {
@@ -167,7 +188,7 @@ public class StreamingPostProcessingTest {
             TranslationSettings.setEnabled(context, true);
             TranslationSettings.select(context, TranslationSettings.ENGLISH);
             LinkedBlockingQueue<String[]> results = new LinkedBlockingQueue<>();
-            PostProcessor.runOnce(RAW, PostProcessor.Config.freeze(context).atEndOfCapture(),
+            PostProcessor.runOnce(RAW, PostProcessor.Config.freeze(context),
                     (text, error) -> results.add(new String[]{text, error}));
             reply(server, 200, answer(CLEANED));
             try (Socket second = server.accept()) {
@@ -188,7 +209,7 @@ public class StreamingPostProcessingTest {
             TranslationSettings.setEnabled(context, true);
             TranslationSettings.select(context, TranslationSettings.ENGLISH);
             LinkedBlockingQueue<String[]> results = new LinkedBlockingQueue<>();
-            PostProcessor.Task task = PostProcessor.runOnce(RAW, PostProcessor.Config.freeze(context).atEndOfCapture(),
+            PostProcessor.Task task = PostProcessor.runOnce(RAW, PostProcessor.Config.freeze(context),
                     (text, error) -> results.add(new String[]{text, error}));
             reply(server, 200, answer(CLEANED));
             try (Socket second = server.accept()) {
