@@ -361,4 +361,7 @@
     <string name="legacy_hint">Сохранена ваша прежняя инструкция. Чтобы перейти к общим правилам, восстановите исходную инструкцию и нажмите «Сохранить».</string>
     <string name="legacy_title">Своя полная инструкция</string>
     <string name="ime_emojis">Эмодзи</string>
+    <string name="voice_choose_model">Выбрать модель</string>
+    <string name="voice_permission_settings">Разрешения приложения</string>
+    <string name="voice_ordinary_required">Нужна модель для обычной диктовки</string>
 </resources>

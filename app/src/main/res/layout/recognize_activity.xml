@@ -141,6 +141,16 @@
                     android:contentDescription="@string/ime_cancel" />
             </LinearLayout>
 
+            <TextView
+                android:id="@+id/voice_model"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:maxLines="2"
+                android:ellipsize="end"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="56dp"
@@ -188,6 +198,7 @@
             </LinearLayout>
         </LinearLayout>
 
+        <include layout="@layout/voice_setup" />
         <include layout="@layout/style_panel" />
     </LinearLayout>
 

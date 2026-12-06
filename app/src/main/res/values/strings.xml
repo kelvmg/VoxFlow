@@ -371,4 +371,7 @@
     <string name="legacy_hint">Your previous full instruction is preserved. Restore the original instruction and save to use the shared rules.</string>
     <string name="legacy_title">Custom full instruction</string>
     <string name="ime_emojis">Emoji</string>
+    <string name="voice_choose_model">Choose model</string>
+    <string name="voice_permission_settings">App permissions</string>
+    <string name="voice_ordinary_required">A model for standard dictation is required</string>
 </resources>

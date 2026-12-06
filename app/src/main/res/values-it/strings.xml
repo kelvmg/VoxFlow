@@ -125,4 +125,7 @@
     <string name="pp_cleartext_warning">Questo indirizzo usa http://: il testo viaggia senza crittografia. Usa HTTPS o una rete locale affidabile.</string>
     <string name="pp_not_configured">La pulizia è attiva, ma server e modello non sono impostati. È stata inserita la trascrizione originale.</string>
     <string name="ime_emojis">Emoji</string>
+    <string name="voice_choose_model">Scegli modello</string>
+    <string name="voice_permission_settings">Autorizzazioni app</string>
+    <string name="voice_ordinary_required">Serve un modello per la dettatura standard</string>
 </resources>

@@ -125,4 +125,7 @@
     <string name="pp_cleartext_warning">Cette adresse utilise http:// : le texte circule sans chiffrement. Utilisez HTTPS ou un réseau local de confiance.</string>
     <string name="pp_not_configured">Le nettoyage est activé, mais le serveur et le modèle ne sont pas définis. La transcription d\'origine a été insérée.</string>
     <string name="ime_emojis">Émojis</string>
+    <string name="voice_choose_model">Choisir un modèle</string>
+    <string name="voice_permission_settings">Autorisations de l’application</string>
+    <string name="voice_ordinary_required">Un modèle de dictée standard est nécessaire</string>
 </resources>

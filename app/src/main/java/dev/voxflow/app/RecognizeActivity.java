@@ -8,17 +8,20 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.util.Log;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -59,8 +62,6 @@ public class RecognizeActivity extends AppCompatActivity {
 
     private static final int ACTION_NONE = 0;
     private static final int ACTION_RECORD = 1;
-    private static final int ACTION_OPEN_APP = 2;
-    private static final int ACTION_OPEN_MODELS = 3;
 
     static {
         try {
@@ -194,23 +195,35 @@ public class RecognizeActivity extends AppCompatActivity {
         panel.setOnClickListener(v -> { });
         recordContainer.setOnClickListener(v -> onPrimaryAction());
 
-        // Permission check
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
-                != PackageManager.PERMISSION_GRANTED) {
-            showError(getString(R.string.ime_need_mic), ACTION_OPEN_APP);
+        if (!hasMicPermission()) {
+            showSetup(R.string.ime_need_mic, R.string.voice_permission_settings, v -> {
+                Intent settings = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", getPackageName(), null));
+                startActivity(settings);
+                cancelAndFinish();
+            });
             return;
         }
-
-        // Nothing to transcribe with yet: the same grey microphone the
-        // keyboard shows without a permission, and a tap opens the screen
-        // that adds a model.
-        if (!ModelStore.hasAnyModel(this)) {
-            showError(getString(R.string.no_model_title), ACTION_OPEN_MODELS);
+        String ordinaryModel = ModelStore.ordinaryModelName(this);
+        if (ordinaryModel == null) {
+            int reason = StreamingSettings.hasModel(this)
+                    ? R.string.voice_ordinary_required : R.string.home_model_missing;
+            showSetup(reason, R.string.voice_choose_model, v -> openModels());
             return;
         }
-
+        ((TextView) findViewById(R.id.voice_model)).setText(ordinaryModel);
         initNative(this);
         beginRecording();
+    }
+
+    private void showSetup(int reason, int action, View.OnClickListener resolve) {
+        mainPanel.setVisibility(View.GONE);
+        findViewById(R.id.voice_setup).setVisibility(View.VISIBLE);
+        ((TextView) findViewById(R.id.voice_setup_reason)).setText(reason);
+        Button button = findViewById(R.id.voice_setup_action);
+        button.setText(action);
+        button.setOnClickListener(resolve);
+        findViewById(R.id.voice_setup_close).setOnClickListener(v -> cancelAndFinish());
     }
 
     /** Starts a capture and paints the recording state. */
@@ -278,19 +291,7 @@ public class RecognizeActivity extends AppCompatActivity {
             return;
         }
         if (state != STATE_ERROR) return;
-        switch (errorAction) {
-            case ACTION_RECORD:
-                beginRecording();
-                break;
-            case ACTION_OPEN_APP:
-                openMainApp();
-                break;
-            case ACTION_OPEN_MODELS:
-                openModels();
-                break;
-            default:
-                break;
-        }
+        if (errorAction == ACTION_RECORD) beginRecording();
     }
 
     @Override
@@ -512,24 +513,6 @@ public class RecognizeActivity extends AppCompatActivity {
             showProgress = true;
             enabled = false;
             description = R.string.ime_cancel;
-        } else if (!hasMicPermission()) {
-            // Same as the keyboard without a permission: a grey crossed-out
-            // microphone that leads to the screen which fixes it.
-            circle = panelColor(
-                    com.google.android.material.R.attr.colorSurfaceContainerHighest, 0xFFE4E4DC);
-            iconTint = panelColor(com.google.android.material.R.attr.colorOnSurfaceVariant,
-                    0xFF5C5F66);
-            icon = R.drawable.ic_mic_off;
-            description = R.string.ime_need_mic;
-        } else if (errorAction == ACTION_OPEN_MODELS) {
-            // Recording is impossible without a model, so the button does not
-            // promise a capture; a tap leads to the model screen instead.
-            circle = panelColor(
-                    com.google.android.material.R.attr.colorSurfaceContainerHighest, 0xFFE4E4DC);
-            iconTint = panelColor(com.google.android.material.R.attr.colorOnSurfaceVariant,
-                    0xFF5C5F66);
-            icon = R.drawable.ic_mic_off;
-            description = R.string.no_model_title;
         } else {
             circle = panelColor(com.google.android.material.R.attr.colorPrimaryContainer,
                     0xFFD7FF4F);
@@ -583,12 +566,6 @@ public class RecognizeActivity extends AppCompatActivity {
             icon = R.drawable.ic_sparkles;
             color = uiColor(R.color.status_busy);
         } else if (state == STATE_ERROR) {
-            if (errorAction == ACTION_OPEN_APP || errorAction == ACTION_OPEN_MODELS) {
-                // The button already explains this state and leads to the fix;
-                // the keyboard's row adds no icon there either.
-                statusIcon.setVisibility(View.GONE);
-                return;
-            }
             icon = R.drawable.ic_error;
             color = uiColor(R.color.status_warn);
         } else {

@@ -125,4 +125,7 @@
     <string name="pp_cleartext_warning">Diese Adresse verwendet http://: Der Text wird unverschlüsselt übertragen. Verwende HTTPS oder ein vertrauenswürdiges lokales Netzwerk.</string>
     <string name="pp_not_configured">Die Bereinigung ist an, aber Server und Modell sind nicht eingestellt. Der Originaltext wurde eingefügt.</string>
     <string name="ime_emojis">Emojis</string>
+    <string name="voice_choose_model">Modell auswählen</string>
+    <string name="voice_permission_settings">App-Berechtigungen</string>
+    <string name="voice_ordinary_required">Ein Modell für das Standarddiktat wird benötigt</string>
 </resources>
