@@ -120,14 +120,13 @@ public class HomeActivity extends AppCompatActivity {
 
         int variant = VariantStore.getSelected(this);
         boolean processingOn = PostProcessingSettings.isEnabled(this);
-        String label = VariantStore.shortLabel(this, variant) + " · "
-                + VariantStore.getName(this, variant);
         if (!processingOn) {
             processingStatus.setText(R.string.home_processing_off);
-        } else if (!PostProcessingSettings.isConfigured(this)) {
-            processingStatus.setText(getString(R.string.home_processing_unconfigured, label));
         } else {
-            processingStatus.setText(getString(R.string.home_processing_on, label));
+            int message = PostProcessingSettings.isConfigured(this)
+                    ? R.string.home_processing_on : R.string.home_processing_unconfigured;
+            processingStatus.setText(android.text.TextUtils.expandTemplate(getText(message),
+                    VariantStore.namedLabel(this, variant)));
         }
         paintStatus(processingIcon,
                 processingOn && PostProcessingSettings.isConfigured(this));

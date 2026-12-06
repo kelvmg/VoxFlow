@@ -80,10 +80,10 @@ public class StreamingPostProcessingTest {
             assertNull(VariantStore.legacyPrompt(context, 0));
             assertEquals("Team", VariantStore.getName(context, 0));
             assertTrue(VariantStore.getSelectedPrompt(context).contains("Shared A"));
-            VariantStore.save(context, 0, "New label", "", VariantStore.styleTask(context, 0), false);
+            VariantStore.save(context, 0, "New label", null, VariantStore.styleTask(context, 0), false);
             assertFalse(old.contains("0_prompt"));
             assertFalse(old.contains("0_task"));
-            VariantStore.save(context, 0, "New label", "", "Only this task", false);
+            VariantStore.save(context, 0, "New label", null, "Only this task", false);
             VariantStore.saveCommonRules(context, "Shared B");
             String composed = VariantStore.getSelectedPrompt(context);
             assertTrue(composed.startsWith("Only this task\n\nShared B"));
@@ -91,9 +91,9 @@ public class StreamingPostProcessingTest {
 
             VariantStore.setSelected(context, 1);
             assertEquals(custom, VariantStore.getSelectedPrompt(context));
-            VariantStore.save(context, 1, "Renamed legacy", "", custom, true);
+            VariantStore.save(context, 1, "Renamed legacy", null, custom, true);
             assertEquals(custom, VariantStore.getSelectedPrompt(context));
-            VariantStore.save(context, 1, VariantStore.defaultName(context, 1), "",
+            VariantStore.save(context, 1, VariantStore.defaultName(context, 1), null,
                     VariantStore.defaultTask(context, 1), false);
             assertTrue(VariantStore.getSelectedPrompt(context).contains("Shared B"));
             VariantStore.saveCommonRules(context, "");
@@ -109,7 +109,7 @@ public class StreamingPostProcessingTest {
             PostProcessingSettings.setEnabled(context, true);
             for (int i = 0; i < VariantStore.COUNT; i++) {
                 VariantStore.setSelected(context, i);
-                VariantStore.save(context, i, "Style", "", "Style " + i, false);
+                VariantStore.save(context, i, "Style", null, "Style " + i, false);
                 VariantStore.saveGlossary(context, "DemoTerm ${output}");
                 PostProcessor.Config config = PostProcessor.Config.freeze(context);
                 VariantStore.saveGlossary(context, "");

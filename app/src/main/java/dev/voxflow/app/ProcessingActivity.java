@@ -507,9 +507,7 @@ public class ProcessingActivity extends AppCompatActivity {
 
     private void refreshVariants() {
         int index = VariantStore.getSelected(this);
-        variantsValue.setText(getString(R.string.processing_variants_value,
-                VariantStore.shortLabel(this, index),
-                VariantStore.getName(this, index)));
+        variantsValue.setText(VariantStore.namedLabel(this, index));
     }
 
     private void refreshStatus() {

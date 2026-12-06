@@ -177,9 +177,9 @@
     <string name="home_model_streaming">%1$s · Streaming mode</string>
     <string name="model_gigaam_v4" translatable="false">GigaAM v4 RNN-T</string>
     <string name="home_processing">Text processing</string>
-    <string name="home_processing_on">On · %1$s</string>
+    <string name="home_processing_on">On · ^1</string>
     <string name="home_processing_off">Off · raw transcript</string>
-    <string name="home_processing_unconfigured">On · %1$s, server missing</string>
+    <string name="home_processing_unconfigured">On · ^1, server missing</string>
     <string name="home_settings">Settings</string>
     <string name="home_recording">Recognition</string>
     <string name="home_recording_value">Auto-start, background, silence</string>
@@ -250,26 +250,20 @@
     <string name="processing_error_address">the address is wrong</string>
     <string name="processing_error_network">no connection to the server</string>
     <string name="processing_variants">Styles</string>
-    <string name="processing_variants_value">%1$s · %2$s</string>
+    <string name="processing_variants_value">^1 · ^2</string>
     <string name="variants_title">Styles</string>
     <string name="variants_selected">Selected</string>
     <string name="variants_not_selected">Not selected</string>
     <string name="variants_intro">Tap a style for your next dictation. Use the arrow to edit it.</string>
-    <string name="variant_title">Variant %1$d</string>
+    <string name="variant_title">Style %1$d</string>
     <string name="variant_name">Name</string>
-    <string name="variant_emoji">Emoji on the key</string>
-    <string name="variant_emoji_hint">Pick any emoji on the keyboard. It may stay empty.</string>
     <string name="variant_instruction">Style task</string>
     <string name="variant_placeholder_hint">Shared rules and the term dictionary apply during processing.</string>
-    <string name="variant_reset">Reset variant</string>
     <string name="variant_save">Save</string>
     <string name="variant_exit_title">Leave without saving?</string>
     <string name="variant_exit_body">The edits to this variant will be lost.</string>
     <string name="variant_exit_confirm">Leave</string>
     <string name="variant_cancel">Cancel</string>
-    <string name="variant_reset_title">Reset the variant?</string>
-    <string name="variant_reset_body">Name, emoji and instruction will return to the initial values. Other variants stay as they are.</string>
-    <string name="variant_reset_confirm">Reset</string>
     <string name="variant_name_required">Give the variant a name</string>
     <string name="variant_instruction_required">The instruction cannot be empty</string>
     <string name="ime_style_configure">Configure variants</string>
@@ -354,7 +348,7 @@
     <string name="common_desc">How to process dictation across styles</string>
     <string name="dictionary_desc">Preferred spelling of names and terms</string>
     <string name="common_hint">These rules apply alongside the style task. Clear the field and save to restore the defaults.</string>
-    <string name="legacy_hint">Your previous full instruction is preserved. Reset this style and save to use a style task and shared rules.</string>
+    <string name="legacy_hint">Your previous full instruction is preserved. Restore the original instruction and save to use the shared rules.</string>
     <string name="legacy_title">Custom full instruction</string>
     <string name="ime_emojis">Emoji</string>
 </resources>

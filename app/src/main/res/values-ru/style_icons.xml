@@ -1,0 +1,18 @@
+<resources>
+    <string name="style_icon_label">Значок</string>
+    <string name="style_icon_title">Значок стиля</string>
+    <string name="restore_instruction">Восстановить инструкцию</string>
+    <string name="style_icon_close">Закрыть</string>
+    <string name="style_icon_text">Текст</string>
+    <string name="style_icon_briefcase">Портфель</string>
+    <string name="style_icon_cake">Торт</string>
+    <string name="style_icon_list">Список</string>
+    <string name="style_icon_mail">Конверт</string>
+    <string name="style_icon_chat">Облако</string>
+    <string name="style_icon_heart">Сердце</string>
+    <string name="style_icon_hand">Ладонь</string>
+    <string name="style_icon_notebook">Блокнот</string>
+    <string name="style_icon_calendar">Календарь</string>
+    <string name="style_icon_flag">Флажок</string>
+    <string name="style_icon_bulb">Лампочка</string>
+</resources>

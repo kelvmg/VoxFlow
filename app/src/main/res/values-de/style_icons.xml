@@ -1,0 +1,18 @@
+<resources>
+    <string name="style_icon_label">Symbol</string>
+    <string name="style_icon_title">Stilsymbol</string>
+    <string name="restore_instruction">Anweisung wiederherstellen</string>
+    <string name="style_icon_close">Schließen</string>
+    <string name="style_icon_text">Text</string>
+    <string name="style_icon_briefcase">Aktentasche</string>
+    <string name="style_icon_cake">Kuchen</string>
+    <string name="style_icon_list">Liste</string>
+    <string name="style_icon_mail">Umschlag</string>
+    <string name="style_icon_chat">Sprechblase</string>
+    <string name="style_icon_heart">Herz</string>
+    <string name="style_icon_hand">Hand</string>
+    <string name="style_icon_notebook">Notizbuch</string>
+    <string name="style_icon_calendar">Kalender</string>
+    <string name="style_icon_flag">Fahne</string>
+    <string name="style_icon_bulb">Glühbirne</string>
+</resources>

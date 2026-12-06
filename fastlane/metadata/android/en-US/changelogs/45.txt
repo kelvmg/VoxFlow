@@ -1,0 +1,1 @@
+Choose from 12 style icons. Restore a style instruction without changing its name or icon. The editor highlights available actions. Fixed the focus highlight after Enter on the voice keyboard.

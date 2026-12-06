@@ -1,0 +1,18 @@
+<resources>
+    <string name="style_icon_label">Icon</string>
+    <string name="style_icon_title">Style icon</string>
+    <string name="restore_instruction">Restore instruction</string>
+    <string name="style_icon_close">Close</string>
+    <string name="style_icon_text">Text</string>
+    <string name="style_icon_briefcase">Briefcase</string>
+    <string name="style_icon_cake">Cake</string>
+    <string name="style_icon_list">List</string>
+    <string name="style_icon_mail">Envelope</string>
+    <string name="style_icon_chat">Chat</string>
+    <string name="style_icon_heart">Heart</string>
+    <string name="style_icon_hand">Hand</string>
+    <string name="style_icon_notebook">Notebook</string>
+    <string name="style_icon_calendar">Calendar</string>
+    <string name="style_icon_flag">Flag</string>
+    <string name="style_icon_bulb">Light bulb</string>
+</resources>

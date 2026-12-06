@@ -1,6 +1,8 @@
 package dev.voxflow.app;
 
 import android.inputmethodservice.InputMethodService;
+import android.text.InputType;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.inputmethod.InputConnection;
@@ -306,35 +308,7 @@ public class RustInputMethodService extends InputMethodService {
             });
             spaceButton.setOnClickListener(v -> insertSpace());
 
-            enterButton.setOnClickListener(v -> {
-                if (streaming != null) cancelStreaming(true);
-                InputConnection ic = getCurrentInputConnection();
-                if (ic != null) {
-                    android.view.inputmethod.EditorInfo editorInfo = getCurrentInputEditorInfo();
-                    if (editorInfo == null) {
-                        ic.sendKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER));
-                        ic.sendKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER));
-                        return;
-                    }
-                    int imeOptions = editorInfo.imeOptions;
-                    int action = imeOptions & android.view.inputmethod.EditorInfo.IME_MASK_ACTION;
-                    boolean noEnterAction = (imeOptions & android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
-
-                    // If the editor flags IME_FLAG_NO_ENTER_ACTION (e.g. multi-line fields in
-                    // messaging apps like Signal), or if there's no meaningful action, insert a
-                    // newline. Otherwise perform the editor action (Go, Search, Send, etc.).
-                    if (!noEnterAction && (
-                            action == android.view.inputmethod.EditorInfo.IME_ACTION_GO ||
-                            action == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
-                            action == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
-                            action == android.view.inputmethod.EditorInfo.IME_ACTION_NEXT)) {
-                        ic.performEditorAction(action);
-                    } else {
-                        ic.sendKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER));
-                        ic.sendKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER));
-                    }
-                }
-            });
+            enterButton.setOnClickListener(v -> pressEnter());
 
             recordContainer.setOnClickListener(v -> {
                 if (!recordContainer.isEnabled()) return;
@@ -546,6 +520,34 @@ public class RustInputMethodService extends InputMethodService {
     private static int withAlpha(int color, float alpha) {
         return Color.argb(Math.round(255 * alpha), Color.red(color),
                 Color.green(color), Color.blue(color));
+    }
+
+    private void pressEnter() {
+        if (streaming != null) cancelStreaming(true);
+        InputConnection connection = getCurrentInputConnection();
+        if (connection == null) return;
+
+        EditorInfo editor = getCurrentInputEditorInfo();
+        if (editor != null) {
+            int action = editor.imeOptions & EditorInfo.IME_MASK_ACTION;
+            boolean enterPerformsAction = (editor.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0;
+            if (enterPerformsAction && (action == EditorInfo.IME_ACTION_GO
+                    || action == EditorInfo.IME_ACTION_SEARCH || action == EditorInfo.IME_ACTION_SEND
+                    || action == EditorInfo.IME_ACTION_NEXT)) {
+                connection.performEditorAction(action);
+                return;
+            }
+            boolean newline = !enterPerformsAction || action == EditorInfo.IME_ACTION_NONE
+                    || action == EditorInfo.IME_ACTION_UNSPECIFIED;
+            if (newline && (editor.inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
+                    && (editor.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0) {
+                connection.commitText("\n", 1);
+                return;
+            }
+        }
+        // Leave other Enter behavior to the editor, including raw key input.
+        // The IME helper marks the event as soft input and keeps touch mode.
+        sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
     }
 
     private void deleteBackward() {
@@ -821,6 +823,9 @@ public class RustInputMethodService extends InputMethodService {
             // padding (otherwise the bottom key row is cut off).
             rebuilt.requestApplyInsets();
         }
+        // Settings can change while the keyboard and its views stay alive.
+        updateStatusRow();
+        if (styleController != null && styleController.isOpen()) styleController.refresh();
         // A field is focused and the input connection is live again — commit any
         // text that finished transcribing while nothing was focused.
         flushPendingText();
@@ -1093,7 +1098,7 @@ public class RustInputMethodService extends InputMethodService {
         boolean noModel = !isRecording && (streamingEnabled
                 ? !StreamingSettings.hasModel(this)
                 : !ModelStore.hasAnyModel(this));
-        String chip = VariantStore.shortLabel(this, VariantStore.getSelected(this));
+        CharSequence chip = VariantStore.shortLabel(this, VariantStore.getSelected(this));
         int dot;
         if (noModel || (enabled && !PostProcessingSettings.isConfigured(this))) {
             dot = uiColor(R.color.status_warn);
@@ -1213,7 +1218,7 @@ public class RustInputMethodService extends InputMethodService {
         }
     }
 
-    /** TalkBack wording for the chip; the chip itself shows number and emoji. */
+    /** TalkBack wording for the chip; the chip itself shows number and icon. */
     private String chipDescription() {
         int index = VariantStore.getSelected(this);
         return getString(R.string.variant_title, index + 1)

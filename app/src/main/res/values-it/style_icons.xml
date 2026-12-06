@@ -1,0 +1,18 @@
+<resources>
+    <string name="style_icon_label">Icona</string>
+    <string name="style_icon_title">Icona dello stile</string>
+    <string name="restore_instruction">Ripristina istruzione</string>
+    <string name="style_icon_close">Chiudi</string>
+    <string name="style_icon_text">Testo</string>
+    <string name="style_icon_briefcase">Valigetta</string>
+    <string name="style_icon_cake">Torta</string>
+    <string name="style_icon_list">Elenco</string>
+    <string name="style_icon_mail">Busta</string>
+    <string name="style_icon_chat">Fumetto</string>
+    <string name="style_icon_heart">Cuore</string>
+    <string name="style_icon_hand">Mano</string>
+    <string name="style_icon_notebook">Taccuino</string>
+    <string name="style_icon_calendar">Calendario</string>
+    <string name="style_icon_flag">Bandiera</string>
+    <string name="style_icon_bulb">Lampadina</string>
+</resources>

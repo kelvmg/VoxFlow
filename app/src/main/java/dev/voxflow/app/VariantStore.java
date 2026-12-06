@@ -26,8 +26,8 @@ final class VariantStore {
             R.string.variant_example_3, R.string.variant_example_4
     };
 
-    private static final String[] DEFAULT_EMOJI = {
-            "\u270D\uFE0F", "\uD83D\uDCAC", "\uD83C\uDF82", "\uD83D\uDCCB"
+    private static final StyleIcon[] DEFAULT_ICONS = {
+            StyleIcon.TEXT, StyleIcon.BRIEFCASE, StyleIcon.CAKE, StyleIcon.LIST
     };
 
     private VariantStore() {
@@ -79,8 +79,8 @@ final class VariantStore {
         return context.getString(NAME_IDS[clamp(index)]);
     }
 
-    static String defaultEmoji(int index) {
-        return DEFAULT_EMOJI[clamp(index)];
+    static StyleIcon defaultIcon(int index) {
+        return DEFAULT_ICONS[clamp(index)];
     }
 
     static String getName(Context context, int index) {
@@ -88,17 +88,26 @@ final class VariantStore {
         return stored == null || stored.trim().isEmpty() ? defaultName(context, index) : stored;
     }
 
-    static String getEmoji(Context context, int index) {
-        String stored = prefs(context).getString(key(index, "emoji"), null);
-        return stored == null ? defaultEmoji(index) : stored;
+    static String legacyEmoji(Context context, int index) {
+        return prefs(context).getString(key(index, "emoji"), "");
     }
 
-    static void save(Context context, int index, String name, String emoji, String text, boolean legacy) {
+    static StyleIcon getIcon(Context context, int index) {
+        SharedPreferences p = prefs(context);
+        StyleIcon icon = StyleIcon.fromKey(p.getString(key(index, "icon"), null));
+        if (icon != null) return icon;
+        // A stored emoji, including an explicitly empty value, is the user's choice.
+        return p.contains(key(index, "emoji")) ? null : defaultIcon(index);
+    }
+
+    static void save(Context context, int index, String name, StyleIcon icon, String text, boolean legacy) {
         SharedPreferences.Editor edit = prefs(context).edit();
         if (name.equals(defaultName(context, index))) edit.remove(key(index, "name"));
         else edit.putString(key(index, "name"), name);
-        if (emoji.equals(defaultEmoji(index))) edit.remove(key(index, "emoji"));
-        else edit.putString(key(index, "emoji"), emoji);
+        if (icon != null) {
+            edit.remove(key(index, "emoji"));
+            edit.putString(key(index, "icon"), icon.name());
+        }
 
         edit.remove(key(index, "task")).remove(key(index, "prompt"));
         if (legacy) edit.putString(key(index, "prompt"), text);
@@ -142,9 +151,20 @@ final class VariantStore {
         return prompt + "\n\n" + context.getString(R.string.dictation_template, PostProcessingLogic.PLACEHOLDER);
     }
 
-    /** The short label shown on the keyboard, for example "1 ✍️". */
-    static String shortLabel(Context context, int index) {
-        return (clamp(index) + 1) + " " + getEmoji(context, index);
+    static CharSequence shortLabel(Context context, int index) {
+        StyleIcon icon = getIcon(context, index);
+        CharSequence symbol = icon == null ? legacyEmoji(context, index) : icon.symbol(context);
+        return numberedSymbol(index, symbol);
+    }
+
+    static CharSequence numberedSymbol(int index, CharSequence symbol) {
+        String number = String.valueOf(clamp(index) + 1);
+        return symbol.length() == 0 ? number : android.text.TextUtils.concat(number, " ", symbol);
+    }
+
+    static CharSequence namedLabel(Context context, int index) {
+        return android.text.TextUtils.expandTemplate(context.getText(R.string.processing_variants_value),
+                shortLabel(context, index), getName(context, index));
     }
 
     private static int clamp(int index) {
