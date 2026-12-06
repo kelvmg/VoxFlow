@@ -29,7 +29,6 @@
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
     <string name="models_catalog_section">Verfügbare Modelle</string>
-    <string name="models_catalog_translates_to_english">Übersetzung ins Englische</string>
     <string name="models_mode_ordinary">Standarddiktat</string>
     <string name="models_mode_streaming">Streaming-Diktat</string>
     <string name="models_icon_legend">Was die Symbole bedeuten</string>
@@ -86,8 +85,6 @@
     <string name="models_language_desc">Wähle eine Sprache, wenn das Modell sie häufig falsch erkennt. Die Einstellung gilt für Modelle mit Sprachauswahl.</string>
     <string name="models_language_auto">Automatisch</string>
     <string name="models_language_saved">Sprache gespeichert</string>
-    <string name="models_translate">In Englisch übersetzen</string>
-    <string name="models_translate_desc">Für Modelle, die es unterstützen (z. B. Whisper): Sprache in beliebiger Sprache wird zu englischem Text. Andere Modelle ignorieren dies.</string>
     <string name="models_threads_section">CPU-Threads</string>
     <string name="models_threads_desc">Die App passt die Anzahl an dein Gerät an. Du kannst sie ändern, wenn das Standarddiktat langsam ist.</string>
     <string name="models_threads_auto">Automatisch</string>

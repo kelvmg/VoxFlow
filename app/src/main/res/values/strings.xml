@@ -42,7 +42,6 @@
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
     <string name="models_catalog_section">Available models</string>
-    <string name="models_catalog_translates_to_english">Translation to English</string>
     <string name="models_icon_legend">What the icons mean</string>
     <string name="models_advanced">Advanced</string>
     <string name="models_expanded">Expanded</string>
@@ -95,8 +94,6 @@
     <string name="models_language_desc">Leave on Automatic or choose a language if the model often guesses wrong. Applies to models that accept a language setting.</string>
     <string name="models_language_auto">Automatic</string>
     <string name="models_language_saved">Language saved</string>
-    <string name="models_translate">Translate to English</string>
-    <string name="models_translate_desc">For models that support it (e.g. Whisper): speech in any language becomes English text. Ignored by other models.</string>
     <string name="models_threads_section">CPU threads</string>
     <string name="models_threads_desc">Automatic uses a setting for your device. Adjust if standard dictation is slow.</string>
     <string name="models_threads_auto">Automatic</string>

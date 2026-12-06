@@ -28,7 +28,6 @@
 
     <!-- Каталог моделей: загрузка в приложении с проверкой размера и SHA-256 -->
     <string name="models_catalog_section">Доступные модели</string>
-    <string name="models_catalog_translates_to_english">Перевод на английский</string>
     <string name="models_icon_legend">Что значат значки</string>
     <string name="models_advanced">Дополнительно</string>
     <string name="models_expanded">Развёрнуто</string>
@@ -88,8 +87,6 @@
     <string name="models_language_desc">Укажите язык, если модель часто ошибается при автоопределении. Настройку учитывают модели с выбором языка.</string>
     <string name="models_language_auto">Автоматически</string>
     <string name="models_language_saved">Язык сохранён</string>
-    <string name="models_translate">Переводить на английский</string>
-    <string name="models_translate_desc">Для моделей с поддержкой перевода (например, Whisper): речь на любом языке становится английским текстом. Остальные модели игнорируют эту настройку.</string>
     <string name="models_threads_section">Потоки процессора</string>
     <string name="models_threads_desc">Приложение подбирает число потоков для вашего устройства. Его можно изменить, если обычная диктовка работает медленно.</string>
     <string name="models_threads_auto">Автоматически</string>

@@ -52,7 +52,6 @@ public class ModelCatalogTest {
         assertEquals("ru", e.languages);
         assertTrue(e.offerDownload);
         assertFalse(e.isStreaming());
-        assertFalse(e.translatesToEnglish);
     }
 
     @Test
@@ -221,14 +220,14 @@ public class ModelCatalogTest {
     }
 
     @Test
-    public void requiresBooleanTranslationCapability() throws Exception {
+    public void requiresBooleanDownloadFlag() throws Exception {
         JSONObject root = new JSONObject(json(
                 "model.gguf", 1, SHA, "https://example.org/model.gguf"));
         JSONObject entry = root.getJSONArray("models").getJSONObject(0);
-        entry.put("translates_to_english", "true");
-        assertRejected(root, "translates_to_english");
-        entry.put("translates_to_english", true);
-        assertTrue(ModelCatalog.parse(root.toString()).get(0).translatesToEnglish);
+        entry.put("offer_download", "true");
+        assertRejected(root, "offer_download");
+        entry.put("offer_download", true);
+        assertTrue(ModelCatalog.parse(root.toString()).get(0).offerDownload);
     }
 
     private static void assertRejected(JSONObject root, String reason) {
@@ -260,7 +259,6 @@ public class ModelCatalogTest {
         for (ModelCatalog.Entry e : entries) {
             assertNotNull(e.id);
             if (e.offerDownload) offered.add(e.id);
-            assertEquals("whisper-small".equals(e.id), e.translatesToEnglish);
             assertTrue(e.bytes > 0);
             assertTrue(e.sha256.matches("[0-9a-f]{64}"));
             assertTrue(e.url.startsWith("https://"));
@@ -290,7 +288,7 @@ public class ModelCatalogTest {
         }
         assertEquals(1, streaming);
         assertEquals(new HashSet<>(Arrays.asList("gigaam-v4-ctc-e2e-int8",
-                "gigaam-v4-stream-320-int8", "gigaam-multilingual-v2-rnnt", "whisper-small")), offered);
+                "gigaam-v4-stream-320-int8", "gigaam-multilingual-v2-rnnt")), offered);
         assertEquals(1, ordinaryV4);
         assertEquals(1, multilingual);
 

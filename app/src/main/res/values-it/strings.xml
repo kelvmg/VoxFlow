@@ -29,7 +29,6 @@
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
     <string name="models_catalog_section">Modelli disponibili</string>
-    <string name="models_catalog_translates_to_english">Traduzione in inglese</string>
     <string name="models_mode_ordinary">Dettatura standard</string>
     <string name="models_mode_streaming">Dettatura in tempo reale</string>
     <string name="models_icon_legend">Significato delle icone</string>
@@ -86,8 +85,6 @@
     <string name="models_language_desc">Scegli una lingua se il modello spesso la rileva male. Vale per i modelli che consentono di scegliere la lingua.</string>
     <string name="models_language_auto">Automatico</string>
     <string name="models_language_saved">Lingua salvata</string>
-    <string name="models_translate">Traduci in inglese</string>
-    <string name="models_translate_desc">Per i modelli che lo supportano (es. Whisper): il parlato in qualsiasi lingua diventa testo inglese. Gli altri modelli lo ignorano.</string>
     <string name="models_threads_section">Thread della CPU</string>
     <string name="models_threads_desc">L’app adatta il numero di thread al dispositivo. Puoi cambiarlo se la dettatura standard è lenta.</string>
     <string name="models_threads_auto">Automatico</string>

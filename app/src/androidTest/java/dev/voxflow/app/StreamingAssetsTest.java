@@ -53,7 +53,7 @@ public class StreamingAssetsTest {
         String part = "rnnt_320ms_e2e_tokenizer.model";
         String revision = UUID.randomUUID().toString();
         ModelCatalog.Entry model = new ModelCatalog.Entry("fixture", "Fixture", "fixture.zip",
-                1L, revision, "", "", "", "", "", true, false, Collections.singletonMap(part, 3L), Collections.emptyList());
+                1L, revision, "", "", "", "", "", true, Collections.singletonMap(part, 3L), Collections.emptyList());
         File directory = new File(context.getNoBackupFilesDir(), "stream-320-int8-" + revision);
         File installed = new File(directory, part);
         File unexpected = new File(context.getNoBackupFilesDir(), "unexpected-" + revision);

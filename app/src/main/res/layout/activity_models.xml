@@ -172,16 +172,6 @@
                             android:text="@string/models_mode_streaming"
                             android:textAppearance="?attr/textAppearanceBodyMedium" />
 
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:drawableStart="@drawable/ic_translate"
-                            android:drawablePadding="8dp"
-                            android:drawableTint="?attr/colorOnSurfaceVariant"
-                            android:gravity="center_vertical"
-                            android:minHeight="32dp"
-                            android:text="@string/models_catalog_translates_to_english"
-                            android:textAppearance="?attr/textAppearanceBodyMedium" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -266,39 +256,6 @@
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:layout_marginTop="16dp">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:labelFor="@id/switch_translate"
-                                android:text="@string/models_translate"
-                                android:textAppearance="?attr/textAppearanceBodyLarge"/>
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:text="@string/models_translate_desc"
-                                android:textAppearance="?attr/textAppearanceBodySmall"
-                                android:textColor="?attr/colorOnSurfaceVariant"/>
-                        </LinearLayout>
-
-                        <com.google.android.material.materialswitch.MaterialSwitch
-                            android:id="@+id/switch_translate"
-                            android:layout_width="wrap_content"
-                            android:layout_height="48dp"/>
-                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

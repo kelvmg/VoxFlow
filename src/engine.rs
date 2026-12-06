@@ -20,10 +20,6 @@ const ACTIVE_MODEL_FILE: &str = "active_model";
 /// File in filesDir with an optional language hint — a locale like `en-US`
 /// or `auto`. Absent or empty = let the model autodetect.
 const MODEL_LANGUAGE_FILE: &str = "model_language";
-/// Marker file in filesDir: when present, models that support translation
-/// (e.g. Whisper) translate speech to English instead of transcribing it.
-/// Ignored by models without translation support.
-const MODEL_TRANSLATE_FILE: &str = "model_translate";
 /// Optional file in filesDir with the CPU thread count for inference.
 /// Absent/invalid/0 = automatic thread selection.
 const MODEL_THREADS_FILE: &str = "model_threads";
@@ -41,53 +37,21 @@ const SPLIT_SEARCH_SAMPLES: usize = 10 * 16_000;
 struct GgufEngine {
     session: transcribe_cpp::Session,
     language: Option<String>,
-    task: transcribe_cpp::Task,
     /// Family-specific decode options attached to every run; `None` for
     /// models that don't take the whisper run extension.
     run_ext: Option<transcribe_cpp::RunExtension>,
-    /// Status reported once loading succeeded; carries a warning when the
-    /// translate setting can't do what the user expects with this model.
-    ready_status: &'static str,
 }
 
 impl GgufEngine {
     fn load(
         model_path: &Path,
         language: Option<String>,
-        translate: bool,
         threads: i32,
     ) -> Result<Self, String> {
         if !model_path.is_file() {
             return Err(format!("model file not found: {}", model_path.display()));
         }
         let model = transcribe_cpp::Model::load(model_path).map_err(|e| e.to_string())?;
-        // Translation is gated on the model's capabilities: models without it
-        // (e.g. Parakeet) silently keep transcribing, so the setting can stay
-        // on while switching models.
-        let supports_translate = model
-            .capabilities()
-            .map(|c| c.supports_translate)
-            .unwrap_or(false);
-        let task = if translate && supports_translate {
-            transcribe_cpp::Task::Translate
-        } else {
-            if translate {
-                log::info!("translate requested but unsupported by this model; transcribing");
-            }
-            transcribe_cpp::Task::Transcribe
-        };
-        // Silently doing something other than what the translate switch says
-        // can be confusing, so explain the fallback in the
-        // status. Whisper Turbo is special-cased: it advertises translation
-        // but was distilled without translation data — verified on-device to
-        // keep transcribing German as German with task=Translate.
-        let ready_status = if translate && task == transcribe_cpp::Task::Transcribe {
-            "Ready (this model can't translate)"
-        } else if translate && model.variant().contains("turbo") {
-            "Ready (note: Whisper Turbo translates poorly; use another Whisper)"
-        } else {
-            "Ready"
-        };
         // Whisper's stock recipe re-decodes a chunk at up to five higher
         // temperatures when its quality gates fail, so one noisy chunk can
         // cost several full decodes. For an interactive app a single greedy
@@ -109,9 +73,8 @@ impl GgufEngine {
         };
 
         log::info!(
-            "engine: {} threads, task {:?}, single-pass decode: {}",
+            "engine: {} threads, single-pass decode: {}",
             threads,
-            task,
             run_ext.is_some()
         );
         let options = transcribe_cpp::SessionOptions {
@@ -122,9 +85,7 @@ impl GgufEngine {
         Ok(Self {
             session,
             language,
-            task,
             run_ext,
-            ready_status,
         })
     }
 
@@ -137,7 +98,7 @@ impl GgufEngine {
         loop {
             let opts = transcribe_cpp::RunOptions {
                 language: self.language.clone(),
-                task: self.task,
+                task: transcribe_cpp::Task::Transcribe,
                 family: self.run_ext.clone(),
                 ..Default::default()
             };
@@ -185,12 +146,11 @@ impl Engine {
         context: &JObject,
         model_path: &Path,
         language: Option<String>,
-        translate: bool,
         threads: i32,
     ) -> Result<Self, String> {
         let model_name = model_path.file_name().and_then(|name| name.to_str());
         if !matches!(model_name, Some(gigaam_ctc::FILE_NAME | gigaam_multilingual::DIRECTORY)) {
-            return GgufEngine::load(model_path, language, translate, threads)
+            return GgufEngine::load(model_path, language, threads)
                 .map(|model| Self(Backend::Gguf(model)));
         }
 
@@ -236,14 +196,6 @@ impl Engine {
             gigaam_ctc::Model::load(model_path, library, threads).map(Backend::GigaamV4)
         };
         backend.map(Self).map_err(|error| error.to_string())
-    }
-
-    fn ready_status(&self, translate: bool) -> &'static str {
-        match &self.0 {
-            Backend::Gguf(model) => model.ready_status,
-            _ if translate => "Ready (this model can't translate)",
-            _ => "Ready",
-        }
     }
 
     fn run(&mut self, samples: &[f32]) -> Result<String, String> {
@@ -300,7 +252,6 @@ struct EngineConfig {
     /// under the same name also reloads.
     model_stamp: Option<(u64, Option<SystemTime>)>,
     language: Option<String>,
-    translate: bool,
     threads: Option<i32>,
 }
 
@@ -318,7 +269,6 @@ impl EngineConfig {
             // A tag the model doesn't know is degraded per run (Engine::run).
             language: read_config(&files_dir.join(MODEL_LANGUAGE_FILE))
                 .filter(|l| !l.eq_ignore_ascii_case("auto")),
-            translate: files_dir.join(MODEL_TRANSLATE_FILE).exists(),
             threads: read_config(&files_dir.join(MODEL_THREADS_FILE))
                 .and_then(|s| s.parse::<i32>().ok())
                 .filter(|&n| n > 0),
@@ -666,7 +616,6 @@ fn do_load(env: &mut JNIEnv, context: &JObject) -> Result<(), String> {
         context,
         &path,
         config.language.clone(),
-        config.translate,
         threads,
     )
     .map_err(|error| {
@@ -675,9 +624,8 @@ fn do_load(env: &mut JNIEnv, context: &JObject) -> Result<(), String> {
         notify_status(env, context, &message);
         message
     })?;
-    let status = engine.ready_status(config.translate);
     *GLOBAL_ENGINE.lock().unwrap() = Some(Arc::new(Mutex::new(engine)));
     *LOADED_CONFIG.lock().unwrap() = Some((files_dir, config));
-    notify_status(env, context, status);
+    notify_status(env, context, "Ready");
     Ok(())
 }

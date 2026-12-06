@@ -95,6 +95,7 @@
     },
     {
       "id": "whisper-small",
+      "offer_download": false,
       "name": "Whisper Small",
       "file": "whisper-small-Q8_0.gguf",
       "bytes": 269751136,
@@ -103,8 +104,7 @@
       "source": "https://huggingface.co/handy-computer/whisper-small-gguf",
       "license": "Apache 2.0",
       "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
-      "languages": "whisper",
-      "translates_to_english": true
+      "languages": "whisper"
     },
     {
       "id": "nemotron-streaming-0.6b",

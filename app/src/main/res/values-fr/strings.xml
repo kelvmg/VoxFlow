@@ -29,7 +29,6 @@
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
     <string name="models_catalog_section">Modèles disponibles</string>
-    <string name="models_catalog_translates_to_english">Traduction en anglais</string>
     <string name="models_mode_ordinary">Dictée standard</string>
     <string name="models_mode_streaming">Dictée en continu</string>
     <string name="models_icon_legend">Signification des icônes</string>
@@ -86,8 +85,6 @@
     <string name="models_language_desc">Choisissez une langue si le modèle la détecte souvent mal. Ce réglage concerne les modèles qui acceptent un choix de langue.</string>
     <string name="models_language_auto">Automatique</string>
     <string name="models_language_saved">Langue enregistrée</string>
-    <string name="models_translate">Traduire en anglais</string>
-    <string name="models_translate_desc">Pour les modèles qui le prennent en charge (p. ex. Whisper) : la parole dans n\'importe quelle langue devient du texte anglais. Ignoré par les autres modèles.</string>
     <string name="models_threads_section">Threads du processeur</string>
     <string name="models_threads_desc">L’application adapte le nombre de threads à votre appareil. Vous pouvez le modifier si la dictée standard est lente.</string>
     <string name="models_threads_auto">Automatique</string>

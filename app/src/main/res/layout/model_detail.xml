@@ -30,12 +30,6 @@
             android:layout_marginTop="16dp"
             android:textAppearance="?attr/textAppearanceBodyLarge" />
         <TextView
-            android:id="@+id/detail_translation"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/models_catalog_translates_to_english"
-            android:textAppearance="?attr/textAppearanceBodyMedium" />
-        <TextView
             android:id="@+id/detail_checksum"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

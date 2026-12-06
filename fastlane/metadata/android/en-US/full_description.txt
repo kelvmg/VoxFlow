@@ -10,7 +10,6 @@ FEATURES
 • Offline speech recognition after downloading a model
 • Audio is processed on your phone. Optional text processing sends recognised text to the server you configure.
 • Optional auto-stop after silence and pausing of playing media while you speak
-• Translation to English with Whisper Small
 • Light and dark themes
 • Free and open source (MIT License)
 

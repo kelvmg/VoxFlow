@@ -66,13 +66,12 @@ public final class ModelCatalog {
         public final String licenseUrl;
         public final String languages;
         public final boolean offerDownload;
-        public final boolean translatesToEnglish;
         public final Map<String, Long> streamingFiles;
         final List<DownloadFile> bundleFiles;
 
         Entry(String id, String name, String file, long bytes, String sha256,
               String url, String source, String license, String licenseUrl,
-              String languages, boolean offerDownload, boolean translatesToEnglish, Map<String, Long> streamingFiles,
+              String languages, boolean offerDownload, Map<String, Long> streamingFiles,
               List<DownloadFile> bundleFiles) {
             this.id = id;
             this.name = name;
@@ -85,7 +84,6 @@ public final class ModelCatalog {
             this.licenseUrl = licenseUrl;
             this.languages = languages;
             this.offerDownload = offerDownload;
-            this.translatesToEnglish = translatesToEnglish;
             this.streamingFiles = Collections.unmodifiableMap(streamingFiles);
             this.bundleFiles = Collections.unmodifiableList(bundleFiles);
         }
@@ -149,7 +147,6 @@ public final class ModelCatalog {
             String licenseUrl = o.optString("license_url", "").trim();
             String languages = required(o, "languages", where);
             boolean offerDownload = optionalBoolean(o, "offer_download", true, where);
-            boolean translatesToEnglish = optionalBoolean(o, "translates_to_english", false, where);
             long bytes = o.optLong("bytes", -1);
             Map<String, Long> streamingFiles = new LinkedHashMap<>();
             boolean streaming = o.has("streaming_files");
@@ -215,7 +212,7 @@ public final class ModelCatalog {
             }
 
             entries.add(new Entry(id, name, file, bytes, sha256, url, source,
-                    license, licenseUrl, languages, offerDownload, translatesToEnglish, streamingFiles, bundle));
+                    license, licenseUrl, languages, offerDownload, streamingFiles, bundle));
         }
         return entries;
     }

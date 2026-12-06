@@ -127,15 +127,6 @@ public class ModelsActivity extends AppCompatActivity {
         setupLanguageChoice();
         setupThreadsChoice();
 
-        com.google.android.material.materialswitch.MaterialSwitch translateSwitch =
-                findViewById(R.id.switch_translate);
-        translateSwitch.setChecked(!readConfig("model_translate").isEmpty());
-        translateSwitch.setOnCheckedChangeListener((btn, checked) -> {
-            writeConfig("model_translate", checked ? "1" : "");
-            setStatus(getString(R.string.models_loading));
-            reloadModelNative(this);
-        });
-
         refreshList();
         if (savedInstanceState != null) {
             for (ModelCatalog.Entry entry : catalog) {
@@ -309,7 +300,7 @@ public class ModelsActivity extends AppCompatActivity {
     private void addImportedRow(String fileName, boolean active) {
         View row = getLayoutInflater().inflate(R.layout.item_model_catalog, modelList, false);
         ((TextView) row.findViewById(R.id.txt_catalog_name)).setText(fileName);
-        showCapabilities(row, false, false);
+        showMode(row, false);
         ((TextView) row.findViewById(R.id.txt_catalog_sub)).setText(
                 formattedSize(new File(ModelStore.modelsDir(this), fileName).length()));
         View info = row.findViewById(R.id.catalog_info);
@@ -485,8 +476,7 @@ public class ModelsActivity extends AppCompatActivity {
             downloadingButton = action;
         } else if (installed) {
             sub.setText(metadata);
-            showCapabilities(row, streaming, entry.translatesToEnglish
-                    && ModelStore.isVerified(this, entry.file, entry.sha256));
+            showMode(row, streaming);
             bindSelection(row, entry.file, streaming, active);
         } else if (downloadErrors.containsKey(entry.id)) {
             sub.setText(getString(R.string.models_catalog_sub_error,
@@ -495,22 +485,19 @@ public class ModelsActivity extends AppCompatActivity {
             action.setOnClickListener(v -> startDownload(entry));
         } else {
             sub.setText(metadata);
-            showCapabilities(row, streaming, entry.translatesToEnglish);
+            showMode(row, streaming);
             action.setText(R.string.models_catalog_download);
             action.setOnClickListener(v -> startDownload(entry));
         }
         addModelRow(list, row);
     }
 
-    private void showCapabilities(View row, boolean streaming, boolean translatesToEnglish) {
+    private void showMode(View row, boolean streaming) {
         ImageView mode = row.findViewById(R.id.catalog_mode_icon);
         mode.setImageResource(streaming ? R.drawable.ic_waveform : R.drawable.ic_file);
         mode.setContentDescription(getString(streaming
                 ? R.string.models_mode_streaming : R.string.models_mode_ordinary));
         mode.setVisibility(View.VISIBLE);
-        if (translatesToEnglish) {
-            row.findViewById(R.id.catalog_translate_icon).setVisibility(View.VISIBLE);
-        }
     }
 
     private void addModelRow(LinearLayout list, View row) {
@@ -753,8 +740,6 @@ public class ModelsActivity extends AppCompatActivity {
                 ? R.string.model_detail_streaming : R.string.model_detail_ordinary);
         boolean unverified = installed && !entry.isStreaming()
                 && !ModelStore.isVerified(this, entry.file, entry.sha256);
-        findViewById(R.id.detail_translation).setVisibility(entry.translatesToEnglish && !unverified
-                ? View.VISIBLE : View.GONE);
         findViewById(R.id.detail_checksum).setVisibility(unverified ? View.VISIBLE : View.GONE);
         Button license = findViewById(R.id.detail_license);
         license.setText(getString(R.string.model_detail_license, entry.license));
