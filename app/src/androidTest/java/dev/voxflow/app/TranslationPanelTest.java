@@ -2,6 +2,7 @@ package dev.voxflow.app;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Rect;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -58,6 +59,14 @@ public class TranslationPanelTest {
         View choices = root.findViewById(R.id.translation_choices);
         View stop = root.findViewById(R.id.translation_stop);
         LinearLayout items = root.findViewById(R.id.translation_items);
+        TextView chip = root.findViewById(keyboard ? R.id.ime_style_chip : R.id.txt_chip);
+        chip.setText(VariantStore.shortLabel(themed, 0));
+        View state = root.findViewById(keyboard ? R.id.ime_state_group : R.id.state_group);
+        state.setVisibility(View.VISIBLE);
+        ((TextView) root.findViewById(keyboard ? R.id.ime_status_text : R.id.txt_status)).setText("00:12");
+        // The keyboard locks style during a capture; the external window keeps its chevron.
+        if (keyboard) root.findViewById(R.id.ime_status_chevron).setVisibility(View.GONE);
+        root.findViewById(keyboard ? R.id.ime_action : R.id.btn_close).setVisibility(View.VISIBLE);
         int normalHeight = measureAt320dp(panel);
         trigger.performClick();
         assertEquals(normalHeight, measureAt320dp(panel));
@@ -78,6 +87,10 @@ public class TranslationPanelTest {
         assertEquals("ZH", ((TextView) root.findViewById(R.id.translation_code)).getText().toString());
         assertEquals(View.GONE, choices.getVisibility());
         trigger.performClick();
+        assertEquals(normalHeight, measureAt320dp(panel));
+        Rect bounds = new Rect();
+        assertTrue(stop.getLocalVisibleRect(bounds));
+        assertEquals("Stop must stay fully reachable with a selected language", stop.getWidth(), bounds.width());
         language.update(false, true);
         assertFalse(trigger.isEnabled());
         assertEquals(View.GONE, choices.getVisibility());
