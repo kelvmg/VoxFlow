@@ -84,10 +84,8 @@
                 android:id="@+id/ime_variant_1_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:maxLines="2"
-                android:gravity="center"
-                android:ellipsize="end"
-                android:textAppearance="?attr/textAppearanceLabelMedium"
+                android:maxLines="1"
+                android:textAppearance="?attr/textAppearanceTitleMedium"
                 android:textColor="?attr/colorOnSurface" />
         </LinearLayout>
 
@@ -107,10 +105,8 @@
                 android:id="@+id/ime_variant_2_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:maxLines="2"
-                android:gravity="center"
-                android:ellipsize="end"
-                android:textAppearance="?attr/textAppearanceLabelMedium"
+                android:maxLines="1"
+                android:textAppearance="?attr/textAppearanceTitleMedium"
                 android:textColor="?attr/colorOnSurface" />
         </LinearLayout>
 
@@ -130,10 +126,8 @@
                 android:id="@+id/ime_variant_3_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:maxLines="2"
-                android:gravity="center"
-                android:ellipsize="end"
-                android:textAppearance="?attr/textAppearanceLabelMedium"
+                android:maxLines="1"
+                android:textAppearance="?attr/textAppearanceTitleMedium"
                 android:textColor="?attr/colorOnSurface" />
         </LinearLayout>
 
@@ -153,10 +147,8 @@
                 android:id="@+id/ime_variant_4_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:maxLines="2"
-                android:gravity="center"
-                android:ellipsize="end"
-                android:textAppearance="?attr/textAppearanceLabelMedium"
+                android:maxLines="1"
+                android:textAppearance="?attr/textAppearanceTitleMedium"
                 android:textColor="?attr/colorOnSurface" />
         </LinearLayout>
     </LinearLayout>

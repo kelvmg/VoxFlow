@@ -58,6 +58,9 @@ public class RustInputMethodService extends InputMethodService {
     private WaveformView waveform;
     private View backspaceButton;
     private View spaceButton;
+    private View emojiToggle;
+    private View voiceRow;
+    private LinearLayout emojiRow;
     private View enterButton;
     private View switchKeyboardButton;
     private View inputView;
@@ -236,6 +239,7 @@ public class RustInputMethodService extends InputMethodService {
                         }
                     });
 
+            bindEmojiKeys(view);
             statusGroup.setOnClickListener(v -> openStylePanel());
             actionButton.setOnClickListener(v -> onActionClicked());
             settingsButton.setOnClickListener(v -> openAppSettings());
@@ -371,10 +375,40 @@ public class RustInputMethodService extends InputMethodService {
         }
     }
 
+    private void bindEmojiKeys(View root) {
+        voiceRow = root.findViewById(R.id.ime_voice_row);
+        emojiRow = root.findViewById(R.id.ime_emoji_row);
+        emojiToggle = root.findViewById(R.id.ime_emoji_toggle);
+        emojiToggle.setOnClickListener(v -> {
+            if (styleController.isOpen()) styleController.close();
+            showEmojiRow(!emojiToggle.isSelected());
+        });
+        LayoutInflater inflater = LayoutInflater.from(root.getContext());
+        for (String emoji : new String[]{"👍", "🙂", "❤️", "🙏", "🔥", "🤝"}) {
+            TextView key = (TextView) inflater.inflate(R.layout.ime_emoji_key, emojiRow, false);
+            key.setText(emoji);
+            key.setOnClickListener(v -> {
+                if (!inputActive || !key.isShown() || !emojiToggle.isEnabled()) return;
+                InputConnection connection = getCurrentInputConnection();
+                if (connection != null) connection.commitText(emoji, 1);
+                showEmojiRow(false);
+            });
+            emojiRow.addView(key);
+        }
+    }
+
+    private void showEmojiRow(boolean open) {
+        if (emojiToggle == null) return;
+        emojiToggle.setSelected(open);
+        emojiRow.setVisibility(open ? View.VISIBLE : View.GONE);
+        voiceRow.setVisibility(open ? View.GONE : View.VISIBLE);
+    }
+
     /** Opens the style panel, but never in the middle of a dictation. */
     private void openStylePanel() {
         if (styleController == null) return;
         if (isRecording || awaitingTranscript || postProcessingActive) return;
+        showEmojiRow(false);
         styleController.open();
     }
 
@@ -684,6 +718,7 @@ public class RustInputMethodService extends InputMethodService {
     @Override
     public void onWindowHidden() {
         super.onWindowHidden();
+        showEmojiRow(false);
         windowVisible = false;
         if (streaming != null) {
             cancelStreaming(true);
@@ -721,6 +756,7 @@ public class RustInputMethodService extends InputMethodService {
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
+        showEmojiRow(false);
         if (streaming != null) cancelStreaming(false);
         inputSession++;
         inputActive = isTextEditor(attribute);
@@ -1033,6 +1069,12 @@ public class RustInputMethodService extends InputMethodService {
         // most errors are transient (no audio, storage was full while
         // extracting the model, mic busy), and the next attempt retries.
         boolean busy = awaitingTranscript || postProcessingActive;
+        if (emojiToggle != null) {
+            boolean available = !busy && !isRecording;
+            if (!available) showEmojiRow(false);
+            emojiToggle.setEnabled(available);
+            emojiToggle.setAlpha(available ? 1f : 0.5f);
+        }
         if (recordContainer != null) {
             recordContainer.setEnabled(!busy);
         }
@@ -1051,7 +1093,7 @@ public class RustInputMethodService extends InputMethodService {
         boolean noModel = !isRecording && (streamingEnabled
                 ? !StreamingSettings.hasModel(this)
                 : !ModelStore.hasAnyModel(this));
-        String chip = VariantStore.getName(this, VariantStore.getSelected(this));
+        String chip = VariantStore.shortLabel(this, VariantStore.getSelected(this));
         int dot;
         if (noModel || (enabled && !PostProcessingSettings.isConfigured(this))) {
             dot = uiColor(R.color.status_warn);

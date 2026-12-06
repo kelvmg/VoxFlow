@@ -356,4 +356,5 @@
     <string name="common_hint">These rules apply alongside the style task. Clear the field and save to restore the defaults.</string>
     <string name="legacy_hint">Your previous full instruction is preserved. Reset this style and save to use a style task and shared rules.</string>
     <string name="legacy_title">Custom full instruction</string>
+    <string name="ime_emojis">Emoji</string>
 </resources>

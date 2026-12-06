@@ -54,8 +54,6 @@
                 <TextView
                     android:id="@+id/ime_style_chip"
                     android:layout_width="wrap_content"
-                    android:maxWidth="112dp"
-                    android:ellipsize="end"
                     android:layout_height="wrap_content"
                     android:maxLines="1"
                     android:textAppearance="?attr/textAppearanceLabelLarge"
@@ -135,6 +133,7 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/ime_voice_row"
             android:layout_width="match_parent"
             android:layout_height="56dp"
             android:layout_marginTop="4dp"
@@ -180,6 +179,14 @@
             </FrameLayout>
         </LinearLayout>
 
+        <LinearLayout
+            android:id="@+id/ime_emoji_row"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- Style panel: same width, replaces the status row and the wave -->
@@ -211,6 +218,20 @@
             android:contentDescription="@string/ime_switch_keyboard" />
 
         <ImageView
+            android:id="@+id/ime_emoji_toggle"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="8dp"
+            android:padding="12dp"
+            android:src="@drawable/ic_emoji"
+            android:background="@drawable/bg_ime_key"
+            android:backgroundTint="@color/ime_emoji_key_fill"
+            android:tint="@color/ime_emoji_key_ink"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/ime_emojis" />
+
+        <ImageView
             android:id="@+id/ime_space"
             android:layout_width="0dp"
             android:layout_height="48dp"
@@ -227,7 +248,7 @@
 
         <ImageView
             android:id="@+id/ime_enter"
-            android:layout_width="64dp"
+            android:layout_width="52dp"
             android:layout_height="48dp"
             android:padding="12dp"
             android:src="@drawable/ic_enter"
@@ -241,7 +262,7 @@
 
         <ImageView
             android:id="@+id/ime_backspace"
-            android:layout_width="64dp"
+            android:layout_width="52dp"
             android:layout_height="48dp"
             android:padding="12dp"
             android:src="@drawable/ic_backspace"

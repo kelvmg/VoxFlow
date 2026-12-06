@@ -119,4 +119,5 @@
     <string name="pp_key_invalid">La clé contient des caractères non autorisés.</string>
     <string name="pp_cleartext_warning">Cette adresse utilise http:// : le texte circule sans chiffrement. Utilisez HTTPS ou un réseau local de confiance.</string>
     <string name="pp_not_configured">Le nettoyage est activé, mais le serveur et le modèle ne sont pas définis. La transcription d\'origine a été insérée.</string>
+    <string name="ime_emojis">Émojis</string>
 </resources>

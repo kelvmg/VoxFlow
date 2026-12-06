@@ -152,9 +152,7 @@ final class StylePanelController {
             // its start, and a tile tap would suggest otherwise.
             tiles[i].setEnabled(!processingLocked);
             tiles[i].setAlpha(processingLocked ? 0.6f : 1f);
-            String emoji = VariantStore.getEmoji(context, i);
-            String name = VariantStore.getName(context, i);
-            labels[i].setText(emoji.isEmpty() ? name : emoji + "\n" + name);
+            labels[i].setText(VariantStore.shortLabel(context, i));
             labels[i].setTextColor(selected ? selectedInk : onSurface);
             labels[i].setAlpha(enabled ? 1f : 0.55f);
             tiles[i].setContentDescription(VariantStore.getName(context, i));
