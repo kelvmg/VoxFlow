@@ -1,0 +1,1 @@
+The home screen shows the selected keyboard, speech model and text processing status. Search and edit individual glossary terms, save shared rules and manage your server under Connection. Model details show available actions. Voice input from other apps helps you set up a model or microphone access. Live subtitles and audio file transcription have been removed.
