@@ -125,6 +125,7 @@
     <string name="pp_cleartext_warning">Este endereço usa http://: o texto viaja sem encriptação. Use HTTPS ou uma rede local de confiança.</string>
     <string name="pp_not_configured">A limpeza está ativada, mas o servidor e o modelo não estão definidos. Foi inserida a transcrição original.</string>
     <string name="ime_emojis">Emojis</string>
+    <string name="home_model_missing">Nenhum modelo de voz</string>
     <string name="voice_choose_model">Escolher modelo</string>
     <string name="voice_permission_settings">Permissões do aplicativo</string>
     <string name="voice_ordinary_required">É necessário um modelo para ditado padrão</string>

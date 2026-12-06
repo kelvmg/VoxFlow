@@ -2,6 +2,7 @@ package dev.voxflow.app;
 
 import android.app.Activity;
 import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -199,7 +200,13 @@ public class RecognizeActivity extends AppCompatActivity {
             showSetup(R.string.ime_need_mic, R.string.voice_permission_settings, v -> {
                 Intent settings = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         Uri.fromParts("package", getPackageName(), null));
-                startActivity(settings);
+                try {
+                    startActivity(settings);
+                } catch (ActivityNotFoundException | SecurityException e) {
+                    Log.w(TAG, "Could not open app permission settings", e);
+                    openMainApp();
+                    return;
+                }
                 cancelAndFinish();
             });
             return;
