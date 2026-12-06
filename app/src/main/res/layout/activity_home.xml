@@ -111,14 +111,6 @@
                 </LinearLayout>
 
                 <ImageView
-                    android:id="@+id/img_keyboard_status"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:layout_marginStart="8dp"
-                    android:src="@drawable/ic_error"
-                    android:contentDescription="@string/home_keyboard_off" />
-
-                <ImageView
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:layout_marginStart="6dp"
@@ -179,18 +171,10 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="@string/home_model_missing"
+                        android:text="@string/home_model_choose"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
-
-                <ImageView
-                    android:id="@+id/img_model_status"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:layout_marginStart="8dp"
-                    android:src="@drawable/ic_check_circle"
-                    android:contentDescription="@string/home_model_ok" />
 
                 <ImageView
                     android:layout_width="20dp"
@@ -324,14 +308,6 @@
                 </LinearLayout>
 
                 <ImageView
-                    android:id="@+id/img_processing_status"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:layout_marginStart="8dp"
-                    android:src="@drawable/ic_check_circle"
-                    android:contentDescription="@string/home_processing_off" />
-
-                <ImageView
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:layout_marginStart="6dp"
@@ -407,14 +383,6 @@
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
-
-                <ImageView
-                    android:id="@+id/img_subtitles_status"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:layout_marginStart="8dp"
-                    android:src="@drawable/ic_check_circle"
-                    android:contentDescription="@string/home_subtitles_value" />
 
                 <ImageView
                     android:layout_width="20dp"

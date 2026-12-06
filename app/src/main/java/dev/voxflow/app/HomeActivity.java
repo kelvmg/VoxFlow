@@ -1,21 +1,20 @@
 package dev.voxflow.app;
 
-import android.content.Context;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.ContentObserver;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.ContextCompat;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-
-import java.util.List;
 
 /**
  * Dashboard: what is ready, what is not, and one tap to each section.
@@ -35,9 +34,12 @@ public class HomeActivity extends AppCompatActivity {
     private TextView processingStatus;
     private TextView subtitlesStatus;
     private TextView themeStatus;
-    private ImageView keyboardIcon;
-    private ImageView modelIcon;
-    private ImageView processingIcon;
+    private final ContentObserver selectedKeyboardObserver = new ContentObserver(
+            new Handler(Looper.getMainLooper())) {
+        @Override public void onChange(boolean selfChange) {
+            refreshKeyboard();
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -49,11 +51,8 @@ public class HomeActivity extends AppCompatActivity {
         processingStatus = findViewById(R.id.text_processing_status);
         subtitlesStatus = findViewById(R.id.text_subtitles_status);
         themeStatus = findViewById(R.id.text_theme_status);
-        keyboardIcon = findViewById(R.id.img_keyboard_status);
-        modelIcon = findViewById(R.id.img_model_status);
-        processingIcon = findViewById(R.id.img_processing_status);
 
-        findViewById(R.id.row_keyboard).setOnClickListener(v -> showKeyboardHelp());
+        findViewById(R.id.row_keyboard).setOnClickListener(v -> openKeyboardSettings());
         findViewById(R.id.row_model).setOnClickListener(v ->
                 startActivity(new Intent(this, ModelsActivity.class)));
         findViewById(R.id.row_processing).setOnClickListener(v ->
@@ -101,22 +100,28 @@ public class HomeActivity extends AppCompatActivity {
         refresh();
     }
 
-    private void refresh() {
-        boolean keyboardOn = isKeyboardEnabled();
-        keyboardStatus.setText(keyboardOn
-                ? R.string.home_keyboard_on
-                : R.string.home_keyboard_off);
-        paintStatus(keyboardIcon, keyboardOn);
+    @Override
+    protected void onStart() {
+        super.onStart();
+        getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD),
+                false, selectedKeyboardObserver);
+    }
 
+    @Override
+    protected void onStop() {
+        getContentResolver().unregisterContentObserver(selectedKeyboardObserver);
+        super.onStop();
+    }
+
+    private void refresh() {
+        refreshKeyboard();
         boolean streaming = StreamingSettings.enabled(this);
-        String model = streaming ? getString(R.string.model_gigaam_v4)
-                : ModelStore.ordinaryModelName(this);
-        modelStatus.setText(model == null ? getString(R.string.home_model_missing)
+        String ordinaryModel = ModelStore.ordinaryModelName(this);
+        String model = streaming ? getString(R.string.model_gigaam_v4) : ordinaryModel;
+        modelStatus.setText(model == null ? getString(R.string.home_model_choose)
                 : getString(streaming ? R.string.home_model_streaming : R.string.home_model_ordinary,
                         model));
-        modelIcon.setContentDescription(getString(
-                model == null ? R.string.home_model_missing : R.string.home_model_ok));
-        paintStatus(modelIcon, model != null);
 
         int variant = VariantStore.getSelected(this);
         boolean processingOn = PostProcessingSettings.isEnabled(this);
@@ -128,56 +133,50 @@ public class HomeActivity extends AppCompatActivity {
             processingStatus.setText(android.text.TextUtils.expandTemplate(getText(message),
                     VariantStore.namedLabel(this, variant)));
         }
-        paintStatus(processingIcon,
-                processingOn && PostProcessingSettings.isConfigured(this));
-
-        int lines = SubtitlePrefs.getMaxLines(this);
-        subtitlesStatus.setText(lines == 0
-                ? getString(R.string.home_subtitles_all)
-                : getString(R.string.home_subtitles_lines, lines));
-        // The raw icon is white, so in the light theme it used to vanish on the
-        // cream card; tint it like the other status marks.
-        paintStatus(findViewById(R.id.img_subtitles_status),
-                LiveSubtitleService.isSupported());
-
+        if (!LiveSubtitleService.isSupported()) {
+            subtitlesStatus.setText(R.string.subs_state_unsupported);
+        } else if (ordinaryModel == null) {
+            subtitlesStatus.setText(R.string.home_subtitles_model);
+        } else if (!Settings.canDrawOverlays(this)) {
+            subtitlesStatus.setText(R.string.subs_state_overlay);
+        } else {
+            int lines = SubtitlePrefs.getMaxLines(this);
+            subtitlesStatus.setText(lines == 0
+                    ? getString(R.string.home_subtitles_all)
+                    : getString(R.string.home_subtitles_lines, lines));
+        }
         themeStatus.setText(themeLabel());
     }
 
-    private void paintStatus(ImageView icon, boolean ok) {
-        icon.setImageResource(ok ? R.drawable.ic_check_circle : R.drawable.ic_error);
-        icon.setImageTintList(android.content.res.ColorStateList.valueOf(ContextCompat.getColor(
-                this, ok ? R.color.status_ok : R.color.status_warn)));
-    }
-
     private boolean isKeyboardEnabled() {
-        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        InputMethodManager imm = getSystemService(InputMethodManager.class);
         if (imm == null) return false;
-        List<InputMethodInfo> methods = imm.getEnabledInputMethodList();
-        if (methods == null) return false;
-        for (InputMethodInfo info : methods) {
-            if (getPackageName().equals(info.getPackageName())) return true;
+        ComponentName keyboard = new ComponentName(this, RustInputMethodService.class);
+        for (InputMethodInfo info : imm.getEnabledInputMethodList()) {
+            if (keyboard.equals(info.getComponent())) return true;
         }
         return false;
     }
 
-    private void showKeyboardHelp() {
-        if (isKeyboardEnabled()) {
-            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) imm.showInputMethodPicker();
+    private void refreshKeyboard() {
+        if (!isKeyboardEnabled()) {
+            keyboardStatus.setText(R.string.home_keyboard_off);
             return;
         }
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.home_keyboard_dialog_title)
-                .setMessage(R.string.home_keyboard_dialog_body)
-                .setPositiveButton(R.string.home_keyboard_enable, (d, w) ->
-                        startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)))
-                .setNeutralButton(R.string.home_keyboard_choose, (d, w) -> {
-                    InputMethodManager imm =
-                            (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-                    if (imm != null) imm.showInputMethodPicker();
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        String id = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+        ComponentName selected = id == null ? null : ComponentName.unflattenFromString(id);
+        ComponentName keyboard = new ComponentName(this, RustInputMethodService.class);
+        keyboardStatus.setText(keyboard.equals(selected)
+                ? R.string.home_keyboard_on : R.string.home_keyboard_choose);
+    }
+
+    private void openKeyboardSettings() {
+        if (isKeyboardEnabled()) {
+            InputMethodManager imm = getSystemService(InputMethodManager.class);
+            if (imm != null) imm.showInputMethodPicker();
+        } else {
+            startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
+        }
     }
 
     private void showTheme() {

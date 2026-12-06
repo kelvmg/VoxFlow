@@ -164,22 +164,19 @@
     <string name="action_back">Back</string>
     <string name="home_tagline">Local voice input</string>
     <string name="home_keyboard">Voice keyboard</string>
-    <string name="home_keyboard_on">Enabled and ready</string>
-    <string name="home_keyboard_off">Needs to be enabled</string>
-    <string name="home_keyboard_dialog_title">Enable the keyboard</string>
-    <string name="home_keyboard_dialog_body">Turn VoxFlow on in the system keyboard list, then pick it in any text field. The dashboard shows green when it is enabled.</string>
-    <string name="home_keyboard_enable">Open settings</string>
-    <string name="home_keyboard_choose">Choose keyboard</string>
+    <string name="home_keyboard_on">Selected</string>
+    <string name="home_keyboard_off">Enable in Android</string>
+    <string name="home_keyboard_choose">Choose VoxFlow</string>
     <string name="home_model">Speech model</string>
-    <string name="home_model_ok">Speech model ready</string>
+    <string name="home_model_choose">Choose and download</string>
     <string name="home_model_missing">No speech model</string>
     <string name="home_model_ordinary">%1$s · Standard mode</string>
     <string name="home_model_streaming">%1$s · Streaming mode</string>
     <string name="model_gigaam_v4" translatable="false">GigaAM v4 RNN-T</string>
     <string name="home_processing">Text processing</string>
     <string name="home_processing_on">On · ^1</string>
-    <string name="home_processing_off">Off · raw transcript</string>
-    <string name="home_processing_unconfigured">On · ^1, server missing</string>
+    <string name="home_processing_off">Off</string>
+    <string name="home_processing_unconfigured">On · ^1, configure connection</string>
     <string name="home_settings">Settings</string>
     <string name="home_recording">Recognition</string>
     <string name="home_recording_value">Auto-start, background, silence</string>
@@ -188,6 +185,7 @@
     <string name="home_subtitles">Live subtitles</string>
     <string name="home_subtitles_value">2 lines</string>
     <string name="home_subtitles_lines">%1$d lines</string>
+    <string name="home_subtitles_model">Standard dictation model required</string>
     <string name="home_subtitles_all">Whole text</string>
     <string name="home_subtitles_title">Subtitle length</string>
     <string name="home_theme">Appearance</string>
