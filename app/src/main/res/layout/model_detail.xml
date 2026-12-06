@@ -1,0 +1,63 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/model_detail"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:visibility="gone">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_margin="16dp"
+        android:background="@drawable/bg_group"
+        android:orientation="vertical"
+        android:padding="16dp">
+        <TextView
+            android:id="@+id/detail_name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="?attr/textAppearanceTitleLarge" />
+        <TextView
+            android:id="@+id/detail_meta"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textAppearance="?attr/textAppearanceBodySmall" />
+        <TextView
+            android:id="@+id/detail_mode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:textAppearance="?attr/textAppearanceBodyLarge" />
+        <TextView
+            android:id="@+id/detail_translation"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/models_catalog_translates_to_english"
+            android:textAppearance="?attr/textAppearanceBodyMedium" />
+        <TextView
+            android:id="@+id/detail_checksum"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/models_checksum_unverified"
+            android:textAppearance="?attr/textAppearanceBodySmall" />
+        <Button
+            android:id="@+id/detail_action"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:textColor="@color/style_save_ink"
+            app:backgroundTint="@color/style_save_fill" />
+        <Button
+            android:id="@+id/detail_source"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/models_catalog_source" />
+        <Button
+            android:id="@+id/detail_license"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+    </LinearLayout>
+</ScrollView>

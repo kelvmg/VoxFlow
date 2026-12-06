@@ -22,6 +22,11 @@
     <string name="recognition_service_label" translatable="false">VoxFlow</string>
 
     <!-- Speech model management (transcribe.cpp GGUF backend) -->
+    <string name="model_detail_title">About the model</string>
+    <string name="model_detail_ordinary">Text appears after you stop recording.</string>
+    <string name="model_detail_streaming">A draft appears while you speak.</string>
+    <string name="model_detail_license">License: %1$s</string>
+    <string name="models_exit_download">Leave and cancel the download?</string>
     <string name="models_title">Speech models</string>
     <string name="models_mode_ordinary">Standard dictation</string>
     <string name="models_mode_streaming">Streaming dictation</string>

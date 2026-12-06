@@ -17,6 +17,11 @@
     <string name="setting_auto_stop">Автостоп при тишине</string>
     <string name="setting_auto_stop_desc">Автоматически закрывать окно голосового ввода примерно через 2 секунды после окончания речи</string>
 
+    <string name="model_detail_title">О модели</string>
+    <string name="model_detail_ordinary">Текст появляется после остановки записи.</string>
+    <string name="model_detail_streaming">Черновик появляется во время речи.</string>
+    <string name="model_detail_license">Лицензия: %1$s</string>
+    <string name="models_exit_download">Выйти и отменить загрузку?</string>
     <string name="models_title">Речевые модели</string>
     <string name="models_mode_ordinary">Обычная диктовка</string>
     <string name="models_mode_streaming">Потоковая диктовка</string>

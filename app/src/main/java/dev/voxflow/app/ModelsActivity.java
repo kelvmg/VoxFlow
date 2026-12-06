@@ -16,6 +16,7 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.ViewCompat;
 
@@ -73,6 +74,7 @@ public class ModelsActivity extends AppCompatActivity {
     private TextView catalogErrorText;
     private List<ModelCatalog.Entry> catalog = new ArrayList<>();
     private String catalogError;
+    private ModelCatalog.Entry detail;
     private final java.util.Map<String, String> downloadErrors = new java.util.HashMap<>();
 
     private ModelDownloader downloader;
@@ -89,7 +91,10 @@ public class ModelsActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_models);
-        findViewById(R.id.btn_back).setOnClickListener(v -> finish());
+        findViewById(R.id.btn_back).setOnClickListener(v -> navigateBack());
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() { navigateBack(); }
+        });
 
         modelList = findViewById(R.id.model_list);
         statusText = findViewById(R.id.txt_model_status);
@@ -134,13 +139,22 @@ public class ModelsActivity extends AppCompatActivity {
         });
 
         refreshList();
+        if (savedInstanceState != null) {
+            for (ModelCatalog.Entry entry : catalog) {
+                if (entry.id.equals(savedInstanceState.getString("detail_model"))) {
+                    showCatalogDetails(entry);
+                    break;
+                }
+            }
+        }
     }
 
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        outState.putBoolean(LEGEND_EXPANDED, findViewById(R.id.model_icon_legend).isShown());
-        outState.putBoolean(ADVANCED_EXPANDED, findViewById(R.id.model_advanced).isShown());
+        if (detail != null) outState.putString("detail_model", detail.id);
+        outState.putBoolean(LEGEND_EXPANDED, findViewById(R.id.model_icon_legend).getVisibility() == View.VISIBLE);
+        outState.putBoolean(ADVANCED_EXPANDED, findViewById(R.id.model_advanced).getVisibility() == View.VISIBLE);
     }
 
     private void setupDisclosure(int buttonId, int contentId, boolean expanded) {
@@ -414,8 +428,7 @@ public class ModelsActivity extends AppCompatActivity {
             if ((streaming || entry.isBundle() || ModelCatalog.ORDINARY_GIGAAM_V4.equals(entry.file))
                     && !hasRuntime) continue;
             boolean installed = ModelStore.isInstalled(this, entry);
-            boolean selected = installed && (streaming ? useStreaming
-                    : !useStreaming && entry.file.equals(active));
+            boolean selected = installed && isSelected(entry, useStreaming, active);
             addCatalogRow(entry, installed, selected);
         }
         for (String fileName : ModelStore.importedModels(this)) {
@@ -425,6 +438,11 @@ public class ModelsActivity extends AppCompatActivity {
         }
         findViewById(R.id.no_model_area).setVisibility(
                 modelList.getChildCount() == 0 ? View.VISIBLE : View.GONE);
+        if (detail != null) showCatalogDetails(detail);
+    }
+
+    private static boolean isSelected(ModelCatalog.Entry entry, boolean useStreaming, String ordinary) {
+        return useStreaming ? entry.isStreaming() : !entry.isStreaming() && entry.file.equals(ordinary);
     }
 
     private void addCatalogRow(ModelCatalog.Entry entry, boolean installed, boolean active) {
@@ -722,23 +740,65 @@ public class ModelsActivity extends AppCompatActivity {
     }
 
     private void showCatalogDetails(ModelCatalog.Entry entry) {
-        String message = getString(R.string.models_catalog_details,
-                formattedSize(entry.downloadBytes()), entry.license, entry.source);
-        if (!entry.isStreaming() && ModelStore.isInstalled(this, entry)
-                && !ModelStore.isVerified(this, entry.file, entry.sha256)) {
-            message += "\n\n" + getString(R.string.models_checksum_unverified);
+        detail = entry;
+        ((TextView) findViewById(R.id.models_heading)).setText(R.string.model_detail_title);
+        ((TextView) findViewById(R.id.detail_name)).setText(entry.name);
+        ((TextView) findViewById(R.id.detail_meta)).setText(getString(R.string.models_catalog_metadata,
+                languagesLabel(entry.languages), formattedSize(entry.downloadBytes())));
+        ((TextView) findViewById(R.id.detail_mode)).setText(entry.isStreaming()
+                ? R.string.model_detail_streaming : R.string.model_detail_ordinary);
+        boolean installed = ModelStore.isInstalled(this, entry);
+        boolean unverified = installed && !entry.isStreaming()
+                && !ModelStore.isVerified(this, entry.file, entry.sha256);
+        findViewById(R.id.detail_translation).setVisibility(entry.translatesToEnglish && !unverified
+                ? View.VISIBLE : View.GONE);
+        findViewById(R.id.detail_checksum).setVisibility(unverified ? View.VISIBLE : View.GONE);
+        Button license = findViewById(R.id.detail_license);
+        license.setText(getString(R.string.model_detail_license, entry.license));
+        license.setEnabled(!entry.licenseUrl.isEmpty());
+        license.setOnClickListener(v -> openInBrowser(entry.licenseUrl));
+        findViewById(R.id.detail_source).setOnClickListener(v -> openInBrowser(entry.source));
+        findViewById(R.id.models_scroll).setVisibility(View.GONE);
+        findViewById(R.id.model_detail).setVisibility(View.VISIBLE);
+        ViewCompat.setAccessibilityPaneTitle(findViewById(R.id.model_detail), entry.name);
+        bindDetailAction(entry, installed);
+    }
+
+    private void bindDetailAction(ModelCatalog.Entry entry, boolean installed) {
+        boolean selected = installed && isSelected(entry, StreamingSettings.enabled(this),
+                ModelStore.activeModel(this));
+        boolean inProgress = entry.id.equals(downloadingId);
+        Button action = findViewById(R.id.detail_action);
+        action.setText(selected ? R.string.models_catalog_active : installed ? R.string.models_catalog_use
+                : inProgress ? R.string.models_catalog_cancel : R.string.models_catalog_download);
+        action.setEnabled(!selected && (installed || downloadingId == null || inProgress));
+        action.setOnClickListener(v -> {
+            closeDetails();
+            if (installed) selectModel(entry.file, entry.isStreaming());
+            else if (inProgress) cancelDownload();
+            else startDownload(entry);
+        });
+    }
+
+    private void closeDetails() {
+        detail = null;
+        findViewById(R.id.model_detail).setVisibility(View.GONE);
+        findViewById(R.id.models_scroll).setVisibility(View.VISIBLE);
+        ((TextView) findViewById(R.id.models_heading)).setText(R.string.models_title);
+    }
+
+    private void navigateBack() {
+        if (detail != null) {
+            closeDetails();
+        } else if (downloadingId != null) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.models_exit_download)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.variant_exit_confirm, (dialog, which) -> finish())
+                    .show();
+        } else {
+            finish();
         }
-        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
-                .setTitle(entry.name)
-                .setMessage(message)
-                .setNegativeButton(R.string.models_catalog_close, null)
-                .setPositiveButton(R.string.models_catalog_source,
-                        (d, w) -> openInBrowser(entry.source));
-        if (!entry.licenseUrl.isEmpty()) {
-            dialog.setNeutralButton(R.string.models_catalog_license,
-                    (d, w) -> openInBrowser(entry.licenseUrl));
-        }
-        dialog.show();
     }
 
     @Override

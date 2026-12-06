@@ -29,6 +29,7 @@
             android:contentDescription="@string/action_back" />
 
         <TextView
+            android:id="@+id/models_heading"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -229,6 +230,7 @@
 
             <Button
                 android:id="@+id/btn_import"
+                style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/models_import"
@@ -373,4 +375,5 @@
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
     </ScrollView>
+    <include layout="@layout/model_detail" />
 </LinearLayout>
