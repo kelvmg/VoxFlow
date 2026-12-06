@@ -54,6 +54,18 @@
             android:exported="false" />
 
         <activity
+            android:name=".GlossaryActivity"
+            android:label="@string/glossary_title"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
+            android:exported="false" />
+
+        <activity
+            android:name=".GlossaryTermActivity"
+            android:label="@string/glossary_title"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
+        <activity
             android:name=".VariantsActivity"
             android:label="@string/variants_title"
             android:configChanges="orientation|keyboardHidden|screenSize"

@@ -1,5 +1,6 @@
 package dev.voxflow.app;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -123,7 +124,7 @@ public class ProcessingActivity extends AppCompatActivity {
         settingRow(R.id.row_common_rules, R.string.common_rules).setText(R.string.common_desc);
         settingRow(R.id.btn_glossary, R.string.glossary_title).setText(R.string.dictionary_desc);
         findViewById(R.id.btn_glossary).setOnClickListener(v ->
-                new GlossaryDialog().show(getSupportFragmentManager(), "glossary"));
+                startActivity(new Intent(this, GlossaryActivity.class)));
         findViewById(R.id.row_common_rules).setOnClickListener(v ->
                 GlossaryDialog.commonRules().show(getSupportFragmentManager(), "common_rules"));
         cleartextWarning = findViewById(R.id.text_cleartext_warning);
@@ -132,7 +133,7 @@ public class ProcessingActivity extends AppCompatActivity {
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         findViewById(R.id.row_variants).setOnClickListener(v ->
-                startActivity(new android.content.Intent(this, VariantsActivity.class)));
+                startActivity(new Intent(this, VariantsActivity.class)));
 
         providerInput.setAdapter(new ArrayAdapter<>(this,
                 android.R.layout.simple_list_item_1, providerNames));
