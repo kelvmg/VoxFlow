@@ -835,7 +835,7 @@ public class RecognizeActivity extends AppCompatActivity {
         }
         // Android 13+ confirms copies on its own.
         if (Build.VERSION.SDK_INT < 33) {
-            Toast.makeText(context, R.string.file_copied_auto, Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, R.string.voice_copied_auto, Toast.LENGTH_SHORT).show();
         }
     }
 

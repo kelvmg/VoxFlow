@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="subs_unsupported">I sottotitoli in tempo reale richiedono Android 10 o successivo: le versioni precedenti non consentono alle app di acquisire l\'audio di altre app.</string>
 
     <string name="setting_auto_record">Avvia registrazione automaticamente</string>
     <string name="setting_auto_record_desc">Inizia a registrare automaticamente all\'apertura della tastiera</string>
@@ -89,7 +88,7 @@
     <string name="models_language_auto">Automatico</string>
     <string name="models_language_saved">Lingua salvata</string>
     <string name="models_translate">Traduci in inglese</string>
-    <string name="models_translate_desc">Per i modelli che lo supportano (es. Whisper): il parlato in qualsiasi lingua diventa testo inglese, anche nei sottotitoli in tempo reale. Gli altri modelli lo ignorano.</string>
+    <string name="models_translate_desc">Per i modelli che lo supportano (es. Whisper): il parlato in qualsiasi lingua diventa testo inglese. Gli altri modelli lo ignorano.</string>
     <string name="models_threads_section">Thread della CPU</string>
     <string name="models_threads_desc">L’app adatta il numero di thread al dispositivo. Puoi cambiarlo se la dettatura standard è lenta.</string>
     <string name="models_threads_auto">Automatico</string>
@@ -97,7 +96,7 @@
     <string name="no_model_title">Nessun modello vocale installato</string>
     <string name="no_model_short">Nessun modello vocale installato. Apri VoxFlow per aggiungerne uno.</string>
 
-    <!-- Voice panel, keyboard, file transcription and live subtitles -->
+    <!-- Voice panel and keyboard -->
     <string name="voice_listening">In ascolto… (tocca per fermare)</string>
     <string name="voice_no_speech">Nessun parlato riconosciuto</string>
     <string name="ime_tap_to_record">Tocca per registrare</string>
@@ -107,17 +106,7 @@
     <string name="ime_space">Spazio</string>
     <string name="ime_enter">Invio</string>
     <string name="ime_backspace">Backspace</string>
-    <string name="file_transcribing">Trascrizione…</string>
-    <string name="file_transcribing_progress">Trascrizione… %1$s / %2$s</string>
-    <string name="file_transcribing_at">Trascrizione… %1$s</string>
-    <string name="file_copied_auto">Trascrizione copiata negli appunti</string>
-    <string name="subs_waiting">In attesa di audio…</string>
-    <string name="subs_notification_title">Sottotitoli in tempo reale attivi</string>
-    <string name="subs_notification_text">Sottotitola l\'audio riprodotto su questo dispositivo</string>
-    <string name="subs_stop">Ferma</string>
-    <string name="subs_grant_overlay">Consenti «Mostra sopra altre app»</string>
-    <string name="subs_overlay_required">I sottotitoli in tempo reale richiedono il permesso «Mostra sopra altre app»</string>
-    <string name="subs_capture_denied">La cattura dello schermo è stata negata</string>
+    <string name="voice_copied_auto">Trascrizione copiata negli appunti</string>
 
     <!-- Pulizia del testo facoltativa (server compatibile con OpenAI) -->
     <string name="pp_key_store_failed">Impossibile salvare la chiave in Android Keystore.</string>

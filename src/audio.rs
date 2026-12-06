@@ -1,4 +1,4 @@
-//! Small audio helpers shared between the engine and the subtitle pipeline.
+//! Small audio helpers for splitting long recordings.
 
 /// Centre of the quietest 100 ms window in `samples[from..to]`; used to pick a
 /// natural split point when audio must be cut mid-speech.

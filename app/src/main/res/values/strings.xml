@@ -2,7 +2,6 @@
 <resources>
     <string name="app_name" translatable="false">VoxFlow</string>
 
-    <string name="subs_unsupported">Live subtitles need Android 10 or newer: older versions don\'t let apps capture the audio other apps play.</string>
 
     <string name="setting_auto_record">Auto-start recording</string>
     <string name="setting_auto_record_desc">Automatically begin recording when the keyboard opens</string>
@@ -98,7 +97,7 @@
     <string name="models_language_auto">Automatic</string>
     <string name="models_language_saved">Language saved</string>
     <string name="models_translate">Translate to English</string>
-    <string name="models_translate_desc">For models that support it (e.g. Whisper): speech in any language becomes English text, including in live subtitles. Ignored by other models.</string>
+    <string name="models_translate_desc">For models that support it (e.g. Whisper): speech in any language becomes English text. Ignored by other models.</string>
     <string name="models_threads_section">CPU threads</string>
     <string name="models_threads_desc">Automatic uses a setting for your device. Adjust if standard dictation is slow.</string>
     <string name="models_threads_auto">Automatic</string>
@@ -109,7 +108,7 @@
 
     <!-- Primary voice-input flow: apps fire RECOGNIZE_SPEECH and RecognizeActivity handles it. -->
 
-    <!-- Voice panel, keyboard, file transcription and live subtitles -->
+    <!-- Voice panel and keyboard -->
     <string name="voice_listening">Listening… (tap to stop)</string>
     <string name="voice_no_speech">No speech recognized</string>
     <string name="voice_retry_record">Record again</string>
@@ -145,18 +144,7 @@
     <string name="ime_style_title">Processing variant</string>
     <string name="ime_style_processing">Processing</string>
     <string name="ime_style_processing_locked">Processing is fixed until the dictation ends</string>
-    <string name="file_transcribing">Transcribing…</string>
-    <string name="file_transcribing_progress">Transcribing… %1$s / %2$s</string>
-    <string name="file_transcribing_at">Transcribing… %1$s</string>
-    <string name="file_copied_auto">Transcription copied to clipboard</string>
-    <string name="subs_waiting">Waiting for audio…</string>
-    <string name="subs_notification_title">Live subtitles active</string>
-    <string name="subs_notification_text">Captioning audio played on this device</string>
-    <string name="subs_stop">Stop</string>
-    <string name="subs_stopping">Stopping…</string>
-    <string name="subs_grant_overlay">Please allow “Display over other apps”</string>
-    <string name="subs_overlay_required">Live subtitles need the “Display over other apps” permission</string>
-    <string name="subs_capture_denied">Screen capture was denied</string>
+    <string name="voice_copied_auto">Transcription copied to clipboard</string>
 
     <!-- Optional text post-processing (OpenAI-compatible server) -->
     <string name="pp_key_store_failed">The key could not be saved in the Android Keystore.</string>
@@ -187,12 +175,6 @@
     <string name="home_recording_value">Auto-start, background, silence</string>
     <string name="recording_title">Recognition</string>
     <string name="recording_intro">Changes apply immediately, but some of them take effect only from the next dictation.</string>
-    <string name="home_subtitles">Live subtitles</string>
-    <string name="home_subtitles_value">2 lines</string>
-    <string name="home_subtitles_lines">%1$d lines</string>
-    <string name="home_subtitles_model">Standard dictation model required</string>
-    <string name="home_subtitles_all">Whole text</string>
-    <string name="home_subtitles_title">Subtitle length</string>
     <string name="home_theme">Appearance</string>
     <string name="home_theme_system">Follow system</string>
     <string name="home_theme_light">Light</string>
@@ -272,47 +254,7 @@
     <string name="variant_instruction_required">The instruction cannot be empty</string>
     <string name="ime_style_configure">Configure variants</string>
 
-    <string name="file_title">File transcription</string>
-    <string name="file_privacy">Audio is recognised on the phone.</string>
-    <string name="file_state_ready">Done</string>
-    <string name="file_state_preparing">Preparing</string>
-    <string name="file_state_failed">Could not recognise</string>
-    <string name="file_state_line">%1$s · %2$s</string>
-    <string name="file_recognized">Recognised</string>
-    <string name="file_copy_text">Copy text</string>
-    <string name="file_choose_other">Choose another file</string>
-    <string name="file_open_settings">Open settings</string>
-    <string name="file_loading_model">Loading the speech model…</string>
-    <string name="file_cancel_work">Stop and go back</string>
-    <string name="file_error_no_file">No audio file</string>
-    <string name="file_error_no_file_desc">Choose a file on the phone.</string>
-    <string name="file_error_read">Could not read the audio file</string>
-    <string name="file_error_no_speech">No speech found</string>
-    <string name="file_error_no_model">No speech model installed</string>
-    <string name="file_error_no_model_desc">Add a speech model in the app settings.</string>
-    <string name="file_copied_text">Text copied</string>
-    <string name="file_stop_title">Stop the transcription?</string>
-    <string name="file_stop_body">The file will close and the result will not be saved.</string>
-    <string name="file_stop_confirm">Stop</string>
-    <string name="file_cancel">Cancel</string>
 
-    <string name="subtitles_title">Live subtitles</string>
-    <string name="subs_state_unsupported">Android 10 or newer is required</string>
-    <string name="subs_state_no_model">No speech model</string>
-    <string name="subs_state_no_model_desc">Add a model in the app settings.</string>
-    <string name="subs_state_overlay">Overlay permission needed</string>
-    <string name="subs_state_overlay_desc">Allow VoxFlow to draw over other apps.</string>
-    <string name="subs_state_running">Subtitles are on</string>
-    <string name="subs_state_running_desc">The card floats over other apps and can be dragged.</string>
-    <string name="subs_state_ready">Ready to start</string>
-    <string name="subs_state_ready_desc">Android will ask for permission to capture the sound.</string>
-    <string name="subs_state_denied">Screen capture refused</string>
-    <string name="subs_state_denied_desc">Without it the subtitles cannot hear the sound.</string>
-    <string name="subs_start">Start</string>
-    <string name="subs_retry">Try again</string>
-    <string name="subs_open_settings">Open settings</string>
-    <string name="subs_length">Line length</string>
-    <string name="subs_drag_hint">Subtitles float over other apps. Drag the card so it does not cover what matters.</string>
 
     <string-array name="processing_providers">
         <item>Custom server</item>

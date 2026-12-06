@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="subs_unsupported">Les sous-titres en direct nécessitent Android 10 ou plus récent : les versions antérieures ne permettent pas de capturer le son des autres applications.</string>
 
     <string name="setting_auto_record">Démarrage automatique de l\'enregistrement</string>
     <string name="setting_auto_record_desc">Commencer automatiquement l\'enregistrement à l\'ouverture du clavier</string>
@@ -89,7 +88,7 @@
     <string name="models_language_auto">Automatique</string>
     <string name="models_language_saved">Langue enregistrée</string>
     <string name="models_translate">Traduire en anglais</string>
-    <string name="models_translate_desc">Pour les modèles qui le prennent en charge (p. ex. Whisper) : la parole dans n\'importe quelle langue devient du texte anglais, y compris dans les sous-titres en direct. Ignoré par les autres modèles.</string>
+    <string name="models_translate_desc">Pour les modèles qui le prennent en charge (p. ex. Whisper) : la parole dans n\'importe quelle langue devient du texte anglais. Ignoré par les autres modèles.</string>
     <string name="models_threads_section">Threads du processeur</string>
     <string name="models_threads_desc">L’application adapte le nombre de threads à votre appareil. Vous pouvez le modifier si la dictée standard est lente.</string>
     <string name="models_threads_auto">Automatique</string>
@@ -97,7 +96,7 @@
     <string name="no_model_title">Aucun modèle vocal installé</string>
     <string name="no_model_short">Aucun modèle vocal installé. Ouvrez VoxFlow pour en ajouter un.</string>
 
-    <!-- Voice panel, keyboard, file transcription and live subtitles -->
+    <!-- Voice panel and keyboard -->
     <string name="voice_listening">Écoute… (touchez pour arrêter)</string>
     <string name="voice_no_speech">Aucune parole reconnue</string>
     <string name="ime_tap_to_record">Touchez pour enregistrer</string>
@@ -107,17 +106,7 @@
     <string name="ime_space">Espace</string>
     <string name="ime_enter">Entrée</string>
     <string name="ime_backspace">Retour arrière</string>
-    <string name="file_transcribing">Transcription…</string>
-    <string name="file_transcribing_progress">Transcription… %1$s / %2$s</string>
-    <string name="file_transcribing_at">Transcription… %1$s</string>
-    <string name="file_copied_auto">Transcription copiée dans le presse-papiers</string>
-    <string name="subs_waiting">En attente d\'audio…</string>
-    <string name="subs_notification_title">Sous-titres en direct actifs</string>
-    <string name="subs_notification_text">Sous-titrage du son lu sur cet appareil</string>
-    <string name="subs_stop">Arrêter</string>
-    <string name="subs_grant_overlay">Veuillez autoriser « Afficher par-dessus les autres applis »</string>
-    <string name="subs_overlay_required">Les sous-titres en direct nécessitent l\'autorisation « Afficher par-dessus les autres applis »</string>
-    <string name="subs_capture_denied">La capture d\'écran a été refusée</string>
+    <string name="voice_copied_auto">Transcription copiée dans le presse-papiers</string>
 
     <!-- Nettoyage de texte facultatif (serveur compatible OpenAI) -->
     <string name="pp_key_store_failed">La clé n\'a pas pu être enregistrée dans Android Keystore.</string>

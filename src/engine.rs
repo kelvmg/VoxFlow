@@ -30,31 +30,12 @@ const MODEL_THREADS_FILE: &str = "model_threads";
 
 /// Longest audio passed to the model in one run (60 s). Offline conformer
 /// models use full self-attention, whose cost grows quadratically with input
-/// length — an unbounded shared audio file would exhaust memory on a phone.
+/// length, so an unbounded recording would exhaust memory on a phone.
 /// Longer input is split at quiet points and the texts joined.
 const MAX_RUN_SAMPLES: usize = 60 * 16_000;
 /// When splitting, search this far back from the hard boundary for the
 /// quietest point so words aren't cut mid-syllable.
 const SPLIT_SEARCH_SAMPLES: usize = 10 * 16_000;
-
-/// Length of the next piece of `samples` to transcribe in one model run:
-/// everything if it fits, otherwise up to the quietest point near the limit.
-pub fn next_run_len(samples: &[f32]) -> usize {
-    if samples.len() <= MAX_RUN_SAMPLES {
-        samples.len()
-    } else {
-        crate::audio::find_quietest_split(
-            samples,
-            MAX_RUN_SAMPLES - SPLIT_SEARCH_SAMPLES,
-            MAX_RUN_SAMPLES,
-        )
-    }
-}
-
-/// True if `samples` is long enough that [`next_run_len`] would split it.
-pub fn exceeds_one_run(samples: &[f32]) -> bool {
-    samples.len() > MAX_RUN_SAMPLES
-}
 
 /// A loaded transcribe.cpp session plus the options applied to every run.
 struct GgufEngine {
@@ -96,7 +77,7 @@ impl GgufEngine {
             transcribe_cpp::Task::Transcribe
         };
         // Silently doing something other than what the translate switch says
-        // looks like a bug (still-untranslated subtitles), so say it in the
+        // can be confusing, so explain the fallback in the
         // status. Whisper Turbo is special-cased: it advertises translation
         // but was distilled without translation data — verified on-device to
         // keep transcribing German as German with task=Translate.
@@ -394,42 +375,7 @@ pub fn get_engine() -> Option<Arc<Mutex<Engine>>> {
     GLOBAL_ENGINE.lock().unwrap().clone()
 }
 
-/// Number of voice-input transcriptions (keyboard, popup, speech service,
-/// shared files) waiting for or using the engine. All features share one
-/// engine, which runs one transcription at a time, so live subtitles yield to
-/// these: a subtitle job doesn't start while one is pending, and voice input
-/// waits for at most the subtitle run already in flight.
-static INTERACTIVE: Lazy<(Mutex<usize>, Condvar)> = Lazy::new(|| (Mutex::new(0), Condvar::new()));
-
-struct InteractiveTurn;
-
-impl InteractiveTurn {
-    fn begin() -> InteractiveTurn {
-        *INTERACTIVE.0.lock().unwrap() += 1;
-        InteractiveTurn
-    }
-}
-
-impl Drop for InteractiveTurn {
-    fn drop(&mut self) {
-        let (lock, cvar) = &*INTERACTIVE;
-        let mut pending = lock.lock().unwrap();
-        *pending -= 1;
-        if *pending == 0 {
-            cvar.notify_all();
-        }
-    }
-}
-
-/// Gives voice input and shared files priority over live subtitles.
-pub fn transcribe_shared(engine: &Arc<Mutex<Engine>>, samples: Vec<f32>) -> Result<String, String> {
-    let _turn = InteractiveTurn::begin();
-    transcribe_guarded(engine, samples)
-}
-
-/// [`transcribe_shared`] for a recording or file: long quiet stretches
-/// before and after the speech are left out (see
-/// [`crate::endpoint::speech_range`]).
+/// Leave out long quiet stretches before and after the dictated speech.
 pub fn transcribe_speech(engine: &Arc<Mutex<Engine>>, samples: Vec<f32>) -> Result<String, String> {
     let speech = crate::endpoint::speech_range(&samples);
     if speech.is_empty() {
@@ -447,21 +393,6 @@ pub fn transcribe_speech(engine: &Arc<Mutex<Engine>>, samples: Vec<f32>) -> Resu
     } else {
         samples
     };
-    transcribe_shared(engine, samples)
-}
-
-/// Transcribes live subtitles: waits while voice input needs the engine.
-pub fn transcribe_background(
-    engine: &Arc<Mutex<Engine>>,
-    samples: Vec<f32>,
-) -> Result<String, String> {
-    {
-        let (lock, cvar) = &*INTERACTIVE;
-        let mut pending = lock.lock().unwrap();
-        while *pending > 0 {
-            pending = cvar.wait(pending).unwrap();
-        }
-    }
     transcribe_guarded(engine, samples)
 }
 

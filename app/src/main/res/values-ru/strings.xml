@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="subs_unsupported">Живым субтитрам нужен Android 10 или новее: более старые версии не позволяют приложениям записывать звук других приложений.</string>
 
     <string name="setting_auto_record">Автозапуск записи</string>
     <string name="setting_auto_record_desc">Автоматически начинать запись при открытии клавиатуры</string>
@@ -91,7 +90,7 @@
     <string name="models_language_auto">Автоматически</string>
     <string name="models_language_saved">Язык сохранён</string>
     <string name="models_translate">Переводить на английский</string>
-    <string name="models_translate_desc">Для моделей с поддержкой перевода (например, Whisper): речь на любом языке становится английским текстом, в том числе в субтитрах. Остальные модели игнорируют эту настройку.</string>
+    <string name="models_translate_desc">Для моделей с поддержкой перевода (например, Whisper): речь на любом языке становится английским текстом. Остальные модели игнорируют эту настройку.</string>
     <string name="models_threads_section">Потоки процессора</string>
     <string name="models_threads_desc">Приложение подбирает число потоков для вашего устройства. Его можно изменить, если обычная диктовка работает медленно.</string>
     <string name="models_threads_auto">Автоматически</string>
@@ -100,7 +99,7 @@
     <string name="no_model_title">Речевая модель не установлена</string>
     <string name="no_model_short">Речевая модель не установлена. Откройте VoxFlow, чтобы добавить её.</string>
 
-    <!-- Voice panel, keyboard, file transcription and live subtitles -->
+    <!-- Voice panel and keyboard -->
     <string name="voice_listening">Слушаю… (нажмите, чтобы остановить)</string>
     <string name="voice_no_speech">Речь не распознана</string>
     <string name="voice_retry_record">Повторить запись</string>
@@ -136,18 +135,7 @@
     <string name="ime_style_title">Вариант обработки</string>
     <string name="ime_style_processing">Обработка</string>
     <string name="ime_style_processing_locked">Обработка зафиксирована до конца диктовки</string>
-    <string name="file_transcribing">Распознавание…</string>
-    <string name="file_transcribing_progress">Распознавание… %1$s / %2$s</string>
-    <string name="file_transcribing_at">Распознавание… %1$s</string>
-    <string name="file_copied_auto">Текст скопирован в буфер обмена</string>
-    <string name="subs_waiting">Ожидание звука…</string>
-    <string name="subs_notification_title">Живые субтитры включены</string>
-    <string name="subs_notification_text">Субтитры для звука на этом устройстве</string>
-    <string name="subs_stop">Остановить</string>
-    <string name="subs_stopping">Останавливаю…</string>
-    <string name="subs_grant_overlay">Разрешите «Поверх других приложений»</string>
-    <string name="subs_overlay_required">Для живых субтитров нужно разрешение «Поверх других приложений»</string>
-    <string name="subs_capture_denied">Запись экрана запрещена</string>
+    <string name="voice_copied_auto">Текст скопирован в буфер обмена</string>
 
     <!-- Необязательная обработка текста (OpenAI-совместимый сервер) -->
     <string name="pp_key_store_failed">Не удалось сохранить ключ в Android Keystore.</string>
@@ -177,12 +165,6 @@
     <string name="home_recording_value">Автозапуск, фон, тишина</string>
     <string name="recording_title">Распознавание</string>
     <string name="recording_intro">Изменения применяются сразу, но часть из них вступит в силу только со следующей диктовки.</string>
-    <string name="home_subtitles">Субтитры поверх экрана</string>
-    <string name="home_subtitles_value">2 строки</string>
-    <string name="home_subtitles_lines">%1$d строки</string>
-    <string name="home_subtitles_model">Нужна модель для обычной диктовки</string>
-    <string name="home_subtitles_all">Весь текст</string>
-    <string name="home_subtitles_title">Длина субтитров</string>
     <string name="home_theme">Оформление</string>
     <string name="home_theme_system">Как в системе</string>
     <string name="home_theme_light">Светлое</string>
@@ -262,47 +244,7 @@
     <string name="variant_instruction_required">Инструкция не может быть пустой</string>
     <string name="ime_style_configure">Настроить варианты</string>
 
-    <string name="file_title">Расшифровка файла</string>
-    <string name="file_privacy">Аудио распознаётся на телефоне.</string>
-    <string name="file_state_ready">Готово</string>
-    <string name="file_state_preparing">Подготовка</string>
-    <string name="file_state_failed">Не удалось распознать</string>
-    <string name="file_state_line">%1$s · %2$s</string>
-    <string name="file_recognized">Распознано</string>
-    <string name="file_copy_text">Скопировать текст</string>
-    <string name="file_choose_other">Выбрать другой файл</string>
-    <string name="file_open_settings">Открыть настройки</string>
-    <string name="file_loading_model">Загрузка речевой модели…</string>
-    <string name="file_cancel_work">Остановить и вернуться</string>
-    <string name="file_error_no_file">Аудиофайл не получен</string>
-    <string name="file_error_no_file_desc">Выберите файл на телефоне.</string>
-    <string name="file_error_read">Не удалось прочитать аудиофайл</string>
-    <string name="file_error_no_speech">Речь не найдена</string>
-    <string name="file_error_no_model">Речевая модель не установлена</string>
-    <string name="file_error_no_model_desc">Добавьте речевую модель в настройках приложения.</string>
-    <string name="file_copied_text">Текст скопирован</string>
-    <string name="file_stop_title">Остановить расшифровку?</string>
-    <string name="file_stop_body">Файл закроется, результат не сохранится.</string>
-    <string name="file_stop_confirm">Остановить</string>
-    <string name="file_cancel">Отмена</string>
 
-    <string name="subtitles_title">Субтитры</string>
-    <string name="subs_state_unsupported">Нужен Android 10 или новее</string>
-    <string name="subs_state_no_model">Нет речевой модели</string>
-    <string name="subs_state_no_model_desc">Добавьте модель в настройках приложения.</string>
-    <string name="subs_state_overlay">Нужно разрешение поверх окон</string>
-    <string name="subs_state_overlay_desc">Разрешите показ поверх других приложений.</string>
-    <string name="subs_state_running">Субтитры включены</string>
-    <string name="subs_state_running_desc">Плашка висит поверх других приложений, её можно перетащить.</string>
-    <string name="subs_state_ready">Готово к запуску</string>
-    <string name="subs_state_ready_desc">Android спросит разрешение на захват звука.</string>
-    <string name="subs_state_denied">Запись экрана запрещена</string>
-    <string name="subs_state_denied_desc">Без разрешения субтитры не услышат звук.</string>
-    <string name="subs_start">Запустить</string>
-    <string name="subs_retry">Попробовать снова</string>
-    <string name="subs_open_settings">Открыть настройки</string>
-    <string name="subs_length">Длина строки</string>
-    <string name="subs_drag_hint">Субтитры появляются поверх других приложений. Перетащите плашку, чтобы она не закрывала важное.</string>
 
     <string-array name="processing_providers">
         <item>Свой сервер</item>

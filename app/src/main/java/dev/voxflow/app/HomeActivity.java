@@ -32,7 +32,6 @@ public class HomeActivity extends AppCompatActivity {
     private TextView keyboardStatus;
     private TextView modelStatus;
     private TextView processingStatus;
-    private TextView subtitlesStatus;
     private TextView themeStatus;
     private final ContentObserver selectedKeyboardObserver = new ContentObserver(
             new Handler(Looper.getMainLooper())) {
@@ -49,7 +48,6 @@ public class HomeActivity extends AppCompatActivity {
         keyboardStatus = findViewById(R.id.text_keyboard_status);
         modelStatus = findViewById(R.id.text_model_status);
         processingStatus = findViewById(R.id.text_processing_status);
-        subtitlesStatus = findViewById(R.id.text_subtitles_status);
         themeStatus = findViewById(R.id.text_theme_status);
 
         findViewById(R.id.row_keyboard).setOnClickListener(v -> openKeyboardSettings());
@@ -59,8 +57,6 @@ public class HomeActivity extends AppCompatActivity {
                 startActivity(new Intent(this, ProcessingActivity.class)));
         findViewById(R.id.row_recording).setOnClickListener(v ->
                 startActivity(new Intent(this, RecordingSettingsActivity.class)));
-        findViewById(R.id.row_subtitles).setOnClickListener(v ->
-                startActivity(new Intent(this, SubtitlesActivity.class)));
         findViewById(R.id.row_theme).setOnClickListener(v -> showTheme());
 
         ((TextView) findViewById(R.id.text_version)).setText(versionLine());
@@ -132,18 +128,6 @@ public class HomeActivity extends AppCompatActivity {
                     ? R.string.home_processing_on : R.string.home_processing_unconfigured;
             processingStatus.setText(android.text.TextUtils.expandTemplate(getText(message),
                     VariantStore.namedLabel(this, variant)));
-        }
-        if (!LiveSubtitleService.isSupported()) {
-            subtitlesStatus.setText(R.string.subs_state_unsupported);
-        } else if (ordinaryModel == null) {
-            subtitlesStatus.setText(R.string.home_subtitles_model);
-        } else if (!Settings.canDrawOverlays(this)) {
-            subtitlesStatus.setText(R.string.subs_state_overlay);
-        } else {
-            int lines = SubtitlePrefs.getMaxLines(this);
-            subtitlesStatus.setText(lines == 0
-                    ? getString(R.string.home_subtitles_all)
-                    : getString(R.string.home_subtitles_lines, lines));
         }
         themeStatus.setText(themeLabel());
     }

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="subs_unsupported">Live-Untertitel benötigen Android 10 oder neuer: Ältere Versionen erlauben Apps nicht, den Ton anderer Apps aufzunehmen.</string>
 
     <string name="setting_auto_record">Aufnahme automatisch starten</string>
     <string name="setting_auto_record_desc">Aufnahme automatisch beginnen, wenn die Tastatur geöffnet wird</string>
@@ -89,7 +88,7 @@
     <string name="models_language_auto">Automatisch</string>
     <string name="models_language_saved">Sprache gespeichert</string>
     <string name="models_translate">In Englisch übersetzen</string>
-    <string name="models_translate_desc">Für Modelle, die es unterstützen (z. B. Whisper): Sprache in beliebiger Sprache wird zu englischem Text, auch bei Live-Untertiteln. Andere Modelle ignorieren dies.</string>
+    <string name="models_translate_desc">Für Modelle, die es unterstützen (z. B. Whisper): Sprache in beliebiger Sprache wird zu englischem Text. Andere Modelle ignorieren dies.</string>
     <string name="models_threads_section">CPU-Threads</string>
     <string name="models_threads_desc">Die App passt die Anzahl an dein Gerät an. Du kannst sie ändern, wenn das Standarddiktat langsam ist.</string>
     <string name="models_threads_auto">Automatisch</string>
@@ -97,7 +96,7 @@
     <string name="no_model_title">Kein Sprachmodell installiert</string>
     <string name="no_model_short">Kein Sprachmodell installiert. Öffne VoxFlow, um eines hinzuzufügen.</string>
 
-    <!-- Voice panel, keyboard, file transcription and live subtitles -->
+    <!-- Voice panel and keyboard -->
     <string name="voice_listening">Ich höre zu… (zum Beenden tippen)</string>
     <string name="voice_no_speech">Keine Sprache erkannt</string>
     <string name="ime_tap_to_record">Zum Aufnehmen tippen</string>
@@ -107,17 +106,7 @@
     <string name="ime_space">Leerzeichen</string>
     <string name="ime_enter">Eingabe</string>
     <string name="ime_backspace">Rücktaste</string>
-    <string name="file_transcribing">Wird transkribiert…</string>
-    <string name="file_transcribing_progress">Wird transkribiert… %1$s / %2$s</string>
-    <string name="file_transcribing_at">Wird transkribiert… %1$s</string>
-    <string name="file_copied_auto">Transkript in die Zwischenablage kopiert</string>
-    <string name="subs_waiting">Warte auf Audio…</string>
-    <string name="subs_notification_title">Live-Untertitel aktiv</string>
-    <string name="subs_notification_text">Untertitelt den Ton, der auf diesem Gerät abgespielt wird</string>
-    <string name="subs_stop">Beenden</string>
-    <string name="subs_grant_overlay">Bitte erlaube „Über anderen Apps einblenden“</string>
-    <string name="subs_overlay_required">Live-Untertitel benötigen die Berechtigung „Über anderen Apps einblenden“</string>
-    <string name="subs_capture_denied">Bildschirmaufnahme wurde abgelehnt</string>
+    <string name="voice_copied_auto">Transkript in die Zwischenablage kopiert</string>
 
     <!-- Optionale Textbereinigung (OpenAI-kompatibler Server) -->
     <string name="pp_key_store_failed">Der Schlüssel konnte nicht im Android Keystore gespeichert werden.</string>

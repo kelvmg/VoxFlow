@@ -5,10 +5,6 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Optional post-processing: only the recognised text is sent. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Package visibility (Android 11+): keep the speech intent and input
          methods discoverable. -->
@@ -96,12 +92,6 @@
             android:configChanges="orientation|keyboardHidden|screenSize"
             android:exported="false" />
 
-        <activity
-            android:name=".SubtitlesActivity"
-            android:label="@string/subtitles_title"
-            android:configChanges="orientation|keyboardHidden|screenSize"
-            android:exported="false" />
-
         <!-- Speech model management -->
         <activity
             android:name=".ModelsActivity"
@@ -109,14 +99,6 @@
             android:configChanges="orientation|keyboardHidden|screenSize"
             android:exported="false" />
 
-        <!-- Live Subtitles Activity (for permissions) -->
-        <activity
-            android:name=".LiveSubtitleActivity"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
-            android:excludeFromRecents="true"
-            android:launchMode="singleInstance"
-            android:exported="false" />
-            
         <!-- RecognizerIntent entry point (for SwiftKey chooser) -->
         <activity
             android:name=".RecognizeActivity"
@@ -131,36 +113,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
-
-
-        <!-- Transcribe shared audio file -->
-        <activity
-            android:name=".TranscribeFileActivity"
-            android:exported="true"
-            android:excludeFromRecents="true"
-            android:launchMode="singleTask"
-            android:theme="@style/AppTheme">
-
-            <!-- Handle "Share" from other apps -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="audio/*" />
-            </intent-filter>
-
-            <!-- Handle "Open with" for audio files -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="audio/*" />
-            </intent-filter>
-        </activity>
-
-        <!-- Live Subtitles Service -->
-        <service
-            android:name=".LiveSubtitleService"
-            android:foregroundServiceType="mediaProjection"
-            android:exported="false" />
 
         <!-- Speech-to-text provider for other keyboards (SwiftKey, Gboard, …).
              Declared in the manifest so it is always discoverable via
@@ -180,8 +132,7 @@
         </service>
 
         <!-- IME Service. Runs in the app process so the keyboard shares the one
-             loaded speech model with the popup, speech service and live
-             subtitles instead of holding a second copy (~0.5-1 GB). -->
+             loaded speech model with the popup and speech service instead of holding a second copy (~0.5-1 GB). -->
         <service
             android:name=".RustInputMethodService"
             android:label="@string/app_name"

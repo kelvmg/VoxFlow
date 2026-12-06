@@ -1,1 +1,1 @@
-Offline voice typing and subtitles, with optional text cleanup on your server
+Offline voice typing, with optional text cleanup on your server

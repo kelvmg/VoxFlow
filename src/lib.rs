@@ -11,6 +11,4 @@ pub mod recognize;
 mod streaming;
 mod streaming_capture;
 mod streaming_mel;
-pub mod subtitle;
-pub mod transcribe_file;
 pub mod voice_session;

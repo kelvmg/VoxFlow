@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="subs_unsupported">As legendas ao vivo precisam do Android 10 ou mais recente: versões anteriores não permitem que apps capturem o áudio de outros apps.</string>
 
     <string name="setting_auto_record">Iniciar gravação automaticamente</string>
     <string name="setting_auto_record_desc">Começar a gravar automaticamente quando o teclado abre</string>
@@ -89,7 +88,7 @@
     <string name="models_language_auto">Automático</string>
     <string name="models_language_saved">Idioma salvo</string>
     <string name="models_translate">Traduzir para inglês</string>
-    <string name="models_translate_desc">Para modelos compatíveis (p. ex. Whisper): a fala em qualquer idioma vira texto em inglês, inclusive nas legendas ao vivo. Os demais modelos ignoram.</string>
+    <string name="models_translate_desc">Para modelos compatíveis (p. ex. Whisper): a fala em qualquer idioma vira texto em inglês. Os demais modelos ignoram.</string>
     <string name="models_threads_section">Threads do processador</string>
     <string name="models_threads_desc">O aplicativo ajusta a quantidade de threads ao dispositivo. Você pode alterá-la se o ditado padrão estiver lento.</string>
     <string name="models_threads_auto">Automático</string>
@@ -97,7 +96,7 @@
     <string name="no_model_title">Nenhum modelo de voz instalado</string>
     <string name="no_model_short">Nenhum modelo de voz instalado. Abra o VoxFlow para adicionar um.</string>
 
-    <!-- Voice panel, keyboard, file transcription and live subtitles -->
+    <!-- Voice panel and keyboard -->
     <string name="voice_listening">Ouvindo… (toque para parar)</string>
     <string name="voice_no_speech">Nenhuma fala reconhecida</string>
     <string name="ime_tap_to_record">Toque para gravar</string>
@@ -107,17 +106,7 @@
     <string name="ime_space">Espaço</string>
     <string name="ime_enter">Enter</string>
     <string name="ime_backspace">Apagar</string>
-    <string name="file_transcribing">Transcrevendo…</string>
-    <string name="file_transcribing_progress">Transcrevendo… %1$s / %2$s</string>
-    <string name="file_transcribing_at">Transcrevendo… %1$s</string>
-    <string name="file_copied_auto">Transcrição copiada para a área de transferência</string>
-    <string name="subs_waiting">Aguardando áudio…</string>
-    <string name="subs_notification_title">Legendas ao vivo ativas</string>
-    <string name="subs_notification_text">Legendando o áudio reproduzido neste dispositivo</string>
-    <string name="subs_stop">Parar</string>
-    <string name="subs_grant_overlay">Permita “Sobrepor a outros apps”</string>
-    <string name="subs_overlay_required">As legendas ao vivo precisam da permissão “Sobrepor a outros apps”</string>
-    <string name="subs_capture_denied">A captura de tela foi negada</string>
+    <string name="voice_copied_auto">Transcrição copiada para a área de transferência</string>
 
     <!-- Limpeza de texto opcional (servidor compatível com OpenAI) -->
     <string name="pp_key_store_failed">Não foi possível guardar a chave no Android Keystore.</string>

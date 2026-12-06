@@ -9,9 +9,7 @@
     void onAutoStop(...);
     void onTextTranscribed(...);
     void onTranscriptionFinished(...);
-    void onPartialText(...);
     void onStreamingResult(...);
-    void onSubtitleText(...);
     void onReadyForSpeech(...);
     void onBeginningOfSpeech(...);
     void onEndOfSpeech(...);
