@@ -29,7 +29,6 @@
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
     <string name="models_catalog_section">Modelli disponibili</string>
-    <string name="models_catalog_browse">Altri modelli su Hugging Face</string>
     <string name="models_catalog_translates_to_english">Traduzione in inglese</string>
     <string name="models_mode_ordinary">Dettatura standard</string>
     <string name="models_mode_streaming">Dettatura in tempo reale</string>

@@ -42,7 +42,6 @@
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
     <string name="models_catalog_section">Available models</string>
-    <string name="models_catalog_browse">More models on Hugging Face</string>
     <string name="models_catalog_translates_to_english">Translation to English</string>
     <string name="models_icon_legend">What the icons mean</string>
     <string name="models_advanced">Advanced</string>

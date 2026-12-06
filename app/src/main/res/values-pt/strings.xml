@@ -29,7 +29,6 @@
 
     <!-- Model catalog: in-app download with size and SHA-256 verification -->
     <string name="models_catalog_section">Modelos disponíveis</string>
-    <string name="models_catalog_browse">Mais modelos no Hugging Face</string>
     <string name="models_catalog_translates_to_english">Tradução para inglês</string>
     <string name="models_mode_ordinary">Ditado padrão</string>
     <string name="models_mode_streaming">Ditado em tempo real</string>

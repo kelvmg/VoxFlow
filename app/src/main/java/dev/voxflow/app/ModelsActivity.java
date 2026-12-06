@@ -120,8 +120,6 @@ public class ModelsActivity extends AppCompatActivity {
             startActivityForResult(intent, REQ_PICK_MODEL);
         });
 
-        findViewById(R.id.btn_browse_models).setOnClickListener(v ->
-                openInBrowser("https://huggingface.co/handy-computer"));
         setupDisclosure(R.id.btn_model_icon_legend, R.id.model_icon_legend,
                 savedInstanceState != null && savedInstanceState.getBoolean(LEGEND_EXPANDED));
         setupDisclosure(R.id.btn_model_advanced, R.id.model_advanced,

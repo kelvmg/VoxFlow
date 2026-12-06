@@ -197,13 +197,6 @@
                         android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="?attr/colorError"
                         android:visibility="gone"/>
-
-                    <Button
-                        android:id="@+id/btn_browse_models"
-                        style="@style/Widget.Material3.Button.TextButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/models_catalog_browse"/>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
