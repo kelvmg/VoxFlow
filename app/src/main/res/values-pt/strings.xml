@@ -17,6 +17,11 @@
     <string name="setting_auto_stop">Parada automática após silêncio</string>
     <string name="setting_auto_stop_desc">Fechar a janela de entrada de voz automaticamente ~2 segundos após você parar de falar</string>
 
+    <string name="model_detail_title">Sobre o modelo</string>
+    <string name="model_detail_ordinary">O texto aparece quando você encerra a gravação.</string>
+    <string name="model_detail_streaming">Um rascunho aparece enquanto você fala.</string>
+    <string name="model_detail_license">Licença: %1$s</string>
+    <string name="models_exit_download">Sair e cancelar o download?</string>
     <string name="models_title">Modelos de voz</string>
     <string name="models_active_section">Modelos baixados</string>
     <string name="models_none_installed">Nenhum modelo baixado</string>

@@ -771,9 +771,10 @@ public class ModelsActivity extends AppCompatActivity {
         Button action = findViewById(R.id.detail_action);
         action.setText(selected ? R.string.models_catalog_active : installed ? R.string.models_catalog_use
                 : inProgress ? R.string.models_catalog_cancel : R.string.models_catalog_download);
-        action.setEnabled(!selected && (installed || downloadingId == null || inProgress));
+        action.setEnabled(!selected);
         action.setOnClickListener(v -> {
-            closeDetails();
+            // A busy download reports its status on this screen, just as it does in the list.
+            if (installed || inProgress || downloadingId == null) closeDetails();
             if (installed) selectModel(entry.file, entry.isStreaming());
             else if (inProgress) cancelDownload();
             else startDownload(entry);
