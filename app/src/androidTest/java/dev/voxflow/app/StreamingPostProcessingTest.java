@@ -328,6 +328,44 @@ public class StreamingPostProcessingTest {
     }
 
     @Test
+    public void retryShowsTheLanguageActuallyUsedAfterTranslationWasReset() throws Exception {
+        try (ServerSocket server = openServer()) {
+            Context context = settings(server);
+            PostProcessingSettings.setEnabled(context, true);
+            TranslationSettings.setEnabled(context, true);
+            TranslationSettings.select(context, TranslationSettings.ENGLISH);
+            PostProcessor.Config original = PostProcessor.Config.freeze(context);
+            TranslationSettings.setEnabled(context, false);
+            TranslationSettings.setEnabled(context, true);
+
+            java.lang.reflect.Method retry = RustInputMethodService.class.getDeclaredMethod("retryProcessing");
+            retry.setAccessible(true);
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                TestIme service = new TestIme(context);
+                service.editor.commitText(RAW, 1);
+                set(service, "mainHandler", new Handler(Looper.getMainLooper()));
+                set(service, "inputActive", true);
+                set(service, "retrySession", 0);
+                set(service, "targetInputSession", 0);
+                set(service, "retryAvailable", true);
+                set(service, "committedText", RAW);
+                set(service, "retryRaw", RAW);
+                set(service, "dictationConfig", original);
+                try {
+                    retry.invoke(service);
+                } catch (ReflectiveOperationException e) {
+                    throw new AssertionError(e);
+                }
+                assertTrue((Boolean) get(service, "postProcessingActive"));
+                PostProcessor.Config shown = (PostProcessor.Config) get(service, "dictationConfig");
+                assertEquals(TranslationSettings.ORIGINAL, shown.targetLanguage);
+            });
+            assertTrue(reply(server, 200, answer(CLEANED)).contains(RAW));
+            assertNoRequest(server);
+        }
+    }
+
+    @Test
     public void stoppingWithTheKeyboardSwitchProcessesBeforeSwitching() throws Exception {
         String body = "{\"choices\":[{\"message\":{\"content\":\"" + CLEANED + "\"}}]}";
         checkKeyboardSwitch(200, body, CLEANED);

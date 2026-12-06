@@ -470,13 +470,13 @@ public class RustInputMethodService extends InputMethodService {
         String raw = retryRaw;
         EditorTarget target = retryTarget;
         StreamingComposition.CommittedText streamingText = retryStreamingText;
-        PostProcessor.Config config = dictationConfig.forRetry();
+        dictationConfig = dictationConfig.forRetry();
         clearRetry();
         setNotice(NOTICE_NONE, null, 0);
         // Keep the raw transcript in the field until the new answer is ready:
         // a cancelled or failed retry must not leave the user with an empty
         // field.
-        startPostProcessing(raw, dictationSeq, target, inserted, config, streamingText);
+        startPostProcessing(raw, dictationSeq, target, inserted, dictationConfig, streamingText);
     }
 
     private boolean editorStillSame(EditorTarget target, int session) {
