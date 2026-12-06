@@ -302,4 +302,12 @@
     <string name="voice_choose_model">Выбрать модель</string>
     <string name="voice_permission_settings">Разрешения приложения</string>
     <string name="voice_ordinary_required">Нужна модель для обычной диктовки</string>
+    <string name="translation_enable">Перевод при диктовке</string>
+    <string name="translation_enable_desc">Язык можно выбрать на клавиатуре и в окне голосового ввода. Текст в выбранном стиле переводит тот же сервер.</string>
+    <string name="translation_needs_processing">Чтобы пользоваться переводом, включите обработку текста.</string>
+    <string name="translation_language">Язык перевода</string>
+    <string name="translation_none">Без перевода</string>
+    <string name="translation_chinese">Китайский</string>
+    <string name="translation_english">Английский</string>
+    <string name="translation_failed">Не удалось перевести. Сохранён текст в выбранном стиле.</string>
 </resources>

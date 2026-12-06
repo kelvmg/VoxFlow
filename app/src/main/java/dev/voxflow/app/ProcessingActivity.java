@@ -13,6 +13,7 @@ import com.google.android.material.materialswitch.MaterialSwitch;
 /** Entry points for processing preferences shared by every dictation mode. */
 public class ProcessingActivity extends AppCompatActivity {
     private MaterialSwitch processingSwitch;
+    private MaterialSwitch translationSwitch;
     private TextView variant;
     private TextView connection;
 
@@ -22,6 +23,9 @@ public class ProcessingActivity extends AppCompatActivity {
         setContentView(R.layout.activity_processing);
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         processingSwitch = findViewById(R.id.switch_processing);
+        translationSwitch = findViewById(R.id.switch_translation);
+        translationSwitch.setOnCheckedChangeListener((button, enabled) ->
+                TranslationSettings.setEnabled(this, enabled));
         processingSwitch.setChecked(PostProcessingSettings.isEnabled(this));
         processingSwitch.setOnCheckedChangeListener((button, enabled) -> {
             PostProcessingSettings.setEnabled(this, enabled);
@@ -50,6 +54,11 @@ public class ProcessingActivity extends AppCompatActivity {
     }
 
     private void updateSwitchLabel() {
+        boolean processing = processingSwitch.isChecked();
+        translationSwitch.setChecked(TranslationSettings.featureEnabled(this));
+        translationSwitch.setEnabled(processing);
+        ((TextView) findViewById(R.id.translation_switch_description)).setText(processing
+                ? R.string.translation_enable_desc : R.string.translation_needs_processing);
         ((TextView) findViewById(R.id.processing_switch_description)).setText(processingSwitch.isChecked()
                 ? R.string.processing_enabled_desc : R.string.processing_enable_desc);
     }

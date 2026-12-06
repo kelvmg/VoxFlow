@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ImageButton xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/translation_stop"
+    android:layout_width="44dp"
+    android:layout_height="match_parent"
+    android:padding="9dp"
+    android:src="@drawable/ic_translation_stop"
+    android:scaleType="centerInside"
+    android:background="?attr/selectableItemBackgroundBorderless"
+    android:contentDescription="@string/ime_tap_to_stop"
+    android:visibility="gone" />

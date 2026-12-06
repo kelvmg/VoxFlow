@@ -103,7 +103,8 @@ final class StylePanelController {
     /** Shows the variant panel in place of the host panel. */
     void open() {
         refresh();
-        mainPanel.setVisibility(View.GONE);
+        // The invisible main panel still measures the natural height for this host.
+        mainPanel.setVisibility(View.INVISIBLE);
         panel.setVisibility(View.VISIBLE);
     }
 

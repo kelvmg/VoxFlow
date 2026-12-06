@@ -1,0 +1,116 @@
+package dev.voxflow.app;
+
+import android.content.Context;
+import android.content.res.Configuration;
+import android.view.ContextThemeWrapper;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.test.core.app.ActivityScenario;
+
+import org.junit.Test;
+
+import static org.junit.Assert.*;
+
+public class TranslationPanelTest {
+    @Test public void choicesPreservePanelHeightAndStopRecordingInBothSurfaces() {
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            scenario.onActivity(activity -> {
+                boolean processing = PostProcessingSettings.isEnabled(activity);
+                boolean translation = TranslationSettings.featureEnabled(activity);
+                String selected = TranslationSettings.selected(activity);
+                try {
+                    PostProcessingSettings.setEnabled(activity, true);
+                    TranslationSettings.setEnabled(activity, true);
+                    for (float scale : new float[]{1f, 2f}) {
+                        exercisePicker(activity, scale, true);
+                        exercisePicker(activity, scale, false);
+                    }
+                } finally {
+                    PostProcessingSettings.setEnabled(activity, true);
+                    TranslationSettings.setEnabled(activity, translation);
+                    if (translation) TranslationSettings.select(activity, selected);
+                    PostProcessingSettings.setEnabled(activity, processing);
+                }
+            });
+        }
+    }
+
+    private static void exercisePicker(HomeActivity activity, float fontScale, boolean keyboard) {
+        PostProcessingSettings.setEnabled(activity, true);
+        TranslationSettings.select(activity, "");
+        Configuration config = new Configuration(activity.getResources().getConfiguration());
+        config.fontScale = fontScale;
+        Context themed = new ContextThemeWrapper(activity.createConfigurationContext(config), R.style.AppTheme);
+        View root = LayoutInflater.from(themed).inflate(
+                keyboard ? R.layout.ime_layout : R.layout.recognize_activity, null);
+        activity.setContentView(root);
+        View panel = keyboard ? root : root.findViewById(R.id.panel);
+        View main = root.findViewById(keyboard ? R.id.ime_panel_main : R.id.panel_main);
+        View wave = root.findViewById(keyboard ? R.id.ime_waveform : R.id.waveform);
+        View microphone = root.findViewById(keyboard ? R.id.ime_record_container : R.id.record_container);
+        int[] stops = {0};
+        microphone.setOnClickListener(v -> stops[0]++);
+        TranslationPanelController language = new TranslationPanelController(panel, wave, microphone, () -> {});
+        View trigger = root.findViewById(R.id.translation_trigger);
+        View choices = root.findViewById(R.id.translation_choices);
+        View stop = root.findViewById(R.id.translation_stop);
+        LinearLayout items = root.findViewById(R.id.translation_items);
+        int normalHeight = measureAt320dp(panel);
+        trigger.performClick();
+        assertEquals(normalHeight, measureAt320dp(panel));
+        assertEquals(View.GONE, microphone.getVisibility());
+        assertEquals(View.GONE, wave.getVisibility());
+        assertEquals(View.GONE, stop.getVisibility());
+        assertEquals(View.VISIBLE, choices.getVisibility());
+        assertEquals(3, items.getChildCount());
+        assertTrue(items.getChildAt(0).isSelected());
+        language.update(true, false);
+        assertEquals(View.VISIBLE, stop.getVisibility());
+        assertEquals(normalHeight, measureAt320dp(panel));
+        assertTrue(stop.getWidth() > 0);
+        stop.performClick();
+        assertEquals(1, stops[0]);
+        items.getChildAt(1).performClick();
+        assertEquals("zh", TranslationSettings.selected(activity));
+        assertEquals("ZH", ((TextView) root.findViewById(R.id.translation_code)).getText().toString());
+        assertEquals(View.GONE, choices.getVisibility());
+        trigger.performClick();
+        language.update(false, true);
+        assertFalse(trigger.isEnabled());
+        assertEquals(View.GONE, choices.getVisibility());
+        assertEquals(View.VISIBLE, microphone.getVisibility());
+        language.update(false, false);
+        trigger.performClick();
+        PostProcessingSettings.setEnabled(activity, false);
+        assertEquals(View.GONE, choices.getVisibility());
+        assertEquals(View.GONE, trigger.getVisibility());
+        assertEquals(normalHeight, measureAt320dp(panel));
+
+        StylePanelController styles = new StylePanelController(themed, panel, main, new StylePanelController.Listener() {
+            @Override public void onClosed() {}
+            @Override public void onProcessingChanged() {}
+            @Override public void onEditRequested() {}
+        });
+        styles.open();
+        assertEquals(normalHeight, measureAt320dp(panel));
+        assertTrue(root.findViewById(R.id.ime_variant_1).getHeight() > 0);
+        styles.close();
+        assertEquals(normalHeight, measureAt320dp(panel));
+        if (keyboard) {
+            root.findViewById(R.id.ime_voice_row).setVisibility(View.GONE);
+            root.findViewById(R.id.ime_emoji_row).setVisibility(View.VISIBLE);
+            assertEquals(normalHeight, measureAt320dp(panel));
+        }
+    }
+
+    private static int measureAt320dp(View view) {
+        int width = Math.round(320 * view.getResources().getDisplayMetrics().density);
+        view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        view.layout(0, 0, width, view.getMeasuredHeight());
+        return view.getMeasuredHeight();
+    }
+}

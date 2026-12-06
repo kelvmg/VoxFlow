@@ -87,6 +87,7 @@ public class VoiceRecognitionService extends RecognitionService {
 
     @Override
     protected void onStopListening(Callback callback) {
+        if (session != null) session.freezeOutputLanguage();
         try {
             stopListening();
         } catch (Throwable t) {
@@ -140,7 +141,14 @@ public class VoiceRecognitionService extends RecognitionService {
         private volatile Callback callback;
         private volatile PostProcessor.Task postProcessingTask;
         /** Frozen when the session starts, so a settings change cannot rewrite it. */
-        private final PostProcessor.Config config;
+        private PostProcessor.Config config;
+        private boolean languageFrozen;
+
+        private void freezeOutputLanguage() {
+            if (languageFrozen) return;
+            config = config.atEndOfCapture();
+            languageFrozen = true;
+        }
 
         Session(Callback callback) {
             this.callback = callback;
@@ -186,7 +194,10 @@ public class VoiceRecognitionService extends RecognitionService {
         }
 
         public void onEndOfSpeech() {
-            post(Callback::endOfSpeech, false);
+            post(cb -> {
+                freezeOutputLanguage();
+                cb.endOfSpeech();
+            }, false);
         }
 
         public void onResults(String text) {
@@ -200,6 +211,7 @@ public class VoiceRecognitionService extends RecognitionService {
         /** Main thread only. */
         private void handleResultsOnMain(String text) {
             if (callback == null) return;
+            freezeOutputLanguage();
             // A session started with processing on must also honour the switch
             // being turned off before the transcript arrives.
             if (!config.enabled
@@ -218,6 +230,12 @@ public class VoiceRecognitionService extends RecognitionService {
                         postProcessingTask = null;
                         if (callback == null) return; // cancelled or replaced session
 
+                        if (PostProcessor.TRANSLATION_FAILED.equals(error)) {
+                            android.widget.Toast.makeText(VoiceRecognitionService.this, R.string.translation_failed,
+                                    android.widget.Toast.LENGTH_LONG).show();
+                            deliverResults(cleaned, text);
+                            return;
+                        }
                         if (error != null) {
                             Log.w(TAG, "Post-processing failed, returning the raw transcript");
                             deliverResults(text);

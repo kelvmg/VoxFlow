@@ -91,6 +91,7 @@ public class RecognizeActivity extends AppCompatActivity {
     private View mainPanel;
     private View btnClose;
     private StylePanelController styleController;
+    private TranslationPanelController translationPanel;
 
     private int state = STATE_ERROR;
     private int errorAction = ACTION_NONE;
@@ -173,8 +174,13 @@ public class RecognizeActivity extends AppCompatActivity {
                         updateStatusDescription();
                     }
                 });
+        translationPanel = new TranslationPanelController(panel, waveform, recordContainer,
+                () -> { /* The external panel has no emoji row. */ });
         statusGroup.setOnClickListener(v -> {
-            if (state == STATE_RECORDING || state == STATE_ERROR) styleController.open();
+            if (state == STATE_RECORDING || state == STATE_ERROR) {
+                translationPanel.close();
+                styleController.open();
+            }
         });
 
         dictationActive = true;
@@ -268,6 +274,7 @@ public class RecognizeActivity extends AppCompatActivity {
     private void finishRecording() {
         if (!isRecording) return;
         isRecording = false;
+        sessionConfig = sessionConfig.atEndOfCapture();
         if (styleController != null) styleController.setProcessingLocked(false);
         awaitingTranscript = true;
         state = STATE_RECOGNIZING;
@@ -454,6 +461,11 @@ public class RecognizeActivity extends AppCompatActivity {
             // names the reason in its status row. The panel closes on delivery,
             // so the reason comes as a toast, but the text is treated the same
             // way: a failed or empty answer never costs the user a dictation.
+            if (PostProcessor.TRANSLATION_FAILED.equals(error)) {
+                Toast.makeText(getApplicationContext(), R.string.translation_failed, Toast.LENGTH_LONG).show();
+                deliverResult(cleaned, raw);
+                return;
+            }
             if (error != null) {
                 Toast.makeText(getApplicationContext(),
                         PostProcessingFailure.describe(this, error, config.timeoutMs),
@@ -479,6 +491,7 @@ public class RecognizeActivity extends AppCompatActivity {
 
     /** Shows a recoverable failure and the single action that repairs it. */
     private void showError(String text, int action) {
+        translationPanel.close();
         state = STATE_ERROR;
         errorAction = action;
         isRecording = false;
@@ -499,6 +512,7 @@ public class RecognizeActivity extends AppCompatActivity {
 
     /** Paints the readiness dot, the state icon, the action button and the wave. */
     private void render() {
+        translationPanel.update(state == STATE_RECORDING, state == STATE_RECOGNIZING || state == STATE_PROCESSING);
         int dot = readinessDot();
         int circle;
         int iconTint;

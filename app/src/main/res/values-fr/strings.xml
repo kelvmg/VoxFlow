@@ -114,4 +114,12 @@
     <string name="voice_choose_model">Choisir un modèle</string>
     <string name="voice_permission_settings">Autorisations de l’application</string>
     <string name="voice_ordinary_required">Un modèle de dictée standard est nécessaire</string>
+    <string name="translation_enable">Traduire la dictée</string>
+    <string name="translation_enable_desc">Choisissez la langue sur le clavier ou dans la saisie vocale. Le même serveur traduit le texte après application du style.</string>
+    <string name="translation_needs_processing">Activez le traitement du texte pour utiliser la traduction.</string>
+    <string name="translation_language">Langue de traduction</string>
+    <string name="translation_none">Sans traduction</string>
+    <string name="translation_chinese">Chinois</string>
+    <string name="translation_english">Anglais</string>
+    <string name="translation_failed">Échec de la traduction. Le texte mis en forme a été conservé.</string>
 </resources>

@@ -312,4 +312,12 @@
     <string name="voice_choose_model">Choose model</string>
     <string name="voice_permission_settings">App permissions</string>
     <string name="voice_ordinary_required">A model for standard dictation is required</string>
+    <string name="translation_enable">Translate dictation</string>
+    <string name="translation_enable_desc">Choose a language on the keyboard or voice input panel. The same server translates the styled text.</string>
+    <string name="translation_needs_processing">Enable text processing to use translation.</string>
+    <string name="translation_language">Translation language</string>
+    <string name="translation_none">No translation</string>
+    <string name="translation_chinese">Chinese</string>
+    <string name="translation_english">English</string>
+    <string name="translation_failed">Translation failed. Kept the styled text.</string>
 </resources>

@@ -13,12 +13,11 @@
     android:focusable="true"
     android:clickable="true">
 
-    <LinearLayout
+    <FrameLayout
         android:id="@+id/panel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:orientation="vertical"
         android:background="@drawable/bg_voice_panel_bottom"
         android:paddingStart="16dp"
         android:paddingTop="12dp"
@@ -79,39 +78,50 @@
                         android:tint="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
 
-                <LinearLayout
-                    android:id="@+id/state_group"
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:layout_marginStart="10dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
+                <include layout="@layout/translation_trigger" />
 
-                    <ImageView
-                        android:id="@+id/status_icon"
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
-                        android:scaleType="centerInside"
-                        android:importantForAccessibility="no"
-                        android:visibility="gone" />
-
-                    <TextView
-                        android:id="@+id/txt_status"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:maxLines="1"
-                        android:ellipsize="end"
-                        android:maxWidth="170dp"
-                        android:text="@string/voice_listening"
-                        android:textAppearance="?attr/textAppearanceLabelMedium"
-                        android:textColor="?attr/colorOnSurface" />
-                </LinearLayout>
-
-                <View
+                <FrameLayout
                     android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
+                    android:layout_height="match_parent"
+                    android:layout_weight="1">
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+                        <LinearLayout
+                            android:id="@+id/state_group"
+                            android:layout_width="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_height="match_parent"
+                            android:layout_marginStart="10dp"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical">
+
+                            <ImageView
+                                android:id="@+id/status_icon"
+                                android:layout_width="16dp"
+                                android:layout_height="16dp"
+                                android:scaleType="centerInside"
+                                android:importantForAccessibility="no"
+                                android:visibility="gone" />
+
+                            <TextView
+                                android:id="@+id/txt_status"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
+                                android:maxLines="1"
+                                android:ellipsize="end"
+                                android:maxWidth="170dp"
+                                android:text="@string/voice_listening"
+                                android:textAppearance="?attr/textAppearanceLabelMedium"
+                                android:textColor="?attr/colorOnSurface" />
+                        </LinearLayout>
+
+                        <include layout="@layout/translation_stop" />
+                    </LinearLayout>
+                </FrameLayout>
 
                 <ImageView
                     android:id="@+id/btn_settings"
@@ -159,6 +169,8 @@
                 android:gravity="center_vertical"
                 android:baselineAligned="false">
 
+                <include layout="@layout/translation_choices" />
+
                 <dev.voxflow.app.WaveformView
                     android:id="@+id/waveform"
                     android:layout_width="0dp"
@@ -198,8 +210,8 @@
             </LinearLayout>
         </LinearLayout>
 
-        <include layout="@layout/voice_setup" />
         <include layout="@layout/style_panel" />
-    </LinearLayout>
 
+        <include layout="@layout/voice_setup" />
+    </FrameLayout>
 </FrameLayout>

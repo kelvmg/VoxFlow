@@ -114,4 +114,12 @@
     <string name="voice_choose_model">Modell auswählen</string>
     <string name="voice_permission_settings">App-Berechtigungen</string>
     <string name="voice_ordinary_required">Ein Modell für das Standarddiktat wird benötigt</string>
+    <string name="translation_enable">Diktat übersetzen</string>
+    <string name="translation_enable_desc">Die Sprache lässt sich auf der Tastatur oder bei der Spracheingabe wählen. Derselbe Server übersetzt den bearbeiteten Text.</string>
+    <string name="translation_needs_processing">Aktiviere die Textverarbeitung, um die Übersetzung zu nutzen.</string>
+    <string name="translation_language">Zielsprache</string>
+    <string name="translation_none">Ohne Übersetzung</string>
+    <string name="translation_chinese">Chinesisch</string>
+    <string name="translation_english">Englisch</string>
+    <string name="translation_failed">Übersetzung fehlgeschlagen. Der bearbeitete Text wurde beibehalten.</string>
 </resources>

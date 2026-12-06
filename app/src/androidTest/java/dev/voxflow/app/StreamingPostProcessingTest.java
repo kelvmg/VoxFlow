@@ -67,6 +67,142 @@ public class StreamingPostProcessingTest {
     }
 
     @Test
+    public void translatesStyledTextWithTheLanguageChosenAtStop() throws Exception {
+        try (ServerSocket server = openServer()) {
+            Context context = settings(server);
+            PostProcessingSettings.setEnabled(context, true);
+            TranslationSettings.setEnabled(context, true);
+            TranslationSettings.select(context, TranslationSettings.CHINESE);
+            PostProcessor.Config start = PostProcessor.Config.freeze(context);
+            TranslationSettings.select(context, TranslationSettings.ENGLISH);
+            PostProcessor.Config stop = start.atEndOfCapture();
+            TranslationSettings.select(context, TranslationSettings.CHINESE);
+
+            LinkedBlockingQueue<String[]> results = new LinkedBlockingQueue<>();
+            PostProcessor.runOnce(RAW, stop, (text, error) -> results.add(new String[]{text, error}));
+            assertTrue(reply(server, 200, answer(CLEANED)).contains(RAW));
+            String expected = "Call Maria at 9. Do not cancel the meeting.";
+            String second = reply(server, 200, answer(expected));
+            assertTrue(second.contains("English"));
+            assertTrue(second.contains(CLEANED));
+            assertFalse(second.contains(RAW));
+            assertFalse(second.contains("GraphRAG"));
+            String[] result = results.poll(5, TimeUnit.SECONDS);
+            assertNotNull(result);
+            assertEquals(expected, result[0]);
+            assertNull(result[1]);
+            assertNoRequest(server);
+        }
+    }
+
+    @Test
+    public void translationFailurePreservesStyleAndReportsWarning() throws Exception {
+        try (ServerSocket server = openServer()) {
+            Context context = settings(server);
+            PostProcessingSettings.setEnabled(context, true);
+            TranslationSettings.setEnabled(context, true);
+            TranslationSettings.select(context, TranslationSettings.CHINESE);
+            LinkedBlockingQueue<String[]> results = new LinkedBlockingQueue<>();
+            PostProcessor.run(RAW, PostProcessor.Config.freeze(context).atEndOfCapture(),
+                    (text, error) -> results.add(new String[]{text, error}));
+
+            reply(server, 200, answer(CLEANED));
+            assertTrue(reply(server, 503, "{}").contains("Simplified Chinese"));
+            String[] result = results.poll(5, TimeUnit.SECONDS);
+            assertNotNull(result);
+            assertEquals(CLEANED, result[0]);
+            assertEquals(PostProcessor.TRANSLATION_FAILED, result[1]);
+        }
+    }
+
+    @Test
+    public void withdrawingOnlyTranslationWhileStylingKeepsTheStyledText() throws Exception {
+        try (ServerSocket server = openServer()) {
+            Context context = settings(server);
+            PostProcessingSettings.setEnabled(context, true);
+            TranslationSettings.setEnabled(context, true);
+            TranslationSettings.select(context, TranslationSettings.CHINESE);
+            LinkedBlockingQueue<String[]> results = new LinkedBlockingQueue<>();
+            PostProcessor.runOnce(RAW, PostProcessor.Config.freeze(context).atEndOfCapture(),
+                    (text, error) -> results.add(new String[]{text, error}));
+            reply(server, 200, answer(CLEANED), () -> {
+                TranslationSettings.setEnabled(context, false);
+                TranslationSettings.setEnabled(context, true);
+                TranslationSettings.select(context, TranslationSettings.CHINESE);
+            });
+            String[] result = results.poll(5, TimeUnit.SECONDS);
+            assertNotNull(result);
+            assertEquals(CLEANED, result[0]);
+            assertNull(result[1]);
+            assertNoRequest(server);
+        }
+    }
+
+    @Test
+    public void timingOutDuringTranslationReturnsStyledTextOnce() throws Exception {
+        try (ServerSocket server = openServer()) {
+            Context context = settings(server);
+            PostProcessingSettings.setEnabled(context, true);
+            TranslationSettings.setEnabled(context, true);
+            TranslationSettings.select(context, TranslationSettings.ENGLISH);
+            LinkedBlockingQueue<String[]> results = new LinkedBlockingQueue<>();
+            PostProcessor.runOnce(RAW, PostProcessor.Config.freeze(context, 2_000).atEndOfCapture(),
+                    (text, error) -> results.add(new String[]{text, error}));
+            reply(server, 200, answer(CLEANED));
+            try (Socket second = server.accept()) {
+                String[] result = results.poll(5, TimeUnit.SECONDS);
+                assertNotNull(result);
+                assertEquals(CLEANED, result[0]);
+                assertEquals(PostProcessor.TRANSLATION_FAILED, result[1]);
+            }
+            assertNull(results.poll(500, TimeUnit.MILLISECONDS));
+        }
+    }
+
+    @Test
+    public void withdrawingAllProcessingDuringTranslationDiscardsBothAnswers() throws Exception {
+        try (ServerSocket server = openServer()) {
+            Context context = settings(server);
+            PostProcessingSettings.setEnabled(context, true);
+            TranslationSettings.setEnabled(context, true);
+            TranslationSettings.select(context, TranslationSettings.ENGLISH);
+            LinkedBlockingQueue<String[]> results = new LinkedBlockingQueue<>();
+            PostProcessor.runOnce(RAW, PostProcessor.Config.freeze(context).atEndOfCapture(),
+                    (text, error) -> results.add(new String[]{text, error}));
+            reply(server, 200, answer(CLEANED));
+            try (Socket second = server.accept()) {
+                PostProcessingSettings.setEnabled(context, false);
+            }
+            String[] result = results.poll(5, TimeUnit.SECONDS);
+            assertNotNull(result);
+            assertNull(result[0]);
+            assertEquals("disabled", result[1]);
+        }
+    }
+
+    @Test
+    public void cancellingTranslationSuppressesLateCallback() throws Exception {
+        try (ServerSocket server = openServer()) {
+            Context context = settings(server);
+            PostProcessingSettings.setEnabled(context, true);
+            TranslationSettings.setEnabled(context, true);
+            TranslationSettings.select(context, TranslationSettings.ENGLISH);
+            LinkedBlockingQueue<String[]> results = new LinkedBlockingQueue<>();
+            PostProcessor.Task task = PostProcessor.runOnce(RAW, PostProcessor.Config.freeze(context).atEndOfCapture(),
+                    (text, error) -> results.add(new String[]{text, error}));
+            reply(server, 200, answer(CLEANED));
+            try (Socket second = server.accept()) {
+                task.cancel();
+            }
+            assertNull(results.poll(750, TimeUnit.MILLISECONDS));
+        }
+    }
+
+    private static String answer(String text) {
+        return "{\"choices\":[{\"message\":{\"content\":" + org.json.JSONObject.quote(text) + "}}]}";
+    }
+
+    @Test
     public void renamedFactoryStyleInheritsRulesWhileCustomLegacyStyleStaysExact() throws Exception {
         try (ServerSocket server = openServer()) {
             Context context = settings(server);
@@ -310,6 +446,11 @@ public class StreamingPostProcessingTest {
     }
 
     private static String reply(ServerSocket server, int status, String json) throws Exception {
+        return reply(server, status, json, () -> {});
+    }
+
+    private static String reply(ServerSocket server, int status, String json, Runnable beforeResponse)
+            throws Exception {
         try (Socket socket = server.accept()) {
             socket.setSoTimeout(5_000);
             DataInputStream input = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
@@ -323,6 +464,7 @@ public class StreamingPostProcessingTest {
             assertTrue(length > 0);
             byte[] request = new byte[length];
             input.readFully(request);
+            beforeResponse.run();
 
             byte[] body = json.getBytes(StandardCharsets.UTF_8);
             String headers = "HTTP/1.1 " + status + " Test\r\nContent-Type: application/json\r\n"

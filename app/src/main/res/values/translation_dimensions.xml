@@ -1,0 +1,3 @@
+<resources>
+    <dimen name="translation_tile_gap">4dp</dimen>
+</resources>

@@ -114,4 +114,12 @@
     <string name="voice_choose_model">Scegli modello</string>
     <string name="voice_permission_settings">Autorizzazioni app</string>
     <string name="voice_ordinary_required">Serve un modello per la dettatura standard</string>
+    <string name="translation_enable">Traduci dettatura</string>
+    <string name="translation_enable_desc">Scegli la lingua sulla tastiera o nel pannello di dettatura. Lo stesso server traduce il testo dopo aver applicato lo stile.</string>
+    <string name="translation_needs_processing">Attiva l’elaborazione del testo per usare la traduzione.</string>
+    <string name="translation_language">Lingua di traduzione</string>
+    <string name="translation_none">Senza traduzione</string>
+    <string name="translation_chinese">Cinese</string>
+    <string name="translation_english">Inglese</string>
+    <string name="translation_failed">Traduzione non riuscita. Il testo con lo stile scelto è stato mantenuto.</string>
 </resources>

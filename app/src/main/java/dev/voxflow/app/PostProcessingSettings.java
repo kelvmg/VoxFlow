@@ -34,7 +34,7 @@ final class PostProcessingSettings {
     private PostProcessingSettings() {
     }
 
-    private static SharedPreferences prefs(Context context) {
+    static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 

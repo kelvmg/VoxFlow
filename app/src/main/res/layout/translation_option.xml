@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="48dp"
+    android:layout_weight="1"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:paddingHorizontal="6dp"
+    android:background="@drawable/bg_translation_option"
+    android:foreground="?attr/selectableItemBackground"
+    android:clickable="true"
+    android:focusable="true">
+
+    <ImageView
+        android:id="@+id/translation_off_icon"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/ic_translate_off"
+        android:tint="@color/ime_emoji_key_ink" />
+
+    <TextView
+        android:id="@+id/translation_flag"
+        android:layout_width="wrap_content"
+        android:layout_height="18dp"
+        android:includeFontPadding="false"
+        android:gravity="center"
+        android:importantForAccessibility="no"
+        android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="10sp"
+        android:autoSizeMaxTextSize="17sp" />
+
+    <TextView
+        android:id="@+id/translation_option_name"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:includeFontPadding="false"
+        android:singleLine="true"
+        android:importantForAccessibility="no"
+        android:textColor="@color/ime_emoji_key_ink"
+        android:textAppearance="?attr/textAppearanceLabelLarge" />
+</LinearLayout>

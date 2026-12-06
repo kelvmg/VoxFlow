@@ -68,6 +68,7 @@ public class RustInputMethodService extends InputMethodService {
     private View inputView;
     private LinearLayout mainPanel;
     private StylePanelController styleController;
+    private TranslationPanelController translationPanel;
     // Night flag the current input view was inflated with, so it can be rebuilt
     // if the theme preference changes while this process stays alive.
     private boolean viewIsNight = false;
@@ -242,6 +243,8 @@ public class RustInputMethodService extends InputMethodService {
                     });
 
             bindEmojiKeys(view);
+            translationPanel = new TranslationPanelController(view, waveform, recordContainer,
+                    () -> showEmojiRow(false));
             statusGroup.setOnClickListener(v -> openStylePanel());
             actionButton.setOnClickListener(v -> onActionClicked());
             settingsButton.setOnClickListener(v -> openAppSettings());
@@ -354,6 +357,7 @@ public class RustInputMethodService extends InputMethodService {
         emojiRow = root.findViewById(R.id.ime_emoji_row);
         emojiToggle = root.findViewById(R.id.ime_emoji_toggle);
         emojiToggle.setOnClickListener(v -> {
+            translationPanel.close();
             if (styleController.isOpen()) styleController.close();
             showEmojiRow(!emojiToggle.isSelected());
         });
@@ -382,6 +386,7 @@ public class RustInputMethodService extends InputMethodService {
     private void openStylePanel() {
         if (styleController == null) return;
         if (isRecording || awaitingTranscript || postProcessingActive) return;
+        translationPanel.close();
         showEmojiRow(false);
         styleController.open();
     }
@@ -465,7 +470,7 @@ public class RustInputMethodService extends InputMethodService {
         String raw = retryRaw;
         EditorTarget target = retryTarget;
         StreamingComposition.CommittedText streamingText = retryStreamingText;
-        PostProcessor.Config config = PostProcessor.Config.freeze(this);
+        PostProcessor.Config config = PostProcessor.Config.freeze(this).atEndOfCapture();
         clearRetry();
         setNotice(NOTICE_NONE, null, 0);
         // Keep the raw transcript in the field until the new answer is ready:
@@ -622,6 +627,7 @@ public class RustInputMethodService extends InputMethodService {
         if (!isRecording) return;
         // The text callback may arrive after the user has already moved on.
         // Remember which dictation it belongs to.
+        dictationConfig = dictationConfig.atEndOfCapture();
         pendingTranscriptSeq = dictationSeq;
         awaitingTranscript = true;
         stopRecording();
@@ -758,6 +764,7 @@ public class RustInputMethodService extends InputMethodService {
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
+        if (translationPanel != null) translationPanel.close();
         showEmojiRow(false);
         if (streaming != null) cancelStreaming(false);
         inputSession++;
@@ -824,7 +831,7 @@ public class RustInputMethodService extends InputMethodService {
             rebuilt.requestApplyInsets();
         }
         // Settings can change while the keyboard and its views stay alive.
-        updateStatusRow();
+        updateUiState();
         if (styleController != null && styleController.isOpen()) styleController.refresh();
         // A field is focused and the input connection is live again — commit any
         // text that finished transcribing while nothing was focused.
@@ -840,6 +847,7 @@ public class RustInputMethodService extends InputMethodService {
 
     @Override
     public void onFinishInputView(boolean finishingInput) {
+        if (translationPanel != null) translationPanel.close();
         if (streaming != null) cancelStreaming(true);
         super.onFinishInputView(finishingInput);
     }
@@ -1074,6 +1082,7 @@ public class RustInputMethodService extends InputMethodService {
         // most errors are transient (no audio, storage was full while
         // extracting the model, mic busy), and the next attempt retries.
         boolean busy = awaitingTranscript || postProcessingActive;
+        if (translationPanel != null) translationPanel.update(isRecording, busy);
         if (emojiToggle != null) {
             boolean available = !busy && !isRecording;
             if (!available) showEmojiRow(false);
@@ -1322,7 +1331,8 @@ public class RustInputMethodService extends InputMethodService {
                 finishDictationUi();
                 return;
             }
-            if (error != null) {
+            boolean translationFailed = PostProcessor.TRANSLATION_FAILED.equals(error);
+            if (error != null && !translationFailed) {
                 if (replaceInserted != null) {
                     if (streamingText != null) finishDictationUi();
                     rememberRetry(rawText, target, streamingText);
@@ -1352,12 +1362,20 @@ public class RustInputMethodService extends InputMethodService {
                 }
                 return;
             }
+            boolean switchingKeyboard = pendingSwitchBack;
             boolean delivered = replaceInserted == null
                     ? deliverDictationText(cleaned, seq, target, rawText)
                     : replaceDictationText(cleaned, seq, target, replaceInserted, streamingText);
             if (delivered) {
                 clearRetry();
-                setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
+                if (!translationFailed) {
+                    setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
+                } else if (switchingKeyboard || !windowVisible) {
+                    android.widget.Toast.makeText(getApplicationContext(), R.string.translation_failed,
+                            android.widget.Toast.LENGTH_LONG).show();
+                } else {
+                    showNotice(getString(R.string.translation_failed));
+                }
             }
         };
         postProcessingTask = streamingText == null

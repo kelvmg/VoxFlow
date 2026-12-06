@@ -70,40 +70,51 @@
                     android:tint="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
 
-            <LinearLayout
-                android:id="@+id/ime_state_group"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:layout_marginStart="10dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:visibility="gone">
+            <include layout="@layout/translation_trigger" />
 
-                <ImageView
-                    android:id="@+id/ime_status_icon"
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:src="@drawable/ic_mic"
-                    android:scaleType="fitCenter"
-                    android:importantForAccessibility="no" />
-
-                <TextView
-                    android:id="@+id/ime_status_text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:maxLines="1"
-                    android:ellipsize="end"
-                    android:maxWidth="170dp"
-                    android:textAppearance="?attr/textAppearanceLabelLarge"
-                    android:textColor="?attr/colorOnSurface"
-                    android:importantForAccessibility="no" />
-            </LinearLayout>
-
-            <View
+            <FrameLayout
                 android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
+                android:layout_height="match_parent"
+                android:layout_weight="1">
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <LinearLayout
+                        android:id="@+id/ime_state_group"
+                        android:layout_width="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="10dp"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:id="@+id/ime_status_icon"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:src="@drawable/ic_mic"
+                            android:scaleType="fitCenter"
+                            android:importantForAccessibility="no" />
+
+                        <TextView
+                            android:id="@+id/ime_status_text"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:maxWidth="170dp"
+                            android:textAppearance="?attr/textAppearanceLabelLarge"
+                            android:textColor="?attr/colorOnSurface"
+                            android:importantForAccessibility="no" />
+                    </LinearLayout>
+
+                    <include layout="@layout/translation_stop" />
+                </LinearLayout>
+            </FrameLayout>
 
             <ImageView
                 android:id="@+id/ime_action"
@@ -140,6 +151,8 @@
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:baselineAligned="false">
+
+            <include layout="@layout/translation_choices" />
 
             <dev.voxflow.app.WaveformView
                 android:id="@+id/ime_waveform"
