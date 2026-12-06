@@ -54,6 +54,13 @@
             android:exported="false" />
 
         <activity
+            android:name=".ConnectionActivity"
+            android:label="@string/processing_connection"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
+            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:exported="false" />
+
+        <activity
             android:name=".GlossaryActivity"
             android:label="@string/glossary_title"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
