@@ -67,9 +67,9 @@ public class TranslationPanelTest {
         // The keyboard locks style during a capture; the external window keeps its chevron.
         if (keyboard) root.findViewById(R.id.ime_status_chevron).setVisibility(View.GONE);
         root.findViewById(keyboard ? R.id.ime_action : R.id.btn_close).setVisibility(View.VISIBLE);
-        int normalHeight = measureAt320dp(panel);
+        int normalHeight = measureAt320dp(root, panel);
         trigger.performClick();
-        assertEquals(normalHeight, measureAt320dp(panel));
+        assertEquals(normalHeight, measureAt320dp(root, panel));
         assertEquals(View.GONE, microphone.getVisibility());
         assertEquals(View.GONE, wave.getVisibility());
         assertEquals(View.GONE, stop.getVisibility());
@@ -78,7 +78,7 @@ public class TranslationPanelTest {
         assertTrue(items.getChildAt(0).isSelected());
         language.update(true, false);
         assertEquals(View.VISIBLE, stop.getVisibility());
-        assertEquals(normalHeight, measureAt320dp(panel));
+        assertEquals(normalHeight, measureAt320dp(root, panel));
         assertTrue(stop.getWidth() > 0);
         stop.performClick();
         assertEquals(1, stops[0]);
@@ -87,10 +87,14 @@ public class TranslationPanelTest {
         assertEquals("ZH", ((TextView) root.findViewById(R.id.translation_code)).getText().toString());
         assertEquals(View.GONE, choices.getVisibility());
         trigger.performClick();
-        assertEquals(normalHeight, measureAt320dp(panel));
+        assertEquals(normalHeight, measureAt320dp(root, panel));
         Rect bounds = new Rect();
-        assertTrue(stop.getLocalVisibleRect(bounds));
-        assertEquals("Stop must stay fully reachable with a selected language", stop.getWidth(), bounds.width());
+        String dimensions = (keyboard ? "keyboard" : "external panel") + ", fontScale=" + fontScale;
+        float density = themed.getResources().getDisplayMetrics().density;
+        assertEquals(dimensions, Math.round(44 * density), stop.getWidth());
+        assertEquals(dimensions, Math.round((keyboard ? 48 : 36) * density), stop.getHeight());
+        assertTrue("Stop must be visible in " + dimensions, stop.getLocalVisibleRect(bounds));
+        assertEquals(dimensions, new Rect(0, 0, stop.getWidth(), stop.getHeight()), bounds);
         language.update(false, true);
         assertFalse(trigger.isEnabled());
         assertEquals(View.GONE, choices.getVisibility());
@@ -100,7 +104,7 @@ public class TranslationPanelTest {
         PostProcessingSettings.setEnabled(activity, false);
         assertEquals(View.GONE, choices.getVisibility());
         assertEquals(View.GONE, trigger.getVisibility());
-        assertEquals(normalHeight, measureAt320dp(panel));
+        assertEquals(normalHeight, measureAt320dp(root, panel));
 
         StylePanelController styles = new StylePanelController(themed, panel, main, new StylePanelController.Listener() {
             @Override public void onClosed() {}
@@ -108,22 +112,26 @@ public class TranslationPanelTest {
             @Override public void onEditRequested() {}
         });
         styles.open();
-        assertEquals(normalHeight, measureAt320dp(panel));
+        assertEquals(normalHeight, measureAt320dp(root, panel));
         assertTrue(root.findViewById(R.id.ime_variant_1).getHeight() > 0);
         styles.close();
-        assertEquals(normalHeight, measureAt320dp(panel));
+        assertEquals(normalHeight, measureAt320dp(root, panel));
         if (keyboard) {
             root.findViewById(R.id.ime_voice_row).setVisibility(View.GONE);
             root.findViewById(R.id.ime_emoji_row).setVisibility(View.VISIBLE);
-            assertEquals(normalHeight, measureAt320dp(panel));
+            assertEquals(normalHeight, measureAt320dp(root, panel));
         }
     }
 
-    private static int measureAt320dp(View view) {
-        int width = Math.round(320 * view.getResources().getDisplayMetrics().density);
-        view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        view.layout(0, 0, width, view.getMeasuredHeight());
-        return view.getMeasuredHeight();
+    private static int measureAt320dp(View root, View panel) {
+        int width = Math.round(320 * root.getResources().getDisplayMetrics().density);
+        // The external sheet is aligned to the bottom of a transparent full-screen parent.
+        // Lay out that parent too: a sheet-only layout leaves its clipping ancestor at 0x0.
+        int heightSpec = root == panel
+                ? View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                : View.MeasureSpec.makeMeasureSpec(((View) root.getParent()).getHeight(), View.MeasureSpec.EXACTLY);
+        root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), heightSpec);
+        root.layout(0, 0, width, root.getMeasuredHeight());
+        return panel.getHeight();
     }
 }

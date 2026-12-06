@@ -36,6 +36,11 @@ final class TranslationPanelController {
         this.microphone = microphone;
         context = root.getContext();
         trigger = root.findViewById(R.id.translation_trigger);
+        // Keep the 44 dp touch target, but reclaim decorative padding for the Stop
+        // button when large text makes the adjacent language code wider.
+        if (context.getResources().getConfiguration().fontScale >= 1.5f) {
+            trigger.setPaddingRelative(0, trigger.getPaddingTop(), 0, trigger.getPaddingBottom());
+        }
         choices = root.findViewById(R.id.translation_choices);
         items = root.findViewById(R.id.translation_items);
         stop = root.findViewById(R.id.translation_stop);
