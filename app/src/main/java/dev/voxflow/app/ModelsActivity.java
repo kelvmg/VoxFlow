@@ -426,6 +426,7 @@ public class ModelsActivity extends AppCompatActivity {
             if ((streaming || entry.isBundle() || ModelCatalog.ORDINARY_GIGAAM_V4.equals(entry.file))
                     && !hasRuntime) continue;
             boolean installed = ModelStore.isInstalled(this, entry);
+            if (!installed && !entry.offerDownload) continue;
             boolean selected = installed && isSelected(entry, useStreaming, active);
             addCatalogRow(entry, installed, selected);
         }
@@ -738,6 +739,11 @@ public class ModelsActivity extends AppCompatActivity {
     }
 
     private void showCatalogDetails(ModelCatalog.Entry entry) {
+        boolean installed = ModelStore.isInstalled(this, entry);
+        if (!installed && !entry.offerDownload) {
+            closeDetails();
+            return;
+        }
         detail = entry;
         ((TextView) findViewById(R.id.models_heading)).setText(R.string.model_detail_title);
         ((TextView) findViewById(R.id.detail_name)).setText(entry.name);
@@ -745,7 +751,6 @@ public class ModelsActivity extends AppCompatActivity {
                 languagesLabel(entry.languages), formattedSize(entry.downloadBytes())));
         ((TextView) findViewById(R.id.detail_mode)).setText(entry.isStreaming()
                 ? R.string.model_detail_streaming : R.string.model_detail_ordinary);
-        boolean installed = ModelStore.isInstalled(this, entry);
         boolean unverified = installed && !entry.isStreaming()
                 && !ModelStore.isVerified(this, entry.file, entry.sha256);
         findViewById(R.id.detail_translation).setVisibility(entry.translatesToEnglish && !unverified

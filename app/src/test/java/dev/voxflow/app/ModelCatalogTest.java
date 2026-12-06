@@ -8,6 +8,7 @@ import org.junit.Test;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -49,6 +50,7 @@ public class ModelCatalogTest {
         assertEquals(SHA, e.sha256);
         assertEquals("MIT", e.license);
         assertEquals("ru", e.languages);
+        assertTrue(e.offerDownload);
         assertFalse(e.isStreaming());
         assertFalse(e.translatesToEnglish);
     }
@@ -252,10 +254,12 @@ public class ModelCatalogTest {
         Set<String> ids = new HashSet<>();
         Set<String> files = new HashSet<>();
         int streaming = 0;
+        Set<String> offered = new HashSet<>();
         int ordinaryV4 = 0;
         int multilingual = 0;
         for (ModelCatalog.Entry e : entries) {
             assertNotNull(e.id);
+            if (e.offerDownload) offered.add(e.id);
             assertEquals("whisper-small".equals(e.id), e.translatesToEnglish);
             assertTrue(e.bytes > 0);
             assertTrue(e.sha256.matches("[0-9a-f]{64}"));
@@ -285,6 +289,8 @@ public class ModelCatalogTest {
             }
         }
         assertEquals(1, streaming);
+        assertEquals(new HashSet<>(Arrays.asList("gigaam-v4-ctc-e2e-int8",
+                "gigaam-v4-stream-320-int8", "gigaam-multilingual-v2-rnnt", "whisper-small")), offered);
         assertEquals(1, ordinaryV4);
         assertEquals(1, multilingual);
 

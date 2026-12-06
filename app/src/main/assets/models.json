@@ -3,6 +3,7 @@
   "models": [
     {
       "id": "gigaam-v3-e2e-rnnt",
+      "offer_download": false,
       "name": "GigaAM v3 E2E RNNT",
       "file": "gigaam-v3-e2e-rnnt-Q6_K.gguf",
       "bytes": 227953952,
@@ -68,6 +69,7 @@
     },
     {
       "id": "parakeet-tdt-110m",
+      "offer_download": false,
       "name": "Parakeet TDT 110M",
       "file": "parakeet-tdt_ctc-110m-Q8_0.gguf",
       "bytes": 135373280,
@@ -80,6 +82,7 @@
     },
     {
       "id": "sensevoice-small",
+      "offer_download": false,
       "name": "SenseVoice Small",
       "file": "SenseVoiceSmall-Q8_0.gguf",
       "bytes": 252684608,
@@ -105,6 +108,7 @@
     },
     {
       "id": "nemotron-streaming-0.6b",
+      "offer_download": false,
       "name": "Nemotron 3.5 Streaming 0.6B",
       "file": "nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf",
       "bytes": 495831520,
@@ -117,6 +121,7 @@
     },
     {
       "id": "parakeet-tdt-0.6b-v3",
+      "offer_download": false,
       "name": "Parakeet TDT 0.6B v3",
       "file": "parakeet-tdt-0.6b-v3-Q8_0.gguf",
       "bytes": 739508576,
@@ -129,6 +134,7 @@
     },
     {
       "id": "whisper-large-v3-turbo",
+      "offer_download": false,
       "name": "Whisper Large-v3-Turbo",
       "file": "whisper-large-v3-turbo-Q8_0.gguf",
       "bytes": 886381728,

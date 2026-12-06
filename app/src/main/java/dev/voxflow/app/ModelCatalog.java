@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The models the app offers for download, read from the bundled
+ * Known models, including older downloads, read from the bundled
  * {@code assets/models.json}. Every entry carries the exact size and SHA-256
  * of the file at {@code url}, so a download can be verified before it is
  * offered as a model. The file is bundled instead of fetched so the list
@@ -65,13 +65,14 @@ public final class ModelCatalog {
         public final String license;
         public final String licenseUrl;
         public final String languages;
+        public final boolean offerDownload;
         public final boolean translatesToEnglish;
         public final Map<String, Long> streamingFiles;
         final List<DownloadFile> bundleFiles;
 
         Entry(String id, String name, String file, long bytes, String sha256,
               String url, String source, String license, String licenseUrl,
-              String languages, boolean translatesToEnglish, Map<String, Long> streamingFiles,
+              String languages, boolean offerDownload, boolean translatesToEnglish, Map<String, Long> streamingFiles,
               List<DownloadFile> bundleFiles) {
             this.id = id;
             this.name = name;
@@ -83,6 +84,7 @@ public final class ModelCatalog {
             this.license = license;
             this.licenseUrl = licenseUrl;
             this.languages = languages;
+            this.offerDownload = offerDownload;
             this.translatesToEnglish = translatesToEnglish;
             this.streamingFiles = Collections.unmodifiableMap(streamingFiles);
             this.bundleFiles = Collections.unmodifiableList(bundleFiles);
@@ -146,11 +148,8 @@ public final class ModelCatalog {
             String license = required(o, "license", where);
             String licenseUrl = o.optString("license_url", "").trim();
             String languages = required(o, "languages", where);
-            Object translation = o.opt("translates_to_english");
-            if (o.has("translates_to_english") && !(translation instanceof Boolean)) {
-                throw new JSONException(where + ": translates_to_english must be a boolean");
-            }
-            boolean translatesToEnglish = Boolean.TRUE.equals(translation);
+            boolean offerDownload = optionalBoolean(o, "offer_download", true, where);
+            boolean translatesToEnglish = optionalBoolean(o, "translates_to_english", false, where);
             long bytes = o.optLong("bytes", -1);
             Map<String, Long> streamingFiles = new LinkedHashMap<>();
             boolean streaming = o.has("streaming_files");
@@ -216,9 +215,17 @@ public final class ModelCatalog {
             }
 
             entries.add(new Entry(id, name, file, bytes, sha256, url, source,
-                    license, licenseUrl, languages, translatesToEnglish, streamingFiles, bundle));
+                    license, licenseUrl, languages, offerDownload, translatesToEnglish, streamingFiles, bundle));
         }
         return entries;
+    }
+
+    private static boolean optionalBoolean(JSONObject o, String key, boolean fallback, String where)
+            throws JSONException {
+        if (!o.has(key)) return fallback;
+        Object value = o.get(key);
+        if (value instanceof Boolean) return (Boolean) value;
+        throw new JSONException(where + ": " + key + " must be a boolean");
     }
 
     private static String required(JSONObject o, String key, String where)
