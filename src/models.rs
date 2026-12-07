@@ -23,8 +23,13 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_ModelsActivity_reloadModelNat
         Ok(r) => r,
         Err(_) => return,
     };
-    std::thread::spawn(move || {
-        engine::reset();
-        let _ = engine::ensure_loaded_from_thread(&vm, &activity_ref);
-    });
+    if let Err(e) = std::thread::Builder::new()
+        .name("voxflow-model-reload".into())
+        .spawn(move || {
+            engine::reset();
+            let _ = engine::ensure_loaded_from_thread(&vm, &activity_ref);
+        })
+    {
+        log::error!("Failed to spawn model reload thread: {e}");
+    }
 }

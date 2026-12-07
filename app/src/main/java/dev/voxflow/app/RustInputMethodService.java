@@ -1369,6 +1369,9 @@ public class RustInputMethodService extends InputMethodService {
                 updateRecordButtonUI(false);
                 showNotice(getString(R.string.ime_recognize_failed));
             } else if (isRecording && streaming == null && captureId == dictationSeq) {
+                // Release the native stream and accumulated audio buffer as well
+                // as the recording UI state and audio focus.
+                cancelRecording();
                 releaseAudioFocus();
                 updateRecordButtonUI(false);
                 showNotice(getString(R.string.ime_recognize_failed));

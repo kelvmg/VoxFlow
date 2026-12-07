@@ -99,6 +99,8 @@ public class RecognizeActivity extends AppCompatActivity {
     private boolean pauseAudioActive = false;
     private PostProcessor.Task postProcessingTask;
     private boolean resultDelivered = false;
+    /** True once onNewIntent replaced the original launch: setResult/getCallingPackage still belong to the first caller. */
+    private boolean replacedByNewIntent = false;
     private long recordingStartedAt;
 
     private final Runnable recordingTick = new Runnable() {
@@ -116,8 +118,12 @@ public class RecognizeActivity extends AppCompatActivity {
         if (intent == null) return;
         // Abort any in-flight capture or post-processing for the previous
         // request before adopting the new Intent so an earlier transcript can
-        // never be delivered to a newer caller's PendingIntent.
+        // never be delivered to a newer caller's PendingIntent, and cancel the
+        // original launch's activity result so the new dictation can never leak
+        // to the original getCallingActivity().
         discardCapture();
+        replacedByNewIntent = true;
+        setResult(Activity.RESULT_CANCELED);
         resultDelivered = false;
         state = STATE_IDLE;
         setIntent(intent);
@@ -750,22 +756,26 @@ public class RecognizeActivity extends AppCompatActivity {
         // still be pasted, but only after the keyboard had its chance:
         // Android 13+ shows a clipboard preview on copy, which would
         // otherwise pop up in the middle of that handover.
-        final String caller = getCallingPackage();
-        if (isKeyboard(caller)) {
-            final String delivered = text;
-            final String raw = rawFallback;
-            Context app = getApplicationContext();
-            long consentEpoch = PostProcessingSettings.getConsentEpoch(app);
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                String copy = raw != null
-                        && !PostProcessingSettings.isConsentCurrent(app, consentEpoch)
-                        ? raw : delivered;
-                Log.i(TAG, "Keeping a copy on the clipboard for " + caller);
-                copyToClipboard(app, copy);
-            }, CLIPBOARD_DELAY_MS);
+        // setResult() and getCallingPackage() always target the original launch
+        // of this Activity instance; never send a replacement intent's text to
+        // the earlier caller.
+        if (!replacedByNewIntent) {
+            final String caller = getCallingPackage();
+            if (isKeyboard(caller)) {
+                final String delivered = text;
+                final String raw = rawFallback;
+                Context app = getApplicationContext();
+                long consentEpoch = PostProcessingSettings.getConsentEpoch(app);
+                new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                    String copy = raw != null
+                            && !PostProcessingSettings.isConsentCurrent(app, consentEpoch)
+                            ? raw : delivered;
+                    Log.i(TAG, "Keeping a copy on the clipboard for " + caller);
+                    copyToClipboard(app, copy);
+                }, CLIPBOARD_DELAY_MS);
+            }
+            setResult(Activity.RESULT_OK, data);
         }
-
-        setResult(Activity.RESULT_OK, data);
         finish();
     }
 

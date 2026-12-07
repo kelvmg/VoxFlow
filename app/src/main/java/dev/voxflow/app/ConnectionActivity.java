@@ -82,6 +82,8 @@ public class ConnectionActivity extends AppCompatActivity {
     private Runnable pendingKeySave;
     private String pendingKeyEndpoint;
     private String pendingKeyValue;
+    /** Last host observed in endpointInput so same-host path edits keep failed key edits intact. */
+    private String currentEndpointHost = "";
     /** True when Keystore temporarily failed to read the stored key. */
     private boolean keyReadUnavailable;
     /** True once the user explicitly edits the key field after the last sync. */
@@ -165,9 +167,14 @@ public class ConnectionActivity extends AppCompatActivity {
                 // Commit any debounced key edit to its original endpoint before
                 // changing the address or re-syncing the key field, so editing
                 // the URL path within 400 ms never reverts a key change or deletion.
-                flushPendingKeySave();
+                boolean flushedOk = flushPendingKeySave();
                 saveEndpointAndModel();
-                syncKeyFieldToHost();
+                String nextHost = PostProcessingSettings.hostOf(s.toString());
+                boolean sameHost = nextHost.equals(currentEndpointHost);
+                currentEndpointHost = nextHost;
+                if (!sameHost || (flushedOk && !keyEditedByUser)) {
+                    syncKeyFieldToHost();
+                }
                 loadParams();
                 invalidateTest(true);
             }
@@ -268,21 +275,23 @@ public class ConnectionActivity extends AppCompatActivity {
         pendingKeyValue = null;
     }
 
-    private void flushPendingKeySave() {
-        if (pendingKeySave == null) return;
+    private boolean flushPendingKeySave() {
+        if (pendingKeySave == null) return true;
         String endpoint = pendingKeyEndpoint;
         String key = pendingKeyValue;
         cancelPendingKeySave();
-        if (isFinishing() || isDestroyed() || endpoint == null || key == null) return;
+        if (isFinishing() || isDestroyed() || endpoint == null || key == null) return true;
         String host = PostProcessingSettings.hostOf(endpoint);
-        if (host.isEmpty()) return;
+        if (host.isEmpty()) return true;
         String storedHost = PostProcessingSettings.hostOf(PostProcessingSettings.getEndpoint(this));
-        if (!host.equals(storedHost)) return;
+        if (!host.equals(storedHost)) return true;
         int keyState = PostProcessingSettings.setApiKeyForEndpoint(this, endpoint, key);
         if (keyState == PostProcessingSettings.KEY_SAVED) {
             keyReadUnavailable = false;
+            keyEditedByUser = false;
         }
         showKeyError(keyState);
+        return keyState == PostProcessingSettings.KEY_SAVED;
     }
 
     private void loadFields() {
@@ -295,6 +304,7 @@ public class ConnectionActivity extends AppCompatActivity {
         modelInput.setText(PostProcessingSettings.getModel(this), false);
         loadedKeyHost = PostProcessingSettings.hostOf(
                 PostProcessingSettings.getEndpoint(this));
+        currentEndpointHost = loadedKeyHost;
         loading = false;
         loadParams();
     }
@@ -480,18 +490,19 @@ public class ConnectionActivity extends AppCompatActivity {
             return endpointSaved
                     && lastKeyState == PostProcessingSettings.KEY_SAVED;
         }
-        if (keyReadUnavailable && !keyEditedByUser) {
-            // Keystore was temporarily unreadable when this field loaded, and
-            // the user has not typed a replacement: never overwrite the stored
-            // ciphertext with an empty field on pause.
-            showKeyError(PostProcessingSettings.KEY_STORE_FAILED);
-            return false;
-        }
         SecretStore.ReadResult currentRead = PostProcessingSettings.readBoundKey(this);
         if (currentRead.isTemporaryError() && !keyEditedByUser) {
             keyReadUnavailable = true;
             showKeyError(PostProcessingSettings.KEY_STORE_FAILED);
             return false;
+        }
+        if (keyReadUnavailable && !keyEditedByUser) {
+            // Keystore recovered while this screen remained open: repopulate
+            // the field from storage instead of overwriting the stored key with
+            // an empty input, and let the pending check proceed immediately.
+            keyReadUnavailable = false;
+            syncKeyFieldToHost();
+            return endpointSaved && lastKeyState == PostProcessingSettings.KEY_SAVED;
         }
         String key = keyInput.getText().toString();
         // A failed removal makes an empty field indistinguishable from a

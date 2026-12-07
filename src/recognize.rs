@@ -16,16 +16,20 @@ fn lock_recog() -> MutexGuard<'static, Option<VoiceSessionState>> {
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_dev_voxflow_app_RecognizeActivity_startRecording(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     owner: JObject,
     auto_stop: jni::sys::jboolean,
 ) {
     let mut guard = lock_recog();
     // A replacement window can open before the previous window is destroyed.
-    if let Some(old) = guard.take() {
+    // Notify the displaced owner so a paused translucent window never stays
+    // stuck in STATE_RECORDING / STATE_RECOGNIZING.
+    if let Some(mut old) = guard.take() {
         old.session_active
             .store(false, std::sync::atomic::Ordering::SeqCst);
+        old.stream = None;
+        voice_session::notify_capture_error(&mut env, old.target_ref.as_obj(), 0);
     }
     let mut session = match voice_session::init_session(&env, owner, true) {
         Ok(session) => session,
@@ -41,7 +45,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RecognizeActivity_startRecord
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_dev_voxflow_app_RecognizeActivity_stopRecording(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     owner: JObject,
 ) {
@@ -52,8 +56,12 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RecognizeActivity_stopRecordi
             .unwrap_or(false)
         {
             voice_session::stop_recording(env, session);
+            return;
         }
     }
+    // The owner's native session was already displaced or released; notify it
+    // so it does not wait forever in STATE_RECOGNIZING.
+    voice_session::notify_capture_error(&mut env, &owner, 0);
 }
 
 #[no_mangle]

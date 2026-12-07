@@ -46,7 +46,7 @@ impl Capture {
         let queued_cb = queued_samples.clone();
         let input_error = failed.clone();
         let mut last_level = Instant::now();
-        let level_tx = spawn_level_reporter(session.jvm.clone(), session.target_ref.clone());
+        let level_tx = spawn_level_reporter(session.jvm.clone(), session.target_ref.clone())?;
         let config = cpal::StreamConfig {
             channels: 1,
             sample_rate: cpal::SampleRate(SAMPLE_RATE),

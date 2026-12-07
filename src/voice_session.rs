@@ -71,9 +71,12 @@ pub(crate) fn notify_level(env: &mut JNIEnv, obj: &JObject, level: f32) {
 /// Forwards audio levels to Java from a helper thread that attaches to the JVM
 /// once, keeping JNI calls and thread attach/detach churn out of the real-time
 /// `cpal` audio callback.
-pub(crate) fn spawn_level_reporter(jvm: Arc<jni::JavaVM>, target: GlobalRef) -> Sender<f32> {
+pub(crate) fn spawn_level_reporter(
+    jvm: Arc<jni::JavaVM>,
+    target: GlobalRef,
+) -> std::io::Result<Sender<f32>> {
     let (tx, rx) = bounded::<f32>(1);
-    let _ = std::thread::Builder::new()
+    std::thread::Builder::new()
         .name("voxflow-levels".into())
         .spawn(move || {
             let Ok(mut env) = jvm.attach_current_thread() else {
@@ -82,8 +85,8 @@ pub(crate) fn spawn_level_reporter(jvm: Arc<jni::JavaVM>, target: GlobalRef) -> 
             while let Ok(level) = rx.recv() {
                 notify_level(&mut env, target.as_obj(), level);
             }
-        });
-    tx
+        })?;
+    Ok(tx)
 }
 
 /// Dedicated reporter for `voice_session` with a lossy level channel and a
@@ -92,10 +95,10 @@ pub(crate) fn spawn_level_reporter(jvm: Arc<jni::JavaVM>, target: GlobalRef) -> 
 fn spawn_voice_reporter(
     jvm: Arc<jni::JavaVM>,
     target: GlobalRef,
-) -> (Sender<f32>, Sender<VoiceControlEvent>) {
+) -> std::io::Result<(Sender<f32>, Sender<VoiceControlEvent>)> {
     let (level_tx, level_rx) = bounded::<f32>(1);
     let (control_tx, control_rx) = bounded::<VoiceControlEvent>(4);
-    let _ = std::thread::Builder::new()
+    std::thread::Builder::new()
         .name("voxflow-voice-events".into())
         .spawn(move || {
             let Ok(mut env) = jvm.attach_current_thread() else {
@@ -139,8 +142,8 @@ fn spawn_voice_reporter(
                     }
                 }
             }
-        });
-    (level_tx, control_tx)
+        })?;
+    Ok((level_tx, control_tx))
 }
 
 fn notify_text(env: &mut JNIEnv, obj: &JObject, text: &str, capture_id: i32) {
@@ -177,7 +180,7 @@ fn notify_no_text(env: &mut JNIEnv, obj: &JObject, capture_id: i32) {
 
 /// Reports a microphone/capture error tied to `capture_id` so a late failure
 /// from a previous session never clears audio focus or UI of a newer one.
-fn notify_capture_error(env: &mut JNIEnv, obj: &JObject, capture_id: i32) {
+pub(crate) fn notify_capture_error(env: &mut JNIEnv, obj: &JObject, capture_id: i32) {
     if env
         .call_method(obj, "onCaptureError", "(I)V", &[capture_id.into()])
         .is_err()
@@ -214,9 +217,14 @@ pub fn init_session(
 
     // Load engine in background
     if preload {
-        std::thread::spawn(move || {
-            let _ = engine::ensure_loaded_from_thread(&vm_arc, &target_ref);
-        });
+        if let Err(e) = std::thread::Builder::new()
+            .name("voxflow-preload".into())
+            .spawn(move || {
+                let _ = engine::ensure_loaded_from_thread(&vm_arc, &target_ref);
+            })
+        {
+            log::error!("Failed to spawn preload thread: {e}");
+        }
     }
 
     Ok(state)
@@ -263,7 +271,16 @@ pub fn start_recording(
         None
     };
 
-    let (level_tx, control_tx) = spawn_voice_reporter(state.jvm.clone(), state.target_ref.clone());
+    let (level_tx, control_tx) =
+        match spawn_voice_reporter(state.jvm.clone(), state.target_ref.clone()) {
+            Ok(channels) => channels,
+            Err(e) => {
+                session_active.store(false, Ordering::SeqCst);
+                log::error!("Failed to spawn voice event reporter: {e}");
+                notify_capture_error(&mut env, state.target_ref.as_obj(), capture_id);
+                return;
+            }
+        };
     let mut last_sent = Instant::now();
     let endpoint_cb = endpoint.clone();
 
@@ -401,40 +418,46 @@ pub fn stop_recording(mut env: JNIEnv, state: &mut VoiceSessionState) {
 
     notify_status(&mut env, target_ref.as_obj(), "Transcribing...");
 
-    std::thread::spawn(move || {
-        let mut env = match jvm.attach_current_thread() {
-            Ok(e) => e,
-            Err(_) => return,
-        };
-        let obj = target_ref.as_obj();
+    let spawn_result = std::thread::Builder::new()
+        .name("voxflow-transcribe".into())
+        .spawn(move || {
+            let mut env = match jvm.attach_current_thread() {
+                Ok(e) => e,
+                Err(_) => return,
+            };
+            let obj = target_ref.as_obj();
 
-        // Wait for the engine if it is still loading, or reload it if the
-        // model settings changed since it was loaded.
-        if !engine::is_current() {
-            if let Err(_) = engine::ensure_loaded(&mut env, obj) {
-                notify_no_text(&mut env, obj, capture_id);
-                return;
-            }
-        }
-
-        if let Some(eng_arc) = engine::get_engine() {
-            let res = engine::transcribe_speech(&eng_arc, buffer);
-
-            match res {
-                Ok(text) => {
-                    notify_status(&mut env, obj, "Ready");
-                    notify_text(&mut env, obj, &text, capture_id);
-                }
-                Err(e) => {
-                    notify_status(&mut env, obj, &format!("Error: {}", e));
+            // Wait for the engine if it is still loading, or reload it if the
+            // model settings changed since it was loaded.
+            if !engine::is_current() {
+                if let Err(_) = engine::ensure_loaded(&mut env, obj) {
                     notify_no_text(&mut env, obj, capture_id);
+                    return;
                 }
             }
-        } else {
-            notify_status(&mut env, obj, "Error: model not loaded");
-            notify_no_text(&mut env, obj, capture_id);
-        }
-    });
+
+            if let Some(eng_arc) = engine::get_engine() {
+                let res = engine::transcribe_speech(&eng_arc, buffer);
+
+                match res {
+                    Ok(text) => {
+                        notify_status(&mut env, obj, "Ready");
+                        notify_text(&mut env, obj, &text, capture_id);
+                    }
+                    Err(e) => {
+                        notify_status(&mut env, obj, &format!("Error: {}", e));
+                        notify_no_text(&mut env, obj, capture_id);
+                    }
+                }
+            } else {
+                notify_status(&mut env, obj, "Error: model not loaded");
+                notify_no_text(&mut env, obj, capture_id);
+            }
+        });
+    if let Err(e) = spawn_result {
+        log::error!("Failed to spawn transcription thread: {e}");
+        notify_capture_error(&mut env, state.target_ref.as_obj(), capture_id);
+    }
 }
 
 pub fn cancel_recording(mut env: JNIEnv, state: &mut VoiceSessionState) {

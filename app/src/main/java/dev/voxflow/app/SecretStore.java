@@ -58,7 +58,9 @@ final class SecretStore {
             return clear(context);
         }
         try {
-            Cipher cipher = initEncryptCipher();
+            boolean hasExistingCiphertext = !isRemovalUnsettled(context)
+                    && prefs(context).contains(KEY_CIPHERTEXT);
+            Cipher cipher = initEncryptCipher(!hasExistingCiphertext);
             byte[] iv = cipher.getIV();
             if (iv == null || iv.length == 0 || iv.length > 255) {
                 Log.e(TAG, "Keystore returned an unusable GCM IV");
@@ -234,10 +236,10 @@ final class SecretStore {
         return false;
     }
 
-    private static Cipher initEncryptCipher() throws Exception {
+    private static Cipher initEncryptCipher(boolean allowCreateAlias) throws Exception {
         Cipher cipher = Cipher.getInstance(TRANSFORMATION);
         try {
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(allowCreateAlias));
             return cipher;
         } catch (KeyPermanentlyInvalidatedException e) {
             // Only delete and recreate the alias when Android explicitly marks
@@ -268,7 +270,7 @@ final class SecretStore {
         return (SecretKey) key;
     }
 
-    private static SecretKey getOrCreateKey() throws Exception {
+    private static SecretKey getOrCreateKey(boolean allowCreateAlias) throws Exception {
         KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
         keyStore.load(null);
         if (keyStore.containsAlias(KEY_ALIAS)) {
@@ -277,6 +279,13 @@ final class SecretStore {
                 return (SecretKey) key;
             }
             throw new KeyStoreException("Keystore entry temporarily unavailable");
+        }
+        // When an encrypted key already exists on disk, a false containsAlias()
+        // can be a transient Keystore2 metadata error. Generating a new key
+        // under the same alias would destroy the real key before the new
+        // ciphertext is committed, so fail safely instead.
+        if (!allowCreateAlias) {
+            throw new KeyStoreException("Existing Keystore alias temporarily unavailable");
         }
         return generateKey();
     }
