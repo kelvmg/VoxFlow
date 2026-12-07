@@ -140,19 +140,9 @@ val cargoNdkBuild by tasks.registering(Exec::class) {
     // arm64 phones from ~2018 on; the engine refuses older CPUs with a clear
     // error at load (see check_cpu_features in src/engine.rs) instead of
     // crashing mid-inference.
-    val cmakeArgs = "-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16"
-    environment("TRANSCRIBE_CMAKE_ARGS", cmakeArgs)
+    environment("TRANSCRIBE_CMAKE_ARGS", "-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16")
 
     val jniLibsDir = project.file("src/main/jniLibs")
-
-    inputs.dir(rootProject.file("src"))
-    inputs.file(rootProject.file("Cargo.toml"))
-    inputs.file(rootProject.file("Cargo.lock"))
-    inputs.file(rootProject.file("build.rs"))
-    inputs.file(rootProject.file(".cargo/config.toml"))
-    inputs.property("ndkDir", ndkDir)
-    inputs.property("targetAbis", targetAbis.joinToString(","))
-    inputs.property("cmakeArgs", cmakeArgs)
 
     commandLine(
         listOf("cargo", "ndk") +
@@ -203,6 +193,11 @@ val cargoNdkBuild by tasks.registering(Exec::class) {
     }
 
     outputs.dir(jniLibsDir)
+    // Always let Cargo check freshness (including CARGO_PROFILE_*, RUSTFLAGS
+    // and toolchain changes); wiring to merge*JniLibFolders keeps pure JVM
+    // unit tests and lint free of native builds, while a single Gradle
+    // invocation like `:app:assembleRelease :app:bundleRelease` runs this once.
+    outputs.upToDateWhen { false }
 }
 
 // Wire the cargo-ndk build into JNI packaging tasks so pure JVM unit tests and

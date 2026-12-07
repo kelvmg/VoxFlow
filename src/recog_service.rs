@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use crossbeam_channel::{bounded, Sender};
+use crossbeam_channel::{bounded, select, Sender};
 use jni::objects::{GlobalRef, JClass, JObject};
 use jni::JNIEnv;
 use once_cell::sync::Lazy;
@@ -26,9 +26,9 @@ fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-enum CallbackEvent {
+enum ServiceControlEvent {
     BeginningOfSpeech,
-    Rms(f32),
+    StreamError(Arc<Endpoint>, Arc<Mutex<Option<SendStream>>>),
 }
 
 // --- Endpointing tuning ------------------------------------------------------
@@ -98,19 +98,17 @@ fn call_error(env: &mut JNIEnv, obj: &JObject, code: i32) {
 }
 
 fn call_results(env: &mut JNIEnv, obj: &JObject, text: &str) {
-    if let Ok(jtxt) = env.new_string(text) {
-        if env
-            .call_method(
-                obj,
-                "onResults",
-                "(Ljava/lang/String;)V",
-                &[(&jtxt).into()],
-            )
-            .is_err()
-        {
-            let _ = env.exception_clear();
-        }
-    } else {
+    let res = env.with_local_frame(8, |env| {
+        let jtxt = env.new_string(text)?;
+        env.call_method(
+            obj,
+            "onResults",
+            "(Ljava/lang/String;)V",
+            &[(&jtxt).into()],
+        )?;
+        Ok::<(), jni::errors::Error>(())
+    });
+    if res.is_err() {
         let _ = env.exception_clear();
     }
 }
@@ -118,26 +116,56 @@ fn call_results(env: &mut JNIEnv, obj: &JObject, text: &str) {
 fn spawn_callback_reporter(
     jvm: Arc<jni::JavaVM>,
     target: GlobalRef,
-) -> Sender<CallbackEvent> {
-    let (tx, rx) = bounded::<CallbackEvent>(8);
+) -> (Sender<f32>, Sender<ServiceControlEvent>) {
+    let (rms_tx, rms_rx) = bounded::<f32>(1);
+    let (control_tx, control_rx) = bounded::<ServiceControlEvent>(4);
     let _ = std::thread::Builder::new()
         .name("voxflow-recog-events".into())
         .spawn(move || {
             let Ok(mut env) = jvm.attach_current_thread() else {
                 return;
             };
-            while let Ok(event) = rx.recv() {
-                match event {
-                    CallbackEvent::BeginningOfSpeech => {
-                        call_void(&mut env, target.as_obj(), "onBeginningOfSpeech");
+            let handle_control = |env: &mut JNIEnv, event: ServiceControlEvent| match event {
+                ServiceControlEvent::BeginningOfSpeech => {
+                    call_void(env, target.as_obj(), "onBeginningOfSpeech");
+                }
+                ServiceControlEvent::StreamError(shared_for_err, stream_for_err) => {
+                    *lock_unpoisoned(&stream_for_err) = None;
+                    call_error(env, shared_for_err.target.as_obj(), ERROR_AUDIO);
+                    clear_session(&shared_for_err);
+                }
+            };
+            let mut rms_open = true;
+            let mut control_open = true;
+            while rms_open || control_open {
+                while let Ok(event) = control_rx.try_recv() {
+                    handle_control(&mut env, event);
+                }
+                if rms_open && control_open {
+                    select! {
+                        recv(control_rx) -> msg => match msg {
+                            Ok(event) => handle_control(&mut env, event),
+                            Err(_) => control_open = false,
+                        },
+                        recv(rms_rx) -> msg => match msg {
+                            Ok(rms_db) => call_rms(&mut env, target.as_obj(), rms_db),
+                            Err(_) => rms_open = false,
+                        },
                     }
-                    CallbackEvent::Rms(rms_db) => {
-                        call_rms(&mut env, target.as_obj(), rms_db);
+                } else if control_open {
+                    match control_rx.recv() {
+                        Ok(event) => handle_control(&mut env, event),
+                        Err(_) => control_open = false,
+                    }
+                } else {
+                    match rms_rx.recv() {
+                        Ok(rms_db) => call_rms(&mut env, target.as_obj(), rms_db),
+                        Err(_) => rms_open = false,
                     }
                 }
             }
         });
-    tx
+    (rms_tx, control_tx)
 }
 
 // --- JNI entry points ---------------------------------------------------------
@@ -228,11 +256,13 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_start
     };
 
     let cb_shared = shared.clone();
-    let event_tx = spawn_callback_reporter(jvm.clone(), shared.target.clone());
+    let (rms_tx, control_tx) = spawn_callback_reporter(jvm.clone(), shared.target.clone());
+    let cb_control_tx = control_tx.clone();
     let err_shared = shared.clone();
+    let err_stream = stream_holder.clone();
     let stream = device.build_input_stream(
         &config,
-        move |data: &[f32], _: &_| audio_callback(&cb_shared, &event_tx, data),
+        move |data: &[f32], _: &_| audio_callback(&cb_shared, &rms_tx, &cb_control_tx, data),
         move |e| {
             log::error!("RecognitionService stream error: {}", e);
             if err_shared
@@ -240,13 +270,10 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_start
                 .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
                 .is_ok()
             {
-                let shared_for_err = err_shared.clone();
-                std::thread::spawn(move || {
-                    if let Ok(mut env2) = shared_for_err.jvm.attach_current_thread() {
-                        call_error(&mut env2, shared_for_err.target.as_obj(), ERROR_AUDIO);
-                    }
-                    clear_session(&shared_for_err);
-                });
+                let _ = control_tx.try_send(ServiceControlEvent::StreamError(
+                    err_shared.clone(),
+                    err_stream.clone(),
+                ));
             }
         },
         None,
@@ -272,20 +299,31 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_start
         }
     }
 
+    // Publish the session under the SESSION lock only if the stream did not
+    // already fail right after `play()`.
+    {
+        let mut guard = lock_unpoisoned(&SESSION);
+        if shared.finalized.load(Ordering::SeqCst) || shared.cancelled.load(Ordering::SeqCst) {
+            *lock_unpoisoned(&stream_holder) = None;
+            return;
+        }
+        *guard = Some(Session {
+            shared: shared.clone(),
+            stream: stream_holder.clone(),
+        });
+    }
+
     // Tell the keyboard we're ready to receive speech only after the mic started.
     if let Ok(mut env2) = jvm.attach_current_thread() {
         call_void(&mut env2, shared.target.as_obj(), "onReadyForSpeech");
     }
 
     // Endpoint monitor.
-    let mon_shared = shared.clone();
-    let mon_stream = stream_holder.clone();
-    std::thread::spawn(move || endpoint_monitor(mon_shared, mon_stream));
-
-    *lock_unpoisoned(&SESSION) = Some(Session {
-        shared,
-        stream: stream_holder,
-    });
+    let mon_shared = shared;
+    let mon_stream = stream_holder;
+    let _ = std::thread::Builder::new()
+        .name("voxflow-recog-monitor".into())
+        .spawn(move || endpoint_monitor(mon_shared, mon_stream));
 }
 
 /// Called from `onStopListening`: the keyboard asked us to finish now. Finalise
@@ -329,7 +367,12 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_destr
 
 // --- Audio + endpointing ------------------------------------------------------
 
-fn audio_callback(shared: &Arc<Endpoint>, event_tx: &Sender<CallbackEvent>, data: &[f32]) {
+fn audio_callback(
+    shared: &Arc<Endpoint>,
+    rms_tx: &Sender<f32>,
+    control_tx: &Sender<ServiceControlEvent>,
+    data: &[f32],
+) {
     if shared.finalized.load(Ordering::SeqCst) {
         return;
     }
@@ -344,9 +387,9 @@ fn audio_callback(shared: &Arc<Endpoint>, event_tx: &Sender<CallbackEvent>, data
     let rms = (sum / (data.len().max(1) as f32)).sqrt();
     let level = (rms * 6.0).clamp(0.0, 1.0);
 
-    // First detected speech -> notify beginningOfSpeech exactly once.
+    // First detected speech -> notify beginningOfSpeech via dedicated control channel.
     if lock_unpoisoned(&shared.endpointer).push(data) {
-        let _ = event_tx.try_send(CallbackEvent::BeginningOfSpeech);
+        let _ = control_tx.try_send(ServiceControlEvent::BeginningOfSpeech);
     }
 
     // Throttled mic-level updates for the keyboard's waveform UI.
@@ -354,7 +397,7 @@ fn audio_callback(shared: &Arc<Endpoint>, event_tx: &Sender<CallbackEvent>, data
     if last.elapsed() >= Duration::from_millis(LEVEL_UPDATE_MS) {
         *last = Instant::now();
         drop(last);
-        let _ = event_tx.try_send(CallbackEvent::Rms(level * 10.0));
+        let _ = rms_tx.try_send(level * 10.0);
     }
 }
 

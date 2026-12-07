@@ -377,7 +377,7 @@ public class PostProcessingLogicTest {
     public void keepsIntegersAsIntegersAndIgnoresNonFiniteNumbersInRequest() throws Exception {
         ModelParams params = new ModelParams();
         params.temperature = "NaN";
-        params.extra = "top_k=40\nbad=NaN\ninf=Infinity";
+        params.extra = "top_k=40\nbad=NaN\ninf=Infinity\narr=[1e999]\nobj={\"x\":[NaN]}";
 
         String json = PostProcessingLogic.buildRequestJson("qwen", "текст", params, false, true);
         assertTrue(json.contains("\"top_k\":40"));
@@ -387,6 +387,13 @@ public class PostProcessingLogicTest {
         assertEquals(40L, root.getLong("top_k"));
         assertEquals("NaN", root.getString("bad"));
         assertEquals("Infinity", root.getString("inf"));
+        assertTrue(root.has("arr"));
+        assertTrue(root.has("obj"));
+        assertTrue(PostProcessingLogic.hasNonFiniteNumber(Double.POSITIVE_INFINITY));
+        assertTrue(PostProcessingLogic.hasNonFiniteNumber(Double.NaN));
+        assertTrue(PostProcessingLogic.hasNonFiniteNumber(Float.NEGATIVE_INFINITY));
+        assertFalse(PostProcessingLogic.hasNonFiniteNumber(
+                new JSONObject().put("x", new org.json.JSONArray().put(1.5))));
     }
 
     @Test

@@ -63,10 +63,15 @@ public class PostProcessingLogicDeviceTest {
 
         ModelParams params = new ModelParams();
         params.temperature = "NaN";
-        params.extra = "top_k=40\nbad=Infinity";
+        params.extra = "top_k=40\nbad=Infinity\narr=[1e999]\nobj={\"x\":[NaN]}";
         String request = PostProcessingLogic.buildRequestJson("qwen", "текст", params, false, true);
+        assertTrue(request != null && !request.isEmpty());
         assertTrue(request.contains("\"top_k\":40"));
         assertFalse(request.contains("\"top_k\":40.0"));
         assertFalse(request.contains("temperature"));
+        org.json.JSONObject parsed = new org.json.JSONObject(request);
+        assertTrue(parsed.has("arr"));
+        assertTrue(parsed.has("obj"));
+        assertFalse(PostProcessingLogic.hasNonFiniteNumber(parsed));
     }
 }

@@ -222,24 +222,24 @@ pub fn notify(
     final_result: bool,
     failed: bool,
 ) {
-    if let Ok(text) = env.new_string(text) {
-        if env
-            .call_method(
-                target,
-                "onStreamingResult",
-                "(Ljava/lang/String;IZZ)V",
-                &[
-                    (&text).into(),
-                    capture_id.into(),
-                    final_result.into(),
-                    failed.into(),
-                ],
-            )
-            .is_err()
-        {
-            let _ = env.exception_clear();
-        }
-    } else {
+    // Free the local JString reference immediately: the streaming worker stays
+    // attached to the JVM for the entire recording.
+    let res = env.with_local_frame(8, |env| {
+        let jtext = env.new_string(text)?;
+        env.call_method(
+            target,
+            "onStreamingResult",
+            "(Ljava/lang/String;IZZ)V",
+            &[
+                (&jtext).into(),
+                capture_id.into(),
+                final_result.into(),
+                failed.into(),
+            ],
+        )?;
+        Ok::<(), jni::errors::Error>(())
+    });
+    if res.is_err() {
         let _ = env.exception_clear();
     }
 }

@@ -1347,17 +1347,31 @@ public class RustInputMethodService extends InputMethodService {
      */
     public void onTranscriptionFinished(int captureId) {
         mainHandler.post(() -> {
+            if (captureId != pendingTranscriptSeq) return;
+            pendingTranscriptSeq = -1;
+            awaitingTranscript = false;
+            updateRecordButtonUI(false);
+            updateUiState();
+        });
+    }
+
+    /**
+     * Called from Rust when microphone open/start or stream fails for a
+     * specific capture. Ignores stale errors from earlier dictations so they
+     * never steal audio focus or show an error over a newer recording.
+     */
+    public void onCaptureError(int captureId) {
+        mainHandler.post(() -> {
             if (captureId == pendingTranscriptSeq) {
                 pendingTranscriptSeq = -1;
                 awaitingTranscript = false;
-                updateRecordButtonUI(false);
-                updateUiState();
-            } else if (isRecording && streaming == null && captureId == dictationSeq) {
-                // Microphone open/start or stream failure before finishCapture():
-                // clear the active recording button only for this capture.
                 releaseAudioFocus();
                 updateRecordButtonUI(false);
-                updateUiState();
+                showNotice(getString(R.string.ime_recognize_failed));
+            } else if (isRecording && streaming == null && captureId == dictationSeq) {
+                releaseAudioFocus();
+                updateRecordButtonUI(false);
+                showNotice(getString(R.string.ime_recognize_failed));
             }
         });
     }

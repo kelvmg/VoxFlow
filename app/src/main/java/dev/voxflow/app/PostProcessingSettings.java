@@ -162,6 +162,10 @@ final class PostProcessingSettings {
         return hostMatches(endpoint, boundHost) ? key : "";
     }
 
+    static SecretStore.ReadResult readBoundKey(Context context) {
+        return SecretStore.readBound(context);
+    }
+
     /**
      * Settles a key inherited from 0.5.0 when the address moves away from the
      * one the settings screen was opened with. A usable original host binds
@@ -178,7 +182,13 @@ final class PostProcessingSettings {
             // of a new key settles it.
             return false;
         }
-        String[] pair = SecretStore.getBound(context);
+        SecretStore.ReadResult read = SecretStore.readBound(context);
+        if (read.isTemporaryError()) {
+            // Keystore is temporarily unreadable: refuse to move the endpoint
+            // so a preserved unbound key cannot later attach to a new host.
+            return false;
+        }
+        String[] pair = read.pair;
         if (pair == null || pair.length < 2) return true;
         if (!pair[0].isEmpty() || pair[1] == null || pair[1].isEmpty()) return true;
         if (originalHost == null || originalHost.isEmpty()) {

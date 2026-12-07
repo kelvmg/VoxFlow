@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use crossbeam_channel::{bounded, Sender};
+use crossbeam_channel::{bounded, select, Sender};
 use jni::objects::{GlobalRef, JObject};
 use jni::JNIEnv;
 
@@ -12,6 +12,10 @@ use crate::engine;
 
 fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+enum VoiceControlEvent {
+    StreamError { capture_id: i32 },
 }
 
 // --- Optional auto-stop endpointing ------------------------------------------
@@ -40,19 +44,17 @@ pub struct VoiceSessionState {
 }
 
 fn notify_status(env: &mut JNIEnv, obj: &JObject, msg: &str) {
-    if let Ok(jmsg) = env.new_string(msg) {
-        if env
-            .call_method(
-                obj,
-                "onStatusUpdate",
-                "(Ljava/lang/String;)V",
-                &[(&jmsg).into()],
-            )
-            .is_err()
-        {
-            let _ = env.exception_clear();
-        }
-    } else {
+    let res = env.with_local_frame(8, |env| {
+        let jmsg = env.new_string(msg)?;
+        env.call_method(
+            obj,
+            "onStatusUpdate",
+            "(Ljava/lang/String;)V",
+            &[(&jmsg).into()],
+        )?;
+        Ok::<(), jni::errors::Error>(())
+    });
+    if res.is_err() {
         let _ = env.exception_clear();
     }
 }
@@ -84,20 +86,75 @@ pub(crate) fn spawn_level_reporter(jvm: Arc<jni::JavaVM>, target: GlobalRef) -> 
     tx
 }
 
+/// Dedicated reporter for `voice_session` with a lossy level channel and a
+/// separate reliable control channel so stream errors never panic on thread
+/// creation inside the `cpal` callback and cannot be dropped by level updates.
+fn spawn_voice_reporter(
+    jvm: Arc<jni::JavaVM>,
+    target: GlobalRef,
+) -> (Sender<f32>, Sender<VoiceControlEvent>) {
+    let (level_tx, level_rx) = bounded::<f32>(1);
+    let (control_tx, control_rx) = bounded::<VoiceControlEvent>(4);
+    let _ = std::thread::Builder::new()
+        .name("voxflow-voice-events".into())
+        .spawn(move || {
+            let Ok(mut env) = jvm.attach_current_thread() else {
+                return;
+            };
+            let mut levels_open = true;
+            let mut control_open = true;
+            while levels_open || control_open {
+                // Always drain pending control events before level updates.
+                while let Ok(event) = control_rx.try_recv() {
+                    match event {
+                        VoiceControlEvent::StreamError { capture_id } => {
+                            notify_capture_error(&mut env, target.as_obj(), capture_id);
+                        }
+                    }
+                }
+                if levels_open && control_open {
+                    select! {
+                        recv(control_rx) -> msg => match msg {
+                            Ok(VoiceControlEvent::StreamError { capture_id }) => {
+                                notify_capture_error(&mut env, target.as_obj(), capture_id);
+                            }
+                            Err(_) => control_open = false,
+                        },
+                        recv(level_rx) -> msg => match msg {
+                            Ok(level) => notify_level(&mut env, target.as_obj(), level),
+                            Err(_) => levels_open = false,
+                        },
+                    }
+                } else if control_open {
+                    match control_rx.recv() {
+                        Ok(VoiceControlEvent::StreamError { capture_id }) => {
+                            notify_capture_error(&mut env, target.as_obj(), capture_id);
+                        }
+                        Err(_) => control_open = false,
+                    }
+                } else {
+                    match level_rx.recv() {
+                        Ok(level) => notify_level(&mut env, target.as_obj(), level),
+                        Err(_) => levels_open = false,
+                    }
+                }
+            }
+        });
+    (level_tx, control_tx)
+}
+
 fn notify_text(env: &mut JNIEnv, obj: &JObject, text: &str, capture_id: i32) {
-    if let Ok(jtxt) = env.new_string(text) {
-        if env
-            .call_method(
-                obj,
-                "onTextTranscribed",
-                "(Ljava/lang/String;I)V",
-                &[(&jtxt).into(), capture_id.into()],
-            )
-            .is_err()
-        {
-            let _ = env.exception_clear();
-        }
-    } else {
+    let res = env.with_local_frame(8, |env| {
+        let jtxt = env.new_string(text)?;
+        env.call_method(
+            obj,
+            "onTextTranscribed",
+            "(Ljava/lang/String;I)V",
+            &[(&jtxt).into(), capture_id.into()],
+        )?;
+        Ok::<(), jni::errors::Error>(())
+    });
+    if res.is_err() {
         let _ = env.exception_clear();
     }
 }
@@ -112,6 +169,17 @@ fn notify_no_text(env: &mut JNIEnv, obj: &JObject, capture_id: i32) {
             "(I)V",
             &[capture_id.into()],
         )
+        .is_err()
+    {
+        let _ = env.exception_clear();
+    }
+}
+
+/// Reports a microphone/capture error tied to `capture_id` so a late failure
+/// from a previous session never clears audio focus or UI of a newer one.
+fn notify_capture_error(env: &mut JNIEnv, obj: &JObject, capture_id: i32) {
+    if env
+        .call_method(obj, "onCaptureError", "(I)V", &[capture_id.into()])
         .is_err()
     {
         let _ = env.exception_clear();
@@ -169,12 +237,8 @@ pub fn start_recording(
     let device = match host.default_input_device() {
         Some(d) => d,
         None => {
-            notify_status(
-                &mut env,
-                state.target_ref.as_obj(),
-                "Error: no microphone available. Check permissions.",
-            );
-            notify_no_text(&mut env, state.target_ref.as_obj(), capture_id);
+            log::error!("No microphone available");
+            notify_capture_error(&mut env, state.target_ref.as_obj(), capture_id);
             return;
         }
     };
@@ -199,13 +263,12 @@ pub fn start_recording(
         None
     };
 
-    let level_tx = spawn_level_reporter(state.jvm.clone(), state.target_ref.clone());
+    let (level_tx, control_tx) = spawn_voice_reporter(state.jvm.clone(), state.target_ref.clone());
     let mut last_sent = Instant::now();
     let endpoint_cb = endpoint.clone();
 
     let err_active = session_active.clone();
-    let err_jvm = state.jvm.clone();
-    let err_target = state.target_ref.clone();
+    let err_control_tx = control_tx;
 
     let stream = device.build_input_stream(
         &config,
@@ -233,15 +296,7 @@ pub fn start_recording(
         move |e| {
             log::error!("Stream err: {}", e);
             if err_active.swap(false, Ordering::SeqCst) {
-                let jvm = err_jvm.clone();
-                let target = err_target.clone();
-                let msg = format!("Error: microphone stream failed: {}", e);
-                std::thread::spawn(move || {
-                    if let Ok(mut env) = jvm.attach_current_thread() {
-                        notify_status(&mut env, target.as_obj(), &msg);
-                        notify_no_text(&mut env, target.as_obj(), capture_id);
-                    }
-                });
+                let _ = err_control_tx.try_send(VoiceControlEvent::StreamError { capture_id });
             }
         },
         None,
@@ -252,12 +307,7 @@ pub fn start_recording(
             if let Err(e) = s.play() {
                 session_active.store(false, Ordering::SeqCst);
                 log::error!("Failed to start microphone stream: {}", e);
-                notify_status(
-                    &mut env,
-                    state.target_ref.as_obj(),
-                    &format!("Error: failed to start microphone: {}", e),
-                );
-                notify_no_text(&mut env, state.target_ref.as_obj(), capture_id);
+                notify_capture_error(&mut env, state.target_ref.as_obj(), capture_id);
                 return;
             }
             state.stream = Some(SendStream(s));
@@ -268,59 +318,59 @@ pub fn start_recording(
             if engine::is_engine_loaded() && !engine::is_current() {
                 let jvm = state.jvm.clone();
                 let target_ref = state.target_ref.clone();
-                std::thread::spawn(move || {
-                    let _ = engine::ensure_loaded_from_thread(&jvm, &target_ref);
-                });
+                let _ = std::thread::Builder::new()
+                    .name("voxflow-reload".into())
+                    .spawn(move || {
+                        let _ = engine::ensure_loaded_from_thread(&jvm, &target_ref);
+                    });
             }
 
             if let Some(ep) = endpoint {
                 let jvm = state.jvm.clone();
                 let target_ref = state.target_ref.clone();
                 let started_at = Instant::now();
-                std::thread::spawn(move || loop {
-                    std::thread::sleep(Duration::from_millis(100));
-                    if !session_active.load(Ordering::SeqCst) {
-                        return;
-                    }
-                    let (speech, silence_ms) = {
-                        let ep = lock_unpoisoned(&ep);
-                        (ep.speech_started(), ep.silence_ms())
-                    };
-                    let done = (speech && silence_ms >= AUTO_STOP_SILENCE_MS)
-                        || (!speech
-                            && started_at.elapsed()
-                                >= Duration::from_millis(AUTO_STOP_NO_SPEECH_MS));
-                    if done {
-                        // Claim the session so a simultaneous manual stop and
-                        // this monitor can't both fire.
-                        if session_active.swap(false, Ordering::SeqCst) {
-                            if let Ok(mut env) = jvm.attach_current_thread() {
-                                if env
-                                    .call_method(
-                                        target_ref.as_obj(),
-                                        "onAutoStop",
-                                        "()V",
-                                        &[],
-                                    )
-                                    .is_err()
-                                {
-                                    let _ = env.exception_clear();
+                let _ = std::thread::Builder::new()
+                    .name("voxflow-autostop".into())
+                    .spawn(move || loop {
+                        std::thread::sleep(Duration::from_millis(100));
+                        if !session_active.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        let (speech, silence_ms) = {
+                            let ep = lock_unpoisoned(&ep);
+                            (ep.speech_started(), ep.silence_ms())
+                        };
+                        let done = (speech && silence_ms >= AUTO_STOP_SILENCE_MS)
+                            || (!speech
+                                && started_at.elapsed()
+                                    >= Duration::from_millis(AUTO_STOP_NO_SPEECH_MS));
+                        if done {
+                            // Claim the session so a simultaneous manual stop and
+                            // this monitor can't both fire.
+                            if session_active.swap(false, Ordering::SeqCst) {
+                                if let Ok(mut env) = jvm.attach_current_thread() {
+                                    if env
+                                        .call_method(
+                                            target_ref.as_obj(),
+                                            "onAutoStop",
+                                            "()V",
+                                            &[],
+                                        )
+                                        .is_err()
+                                    {
+                                        let _ = env.exception_clear();
+                                    }
                                 }
                             }
+                            return;
                         }
-                        return;
-                    }
-                });
+                    });
             }
         }
         Err(e) => {
             session_active.store(false, Ordering::SeqCst);
-            notify_status(
-                &mut env,
-                state.target_ref.as_obj(),
-                &format!("Error: failed to open microphone: {}", e),
-            );
-            notify_no_text(&mut env, state.target_ref.as_obj(), capture_id);
+            log::error!("Failed to open microphone: {}", e);
+            notify_capture_error(&mut env, state.target_ref.as_obj(), capture_id);
         }
     }
 }

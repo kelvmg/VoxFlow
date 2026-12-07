@@ -113,9 +113,17 @@ public class RecognizeActivity extends AppCompatActivity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (intent != null) {
-            setIntent(intent);
-        }
+        if (intent == null) return;
+        // Abort any in-flight capture or post-processing for the previous
+        // request before adopting the new Intent so an earlier transcript can
+        // never be delivered to a newer caller's PendingIntent.
+        discardCapture();
+        resultDelivered = false;
+        state = STATE_IDLE;
+        setIntent(intent);
+        findViewById(R.id.voice_setup).setVisibility(View.GONE);
+        mainPanel.setVisibility(View.VISIBLE);
+        startFromCurrentIntent();
     }
 
     @Override
@@ -208,7 +216,10 @@ public class RecognizeActivity extends AppCompatActivity {
         panel.setClickable(true);
         panel.setOnClickListener(v -> { });
         recordContainer.setOnClickListener(v -> onPrimaryAction());
+        startFromCurrentIntent();
+    }
 
+    private void startFromCurrentIntent() {
         if (!hasMicPermission()) {
             showSetup(R.string.ime_need_mic, R.string.voice_permission_settings, v -> {
                 Intent settings = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -351,6 +362,14 @@ public class RecognizeActivity extends AppCompatActivity {
         public void onTranscriptionFinished(int captureId) {
             post(() -> {
                 if (state == STATE_RECOGNIZING) showError(getString(R.string.ime_recognize_failed));
+            });
+        }
+
+        public void onCaptureError(int captureId) {
+            post(() -> {
+                if (state == STATE_RECORDING || state == STATE_RECOGNIZING) {
+                    showError(getString(R.string.ime_recognize_failed));
+                }
             });
         }
 

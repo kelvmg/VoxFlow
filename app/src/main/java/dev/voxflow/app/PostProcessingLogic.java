@@ -322,7 +322,11 @@ final class PostProcessingLogic {
                     root.put(param.name, jsonValue(param.value));
                 }
             }
-            return root.toString();
+            String json = root.toString();
+            if (json == null) {
+                throw new IllegalStateException("could not build request");
+            }
+            return json;
         } catch (JSONException e) {
             // Strings and literals only; this cannot fail in practice.
             throw new IllegalStateException("could not build request", e);
@@ -367,14 +371,16 @@ final class PostProcessingLogic {
         char first = value.charAt(0);
         if (first == '{') {
             try {
-                return new JSONObject(value);
+                JSONObject parsed = new JSONObject(value);
+                return hasNonFiniteNumber(parsed) ? raw : parsed;
             } catch (JSONException ignored) {
                 return raw;
             }
         }
         if (first == '[') {
             try {
-                return new JSONArray(value);
+                JSONArray parsed = new JSONArray(value);
+                return hasNonFiniteNumber(parsed) ? raw : parsed;
             } catch (JSONException ignored) {
                 return raw;
             }
@@ -397,6 +403,33 @@ final class PostProcessingLogic {
         } catch (NumberFormatException ignored) {
             return raw;
         }
+    }
+
+    /**
+     * Android's {@code org.json} parses literals like {@code [1e999]} or
+     * {@code {"x":[NaN]}} into non-finite {@code Double} values and then
+     * returns {@code null} from {@code JSONObject.toString()}. Reject nested
+     * non-finite values so they fall back to plain strings instead of breaking
+     * serialization.
+     */
+    static boolean hasNonFiniteNumber(Object value) {
+        if (value instanceof Double) return !Double.isFinite((Double) value);
+        if (value instanceof Float) return !Float.isFinite((Float) value);
+        if (value instanceof JSONArray) {
+            JSONArray array = (JSONArray) value;
+            for (int i = 0; i < array.length(); i++) {
+                if (hasNonFiniteNumber(array.opt(i))) return true;
+            }
+            return false;
+        }
+        if (value instanceof JSONObject) {
+            JSONObject object = (JSONObject) value;
+            java.util.Iterator<String> keys = object.keys();
+            while (keys.hasNext()) {
+                if (hasNonFiniteNumber(object.opt(keys.next()))) return true;
+            }
+        }
+        return false;
     }
 
     /** Parsed piece of a chat-completions response. */

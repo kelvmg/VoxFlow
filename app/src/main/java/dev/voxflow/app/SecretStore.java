@@ -10,10 +10,9 @@ import android.util.Log;
 
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidAlgorithmParameterException;
-import java.security.InvalidKeyException;
 import java.security.Key;
 import java.security.KeyStore;
-import java.security.UnrecoverableKeyException;
+import java.security.KeyStoreException;
 
 import javax.crypto.AEADBadTagException;
 import javax.crypto.BadPaddingException;
@@ -91,25 +90,65 @@ final class SecretStore {
         }
     }
 
+    /** Outcome of reading the encrypted key from preferences and Android Keystore. */
+    static final class ReadResult {
+        static final int STATUS_OK = 0;
+        static final int STATUS_EMPTY = 1;
+        static final int STATUS_TEMPORARY_ERROR = 2;
+
+        final int status;
+        final String[] pair;
+
+        private ReadResult(int status, String[] pair) {
+            this.status = status;
+            this.pair = pair;
+        }
+
+        static ReadResult ok(String[] pair) {
+            return new ReadResult(STATUS_OK, pair);
+        }
+
+        static ReadResult empty() {
+            return new ReadResult(STATUS_EMPTY, null);
+        }
+
+        static ReadResult temporaryError() {
+            return new ReadResult(STATUS_TEMPORARY_ERROR, null);
+        }
+
+        boolean isTemporaryError() {
+            return status == STATUS_TEMPORARY_ERROR;
+        }
+    }
+
     /**
      * Returns {@code {host, key}} from one decryption, or null when no key is
-     * stored or it can no longer be decrypted. A key stored before the binding
-     * existed has an empty host.
+     * stored or it cannot currently be decrypted. A key stored before the
+     * binding existed has an empty host.
      */
     static synchronized String[] getBound(Context context) {
-        if (isRemovalUnsettled(context)) return null;
+        return readBound(context).pair;
+    }
+
+    /**
+     * Reads the stored key while distinguishing "no key stored" from a
+     * temporary Keystore failure, so callers never mistake an unreadable
+     * Keystore for an absent key or wipe it on save.
+     */
+    static synchronized ReadResult readBound(Context context) {
+        if (isRemovalUnsettled(context)) return ReadResult.empty();
         String packedText = prefs(context).getString(KEY_CIPHERTEXT, null);
-        if (packedText == null || packedText.isEmpty()) return null;
+        if (packedText == null || packedText.isEmpty()) return ReadResult.empty();
         try {
             byte[] packed = Base64.decode(packedText, Base64.NO_WRAP);
             if (packed.length < 2) {
                 clear(context);
-                return null;
+                return ReadResult.empty();
             }
             int ivLength = packed[0] & 0xff;
             if (ivLength == 0 || packed.length <= 1 + ivLength) {
                 clear(context);
-                return null;
+                return ReadResult.empty();
             }
             byte[] iv = new byte[ivLength];
             System.arraycopy(packed, 1, iv, 0, ivLength);
@@ -118,22 +157,23 @@ final class SecretStore {
 
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
             cipher.init(Cipher.DECRYPT_MODE, getExistingKey(), new GCMParameterSpec(GCM_TAG_BITS, iv));
-            return KeyBinding.split(
-                    new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8));
+            return ReadResult.ok(KeyBinding.split(
+                    new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8)));
         } catch (Exception e) {
             if (isPermanentKeyFailure(e)) {
-                // A reset lock screen, a restored backup or a wiped Keystore leaves
-                // an undecryptable blob. Drop it so the user can enter a new key.
+                // A reset lock screen, a corrupted ciphertext or an invalidated
+                // key leaves an undecryptable blob. Drop it so the user can enter a new key.
                 Log.w(TAG, "Stored post-processing key is unreadable ("
                         + e.getClass().getSimpleName() + "); clearing it");
                 clear(context);
-            } else {
-                // Transient Keystore/IPC failure: keep the ciphertext so a later
-                // attempt can still decrypt it once the Keystore recovers.
-                Log.w(TAG, "Temporary error reading post-processing key ("
-                        + e.getClass().getSimpleName() + ")");
+                return ReadResult.empty();
             }
-            return null;
+            // Transient Keystore/IPC failure (including Android 16 Keystore2
+            // errors wrapped in UnrecoverableKeyException): keep the ciphertext
+            // intact and tell callers the key state is temporarily unknown.
+            Log.w(TAG, "Temporary error reading post-processing key ("
+                    + e.getClass().getSimpleName() + ")");
+            return ReadResult.temporaryError();
         }
     }
 
@@ -175,13 +215,17 @@ final class SecretStore {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    /**
+     * Only cryptographic/format proof of permanent undecryptability justifies
+     * deleting the stored ciphertext. Android 16 Keystore2 wraps transient
+     * service errors in {@link java.security.UnrecoverableKeyException} and
+     * {@link java.security.KeyStoreException}, so those are treated as temporary.
+     */
     static boolean isPermanentKeyFailure(Throwable error) {
         for (Throwable current = error; current != null; current = current.getCause()) {
             if (current instanceof AEADBadTagException
                     || current instanceof BadPaddingException
                     || current instanceof KeyPermanentlyInvalidatedException
-                    || current instanceof UnrecoverableKeyException
-                    || current instanceof InvalidKeyException
                     || current instanceof InvalidAlgorithmParameterException
                     || current instanceof IllegalArgumentException) {
                 return true;
@@ -193,10 +237,11 @@ final class SecretStore {
     private static Cipher initEncryptCipher() throws Exception {
         Cipher cipher = Cipher.getInstance(TRANSFORMATION);
         try {
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(true));
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
             return cipher;
-        } catch (InvalidKeyException e) {
-            // Invalidated alias (e.g. after lock screen reset): recreate once.
+        } catch (KeyPermanentlyInvalidatedException e) {
+            // Only delete and recreate the alias when Android explicitly marks
+            // the key permanently invalidated (not on transient Keystore errors).
             KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
             keyStore.load(null);
             if (keyStore.containsAlias(KEY_ALIAS)) {
@@ -210,32 +255,28 @@ final class SecretStore {
     private static SecretKey getExistingKey() throws Exception {
         KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
         keyStore.load(null);
+        // AndroidKeyStoreSpi.containsAlias can return false on transient
+        // metadata read failures, so report missing/unreadable entries as a
+        // temporary KeyStoreException rather than deleting ciphertext.
         if (!keyStore.containsAlias(KEY_ALIAS)) {
-            throw new UnrecoverableKeyException("Keystore alias missing");
+            throw new KeyStoreException("Keystore alias temporarily unavailable");
         }
         Key key = keyStore.getKey(KEY_ALIAS, null);
         if (!(key instanceof SecretKey)) {
-            throw new UnrecoverableKeyException("Keystore entry is not a SecretKey");
+            throw new KeyStoreException("Keystore entry temporarily unavailable");
         }
         return (SecretKey) key;
     }
 
-    private static SecretKey getOrCreateKey(boolean recreateBroken) throws Exception {
+    private static SecretKey getOrCreateKey() throws Exception {
         KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
         keyStore.load(null);
         if (keyStore.containsAlias(KEY_ALIAS)) {
-            try {
-                Key key = keyStore.getKey(KEY_ALIAS, null);
-                if (key instanceof SecretKey) {
-                    return (SecretKey) key;
-                }
-            } catch (UnrecoverableKeyException e) {
-                if (!recreateBroken) throw e;
+            Key key = keyStore.getKey(KEY_ALIAS, null);
+            if (key instanceof SecretKey) {
+                return (SecretKey) key;
             }
-            if (!recreateBroken) {
-                throw new UnrecoverableKeyException("Keystore entry unusable");
-            }
-            keyStore.deleteEntry(KEY_ALIAS);
+            throw new KeyStoreException("Keystore entry temporarily unavailable");
         }
         return generateKey();
     }
