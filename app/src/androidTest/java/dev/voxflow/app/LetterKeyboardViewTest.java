@@ -112,6 +112,36 @@ public class LetterKeyboardViewTest {
         });
     }
 
+    @Test public void numberAndSymbolKeysUseLargeTextThatFits() throws Throwable {
+        onMain(() -> {
+            for (float scale : new float[]{1f, 1.5f}) {
+                Configuration config = new Configuration(context.getResources().getConfiguration());
+                config.fontScale = scale;
+                Context themed = new ContextThemeWrapper(context.createConfigurationContext(config), R.style.AppTheme);
+                LetterKeyboardView keyboard = new LetterKeyboardView(themed, actions);
+                measure(keyboard, 320);
+                click(keyboard, R.id.letter_symbols);
+                for (int width : new int[]{320, 411, 720}) {
+                    measure(keyboard, width);
+                    float maxPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 28,
+                            themed.getResources().getDisplayMetrics());
+                    if (scale == 1f) {
+                        for (String text : new String[]{"0", "7", "!", "."}) {
+                            assertEquals(text, maxPx, ((TextView) label(keyboard, text)).getTextSize(), 1f);
+                        }
+                    }
+                    for (String text : new String[]{"0", "7", "@", "₽", "%", "&", "«", "?", "."}) {
+                        TextView key = (TextView) label(keyboard, text);
+                        assertEquals(Typeface.NORMAL, key.getTypeface().getStyle());
+                        assertTrue(text, key.getPaint().measureText(text) <= key.getWidth()
+                                - key.getPaddingLeft() - key.getPaddingRight() + 1);
+                        assertTrue(text, key.getPaint().descent() - key.getPaint().ascent() <= key.getHeight() + 1);
+                    }
+                }
+            }
+        });
+    }
+
     @Test
     public void swipeMovesInBothDirectionsWithoutInsertingSpace() throws Throwable {
         onMain(() -> {

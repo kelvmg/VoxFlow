@@ -41,7 +41,7 @@ public final class LetterKeyboardView extends LinearLayout {
     private static final String[] ENGLISH = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
     private static final String[] SYMBOLS = {"1234567890", "@#₽$%&*()-+", "!?,«»/:;'_\"="};
     private static final int FILL = LayoutParams.MATCH_PARENT;
-    private static final int LETTER_SIZE_SP = 28;
+    private static final int CHARACTER_SIZE_SP = 28;
 
     private final Listener listener;
     private final SharedPreferences prefs;
@@ -233,12 +233,11 @@ public final class LetterKeyboardView extends LinearLayout {
     }
 
     private Button character(String value) {
-        boolean isLetter = Character.isLetter(value.charAt(0));
-        Button key = textKey(value, isLetter ? LETTER_SIZE_SP : 18, false, () -> typeCharacter(cased(value)));
-        if (isLetter) {
-            key.setTypeface(Typeface.SANS_SERIF);
-            key.setPadding(dp(1.5f), 0, dp(1.5f), 0);
-            fitOnResize(key, LETTER_SIZE_SP);
+        Button key = textKey(value, CHARACTER_SIZE_SP, false, () -> typeCharacter(cased(value)));
+        key.setTypeface(Typeface.SANS_SERIF);
+        key.setPadding(dp(1.5f), 0, dp(1.5f), 0);
+        fitOnResize(key, CHARACTER_SIZE_SP);
+        if (Character.isLetter(value.charAt(0))) {
             letterKeys.add(key);
             key.setTag(value);
             bindLetterCase(key, value);
@@ -257,7 +256,7 @@ public final class LetterKeyboardView extends LinearLayout {
 
     private void bindLetterCase(Button key, String value) {
         key.setText(cased(value));
-        fitLabel(key, LETTER_SIZE_SP);
+        fitLabel(key, CHARACTER_SIZE_SP);
         if ("е".equals(value)) {
             String alternate = uppercase ? "Ё" : "ё";
             String label = getResources().getString(R.string.letter_type_alternate, alternate);
