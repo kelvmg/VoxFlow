@@ -140,9 +140,19 @@ val cargoNdkBuild by tasks.registering(Exec::class) {
     // arm64 phones from ~2018 on; the engine refuses older CPUs with a clear
     // error at load (see check_cpu_features in src/engine.rs) instead of
     // crashing mid-inference.
-    environment("TRANSCRIBE_CMAKE_ARGS", "-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16")
+    val cmakeArgs = "-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16"
+    environment("TRANSCRIBE_CMAKE_ARGS", cmakeArgs)
 
     val jniLibsDir = project.file("src/main/jniLibs")
+
+    inputs.dir(rootProject.file("src"))
+    inputs.file(rootProject.file("Cargo.toml"))
+    inputs.file(rootProject.file("Cargo.lock"))
+    inputs.file(rootProject.file("build.rs"))
+    inputs.file(rootProject.file(".cargo/config.toml"))
+    inputs.property("ndkDir", ndkDir)
+    inputs.property("targetAbis", targetAbis.joinToString(","))
+    inputs.property("cmakeArgs", cmakeArgs)
 
     commandLine(
         listOf("cargo", "ndk") +
@@ -193,13 +203,12 @@ val cargoNdkBuild by tasks.registering(Exec::class) {
     }
 
     outputs.dir(jniLibsDir)
-    // No input tracking — always run and let cargo's own incremental build
-    // decide what to recompile (a no-op cargo invocation is fast). Without
-    // this, Gradle sees unchanged outputs and skips Rust rebuilds entirely.
-    outputs.upToDateWhen { false }
 }
 
-// Wire the cargo-ndk build into the Android build lifecycle
-tasks.named("preBuild") {
+// Wire the cargo-ndk build into JNI packaging tasks so pure JVM unit tests and
+// lint do not pay for a native rebuild, while every APK/AAB build stays fresh.
+tasks.matching {
+    it.name == "mergeDebugJniLibFolders" || it.name == "mergeReleaseJniLibFolders"
+}.configureEach {
     dependsOn(cargoNdkBuild)
 }

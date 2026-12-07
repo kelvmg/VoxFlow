@@ -7,8 +7,17 @@
 
 use once_cell::sync::Lazy;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::SystemTime;
+
+fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn wait_unpoisoned<'a, T>(cvar: &Condvar, guard: MutexGuard<'a, T>) -> MutexGuard<'a, T> {
+    cvar.wait(guard)
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 use jni::objects::{GlobalRef, JObject, JString, JValue};
 use jni::JNIEnv;
@@ -48,6 +57,7 @@ impl GgufEngine {
         language: Option<String>,
         threads: i32,
     ) -> Result<Self, String> {
+        check_cpu_features()?;
         if !model_path.is_file() {
             return Err(format!("model file not found: {}", model_path.display()));
         }
@@ -278,7 +288,7 @@ impl EngineConfig {
 
 /// True if the model settings changed since the engine was loaded.
 fn config_is_stale() -> bool {
-    match &*LOADED_CONFIG.lock().unwrap() {
+    match &*lock_unpoisoned(&LOADED_CONFIG) {
         Some((dir, loaded)) => EngineConfig::read(dir) != *loaded,
         None => false,
     }
@@ -289,13 +299,14 @@ fn config_is_stale() -> bool {
 /// don't throw away a load that already uses the new settings.
 fn reset_if_stale() {
     let (lock, cvar) = &*LOAD_STATE;
-    let mut state = lock.lock().unwrap();
+    let mut state = lock_unpoisoned(lock);
     while *state == LoadState::Loading {
-        state = cvar.wait(state).unwrap();
+        state = wait_unpoisoned(cvar, state);
     }
     if config_is_stale() {
         log::info!("model settings changed; reloading the engine");
-        *GLOBAL_ENGINE.lock().unwrap() = None;
+        *lock_unpoisoned(&GLOBAL_ENGINE) = None;
+        *lock_unpoisoned(&LOADED_CONFIG) = None;
         *state = LoadState::Idle;
     }
 }
@@ -322,7 +333,7 @@ enum LoadState {
 }
 
 pub fn get_engine() -> Option<Arc<Mutex<Engine>>> {
-    GLOBAL_ENGINE.lock().unwrap().clone()
+    lock_unpoisoned(&GLOBAL_ENGINE).clone()
 }
 
 /// Leave out long quiet stretches before and after the dictated speech.
@@ -372,7 +383,7 @@ fn transcribe_guarded(engine: &Arc<Mutex<Engine>>, samples: Vec<f32>) -> Result<
 }
 
 pub fn is_engine_loaded() -> bool {
-    GLOBAL_ENGINE.lock().unwrap().is_some()
+    lock_unpoisoned(&GLOBAL_ENGINE).is_some()
 }
 
 /// Drops the loaded engine and clears the load state so the next
@@ -381,22 +392,46 @@ pub fn is_engine_loaded() -> bool {
 /// previous selection. Call from a background thread.
 pub fn reset() {
     let (lock, cvar) = &*LOAD_STATE;
-    let mut state = lock.lock().unwrap();
+    let mut state = lock_unpoisoned(lock);
     while *state == LoadState::Loading {
-        state = cvar.wait(state).unwrap();
+        state = wait_unpoisoned(cvar, state);
     }
-    *GLOBAL_ENGINE.lock().unwrap() = None;
+    *lock_unpoisoned(&GLOBAL_ENGINE) = None;
+    *lock_unpoisoned(&LOADED_CONFIG) = None;
     *state = LoadState::Idle;
 }
 
 fn notify_status(env: &mut JNIEnv, obj: &JObject, msg: &str) {
     if let Ok(jmsg) = env.new_string(msg) {
-        let _ = env.call_method(
-            obj,
-            "onStatusUpdate",
-            "(Ljava/lang/String;)V",
-            &[(&jmsg).into()],
-        );
+        if env
+            .call_method(
+                obj,
+                "onStatusUpdate",
+                "(Ljava/lang/String;)V",
+                &[(&jmsg).into()],
+            )
+            .is_err()
+        {
+            let _ = env.exception_clear();
+        }
+    } else {
+        let _ = env.exception_clear();
+    }
+}
+
+/// Ensures `LOAD_STATE` never stays stuck in `Loading` if loading unwinds.
+struct LoadResetGuard {
+    finished: bool,
+}
+
+impl Drop for LoadResetGuard {
+    fn drop(&mut self) {
+        if !self.finished {
+            let (lock, cvar) = &*LOAD_STATE;
+            *lock_unpoisoned(lock) =
+                LoadState::Failed("model loading failed unexpectedly".to_string());
+            cvar.notify_all();
+        }
     }
 }
 
@@ -440,7 +475,7 @@ pub fn ensure_loaded_from_thread(
     }
 
     let (lock, cvar) = &*LOAD_STATE;
-    let mut state = lock.lock().unwrap();
+    let mut state = lock_unpoisoned(lock);
 
     // Re-check under lock
     if is_engine_loaded() {
@@ -453,7 +488,7 @@ pub fn ensure_loaded_from_thread(
             // Another thread is loading — wait for it
             notify("Waiting for model...");
             while *state == LoadState::Loading {
-                state = cvar.wait(state).unwrap();
+                state = wait_unpoisoned(cvar, state);
             }
             drop(state);
 
@@ -475,17 +510,26 @@ pub fn ensure_loaded_from_thread(
             *state = LoadState::Loading;
             drop(state);
 
-            let result = if let Ok(mut env) = jvm.attach_current_thread() {
-                do_load(&mut env, target_ref.as_obj())
-            } else {
-                Err("Failed to attach JNI thread".to_string())
-            };
+            let mut guard = LoadResetGuard { finished: false };
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if let Ok(mut env) = jvm.attach_current_thread() {
+                    do_load(&mut env, target_ref.as_obj())
+                } else {
+                    Err("Failed to attach JNI thread".to_string())
+                }
+            }))
+            .unwrap_or_else(|_| {
+                log::error!("model loading panicked; reporting as error");
+                notify("Error: model loading failed unexpectedly");
+                Err("model loading failed unexpectedly".to_string())
+            });
 
-            let mut state = lock.lock().unwrap();
+            let mut state = lock_unpoisoned(lock);
             match &result {
                 Ok(()) => *state = LoadState::Done,
                 Err(msg) => *state = LoadState::Failed(msg.clone()),
             }
+            guard.finished = true;
             cvar.notify_all();
             result
         }
@@ -574,30 +618,31 @@ fn read_config(path: &Path) -> Option<String> {
 
 /// Resolves the app's `filesDir` via the given Context.
 fn files_dir(env: &mut JNIEnv, context: &JObject) -> anyhow::Result<PathBuf> {
-    let files_dir_obj = env
-        .call_method(context, "getFilesDir", "()Ljava/io/File;", &[])?
-        .l()?;
-    let path_str_obj = env
-        .call_method(
-            &files_dir_obj,
-            "getAbsolutePath",
-            "()Ljava/lang/String;",
-            &[],
-        )?
-        .l()?;
-    let path_string: String = env.get_string(&path_str_obj.into())?.into();
-    Ok(PathBuf::from(path_string))
+    let result = (|| -> anyhow::Result<PathBuf> {
+        let files_dir_obj = env
+            .call_method(context, "getFilesDir", "()Ljava/io/File;", &[])?
+            .l()?;
+        let path_str_obj = env
+            .call_method(
+                &files_dir_obj,
+                "getAbsolutePath",
+                "()Ljava/lang/String;",
+                &[],
+            )?
+            .l()?;
+        let path_string: String = env.get_string(&path_str_obj.into())?.into();
+        Ok(PathBuf::from(path_string))
+    })();
+    if result.is_err() {
+        let _ = env.exception_clear();
+    }
+    result
 }
 
 /// Matched by ModelStore to display the localized empty state.
 const NO_MODEL_STATUS: &str = "Error: no speech model installed";
 
 fn do_load(env: &mut JNIEnv, context: &JObject) -> Result<(), String> {
-    if let Err(msg) = check_cpu_features() {
-        notify_status(env, context, &format!("Error: {}", msg));
-        return Err(msg);
-    }
-
     let files_dir = files_dir(env, context).map_err(|e| {
         let msg = format!("Failed to resolve filesDir: {}", e);
         notify_status(env, context, &format!("Error: {}", msg));
@@ -624,8 +669,8 @@ fn do_load(env: &mut JNIEnv, context: &JObject) -> Result<(), String> {
         notify_status(env, context, &message);
         message
     })?;
-    *GLOBAL_ENGINE.lock().unwrap() = Some(Arc::new(Mutex::new(engine)));
-    *LOADED_CONFIG.lock().unwrap() = Some((files_dir, config));
+    *lock_unpoisoned(&GLOBAL_ENGINE) = Some(Arc::new(Mutex::new(engine)));
+    *lock_unpoisoned(&LOADED_CONFIG) = Some((files_dir, config));
     notify_status(env, context, "Ready");
     Ok(())
 }

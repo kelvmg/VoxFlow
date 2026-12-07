@@ -13,10 +13,13 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -110,18 +113,23 @@ final class OpenAiCompatibleClient {
                 return thread;
             });
     private static final ExecutorService RESPONSE_READERS =
-            Executors.newCachedThreadPool(r -> {
-                Thread thread = new Thread(r, "response-reader");
-                thread.setDaemon(true);
-                return thread;
-            });
+            boundedDaemonPool("response-reader", 4);
     /** Dropping a socket can wait for a blocked reader, so it runs apart. */
     private static final ExecutorService ABORTS =
-            Executors.newCachedThreadPool(r -> {
-                Thread thread = new Thread(r, "request-abort");
-                thread.setDaemon(true);
-                return thread;
-            });
+            boundedDaemonPool("request-abort", 4);
+
+    private static ExecutorService boundedDaemonPool(String name, int maxThreads) {
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(
+                maxThreads, maxThreads, 60L, TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(),
+                r -> {
+                    Thread thread = new Thread(r, name);
+                    thread.setDaemon(true);
+                    return thread;
+                });
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
 
     private OpenAiCompatibleClient() {
     }
@@ -426,8 +434,11 @@ final class OpenAiCompatibleClient {
                                                    ConnectionSink sink,
                                                    AtomicReference<InputStream> responseStream) {
         if (sink == null) return null;
+        AtomicBoolean aborted = new AtomicBoolean(false);
         return CONSENT_WATCH.scheduleWithFixedDelay(() -> {
-            if (sink.isCancelled()) abort(connection, responseStream.get());
+            if (sink.isCancelled() && aborted.compareAndSet(false, true)) {
+                abort(connection, responseStream.get());
+            }
         }, CONSENT_POLL_MS, CONSENT_POLL_MS, TimeUnit.MILLISECONDS);
     }
 
@@ -501,6 +512,13 @@ final class OpenAiCompatibleClient {
      * process down: a closing body can throw while another thread is reading
      * it, and an uncaught exception on a pool thread stops the app on Android.
      */
+    /** Disconnects an active connection asynchronously on the bounded abort pool. */
+    static void abortAsync(HttpURLConnection connection) {
+        if (connection != null) {
+            abort(connection, null);
+        }
+    }
+
     private static void abort(HttpURLConnection connection, InputStream stream) {
         ABORTS.execute(() -> {
             try {

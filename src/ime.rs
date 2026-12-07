@@ -3,7 +3,7 @@ use jni::sys::jboolean;
 use jni::JNIEnv;
 use once_cell::sync::Lazy;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use crate::streaming_capture::{self, Capture, ModelCache};
 use crate::voice_session::{self, VoiceSessionState};
@@ -16,6 +16,12 @@ struct ImeState {
 
 static IME_STATE: Lazy<Mutex<Option<ImeState>>> = Lazy::new(|| Mutex::new(None));
 
+fn lock_ime() -> MutexGuard<'static, Option<ImeState>> {
+    IME_STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[no_mangle]
 pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_initNative(
     env: JNIEnv,
@@ -23,8 +29,14 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_initNa
     service: JObject,
     preload_offline: jboolean,
 ) {
-    let voice = voice_session::init_session(&env, service, preload_offline != 0);
-    *IME_STATE.lock().unwrap() = Some(ImeState {
+    let voice = match voice_session::init_session(&env, service, preload_offline != 0) {
+        Ok(voice) => voice,
+        Err(error) => {
+            log::error!("Cannot init IME native session: {error}");
+            return;
+        }
+    };
+    *lock_ime() = Some(ImeState {
         voice,
         streaming: None,
         streaming_model: ModelCache::default(),
@@ -38,7 +50,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_cleanu
     _class: JClass,
     service: JObject,
 ) {
-    let mut guard = IME_STATE.lock().unwrap();
+    let mut guard = lock_ime();
     if guard.as_ref().is_some_and(|s| {
         env.is_same_object(&s.voice.target_ref, &service)
             .unwrap_or(false)
@@ -53,7 +65,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_startR
     _class: JClass,
     capture_id: jni::sys::jint,
 ) {
-    let mut guard = IME_STATE.lock().unwrap();
+    let mut guard = lock_ime();
     if let Some(state) = guard.as_mut() {
         state.streaming = None;
         state.streaming_model = ModelCache::default();
@@ -70,7 +82,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_startS
     directory: JString,
     library: JString,
 ) {
-    let mut guard = IME_STATE.lock().unwrap();
+    let mut guard = lock_ime();
     if let Some(state) = guard.as_mut() {
         state.streaming = None;
         let started = (|| {
@@ -87,6 +99,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_startS
         match started {
             Ok(capture) => state.streaming = Some(capture),
             Err(error) => {
+                let _ = env.exception_clear();
                 log::error!("Cannot start streaming: {error:#}");
                 streaming_capture::notify(
                     &mut env,
@@ -106,7 +119,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_releas
     _env: JNIEnv,
     _class: JClass,
 ) {
-    if let Some(state) = IME_STATE.lock().unwrap().as_mut() {
+    if let Some(state) = lock_ime().as_mut() {
         state.streaming_model = ModelCache::default();
     }
 }
@@ -116,7 +129,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_stopRe
     env: JNIEnv,
     _class: JClass,
 ) {
-    let mut guard = IME_STATE.lock().unwrap();
+    let mut guard = lock_ime();
     if let Some(state) = guard.as_mut() {
         if let Some(capture) = state.streaming.as_mut() {
             capture.stop();
@@ -131,7 +144,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_cancel
     env: JNIEnv,
     _class: JClass,
 ) {
-    let mut guard = IME_STATE.lock().unwrap();
+    let mut guard = lock_ime();
     if let Some(state) = guard.as_mut() {
         if state.streaming.take().is_none() {
             voice_session::cancel_recording(env, &mut state.voice);

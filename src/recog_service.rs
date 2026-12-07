@@ -9,10 +9,11 @@
 //! and finalises automatically (it also honours an explicit `stopListening`/`cancel`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use crossbeam_channel::{bounded, Sender};
 use jni::objects::{GlobalRef, JClass, JObject};
 use jni::JNIEnv;
 use once_cell::sync::Lazy;
@@ -20,6 +21,15 @@ use once_cell::sync::Lazy;
 use crate::endpoint::Endpointer;
 use crate::engine;
 use crate::voice_session::SendStream;
+
+fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+enum CallbackEvent {
+    BeginningOfSpeech,
+    Rms(f32),
+}
 
 // --- Endpointing tuning ------------------------------------------------------
 // Speech detection itself lives in `endpoint`. Finalisation always transcribes
@@ -64,26 +74,70 @@ static SESSION: Lazy<Mutex<Option<Session>>> = Lazy::new(|| Mutex::new(None));
 // --- JNI callbacks into VoiceRecognitionService -------------------------------
 
 fn call_void(env: &mut JNIEnv, obj: &JObject, method: &str) {
-    let _ = env.call_method(obj, method, "()V", &[]);
+    if env.call_method(obj, method, "()V", &[]).is_err() {
+        let _ = env.exception_clear();
+    }
 }
 
 fn call_rms(env: &mut JNIEnv, obj: &JObject, rms_db: f32) {
-    let _ = env.call_method(obj, "onRmsChanged", "(F)V", &[rms_db.into()]);
+    if env
+        .call_method(obj, "onRmsChanged", "(F)V", &[rms_db.into()])
+        .is_err()
+    {
+        let _ = env.exception_clear();
+    }
 }
 
 fn call_error(env: &mut JNIEnv, obj: &JObject, code: i32) {
-    let _ = env.call_method(obj, "onError", "(I)V", &[code.into()]);
+    if env
+        .call_method(obj, "onError", "(I)V", &[code.into()])
+        .is_err()
+    {
+        let _ = env.exception_clear();
+    }
 }
 
 fn call_results(env: &mut JNIEnv, obj: &JObject, text: &str) {
     if let Ok(jtxt) = env.new_string(text) {
-        let _ = env.call_method(
-            obj,
-            "onResults",
-            "(Ljava/lang/String;)V",
-            &[(&jtxt).into()],
-        );
+        if env
+            .call_method(
+                obj,
+                "onResults",
+                "(Ljava/lang/String;)V",
+                &[(&jtxt).into()],
+            )
+            .is_err()
+        {
+            let _ = env.exception_clear();
+        }
+    } else {
+        let _ = env.exception_clear();
     }
+}
+
+fn spawn_callback_reporter(
+    jvm: Arc<jni::JavaVM>,
+    target: GlobalRef,
+) -> Sender<CallbackEvent> {
+    let (tx, rx) = bounded::<CallbackEvent>(8);
+    let _ = std::thread::Builder::new()
+        .name("voxflow-recog-events".into())
+        .spawn(move || {
+            let Ok(mut env) = jvm.attach_current_thread() else {
+                return;
+            };
+            while let Ok(event) = rx.recv() {
+                match event {
+                    CallbackEvent::BeginningOfSpeech => {
+                        call_void(&mut env, target.as_obj(), "onBeginningOfSpeech");
+                    }
+                    CallbackEvent::Rms(rms_db) => {
+                        call_rms(&mut env, target.as_obj(), rms_db);
+                    }
+                }
+            }
+        });
+    tx
 }
 
 // --- JNI entry points ---------------------------------------------------------
@@ -135,11 +189,11 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_start
     // startListening twice without cancel) so its monitor/finaliser can never
     // deliver stale results to this new session.
     {
-        let mut guard = SESSION.lock().unwrap();
+        let mut guard = lock_unpoisoned(&SESSION);
         if let Some(old) = guard.take() {
             old.shared.cancelled.store(true, Ordering::SeqCst);
             old.shared.finalized.store(true, Ordering::SeqCst);
-            *old.stream.lock().unwrap() = None;
+            *lock_unpoisoned(&old.stream) = None;
         }
     }
 
@@ -156,22 +210,14 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_start
     });
     let stream_holder: Arc<Mutex<Option<SendStream>>> = Arc::new(Mutex::new(None));
 
-    // Tell the keyboard we're ready to receive speech.
-    {
-        let mut env2 = match jvm.attach_current_thread() {
-            Ok(e) => e,
-            Err(_) => return,
-        };
-        call_void(&mut env2, shared.target.as_obj(), "onReadyForSpeech");
-    }
-
     // Open the microphone (16 kHz mono, matching the model + voice_session).
     let host = cpal::default_host();
     let device = match host.default_input_device() {
         Some(d) => d,
         None => {
-            let mut env2 = jvm.attach_current_thread().unwrap();
-            call_error(&mut env2, shared.target.as_obj(), ERROR_AUDIO);
+            if let Ok(mut env2) = jvm.attach_current_thread() {
+                call_error(&mut env2, shared.target.as_obj(), ERROR_AUDIO);
+            }
             return;
         }
     };
@@ -182,24 +228,53 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_start
     };
 
     let cb_shared = shared.clone();
+    let event_tx = spawn_callback_reporter(jvm.clone(), shared.target.clone());
+    let err_shared = shared.clone();
     let stream = device.build_input_stream(
         &config,
-        move |data: &[f32], _: &_| audio_callback(&cb_shared, data),
-        |e| log::error!("RecognitionService stream error: {}", e),
+        move |data: &[f32], _: &_| audio_callback(&cb_shared, &event_tx, data),
+        move |e| {
+            log::error!("RecognitionService stream error: {}", e);
+            if err_shared
+                .finalized
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+            {
+                let shared_for_err = err_shared.clone();
+                std::thread::spawn(move || {
+                    if let Ok(mut env2) = shared_for_err.jvm.attach_current_thread() {
+                        call_error(&mut env2, shared_for_err.target.as_obj(), ERROR_AUDIO);
+                    }
+                    clear_session(&shared_for_err);
+                });
+            }
+        },
         None,
     );
 
     match stream {
         Ok(s) => {
-            s.play().ok();
-            *stream_holder.lock().unwrap() = Some(SendStream(s));
+            if let Err(e) = s.play() {
+                log::error!("Failed to start microphone stream: {}", e);
+                if let Ok(mut env2) = jvm.attach_current_thread() {
+                    call_error(&mut env2, shared.target.as_obj(), ERROR_AUDIO);
+                }
+                return;
+            }
+            *lock_unpoisoned(&stream_holder) = Some(SendStream(s));
         }
         Err(e) => {
             log::error!("Failed to open microphone: {}", e);
-            let mut env2 = jvm.attach_current_thread().unwrap();
-            call_error(&mut env2, shared.target.as_obj(), ERROR_AUDIO);
+            if let Ok(mut env2) = jvm.attach_current_thread() {
+                call_error(&mut env2, shared.target.as_obj(), ERROR_AUDIO);
+            }
             return;
         }
+    }
+
+    // Tell the keyboard we're ready to receive speech only after the mic started.
+    if let Ok(mut env2) = jvm.attach_current_thread() {
+        call_void(&mut env2, shared.target.as_obj(), "onReadyForSpeech");
     }
 
     // Endpoint monitor.
@@ -207,7 +282,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_start
     let mon_stream = stream_holder.clone();
     std::thread::spawn(move || endpoint_monitor(mon_shared, mon_stream));
 
-    *SESSION.lock().unwrap() = Some(Session {
+    *lock_unpoisoned(&SESSION) = Some(Session {
         shared,
         stream: stream_holder,
     });
@@ -220,7 +295,9 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_stopL
     _env: JNIEnv,
     _class: JClass,
 ) {
-    let session = SESSION.lock().unwrap().as_ref().map(|s| (s.shared.clone(), s.stream.clone()));
+    let session = lock_unpoisoned(&SESSION)
+        .as_ref()
+        .map(|s| (s.shared.clone(), s.stream.clone()));
     if let Some((shared, stream)) = session {
         std::thread::spawn(move || finalize(shared, stream));
     }
@@ -232,11 +309,11 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_cance
     _env: JNIEnv,
     _class: JClass,
 ) {
-    let mut guard = SESSION.lock().unwrap();
+    let mut guard = lock_unpoisoned(&SESSION);
     if let Some(session) = guard.as_ref() {
         session.shared.cancelled.store(true, Ordering::SeqCst);
         session.shared.finalized.store(true, Ordering::SeqCst);
-        *session.stream.lock().unwrap() = None;
+        *lock_unpoisoned(&session.stream) = None;
     }
     *guard = None;
 }
@@ -252,12 +329,12 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_destr
 
 // --- Audio + endpointing ------------------------------------------------------
 
-fn audio_callback(shared: &Arc<Endpoint>, data: &[f32]) {
+fn audio_callback(shared: &Arc<Endpoint>, event_tx: &Sender<CallbackEvent>, data: &[f32]) {
     if shared.finalized.load(Ordering::SeqCst) {
         return;
     }
 
-    shared.audio_buffer.lock().unwrap().extend_from_slice(data);
+    lock_unpoisoned(&shared.audio_buffer).extend_from_slice(data);
 
     // RMS -> smoothed level in 0..1 (same scaling as voice_session).
     let mut sum = 0.0f32;
@@ -268,20 +345,16 @@ fn audio_callback(shared: &Arc<Endpoint>, data: &[f32]) {
     let level = (rms * 6.0).clamp(0.0, 1.0);
 
     // First detected speech -> notify beginningOfSpeech exactly once.
-    if shared.endpointer.lock().unwrap().push(data) {
-        if let Ok(mut env) = shared.jvm.attach_current_thread() {
-            call_void(&mut env, shared.target.as_obj(), "onBeginningOfSpeech");
-        }
+    if lock_unpoisoned(&shared.endpointer).push(data) {
+        let _ = event_tx.try_send(CallbackEvent::BeginningOfSpeech);
     }
 
     // Throttled mic-level updates for the keyboard's waveform UI.
-    let mut last = shared.last_level_sent.lock().unwrap();
+    let mut last = lock_unpoisoned(&shared.last_level_sent);
     if last.elapsed() >= Duration::from_millis(LEVEL_UPDATE_MS) {
         *last = Instant::now();
         drop(last);
-        if let Ok(mut env) = shared.jvm.attach_current_thread() {
-            call_rms(&mut env, shared.target.as_obj(), level * 10.0);
-        }
+        let _ = event_tx.try_send(CallbackEvent::Rms(level * 10.0));
     }
 }
 
@@ -295,7 +368,7 @@ fn endpoint_monitor(shared: Arc<Endpoint>, stream: Arc<Mutex<Option<SendStream>>
 
         let elapsed = shared.started_at.elapsed();
         let (speech, silence_ms) = {
-            let ep = shared.endpointer.lock().unwrap();
+            let ep = lock_unpoisoned(&shared.endpointer);
             (ep.speech_started(), ep.silence_ms())
         };
 
@@ -322,10 +395,10 @@ fn finalize(shared: Arc<Endpoint>, stream: Arc<Mutex<Option<SendStream>>>) {
     }
 
     // Stop the microphone (also drops the audio callback's Arc<Endpoint>).
-    *stream.lock().unwrap() = None;
+    *lock_unpoisoned(&stream) = None;
 
-    let buffer = shared.audio_buffer.lock().unwrap().clone();
-    let speech = shared.endpointer.lock().unwrap().speech_started();
+    let buffer = std::mem::take(&mut *lock_unpoisoned(&shared.audio_buffer));
+    let speech = lock_unpoisoned(&shared.endpointer).speech_started();
 
     let mut env = match shared.jvm.attach_current_thread() {
         Ok(e) => e,
@@ -379,7 +452,7 @@ fn finalize(shared: Arc<Endpoint>, stream: Arc<Mutex<Option<SendStream>>>) {
 /// Clear the global session, but only if it is still *this* session — a newer
 /// `startListening` may already have installed a fresh one.
 fn clear_session(shared: &Arc<Endpoint>) {
-    let mut guard = SESSION.lock().unwrap();
+    let mut guard = lock_unpoisoned(&SESSION);
     if let Some(s) = guard.as_ref() {
         if Arc::ptr_eq(&s.shared, shared) {
             *guard = None;

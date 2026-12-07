@@ -1,6 +1,8 @@
 package dev.voxflow.app;
 
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
@@ -75,6 +77,9 @@ public class ConnectionActivity extends AppCompatActivity {
     private int testGeneration;
 
     private PostProcessor.Task testTask;
+    private static final long KEY_SAVE_DEBOUNCE_MS = 400L;
+    private final Handler keySaveHandler = new Handler(Looper.getMainLooper());
+    private Runnable pendingKeySave;
     /** Outcome of the last key write; a failed write blocks the check. */
     private int lastKeyState = PostProcessingSettings.KEY_SAVED;
     /**
@@ -151,6 +156,7 @@ public class ConnectionActivity extends AppCompatActivity {
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable s) {
                 if (loading) return;
+                cancelPendingKeySave();
                 saveEndpointAndModel();
                 syncKeyFieldToHost();
                 loadParams();
@@ -172,19 +178,27 @@ public class ConnectionActivity extends AppCompatActivity {
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable s) {
                 if (adjustingKey || loading) return;
-                // The key belongs to the address in the field, not to the one
-                // saved last: the two may differ while the user edits. If the
-                // address could not be stored, its key must not be bound to
-                // the old server either.
-                if (!saveEndpointAndModel()) return;
-                String endpoint = endpointInput.getText().toString();
-                if (PostProcessingSettings.hostOf(endpoint).isEmpty()) return;
-                // Store the key right away: leaving the screen is not the only
-                // way out, and a provider change must not lose a typed key.
-                int keyState = PostProcessingSettings.setApiKeyForEndpoint(
-                        ConnectionActivity.this, endpoint, s.toString());
-                showKeyError(keyState);
                 invalidateTest(false);
+                // Debounce Keystore writes while typing; onPause() and runTest()
+                // flush synchronously via saveFields(), and changing the host
+                // cancels any pending write so a key can never bind to another server.
+                cancelPendingKeySave();
+                final String typedEndpoint = endpointInput.getText().toString();
+                final String typedKey = s.toString();
+                pendingKeySave = () -> {
+                    pendingKeySave = null;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (!typedEndpoint.equals(endpointInput.getText().toString())
+                            || !typedKey.equals(keyInput.getText().toString())) {
+                        return;
+                    }
+                    if (!saveEndpointAndModel()) return;
+                    if (PostProcessingSettings.hostOf(typedEndpoint).isEmpty()) return;
+                    int keyState = PostProcessingSettings.setApiKeyForEndpoint(
+                            ConnectionActivity.this, typedEndpoint, typedKey);
+                    showKeyError(keyState);
+                };
+                keySaveHandler.postDelayed(pendingKeySave, KEY_SAVE_DEBOUNCE_MS);
             }
         });
         syncKeyFieldToHost();
@@ -240,6 +254,19 @@ public class ConnectionActivity extends AppCompatActivity {
     protected void onStop() {
         if (testTask != null) invalidateTest(false);
         super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        cancelPendingKeySave();
+        super.onDestroy();
+    }
+
+    private void cancelPendingKeySave() {
+        if (pendingKeySave != null) {
+            keySaveHandler.removeCallbacks(pendingKeySave);
+            pendingKeySave = null;
+        }
     }
 
     private void loadFields() {
@@ -412,6 +439,7 @@ public class ConnectionActivity extends AppCompatActivity {
 
     /** Saves the form; false means the address or key could not be stored. */
     private boolean saveFields() {
+        cancelPendingKeySave();
         boolean endpointSaved = saveEndpointAndModel();
         PostProcessingSettings.setProvider(this, providerInput.getText().toString());
         if (!endpointSaved) {
@@ -579,12 +607,18 @@ public class ConnectionActivity extends AppCompatActivity {
         if (error.equals("not configured")) {
             return getString(R.string.processing_test_no_endpoint);
         }
-        if (error.equals("unauthorized") || error.startsWith("HTTP 401")
-                || error.startsWith("HTTP 403")) {
+        int status = PostProcessingLogic.httpStatusCode(error);
+        if (error.equals("unauthorized") || status == 401 || status == 403) {
             return getString(R.string.processing_error_key);
         }
-        if (error.equals("not found") || error.startsWith("HTTP 404")) {
+        if (error.equals("not found") || status == 404) {
             return getString(R.string.processing_error_address);
+        }
+        if (status == 429) {
+            return getString(R.string.processing_error_rate_limit);
+        }
+        if (status >= 500 && status <= 599) {
+            return getString(R.string.processing_error_server, String.valueOf(status));
         }
         return getString(R.string.processing_error_network);
     }

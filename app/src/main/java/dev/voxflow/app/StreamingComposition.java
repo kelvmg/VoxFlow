@@ -119,7 +119,22 @@ final class StreamingComposition {
             if (awaitingEditor() && end > composingStart && end < composingStart + submitted.length()
                     && confirmDraft(true)) return false;
         }
+        if (start == end && composingStart < 0 && !regionReported && oldStart >= 0 && oldEnd >= 0) {
+            String submitted = awaitingEditor() ? pendingDraft : composing;
+            int base = Math.min(oldStart, oldEnd);
+            if (!submitted.isEmpty() && end == base + submitted.length()
+                    && matchesBeforeCursor(submitted)) {
+                composingStart = base;
+                if (awaitingEditor()) confirmDraft(false);
+                return false;
+            }
+        }
         return regionReported || start != oldStart || end != oldEnd;
+    }
+
+    private boolean matchesBeforeCursor(String expected) {
+        CharSequence before = connection.getTextBeforeCursor(expected.length(), 0);
+        return before != null && expected.contentEquals(before);
     }
 
     private boolean sameSuffix() {

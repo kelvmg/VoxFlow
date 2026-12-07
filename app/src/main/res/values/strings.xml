@@ -230,6 +230,8 @@
     <string name="processing_error_timeout">the server did not answer in %1$d seconds</string>
     <string name="processing_error_key">the key was rejected</string>
     <string name="processing_error_address">the address is wrong</string>
+    <string name="processing_error_rate_limit">too many requests (429), try again later</string>
+    <string name="processing_error_server">server error (%1$s)</string>
     <string name="processing_error_network">no connection to the server</string>
     <string name="processing_variants">Styles</string>
     <string name="processing_variants_value">^1 · ^2</string>

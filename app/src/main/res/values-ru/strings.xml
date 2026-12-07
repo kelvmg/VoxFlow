@@ -220,6 +220,8 @@
     <string name="processing_error_timeout">сервер не ответил за %1$d секунд</string>
     <string name="processing_error_key">ключ не принят</string>
     <string name="processing_error_address">адрес указан неверно</string>
+    <string name="processing_error_rate_limit">слишком много запросов (429), попробуйте позже</string>
+    <string name="processing_error_server">ошибка на сервере (%1$s)</string>
     <string name="processing_error_network">нет связи с сервером</string>
     <string name="processing_variants">Стили</string>
     <string name="processing_variants_value">^1 · ^2</string>

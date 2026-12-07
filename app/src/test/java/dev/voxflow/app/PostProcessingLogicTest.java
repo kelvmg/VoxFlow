@@ -351,12 +351,42 @@ public class PostProcessingLogicTest {
     @Test
     public void turnsTypedValuesIntoJsonValues() {
         assertEquals(0.9, (Double) PostProcessingLogic.jsonValue("0.9"), 0.0001);
-        assertEquals(40.0, (Double) PostProcessingLogic.jsonValue("40"), 0.0001);
+        assertEquals(Long.valueOf(40L), PostProcessingLogic.jsonValue("40"));
         assertEquals(Boolean.TRUE, PostProcessingLogic.jsonValue("true"));
         assertEquals(JSONObject.NULL, PostProcessingLogic.jsonValue("null"));
         assertEquals("строка", PostProcessingLogic.jsonValue("\"строка\""));
         assertEquals("текст", PostProcessingLogic.jsonValue("текст"));
+        assertEquals("NaN", PostProcessingLogic.jsonValue("NaN"));
+        assertEquals("Infinity", PostProcessingLogic.jsonValue("Infinity"));
         assertTrue(PostProcessingLogic.jsonValue("{\"a\":1}") instanceof JSONObject);
+    }
+
+    @Test
+    public void parsesJsonNullContentAsNullNotLiteralString() throws Exception {
+        String nullContent = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":null},"
+                + "\"finish_reason\":\"stop\"}]}";
+        PostProcessingLogic.Response response = PostProcessingLogic.parseResponse(nullContent);
+        assertEquals(null, response.content);
+
+        String fallbackToText = "{\"choices\":[{\"message\":{\"content\":null},\"text\":\"Резерв\","
+                + "\"finish_reason\":\"stop\"}]}";
+        assertEquals("Резерв", PostProcessingLogic.parseResponse(fallbackToText).content);
+    }
+
+    @Test
+    public void keepsIntegersAsIntegersAndIgnoresNonFiniteNumbersInRequest() throws Exception {
+        ModelParams params = new ModelParams();
+        params.temperature = "NaN";
+        params.extra = "top_k=40\nbad=NaN\ninf=Infinity";
+
+        String json = PostProcessingLogic.buildRequestJson("qwen", "текст", params, false, true);
+        assertTrue(json.contains("\"top_k\":40"));
+        assertFalse(json.contains("\"top_k\":40.0"));
+        JSONObject root = new JSONObject(json);
+        assertFalse(root.has("temperature"));
+        assertEquals(40L, root.getLong("top_k"));
+        assertEquals("NaN", root.getString("bad"));
+        assertEquals("Infinity", root.getString("inf"));
     }
 
     @Test
@@ -376,5 +406,25 @@ public class PostProcessingLogicTest {
 
         assertEquals(1,
                 PostProcessingLogic.parseExtraParams("temperature=0.5\nseed=7").size());
+    }
+
+    @Test
+    public void extractsThreeDigitHttpStatusCodes() {
+        assertEquals(401, PostProcessingLogic.httpStatusCode("HTTP 401: authentication failed"));
+        assertEquals(429, PostProcessingLogic.httpStatusCode("HTTP 429: rate limit"));
+        assertEquals(502, PostProcessingLogic.httpStatusCode("HTTP 502: Bad Gateway"));
+        assertEquals(503, PostProcessingLogic.httpStatusCode("HTTP 503"));
+        assertEquals(-1, PostProcessingLogic.httpStatusCode("HTTP 5000"));
+        assertEquals(-1, PostProcessingLogic.httpStatusCode("HTTP err"));
+        assertEquals(-1, PostProcessingLogic.httpStatusCode("timeout"));
+        assertEquals(-1, PostProcessingLogic.httpStatusCode(null));
+    }
+
+    @Test
+    public void compactsBlankLinesOutOfGlossaryPromptText() {
+        assertEquals("Zeta\nVoxFlow Demo\nAlpha",
+                VariantStore.compactGlossary("Zeta\nVoxFlow Demo\n\n   \nAlpha\n"));
+        assertEquals("", VariantStore.compactGlossary("  \n\n  "));
+        assertEquals("", VariantStore.compactGlossary(null));
     }
 }

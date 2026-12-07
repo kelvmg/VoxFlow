@@ -334,14 +334,20 @@ final class PostProcessingLogic {
                 ? reasoning : ModelParams.REASONING_NONE;
     }
 
-    /** Adds a number field, ignoring text that is not one. */
+    /** Adds a number field, ignoring text that is not a finite number. */
     private static void putNumber(JSONObject root, String name, String text,
                                   boolean integer) throws JSONException {
         if (text == null || text.trim().isEmpty()) return;
+        String trimmed = text.trim();
         try {
-            root.put(name, integer
-                    ? (Object) Integer.valueOf(text.trim())
-                    : (Object) Double.valueOf(text.trim()));
+            if (integer) {
+                root.put(name, Integer.valueOf(trimmed));
+            } else {
+                double parsed = Double.parseDouble(trimmed);
+                if (Double.isFinite(parsed)) {
+                    root.put(name, parsed);
+                }
+            }
         } catch (NumberFormatException ignored) {
             // Stored values are validated by the screen; skip a damaged one.
         }
@@ -381,7 +387,13 @@ final class PostProcessingLogic {
             }
         }
         try {
-            return Double.valueOf(value);
+            return Long.valueOf(value);
+        } catch (NumberFormatException ignored) {
+            // Try floating-point below.
+        }
+        try {
+            double parsed = Double.parseDouble(value);
+            return Double.isFinite(parsed) ? parsed : raw;
         } catch (NumberFormatException ignored) {
             return raw;
         }
@@ -430,13 +442,23 @@ final class PostProcessingLogic {
         }
         String finishReason = choice.optString("finish_reason", "");
         JSONObject message = choice.optJSONObject("message");
-        String content = message == null ? null : message.optString("content", null);
+        String content = optStringOrNull(message, "content");
         if (content == null) {
             // Some servers put the answer in "text" for the legacy completions shape.
-            content = choice.optString("text", null);
+            content = optStringOrNull(choice, "text");
         }
         boolean truncated = "length".equals(finishReason);
         return new Response(content, truncated);
+    }
+
+    /**
+     * Reads a string field without Android's {@code optString} pitfall, which
+     * turns JSON {@code null} into the literal four-character string {@code "null"}.
+     */
+    private static String optStringOrNull(JSONObject object, String key) {
+        if (object == null || object.isNull(key)) return null;
+        Object value = object.opt(key);
+        return value instanceof String ? (String) value : null;
     }
 
     /**
@@ -499,6 +521,22 @@ final class PostProcessingLogic {
             }
         }
         return true;
+    }
+
+    /**
+     * Parses a leading {@code "HTTP <NNN>"} status code from a client error,
+     * or returns {@code -1} when the error does not carry an HTTP status.
+     */
+    static int httpStatusCode(String error) {
+        if (error == null || !error.startsWith("HTTP ") || error.length() < 8) return -1;
+        int code = 0;
+        for (int i = 5; i < 8; i++) {
+            char c = error.charAt(i);
+            if (c < '0' || c > '9') return -1;
+            code = code * 10 + (c - '0');
+        }
+        if (error.length() > 8 && Character.isDigit(error.charAt(8))) return -1;
+        return code;
     }
 
     /**

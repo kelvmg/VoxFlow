@@ -133,9 +133,22 @@ final class VariantStore {
     }
 
     static String glossaryPrefix(Context context) {
-        String terms = getGlossary(context);
+        String terms = compactGlossary(getGlossary(context));
         if (terms.isEmpty()) return "";
         return context.getString(R.string.glossary_instruction) + "\n" + terms + "\n\n";
+    }
+
+    /** Drops blank lines so empty entries never leak into the LLM prompt. */
+    static String compactGlossary(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "";
+        StringBuilder compact = new StringBuilder();
+        for (String line : raw.split("\n", -1)) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty()) continue;
+            if (compact.length() > 0) compact.append('\n');
+            compact.append(trimmed);
+        }
+        return compact.toString();
     }
 
     /** The editable instruction of the selected variant. */

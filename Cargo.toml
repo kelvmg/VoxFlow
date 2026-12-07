@@ -22,3 +22,8 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = [
   "load-dynamic",
   "api-31",
 ] }
+
+[profile.release]
+# engine::transcribe_guarded and do_load rely on catch_unwind to turn engine
+# panics into recoverable errors instead of aborting the IME process.
+panic = "unwind"

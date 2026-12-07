@@ -54,9 +54,9 @@ jobs:
           ~/.cargo/registry
           ~/.cargo/git
           target
-        key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+        key: ${{ runner.os }}-cargo-ndk28.0.13004108-${{ hashFiles('**/Cargo.lock', 'app/build.gradle.kts') }}
         restore-keys: |
-          ${{ runner.os }}-cargo-
+          ${{ runner.os }}-cargo-ndk28.0.13004108-
 
     - name: Cache Gradle
       uses: actions/cache@v4
@@ -68,27 +68,22 @@ jobs:
         restore-keys: |
           ${{ runner.os }}-gradle-
 
+    - name: Run Unit Tests
+      run: ./gradlew :app:testDebugUnitTest
+
     - name: Decode Keystore
       env:
         KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       run: |
         echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
 
-    - name: Build Release APK
+    - name: Build Release APK and AAB
       env:
         KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         KEY_PASS: ${{ secrets.KEY_PASS }}
         STORE_PASS: ${{ secrets.STORE_PASS }}
       run: |
-        ./gradlew :app:assembleRelease
-
-    - name: Build Release AAB
-      env:
-        KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-        KEY_PASS: ${{ secrets.KEY_PASS }}
-        STORE_PASS: ${{ secrets.STORE_PASS }}
-      run: |
-        ./gradlew :app:bundleRelease
+        ./gradlew :app:assembleRelease :app:bundleRelease
 
     - name: Extract Version Name
       id: extract_version

@@ -169,6 +169,19 @@ public class StreamingCompositionTest {
     }
 
     @Test
+    public void editorWithoutSelectionSnapshotStillStreamsAndDetectsRealCursorMove() {
+        TestConnection editor = new TestConnection("Начало");
+        editor.hideSelectionSnapshot = true;
+        StreamingComposition composition = new StreamingComposition(editor);
+
+        assertTrue(composition.update("первая"));
+        assertFalse(composition.selectionMoved(6, 6, 13, 13, -1, -1));
+        assertTrue(composition.update("первая фраза"));
+        assertFalse(composition.selectionMoved(13, 13, 19, 19, -1, -1));
+        assertTrue(composition.selectionMoved(19, 19, 3, 3, -1, -1));
+    }
+
+    @Test
     public void replaceKeepsTheOriginalWhenTheEditorRejectsCommit() {
         TestConnection editor = new TestConnection("");
         StreamingComposition.CommittedText fragment = commitStreaming(editor);
@@ -196,7 +209,13 @@ public class StreamingCompositionTest {
         private final Editable text;
         private boolean rejectCommit;
         private boolean staleRead;
+        private boolean hideSelectionSnapshot;
         private int draftWrites;
+
+        @Override
+        public android.view.inputmethod.SurroundingText getSurroundingText(int beforeLength, int afterLength, int flags) {
+            return hideSelectionSnapshot ? null : super.getSurroundingText(beforeLength, afterLength, flags);
+        }
 
         @Override
         public CharSequence getTextBeforeCursor(int length, int flags) {
@@ -217,6 +236,7 @@ public class StreamingCompositionTest {
 
         @Override
         public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
+            if (hideSelectionSnapshot) return null;
             ExtractedText snapshot = new ExtractedText();
             snapshot.selectionStart = Selection.getSelectionStart(text);
             snapshot.selectionEnd = Selection.getSelectionEnd(text);

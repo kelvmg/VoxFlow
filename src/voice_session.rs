@@ -1,13 +1,18 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use crossbeam_channel::{bounded, Sender};
 use jni::objects::{GlobalRef, JObject};
 use jni::JNIEnv;
 
 use crate::endpoint::Endpointer;
 use crate::engine;
+
+fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 // --- Optional auto-stop endpointing ------------------------------------------
 /// Trailing silence after speech that triggers auto-stop.
@@ -24,7 +29,6 @@ pub struct VoiceSessionState {
     pub audio_buffer: Arc<Mutex<Vec<f32>>>,
     pub jvm: Arc<jni::JavaVM>,
     pub target_ref: GlobalRef,
-    pub last_level_sent: Arc<Mutex<std::time::Instant>>,
     /// True while the current recording runs; flipped off on stop/cancel so
     /// the auto-stop monitor (if any) exits.
     pub session_active: Arc<AtomicBool>,
@@ -37,56 +41,105 @@ pub struct VoiceSessionState {
 
 fn notify_status(env: &mut JNIEnv, obj: &JObject, msg: &str) {
     if let Ok(jmsg) = env.new_string(msg) {
-        let _ = env.call_method(
-            obj,
-            "onStatusUpdate",
-            "(Ljava/lang/String;)V",
-            &[(&jmsg).into()],
-        );
+        if env
+            .call_method(
+                obj,
+                "onStatusUpdate",
+                "(Ljava/lang/String;)V",
+                &[(&jmsg).into()],
+            )
+            .is_err()
+        {
+            let _ = env.exception_clear();
+        }
+    } else {
+        let _ = env.exception_clear();
     }
 }
 
 pub(crate) fn notify_level(env: &mut JNIEnv, obj: &JObject, level: f32) {
-    let _ = env.call_method(obj, "onAudioLevel", "(F)V", &[level.into()]);
+    if env
+        .call_method(obj, "onAudioLevel", "(F)V", &[level.into()])
+        .is_err()
+    {
+        let _ = env.exception_clear();
+    }
+}
+
+/// Forwards audio levels to Java from a helper thread that attaches to the JVM
+/// once, keeping JNI calls and thread attach/detach churn out of the real-time
+/// `cpal` audio callback.
+pub(crate) fn spawn_level_reporter(jvm: Arc<jni::JavaVM>, target: GlobalRef) -> Sender<f32> {
+    let (tx, rx) = bounded::<f32>(1);
+    let _ = std::thread::Builder::new()
+        .name("voxflow-levels".into())
+        .spawn(move || {
+            let Ok(mut env) = jvm.attach_current_thread() else {
+                return;
+            };
+            while let Ok(level) = rx.recv() {
+                notify_level(&mut env, target.as_obj(), level);
+            }
+        });
+    tx
 }
 
 fn notify_text(env: &mut JNIEnv, obj: &JObject, text: &str, capture_id: i32) {
     if let Ok(jtxt) = env.new_string(text) {
-        let _ = env.call_method(
-            obj,
-            "onTextTranscribed",
-            "(Ljava/lang/String;I)V",
-            &[(&jtxt).into(), capture_id.into()],
-        );
+        if env
+            .call_method(
+                obj,
+                "onTextTranscribed",
+                "(Ljava/lang/String;I)V",
+                &[(&jtxt).into(), capture_id.into()],
+            )
+            .is_err()
+        {
+            let _ = env.exception_clear();
+        }
+    } else {
+        let _ = env.exception_clear();
     }
 }
 
 /// Tells Java that a capture produced no text, so the waiting state can be
 /// cleared without touching a newer dictation.
 fn notify_no_text(env: &mut JNIEnv, obj: &JObject, capture_id: i32) {
-    let _ = env.call_method(
-        obj,
-        "onTranscriptionFinished",
-        "(I)V",
-        &[capture_id.into()],
-    );
+    if env
+        .call_method(
+            obj,
+            "onTranscriptionFinished",
+            "(I)V",
+            &[capture_id.into()],
+        )
+        .is_err()
+    {
+        let _ = env.exception_clear();
+    }
 }
 
-pub fn init_session(env: &JNIEnv, target: JObject, preload: bool) -> VoiceSessionState {
+pub fn init_session(
+    env: &JNIEnv,
+    target: JObject,
+    preload: bool,
+) -> Result<VoiceSessionState, String> {
     android_logger::init_once(
         android_logger::Config::default().with_max_level(log::LevelFilter::Info),
     );
 
-    let vm = env.get_java_vm().expect("Failed to get JavaVM");
+    let vm = env
+        .get_java_vm()
+        .map_err(|e| format!("Failed to get JavaVM: {e}"))?;
     let vm_arc = Arc::new(vm);
-    let target_ref = env.new_global_ref(&target).expect("Failed to ref target");
+    let target_ref = env
+        .new_global_ref(&target)
+        .map_err(|e| format!("Failed to ref target: {e}"))?;
 
     let state = VoiceSessionState {
         stream: None,
         audio_buffer: Arc::new(Mutex::new(Vec::new())),
         jvm: vm_arc.clone(),
         target_ref: target_ref.clone(),
-        last_level_sent: Arc::new(Mutex::new(std::time::Instant::now())),
         session_active: Arc::new(AtomicBool::new(false)),
         capture_id: 0,
     };
@@ -98,7 +151,7 @@ pub fn init_session(env: &JNIEnv, target: JObject, preload: bool) -> VoiceSessio
         });
     }
 
-    state
+    Ok(state)
 }
 
 /// Begin microphone capture. With `auto_stop` set, a monitor thread watches
@@ -121,6 +174,7 @@ pub fn start_recording(
                 state.target_ref.as_obj(),
                 "Error: no microphone available. Check permissions.",
             );
+            notify_no_text(&mut env, state.target_ref.as_obj(), capture_id);
             return;
         }
     };
@@ -131,7 +185,7 @@ pub fn start_recording(
         buffer_size: cpal::BufferSize::Default,
     };
 
-    state.audio_buffer.lock().unwrap().clear();
+    lock_unpoisoned(&state.audio_buffer).clear();
     let buffer_clone = state.audio_buffer.clone();
 
     // End any previous session's monitor, then arm a fresh flag.
@@ -145,15 +199,18 @@ pub fn start_recording(
         None
     };
 
-    let jvm = state.jvm.clone();
-    let target_ref = state.target_ref.clone();
-    let last_sent = state.last_level_sent.clone();
+    let level_tx = spawn_level_reporter(state.jvm.clone(), state.target_ref.clone());
+    let mut last_sent = Instant::now();
     let endpoint_cb = endpoint.clone();
+
+    let err_active = session_active.clone();
+    let err_jvm = state.jvm.clone();
+    let err_target = state.target_ref.clone();
 
     let stream = device.build_input_stream(
         &config,
         move |data: &[f32], _: &_| {
-            buffer_clone.lock().unwrap().extend_from_slice(data);
+            lock_unpoisoned(&buffer_clone).extend_from_slice(data);
 
             // compute RMS
             let mut sum = 0.0f32;
@@ -164,27 +221,45 @@ pub fn start_recording(
             let level = (rms * 6.0).clamp(0.0, 1.0);
 
             if let Some(ep) = &endpoint_cb {
-                ep.lock().unwrap().push(data);
+                lock_unpoisoned(ep).push(data);
             }
 
-            // throttle updates
-            let mut last = last_sent.lock().unwrap();
-            if last.elapsed() >= std::time::Duration::from_millis(50) {
-                *last = std::time::Instant::now();
-
-                if let Ok(mut env) = jvm.attach_current_thread() {
-                    let obj = target_ref.as_obj();
-                    notify_level(&mut env, obj, level);
-                }
+            // throttle updates without touching JNI on the audio thread
+            if last_sent.elapsed() >= Duration::from_millis(50) {
+                last_sent = Instant::now();
+                let _ = level_tx.try_send(level);
             }
         },
-        |e| log::error!("Stream err: {}", e),
+        move |e| {
+            log::error!("Stream err: {}", e);
+            if err_active.swap(false, Ordering::SeqCst) {
+                let jvm = err_jvm.clone();
+                let target = err_target.clone();
+                let msg = format!("Error: microphone stream failed: {}", e);
+                std::thread::spawn(move || {
+                    if let Ok(mut env) = jvm.attach_current_thread() {
+                        notify_status(&mut env, target.as_obj(), &msg);
+                        notify_no_text(&mut env, target.as_obj(), capture_id);
+                    }
+                });
+            }
+        },
         None,
     );
 
     match stream {
         Ok(s) => {
-            s.play().ok();
+            if let Err(e) = s.play() {
+                session_active.store(false, Ordering::SeqCst);
+                log::error!("Failed to start microphone stream: {}", e);
+                notify_status(
+                    &mut env,
+                    state.target_ref.as_obj(),
+                    &format!("Error: failed to start microphone: {}", e),
+                );
+                notify_no_text(&mut env, state.target_ref.as_obj(), capture_id);
+                return;
+            }
             state.stream = Some(SendStream(s));
             notify_status(&mut env, state.target_ref.as_obj(), "Listening...");
 
@@ -208,7 +283,7 @@ pub fn start_recording(
                         return;
                     }
                     let (speech, silence_ms) = {
-                        let ep = ep.lock().unwrap();
+                        let ep = lock_unpoisoned(&ep);
                         (ep.speech_started(), ep.silence_ms())
                     };
                     let done = (speech && silence_ms >= AUTO_STOP_SILENCE_MS)
@@ -220,12 +295,17 @@ pub fn start_recording(
                         // this monitor can't both fire.
                         if session_active.swap(false, Ordering::SeqCst) {
                             if let Ok(mut env) = jvm.attach_current_thread() {
-                                let _ = env.call_method(
-                                    target_ref.as_obj(),
-                                    "onAutoStop",
-                                    "()V",
-                                    &[],
-                                );
+                                if env
+                                    .call_method(
+                                        target_ref.as_obj(),
+                                        "onAutoStop",
+                                        "()V",
+                                        &[],
+                                    )
+                                    .is_err()
+                                {
+                                    let _ = env.exception_clear();
+                                }
                             }
                         }
                         return;
@@ -234,11 +314,13 @@ pub fn start_recording(
             }
         }
         Err(e) => {
+            session_active.store(false, Ordering::SeqCst);
             notify_status(
                 &mut env,
                 state.target_ref.as_obj(),
                 &format!("Error: failed to open microphone: {}", e),
             );
+            notify_no_text(&mut env, state.target_ref.as_obj(), capture_id);
         }
     }
 }
@@ -248,7 +330,7 @@ pub fn stop_recording(mut env: JNIEnv, state: &mut VoiceSessionState) {
     state.session_active.store(false, Ordering::SeqCst);
     state.stream = None;
 
-    let buffer = state.audio_buffer.lock().unwrap().clone();
+    let buffer = std::mem::take(&mut *lock_unpoisoned(&state.audio_buffer));
     // Fixed here, before the worker thread starts: a newer dictation may
     // overwrite `state.capture_id` while this one is still transcribing.
     let capture_id = state.capture_id;
@@ -308,6 +390,6 @@ pub fn stop_recording(mut env: JNIEnv, state: &mut VoiceSessionState) {
 pub fn cancel_recording(mut env: JNIEnv, state: &mut VoiceSessionState) {
     state.session_active.store(false, Ordering::SeqCst);
     state.stream = None;
-    state.audio_buffer.lock().unwrap().clear();
+    lock_unpoisoned(&state.audio_buffer).clear();
     notify_status(&mut env, state.target_ref.as_obj(), "Canceled");
 }

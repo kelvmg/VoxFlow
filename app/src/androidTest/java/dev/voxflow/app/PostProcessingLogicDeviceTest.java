@@ -2,6 +2,7 @@ package dev.voxflow.app;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -52,5 +53,20 @@ public class PostProcessingLogicDeviceTest {
                 PostProcessingLogic.buildModelsUrl("https://host"));
         assertEquals("https://host/v1/models",
                 PostProcessingLogic.buildModelsUrl("https://host/v1/chat/completions"));
+    }
+
+    @Test
+    public void handlesAndroidOrgJsonNullContentAndTypedParams() throws Exception {
+        String nullBody = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":null},"
+                + "\"finish_reason\":\"stop\"}]}";
+        assertNull(PostProcessingLogic.parseResponse(nullBody).content);
+
+        ModelParams params = new ModelParams();
+        params.temperature = "NaN";
+        params.extra = "top_k=40\nbad=Infinity";
+        String request = PostProcessingLogic.buildRequestJson("qwen", "текст", params, false, true);
+        assertTrue(request.contains("\"top_k\":40"));
+        assertFalse(request.contains("\"top_k\":40.0"));
+        assertFalse(request.contains("temperature"));
     }
 }

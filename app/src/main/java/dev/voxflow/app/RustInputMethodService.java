@@ -1347,11 +1347,18 @@ public class RustInputMethodService extends InputMethodService {
      */
     public void onTranscriptionFinished(int captureId) {
         mainHandler.post(() -> {
-            if (captureId != pendingTranscriptSeq) return;
-            pendingTranscriptSeq = -1;
-            awaitingTranscript = false;
-            updateRecordButtonUI(false);
-            updateUiState();
+            if (captureId == pendingTranscriptSeq) {
+                pendingTranscriptSeq = -1;
+                awaitingTranscript = false;
+                updateRecordButtonUI(false);
+                updateUiState();
+            } else if (isRecording && streaming == null && captureId == dictationSeq) {
+                // Microphone open/start or stream failure before finishCapture():
+                // clear the active recording button only for this capture.
+                releaseAudioFocus();
+                updateRecordButtonUI(false);
+                updateUiState();
+            }
         });
     }
 

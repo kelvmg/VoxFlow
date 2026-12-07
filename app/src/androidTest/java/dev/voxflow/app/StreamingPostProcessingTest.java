@@ -262,7 +262,7 @@ public class StreamingPostProcessingTest {
     public void dictionaryIsSharedAcrossStylesAndFrozenBeforeSending() throws Exception {
         try (ServerSocket server = openServer()) {
             Context context = settings(server);
-            assertTrue(VariantStore.getGlossary(context).contains("GraphRAG"));
+            assertEquals("", VariantStore.getGlossary(context));
             PostProcessingSettings.setEnabled(context, true);
             for (int i = 0; i < VariantStore.COUNT; i++) {
                 VariantStore.setSelected(context, i);

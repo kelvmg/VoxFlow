@@ -3,13 +3,20 @@ package dev.voxflow.app;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import android.util.Log;
 
 import java.nio.charset.StandardCharsets;
+import java.security.InvalidAlgorithmParameterException;
+import java.security.InvalidKeyException;
+import java.security.Key;
 import java.security.KeyStore;
+import java.security.UnrecoverableKeyException;
 
+import javax.crypto.AEADBadTagException;
+import javax.crypto.BadPaddingException;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -52,8 +59,7 @@ final class SecretStore {
             return clear(context);
         }
         try {
-            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
+            Cipher cipher = initEncryptCipher();
             byte[] iv = cipher.getIV();
             if (iv == null || iv.length == 0 || iv.length > 255) {
                 Log.e(TAG, "Keystore returned an unusable GCM IV");
@@ -111,14 +117,22 @@ final class SecretStore {
             System.arraycopy(packed, 1 + ivLength, encrypted, 0, encrypted.length);
 
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), new GCMParameterSpec(GCM_TAG_BITS, iv));
+            cipher.init(Cipher.DECRYPT_MODE, getExistingKey(), new GCMParameterSpec(GCM_TAG_BITS, iv));
             return KeyBinding.split(
                     new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8));
         } catch (Exception e) {
-            // A reset lock screen, a restored backup or a wiped Keystore leaves
-            // an undecryptable blob. Drop it so the user can enter a new key.
-            Log.w(TAG, "Stored post-processing key is unreadable; clearing it");
-            clear(context);
+            if (isPermanentKeyFailure(e)) {
+                // A reset lock screen, a restored backup or a wiped Keystore leaves
+                // an undecryptable blob. Drop it so the user can enter a new key.
+                Log.w(TAG, "Stored post-processing key is unreadable ("
+                        + e.getClass().getSimpleName() + "); clearing it");
+                clear(context);
+            } else {
+                // Transient Keystore/IPC failure: keep the ciphertext so a later
+                // attempt can still decrypt it once the Keystore recovers.
+                Log.w(TAG, "Temporary error reading post-processing key ("
+                        + e.getClass().getSimpleName() + ")");
+            }
             return null;
         }
     }
@@ -161,12 +175,72 @@ final class SecretStore {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    private static SecretKey getOrCreateKey() throws Exception {
+    static boolean isPermanentKeyFailure(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof AEADBadTagException
+                    || current instanceof BadPaddingException
+                    || current instanceof KeyPermanentlyInvalidatedException
+                    || current instanceof UnrecoverableKeyException
+                    || current instanceof InvalidKeyException
+                    || current instanceof InvalidAlgorithmParameterException
+                    || current instanceof IllegalArgumentException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Cipher initEncryptCipher() throws Exception {
+        Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+        try {
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(true));
+            return cipher;
+        } catch (InvalidKeyException e) {
+            // Invalidated alias (e.g. after lock screen reset): recreate once.
+            KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
+            keyStore.load(null);
+            if (keyStore.containsAlias(KEY_ALIAS)) {
+                keyStore.deleteEntry(KEY_ALIAS);
+            }
+            cipher.init(Cipher.ENCRYPT_MODE, generateKey());
+            return cipher;
+        }
+    }
+
+    private static SecretKey getExistingKey() throws Exception {
+        KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
+        keyStore.load(null);
+        if (!keyStore.containsAlias(KEY_ALIAS)) {
+            throw new UnrecoverableKeyException("Keystore alias missing");
+        }
+        Key key = keyStore.getKey(KEY_ALIAS, null);
+        if (!(key instanceof SecretKey)) {
+            throw new UnrecoverableKeyException("Keystore entry is not a SecretKey");
+        }
+        return (SecretKey) key;
+    }
+
+    private static SecretKey getOrCreateKey(boolean recreateBroken) throws Exception {
         KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
         keyStore.load(null);
         if (keyStore.containsAlias(KEY_ALIAS)) {
-            return (SecretKey) keyStore.getKey(KEY_ALIAS, null);
+            try {
+                Key key = keyStore.getKey(KEY_ALIAS, null);
+                if (key instanceof SecretKey) {
+                    return (SecretKey) key;
+                }
+            } catch (UnrecoverableKeyException e) {
+                if (!recreateBroken) throw e;
+            }
+            if (!recreateBroken) {
+                throw new UnrecoverableKeyException("Keystore entry unusable");
+            }
+            keyStore.deleteEntry(KEY_ALIAS);
         }
+        return generateKey();
+    }
+
+    private static SecretKey generateKey() throws Exception {
         KeyGenerator generator = KeyGenerator.getInstance(
                 KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE);
         generator.init(new KeyGenParameterSpec.Builder(
