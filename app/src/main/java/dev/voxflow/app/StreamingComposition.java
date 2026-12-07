@@ -115,7 +115,16 @@ final class StreamingComposition {
         }
         if (start == end && composingStart >= 0) {
             String submitted = awaitingEditor() ? pendingDraft : composing;
-            if (end == composingStart + submitted.length()) return false;
+            if (end == composingStart + submitted.length()) {
+                // candidatesStart < 0 means the editor may have dropped the
+                // composing span (e.g. via finishComposingText). Re-establish it
+                // whenever the draft is already readable so the next partial
+                // replaces instead of duplicating it.
+                if (matchesBeforeCursor(submitted)) {
+                    return !connection.setComposingRegion(composingStart, end);
+                }
+                return !awaitingEditor();
+            }
             if (awaitingEditor() && end > composingStart && end < composingStart + submitted.length()
                     && confirmDraft(true)) return false;
         }

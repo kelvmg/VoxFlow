@@ -195,6 +195,24 @@ public class StreamingCompositionTest {
     }
 
     @Test
+    public void editorDroppingComposingSpanRepeatedlyWithoutSelectionSnapshotDoesNotDuplicateDraft() {
+        TestConnection editor = new TestConnection("До");
+        editor.hideSelectionSnapshot = true;
+        StreamingComposition composition = new StreamingComposition(editor);
+
+        assertTrue(composition.update("раз"));
+        assertTrue(editor.finishComposingText());
+        assertFalse(composition.selectionMoved(2, 2, 6, 6, -1, -1));
+
+        assertTrue(composition.update("раз два"));
+        assertTrue(editor.finishComposingText());
+        assertFalse(composition.selectionMoved(6, 6, 10, 10, -1, -1));
+
+        assertTrue(composition.update("раз два три"));
+        assertEquals("До раз два три", editor.getEditable().toString());
+    }
+
+    @Test
     public void editorRejectingComposingRegionCancelsInsteadOfDuplicating() {
         TestConnection editor = new TestConnection("До");
         editor.hideSelectionSnapshot = true;
