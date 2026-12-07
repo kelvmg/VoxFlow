@@ -25,6 +25,7 @@ import java.util.concurrent.FutureTask;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 @RunWith(AndroidJUnit4.class)
@@ -52,8 +53,10 @@ public class LetterKeyboardViewTest {
             click(keyboard, R.id.letter_shift);
             label(keyboard, "Е").performLongClick();
             click(keyboard, R.id.letter_shift);
-            label(keyboard, "Я").performClick();
-            label(keyboard, "я").performClick();
+            View nextTouchTarget = label(keyboard, "Я");
+            nextTouchTarget.performClick();
+            assertSame(nextTouchTarget, label(keyboard, "я"));
+            nextTouchTarget.performClick();
             click(keyboard, R.id.letter_language);
             label(keyboard, "a").performClick();
             click(keyboard, R.id.letter_symbols);

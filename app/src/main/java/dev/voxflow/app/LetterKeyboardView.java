@@ -53,6 +53,7 @@ public final class LetterKeyboardView extends LinearLayout {
     private boolean english;
     private boolean uppercase;
     private boolean symbols;
+    private final List<Button> letterKeys = new ArrayList<>();
 
     public LetterKeyboardView(Context context, Listener listener) {
         super(context);
@@ -85,7 +86,11 @@ public final class LetterKeyboardView extends LinearLayout {
     public void setUppercase(boolean value) {
         if (uppercase == value) return;
         uppercase = value;
-        if (getChildCount() > 0) rebuild();
+        // A second finger can already be pressing the next letter when Shift
+        // releases. Keep the existing touch targets alive while changing case.
+        for (Button key : letterKeys) bindLetterCase(key, (String) key.getTag());
+        Button shift = findViewById(R.id.letter_shift);
+        if (shift != null) updateShift(shift);
     }
 
     @Override
@@ -102,18 +107,18 @@ public final class LetterKeyboardView extends LinearLayout {
     private void rebuild() {
         if (getChildCount() > 0) cancelGestures();
         removeAllViews();
+        letterKeys.clear();
         for (String line : symbols ? SYMBOLS : english ? ENGLISH : RUSSIAN) {
             List<View> keys = new ArrayList<>();
             boolean last = getChildCount() == 2;
             if (last && !symbols) {
                 Button shift = textKey("⇧", 19, true, () -> setUppercase(!uppercase));
-                describe(shift, R.id.letter_shift, uppercase ? R.string.letter_lower : R.string.letter_upper);
-                if (uppercase) paintKey(shift, accentFill, accentInk);
+                updateShift(shift);
                 keys.add(shift);
             }
             for (int i = 0; i < line.length(); i++) {
                 String value = line.substring(i, i + 1);
-                keys.add(character(uppercase ? value.toUpperCase(Locale.ROOT) : value));
+                keys.add(character(value));
             }
             if (last) keys.add(deleteKey());
             int middle = divided() ? (keys.size() + 1) / 2 : keys.size();
@@ -192,8 +197,27 @@ public final class LetterKeyboardView extends LinearLayout {
     }
 
     private Button character(String value) {
-        Button key = textKey(value, 18, false, () -> typeCharacter(value));
-        if ("е".equalsIgnoreCase(value)) {
+        Button key = textKey(value, 18, false, () -> typeCharacter(cased(value)));
+        if (Character.isLetter(value.charAt(0))) {
+            letterKeys.add(key);
+            key.setTag(value);
+            bindLetterCase(key, value);
+        }
+        return key;
+    }
+
+    private String cased(String value) {
+        return uppercase ? value.toUpperCase(Locale.ROOT) : value;
+    }
+
+    private void updateShift(Button shift) {
+        describe(shift, R.id.letter_shift, uppercase ? R.string.letter_lower : R.string.letter_upper);
+        paintKey(shift, uppercase ? accentFill : actionFill, uppercase ? accentInk : ink);
+    }
+
+    private void bindLetterCase(Button key, String value) {
+        key.setText(cased(value));
+        if ("е".equals(value)) {
             String alternate = uppercase ? "Ё" : "ё";
             String label = getResources().getString(R.string.letter_type_alternate, alternate);
             key.setTooltipText(label);
@@ -204,7 +228,6 @@ public final class LetterKeyboardView extends LinearLayout {
             ViewCompat.replaceAccessibilityAction(key, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
                     label, (view, args) -> view.performLongClick());
         }
-        return key;
     }
 
     private void typeCharacter(String value) {
