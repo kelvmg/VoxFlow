@@ -57,7 +57,6 @@ public class RustInputMethodService extends InputMethodService {
     private View backspaceButton;
     private View spaceButton;
     private View emojiToggle;
-    private View voiceRow;
     private LinearLayout emojiRow;
     private View enterButton;
     private View switchKeyboardButton;
@@ -217,6 +216,7 @@ public class RustInputMethodService extends InputMethodService {
             micIcon = view.findViewById(R.id.ime_mic_icon);
             recordProgress = view.findViewById(R.id.ime_record_progress);
             waveform = view.findViewById(R.id.ime_waveform);
+            waveform.useKeyboardBars();
             backspaceButton = view.findViewById(R.id.ime_backspace);
             spaceButton = view.findViewById(R.id.ime_space);
             enterButton = view.findViewById(R.id.ime_enter);
@@ -368,7 +368,6 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void bindEmojiKeys(View root) {
-        voiceRow = root.findViewById(R.id.ime_voice_row);
         emojiRow = root.findViewById(R.id.ime_emoji_row);
         emojiToggle = root.findViewById(R.id.ime_emoji_toggle);
         emojiToggle.setOnClickListener(v -> {
@@ -376,25 +375,19 @@ public class RustInputMethodService extends InputMethodService {
             if (styleController.isOpen()) styleController.close();
             showEmojiRow(!emojiToggle.isSelected());
         });
-        LayoutInflater inflater = LayoutInflater.from(root.getContext());
-        for (String emoji : new String[]{"👍", "🙂", "❤️", "🙏", "🔥", "🤝"}) {
-            TextView key = (TextView) inflater.inflate(R.layout.ime_emoji_key, emojiRow, false);
-            key.setText(emoji);
-            key.setOnClickListener(v -> {
-                if (!inputActive || !key.isShown() || !emojiToggle.isEnabled()) return;
-                InputConnection connection = getCurrentInputConnection();
-                if (connection != null) connection.commitText(emoji, 1);
-                showEmojiRow(false);
-            });
-            emojiRow.addView(key);
-        }
+        EmojiPalette.populate(emojiRow, emoji -> {
+            if (!inputActive || !emojiToggle.isSelected() || captureBusy()) return;
+            InputConnection connection = getCurrentInputConnection();
+            if (connection != null) connection.commitText(emoji, 1);
+            showEmojiRow(false);
+        });
     }
 
     private void showEmojiRow(boolean open) {
-        if (emojiToggle == null) return;
+        if (emojiToggle == null || emojiToggle.isSelected() == open) return;
         emojiToggle.setSelected(open);
         emojiRow.setVisibility(open ? View.VISIBLE : View.GONE);
-        voiceRow.setVisibility(open ? View.GONE : View.VISIBLE);
+        mainPanel.setVisibility(open ? View.INVISIBLE : View.VISIBLE);
     }
 
     /** Opens the style panel, but never in the middle of a dictation. */
@@ -670,15 +663,41 @@ public class RustInputMethodService extends InputMethodService {
             translationPanel.close();
             styleController.close();
             showEmojiRow(false);
-            InputConnection connection = getCurrentInputConnection();
-            EditorInfo editor = getCurrentInputEditorInfo();
-            letterKeyboard.setUppercase(connection != null && editor != null
-                    && connection.getCursorCapsMode(editor.inputType) != 0);
+            refreshLetterCase(getCurrentInputEditorInfo());
         } else {
-            letterKeyboard.cancelGestures();
+            letterKeyboard.leavePanel();
         }
         lettersOpen = open;
         applyKeyboardMode();
+    }
+
+    private void refreshLetterCase(EditorInfo editor) {
+        InputConnection connection = getCurrentInputConnection();
+        int flags = editor == null ? 0 : letterCapsFlags(editor.inputType);
+        letterKeyboard.setUppercase(flags != 0 && connection != null
+                && connection.getCursorCapsMode(flags) != 0);
+    }
+
+    static int letterCapsFlags(int inputType) {
+        if ((inputType & InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return 0;
+        int flags = inputType & (InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                | InputType.TYPE_TEXT_FLAG_CAP_WORDS | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        switch (inputType & InputType.TYPE_MASK_VARIATION) {
+            case InputType.TYPE_TEXT_VARIATION_PASSWORD:
+            case InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD:
+            case InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD:
+            case InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS:
+            case InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS:
+            case InputType.TYPE_TEXT_VARIATION_URI:
+                return 0;
+            case InputType.TYPE_TEXT_VARIATION_NORMAL:
+            case InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE:
+            case InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE:
+            case InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT:
+                return flags == 0 ? InputType.TYPE_TEXT_FLAG_CAP_SENTENCES : flags;
+            default:
+                return flags;
+        }
     }
 
     private void applyKeyboardMode() {
@@ -719,6 +738,7 @@ public class RustInputMethodService extends InputMethodService {
     @Override
     public void onWindowHidden() {
         super.onWindowHidden();
+        if (letterKeyboard != null) letterKeyboard.leavePanel();
         showEmojiRow(false);
         windowVisible = false;
         if (streaming != null) {
@@ -756,7 +776,7 @@ public class RustInputMethodService extends InputMethodService {
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
-        if (letterKeyboard != null) letterKeyboard.cancelGestures();
+        if (letterKeyboard != null) letterKeyboard.leavePanel();
         if (translationPanel != null) translationPanel.close();
         showEmojiRow(false);
         if (streaming != null) cancelStreaming(false);
@@ -822,6 +842,7 @@ public class RustInputMethodService extends InputMethodService {
             // padding (otherwise the bottom key row is cut off).
             rebuilt.requestApplyInsets();
         }
+        if (lettersOpen && letterKeyboard != null) refreshLetterCase(info);
         // Settings can change while the keyboard and its views stay alive.
         updateUiState();
         if (styleController != null && styleController.isOpen()) styleController.refresh();
@@ -839,7 +860,7 @@ public class RustInputMethodService extends InputMethodService {
 
     @Override
     public void onFinishInputView(boolean finishingInput) {
-        if (letterKeyboard != null) letterKeyboard.cancelGestures();
+        if (letterKeyboard != null) letterKeyboard.leavePanel();
         if (translationPanel != null) translationPanel.close();
         if (streaming != null) cancelStreaming(true);
         super.onFinishInputView(finishingInput);
@@ -850,6 +871,10 @@ public class RustInputMethodService extends InputMethodService {
                                   int candidatesStart, int candidatesEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
                 candidatesStart, candidatesEnd);
+        if (lettersOpen && inputActive && letterKeyboard != null
+                && (oldSelStart != newSelStart || oldSelEnd != newSelEnd)) {
+            refreshLetterCase(getCurrentInputEditorInfo());
+        }
         if (streaming != null && streaming.selectionMoved(
                 oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)) {
             cancelStreaming(candidatesStart >= 0);
@@ -954,7 +979,7 @@ public class RustInputMethodService extends InputMethodService {
         }
         if (waveform != null) {
             waveform.setBarColor(isRecording
-                    ? uiColor(R.color.record_red)
+                    ? uiColor(R.color.ime_wave_recording)
                     : MaterialColors.getColor(waveform,
                             com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96));
         }

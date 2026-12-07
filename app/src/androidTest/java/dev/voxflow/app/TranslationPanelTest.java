@@ -139,9 +139,23 @@ public class TranslationPanelTest {
         styles.close();
         assertEquals(normalHeight, measureAt320dp(root, panel));
         if (keyboard) {
-            root.findViewById(R.id.ime_voice_row).setVisibility(View.GONE);
-            root.findViewById(R.id.ime_emoji_row).setVisibility(View.VISIBLE);
+            main.setVisibility(View.INVISIBLE);
+            LinearLayout palette = root.findViewById(R.id.ime_emoji_row);
+            EmojiPalette.populate(palette, emoji -> {});
+            palette.setVisibility(View.VISIBLE);
             assertEquals(normalHeight, measureAt320dp(root, panel));
+            assertEquals(activity.getString(R.string.ime_space),
+                    ((TextView) root.findViewById(R.id.ime_space)).getText().toString());
+            assertEquals(2, palette.getChildCount());
+            for (int i = 0; i < palette.getChildCount(); i++) {
+                LinearLayout row = (LinearLayout) palette.getChildAt(i);
+                assertEquals(6, row.getChildCount());
+                for (int j = 0; j < row.getChildCount(); j++) {
+                    View key = row.getChildAt(j);
+                    assertTrue(key.getLocalVisibleRect(bounds));
+                    assertEquals(new Rect(0, 0, key.getWidth(), key.getHeight()), bounds);
+                }
+            }
         }
     }
 

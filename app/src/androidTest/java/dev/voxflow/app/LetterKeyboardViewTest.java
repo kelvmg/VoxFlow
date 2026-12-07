@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.os.SystemClock;
+import android.text.InputType;
 import android.util.TypedValue;
 import android.view.ContextThemeWrapper;
 import android.view.MotionEvent;
@@ -14,6 +15,7 @@ import android.widget.ImageButton;
 import android.widget.TextView;
 
 import androidx.test.core.app.ApplicationProvider;
+import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
@@ -161,6 +163,36 @@ public class LetterKeyboardViewTest {
             measure(recreated, 720);
             assertEquals(2, labels(recreated, space).size());
         });
+    }
+
+    @Test public void openingAndChoosingEmojiPreservesSymbolsAndKeyboardHeight() {
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            scenario.onActivity(activity -> {
+                LetterKeyboardView keyboard = keyboardAt(320);
+                activity.setContentView(keyboard);
+                click(keyboard, R.id.letter_symbols);
+                int normalHeight = keyboard.getHeight();
+                click(keyboard, R.id.letter_emoji);
+                measure(keyboard, 320);
+                assertEquals(normalHeight, keyboard.getHeight());
+                View chosen = label(keyboard, "🔥");
+                chosen.performClick();
+                chosen.performClick();
+                label(keyboard, "1").performClick();
+                assertEquals("🔥1", actions.typed.toString());
+            });
+        }
+    }
+
+    @Test public void sentenceCapitalizationDefaultsToProseAndRespectsFieldType() {
+        int plain = InputType.TYPE_CLASS_TEXT;
+        assertEquals(InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, RustInputMethodService.letterCapsFlags(plain));
+        assertEquals(InputType.TYPE_TEXT_FLAG_CAP_WORDS,
+                RustInputMethodService.letterCapsFlags(plain | InputType.TYPE_TEXT_FLAG_CAP_WORDS));
+        for (int type : new int[]{InputType.TYPE_CLASS_NUMBER, plain | InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                plain | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, plain | InputType.TYPE_TEXT_VARIATION_URI}) {
+            assertEquals(0, RustInputMethodService.letterCapsFlags(type));
+        }
     }
 
     private static Rect boundsIn(ViewGroup keyboard, View key) {

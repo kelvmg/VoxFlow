@@ -56,6 +56,7 @@ public final class LetterKeyboardView extends LinearLayout {
     private boolean english;
     private boolean uppercase;
     private boolean symbols;
+    private boolean emojiOpen;
     private final List<Button> letterKeys = new ArrayList<>();
     private final Paint letterMeasure = new Paint();
 
@@ -87,6 +88,15 @@ public final class LetterKeyboardView extends LinearLayout {
         cancelPendingInputEvents();
     }
 
+    void leavePanel() {
+        if (emojiOpen) {
+            emojiOpen = false;
+            rebuild();
+        } else {
+            cancelGestures();
+        }
+    }
+
     public void setUppercase(boolean value) {
         if (uppercase == value) return;
         uppercase = value;
@@ -104,7 +114,7 @@ public final class LetterKeyboardView extends LinearLayout {
             wide = isWide;
             rebuild();
         }
-        int height = resolveSize(dp(196), heightSpec);
+        int height = resolveSize(getResources().getDimensionPixelSize(R.dimen.ime_panel_height), heightSpec);
         super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
     }
 
@@ -112,6 +122,20 @@ public final class LetterKeyboardView extends LinearLayout {
         if (getChildCount() > 0) cancelGestures();
         removeAllViews();
         letterKeys.clear();
+        if (emojiOpen) {
+            LinearLayout palette = new LinearLayout(getContext());
+            EmojiPalette.populate(palette, emoji -> {
+                listener.type(emoji);
+                leavePanel();
+            });
+            addView(palette, new LayoutParams(FILL, 0, 3));
+        } else {
+            addCharacterRows();
+        }
+        addControls();
+    }
+
+    private void addCharacterRows() {
         for (String line : symbols ? SYMBOLS : english ? ENGLISH : RUSSIAN) {
             List<View> keys = new ArrayList<>();
             boolean last = getChildCount() == 2;
@@ -128,7 +152,6 @@ public final class LetterKeyboardView extends LinearLayout {
             int middle = divided() ? (keys.size() + 1) / 2 : keys.size();
             addRow(keys.subList(0, middle), keys.subList(middle, keys.size()));
         }
-        addControls();
     }
 
     private boolean divided() {
@@ -169,6 +192,7 @@ public final class LetterKeyboardView extends LinearLayout {
         left.add(fixed(voice, 48));
 
         Button numbers = textKey(symbols ? (english ? "ABC" : "АБВ") : "123", 13, true, () -> {
+            emojiOpen = false;
             symbols = !symbols;
             rebuild();
         });
@@ -176,6 +200,7 @@ public final class LetterKeyboardView extends LinearLayout {
         left.add(fixed(numbers, 40));
         ImageButton language = iconKey(R.drawable.letter_globe, R.id.letter_language,
                 english ? R.string.letter_to_ru : R.string.letter_to_en, () -> {
+                    emojiOpen = false;
                     english = !english;
                     symbols = false;
                     prefs.edit().putBoolean("english", english).apply();
@@ -184,6 +209,13 @@ public final class LetterKeyboardView extends LinearLayout {
         left.add(fixed(language, 40));
         left.add(spaceKey());
         if (divided()) right.add(spaceKey());
+        ImageButton emoji = iconKey(R.drawable.ic_emoji, R.id.letter_emoji, R.string.ime_emojis, () -> {
+            emojiOpen = !emojiOpen;
+            rebuild();
+        });
+        emoji.setSelected(emojiOpen);
+        if (emojiOpen) paintKey(emoji, accentFill, accentInk);
+        right.add(fixed(emoji, 42));
         if (wide) {
             ImageButton layout = iconKey(R.drawable.letter_split_icon, R.id.letter_layout,
                     divided() ? R.string.letter_merged : R.string.letter_split, () -> {

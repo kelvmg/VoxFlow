@@ -33,6 +33,7 @@ public class WaveformView extends View {
     private float minHeight;
     private float maxHeight;
     private float smoothed;
+    private boolean keyboardBars;
 
     public WaveformView(Context context) {
         super(context);
@@ -55,6 +56,14 @@ public class WaveformView extends View {
         maxHeight = dp(MAX_BAR_DP);
         paint.setColor(MaterialColors.getColor(this,
                 com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96));
+    }
+
+    void useKeyboardBars() {
+        keyboardBars = true;
+        minHeight = dp(5);
+        maxHeight = dp(58);
+        radius = minHeight / 2f;
+        if (getWidth() > 0) recomputeBars(getWidth());
     }
 
     public void setLevel(float level) {
@@ -88,8 +97,8 @@ public class WaveformView extends View {
     }
 
     private void recomputeBars(int width) {
-        float bw = dp(BAR_WIDTH_DP);
-        float wantedGap = dp(GAP_DP);
+        float bw = dp(keyboardBars ? 5 : BAR_WIDTH_DP);
+        float wantedGap = dp(keyboardBars ? 4 : GAP_DP);
         int count = Math.max(8, (int) Math.floor((width + wantedGap) / (bw + wantedGap)));
         count = Math.min(count, MAX_LEVELS);
         // A very narrow view still needs a positive gap.
@@ -114,6 +123,7 @@ public class WaveformView extends View {
         for (int i = 0; i < bars; i++) {
             float height = minHeight + (maxHeight - minHeight)
                     * (float) Math.pow(levels[i], 0.7);
+            height = Math.min(getHeight(), height);
             float top = centerY - height / 2f;
             canvas.drawRoundRect(x, top, x + barWidth, top + height, radius, radius, paint);
             x += barWidth + gap;

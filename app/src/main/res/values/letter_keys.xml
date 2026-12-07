@@ -3,6 +3,7 @@
     <item name="letter_voice" type="id" />
     <item name="letter_shift" type="id" />
     <item name="letter_language" type="id" />
+    <item name="letter_emoji" type="id" />
     <item name="letter_symbols" type="id" />
     <item name="letter_delete" type="id" />
     <item name="letter_layout" type="id" />
