@@ -3,11 +3,14 @@ package dev.voxflow.app;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Rect;
+import android.graphics.Typeface;
 import android.os.SystemClock;
+import android.util.TypedValue;
 import android.view.ContextThemeWrapper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageButton;
 import android.widget.TextView;
 
 import androidx.test.core.app.ApplicationProvider;
@@ -71,6 +74,38 @@ public class LetterKeyboardViewTest {
             assertEquals(1, actions.enters);
             assertEquals(1, actions.deletions);
             assertEquals(1, actions.voiceRequests);
+        });
+    }
+
+    @Test
+    public void largeLettersFitAndGlobeSwitchesBothWaysInUppercase() throws Throwable {
+        onMain(() -> {
+            for (int width : new int[] {320, 411, 720}) {
+                LetterKeyboardView keyboard = keyboardAt(width);
+                click(keyboard, R.id.letter_shift);
+                measure(keyboard, width);
+                TextView narrow = (TextView) label(keyboard, "Г");
+                float maxPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 28,
+                        context.getResources().getDisplayMetrics());
+                if (context.getResources().getConfiguration().fontScale == 1f) {
+                    assertEquals(maxPx, narrow.getTextSize(), 1f);
+                }
+                assertEquals(Typeface.NORMAL, narrow.getTypeface().getStyle());
+                for (String text : new String[] {"Г", "Ш", "Щ", "Ж"}) {
+                    TextView key = (TextView) label(keyboard, text);
+                    assertTrue(text, key.getPaint().measureText(text) <= key.getWidth()
+                            - key.getPaddingLeft() - key.getPaddingRight() + 1);
+                }
+                ImageButton globe = keyboard.findViewById(R.id.letter_language);
+                assertNotNull(globe.getDrawable());
+                assertEquals(context.getString(R.string.letter_to_en), globe.getContentDescription());
+                globe.performClick();
+                assertNotNull(label(keyboard, "W"));
+                assertEquals(context.getString(R.string.letter_to_ru),
+                        keyboard.findViewById(R.id.letter_language).getContentDescription());
+                click(keyboard, R.id.letter_language);
+                assertNotNull(label(keyboard, "Щ"));
+            }
         });
     }
 

@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.SystemClock;
@@ -39,6 +41,7 @@ public final class LetterKeyboardView extends LinearLayout {
     private static final String[] ENGLISH = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
     private static final String[] SYMBOLS = {"1234567890", "@#₽$%&*()-+", "!?,«»/:;'_\"="};
     private static final int FILL = LayoutParams.MATCH_PARENT;
+    private static final int LETTER_SIZE_SP = 28;
 
     private final Listener listener;
     private final SharedPreferences prefs;
@@ -54,6 +57,7 @@ public final class LetterKeyboardView extends LinearLayout {
     private boolean uppercase;
     private boolean symbols;
     private final List<Button> letterKeys = new ArrayList<>();
+    private final Paint letterMeasure = new Paint();
 
     public LetterKeyboardView(Context context, Listener listener) {
         super(context);
@@ -170,13 +174,13 @@ public final class LetterKeyboardView extends LinearLayout {
         });
         describe(numbers, R.id.letter_symbols, symbols ? R.string.letter_to_letters : R.string.letter_to_numbers);
         left.add(fixed(numbers, 40));
-        Button language = textKey(english ? "РУ" : "EN", 13, true, () -> {
-            english = !english;
-            symbols = false;
-            prefs.edit().putBoolean("english", english).apply();
-            rebuild();
-        });
-        describe(language, R.id.letter_language, english ? R.string.letter_to_ru : R.string.letter_to_en);
+        ImageButton language = iconKey(R.drawable.letter_globe, R.id.letter_language,
+                english ? R.string.letter_to_ru : R.string.letter_to_en, () -> {
+                    english = !english;
+                    symbols = false;
+                    prefs.edit().putBoolean("english", english).apply();
+                    rebuild();
+                });
         left.add(fixed(language, 40));
         left.add(spaceKey());
         if (divided()) right.add(spaceKey());
@@ -197,8 +201,17 @@ public final class LetterKeyboardView extends LinearLayout {
     }
 
     private Button character(String value) {
-        Button key = textKey(value, 18, false, () -> typeCharacter(cased(value)));
-        if (Character.isLetter(value.charAt(0))) {
+        boolean isLetter = Character.isLetter(value.charAt(0));
+        Button key = textKey(value, isLetter ? LETTER_SIZE_SP : 18, false, () -> typeCharacter(cased(value)));
+        if (isLetter) {
+            key.setAutoSizeTextTypeWithDefaults(Button.AUTO_SIZE_TEXT_TYPE_NONE);
+            key.setTypeface(Typeface.SANS_SERIF);
+            key.setLetterSpacing(0);
+            key.setHorizontallyScrolling(false);
+            key.setPadding(dp(1.5f), 0, dp(1.5f), 0);
+            key.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+                if (r - l != oldR - oldL || b - t != oldB - oldT) fitLetter(key);
+            });
             letterKeys.add(key);
             key.setTag(value);
             bindLetterCase(key, value);
@@ -217,6 +230,7 @@ public final class LetterKeyboardView extends LinearLayout {
 
     private void bindLetterCase(Button key, String value) {
         key.setText(cased(value));
+        fitLetter(key);
         if ("е".equals(value)) {
             String alternate = uppercase ? "Ё" : "ё";
             String label = getResources().getString(R.string.letter_type_alternate, alternate);
@@ -228,6 +242,19 @@ public final class LetterKeyboardView extends LinearLayout {
             ViewCompat.replaceAccessibilityAction(key, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
                     label, (view, args) -> view.performLongClick());
         }
+    }
+
+    private void fitLetter(Button key) {
+        int width = key.getWidth() - key.getPaddingLeft() - key.getPaddingRight();
+        if (width <= 0 || key.getHeight() <= 0) return;
+        float max = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, LETTER_SIZE_SP,
+                getResources().getDisplayMetrics());
+        letterMeasure.set(key.getPaint());
+        letterMeasure.setTextSize(max);
+        float widthScale = width / letterMeasure.measureText(key.getText(), 0, key.length());
+        float heightScale = key.getHeight() / (letterMeasure.descent() - letterMeasure.ascent());
+        float size = (float) Math.floor(max * Math.min(1f, Math.min(widthScale, heightScale)));
+        if (key.getTextSize() != size) key.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
     }
 
     private void typeCharacter(String value) {
@@ -379,7 +406,7 @@ public final class LetterKeyboardView extends LinearLayout {
         return MaterialColors.getColor(this, attribute, Color.TRANSPARENT);
     }
 
-    private int dp(int value) {
+    private int dp(float value) {
         return Math.round(getResources().getDisplayMetrics().density * value);
     }
 }
