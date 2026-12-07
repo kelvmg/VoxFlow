@@ -37,6 +37,36 @@ public class StreamingCompositionTest {
     }
 
     @Test
+    public void delayedReadbackConfirmsWithoutInsertingTheDraftTwice() {
+        TestConnection editor = new TestConnection("");
+        StreamingComposition composition = new StreamingComposition(editor);
+        editor.staleRead = true;
+        assertTrue(composition.update("первая"));
+        assertTrue(composition.awaitingEditor());
+        assertFalse(composition.confirmDraft(false));
+        editor.staleRead = false;
+        assertTrue(composition.confirmDraft(false));
+        assertFalse(composition.awaitingEditor());
+        assertTrue(composition.update("первая фраза"));
+        assertTrue(editor.commitText(composition.prepare("первая фраза "), 1));
+        assertEquals("первая фраза ", editor.getEditable().toString());
+        assertEquals(2, editor.draftWrites);
+    }
+
+    @Test
+    public void cancellingAPendingDraftPreservesIdenticalTextUnderAMovedCursor() {
+        TestConnection editor = new TestConnection("да ");
+        StreamingComposition composition = new StreamingComposition(editor);
+        editor.staleRead = true;
+        assertTrue(composition.update("да"));
+        editor.staleRead = false;
+        Selection.setSelection(editor.getEditable(), 2);
+        assertFalse(composition.confirmDraft(true));
+        composition.restore();
+        assertEquals("да да", editor.getEditable().toString());
+    }
+
+    @Test
     public void cancelRestoresTheTextReplacedByComposition() {
         TestConnection editor = new TestConnection("Старый текст");
         Selection.setSelection(editor.getEditable(), 0, "Старый".length());
@@ -56,11 +86,13 @@ public class StreamingCompositionTest {
         StreamingComposition composition = new StreamingComposition(editor);
 
         assertTrue(composition.update("синтетическая фраза"));
+        assertTrue(composition.confirmDraft(true));
         assertEquals("Начало синте", text.toString());
         assertFalse(composition.selectionMoved(6, 6, 12, 12,
                 BaseInputConnection.getComposingSpanStart(text),
                 BaseInputConnection.getComposingSpanEnd(text)));
         assertTrue(composition.update("синтетическая фраза, продолжение"));
+        assertTrue(composition.confirmDraft(true));
         assertEquals("Начало синте", text.toString());
 
         composition.restore();
@@ -123,6 +155,19 @@ public class StreamingCompositionTest {
     static final class TestConnection extends BaseInputConnection {
         private final Editable text;
         private boolean rejectCommit;
+        private boolean staleRead;
+        private int draftWrites;
+
+        @Override
+        public CharSequence getTextBeforeCursor(int length, int flags) {
+            return staleRead ? "" : super.getTextBeforeCursor(length, flags);
+        }
+
+        @Override
+        public boolean setComposingText(CharSequence value, int position) {
+            draftWrites++;
+            return super.setComposingText(value, position);
+        }
 
         TestConnection(String initial) {
             super(new View(InstrumentationRegistry.getInstrumentation().getTargetContext()), true);

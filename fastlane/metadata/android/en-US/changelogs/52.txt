@@ -1,0 +1,1 @@
+Live dictation now waits for slow text fields to confirm a draft, including the meeting title in Jazz.

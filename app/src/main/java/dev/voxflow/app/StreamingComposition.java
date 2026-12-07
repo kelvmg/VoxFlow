@@ -15,6 +15,11 @@ final class StreamingComposition {
     private String lastRequest = "";
     private int composingStart = -1;
     private boolean regionReported;
+    private String pendingDraft;
+
+    boolean awaitingEditor() {
+        return pendingDraft != null;
+    }
 
     StreamingComposition(InputConnection connection) {
         this.connection = connection;
@@ -25,29 +30,36 @@ final class StreamingComposition {
         if (next == null) return false;
         if (next.equals(lastRequest)) return true;
 
-        connection.beginBatchEdit();
-        try {
-            if (!connection.setComposingText(next, 1)) return false;
-            CharSequence before = connection.getTextBeforeCursor(next.length(), 0);
-            if (before != null && next.contentEquals(before)) {
-                composing = next;
-            } else {
-                // A length filter can keep only a prefix and remove its
-                // composing span. Restore the span using the observed cursor.
-                int end = selectionStart();
-                int length = end - composingStart;
-                if (before == null || composingStart < 0 || length <= 0
-                        || length >= next.length() || length > before.length()) return false;
-                String actual = before.subSequence(before.length() - length, before.length()).toString();
-                if (!next.startsWith(actual)) return false;
-                composing = actual;
-                if (!connection.setComposingRegion(composingStart, end)) return false;
+        if (awaitingEditor() || !connection.setComposingText(next, 1)) return false;
+        pendingDraft = next;
+        confirmDraft(false);
+        return true;
+    }
+
+    /** Read back a submitted draft without sending it to the editor a second time. */
+    boolean confirmDraft(boolean allowFilteredPrefix) {
+        String next = pendingDraft;
+        if (next == null) return true;
+        CharSequence before = connection.getTextBeforeCursor(next.length(), 0);
+        if (before == null) return false;
+        int end = selectionStart();
+        if (next.contentEquals(before)
+                && (composingStart < 0 || end < 0 || end == composingStart + next.length())) {
+            composing = next;
+        } else {
+            // Some editors clamp the text to a length limit and drop its composing span.
+            int length = end - composingStart;
+            if (!allowFilteredPrefix || composingStart < 0 || length <= 0
+                    || length >= next.length() || length > before.length()) return false;
+            String actual = before.subSequence(before.length() - length, before.length()).toString();
+            if (!next.startsWith(actual) || !connection.setComposingRegion(composingStart, end)) {
+                return false;
             }
-            lastRequest = next;
-            return true;
-        } finally {
-            connection.endBatchEdit();
+            composing = actual;
         }
+        lastRequest = next;
+        pendingDraft = null;
+        return true;
     }
 
     String prepare(String text) {
@@ -65,6 +77,7 @@ final class StreamingComposition {
     }
 
     void restore() {
+        if (awaitingEditor() && !confirmDraft(false)) return;
         if (!composing.isEmpty() && hasComposingText()) {
             connection.commitText(replacedSelection, 1);
         }
@@ -82,7 +95,9 @@ final class StreamingComposition {
 
     private boolean hasComposingText() {
         CharSequence before = connection.getTextBeforeCursor(composing.length(), 0);
-        return before != null && composing.contentEquals(before);
+        if (before == null || !composing.contentEquals(before)) return false;
+        int end = selectionStart();
+        return composingStart < 0 || end < 0 || end == composingStart + composing.length();
     }
 
     CommittedText trackCommit(String original) {

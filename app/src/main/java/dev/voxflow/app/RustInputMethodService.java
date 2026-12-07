@@ -144,6 +144,9 @@ public class RustInputMethodService extends InputMethodService {
     private PostProcessor.Config dictationConfig;
     private int pendingTranscriptSeq = -1;
     private StreamingComposition streaming;
+    private Runnable nextStreamingResult;
+    private static final int EDITOR_CONFIRM_INTERVAL_MS = 50;
+    private static final int EDITOR_CONFIRM_ATTEMPTS = 6;
     private EditorTarget targetEditor = null;
     // Incremented on every onStartInput. When a field exposes no stable view id
     // or field name, two different fields can carry identical EditorInfo; an
@@ -617,6 +620,7 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void cancelStreaming(boolean restoreSelection) {
+        nextStreamingResult = null;
         if (restoreSelection) streaming.restore();
         streaming = null;
         cancelRecording();
@@ -1014,56 +1018,81 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     public void onStreamingResult(String text, int captureId, boolean finished, boolean failed) {
-        mainHandler.post(() -> {
-            if (streaming == null || captureId != dictationSeq || !inputActive
-                    || targetInputSession != inputSession) return;
-            if (finished && !failed && captureId != pendingTranscriptSeq) return;
-            if (!finished && !isRecording) return;
-            if (failed) {
-                cancelStreaming(true);
-                showNotice(getString(R.string.ime_recognize_failed));
-                return;
-            }
+        mainHandler.post(() -> applyStreamingResult(text, captureId, finished, failed));
+    }
 
-            if (!finished) {
-                if (!streaming.update(text)) {
-                    cancelStreaming(true);
-                    showNotice(getString(R.string.streaming_editor_unavailable));
-                }
-                return;
-            }
+    private void applyStreamingResult(String text, int captureId, boolean finished, boolean failed) {
+        if (streaming == null || captureId != dictationSeq || !inputActive
+                || targetInputSession != inputSession) return;
+        if (finished && !failed && captureId != pendingTranscriptSeq) return;
+        if (!finished && !isRecording) return;
+        if (failed) {
+            cancelStreaming(true);
+            showNotice(getString(R.string.ime_recognize_failed));
+            return;
+        }
 
-            if (text.isEmpty()) {
-                streaming.restore();
-                streaming = null;
-                pendingTranscriptSeq = -1;
-                handleNoSpeech();
-                return;
-            }
-            InputConnection connection = streaming.connection;
-            String committed = streaming.prepare(text + " ");
-            if (committed == null || !connection.commitText(committed, 1)) {
+        if (streaming.awaitingEditor()) {
+            // Each partial is the entire draft. Keep only the newest result, including the final.
+            nextStreamingResult = () -> applyStreamingResult(text, captureId, finished, false);
+            return;
+        }
+        if (!finished) {
+            if (!streaming.update(text)) {
                 cancelStreaming(true);
                 showNotice(getString(R.string.streaming_editor_unavailable));
-                return;
+            } else if (streaming.awaitingEditor()) {
+                scheduleDraftConfirmation(streaming, EDITOR_CONFIRM_ATTEMPTS);
             }
-            PostProcessor.Config config = dictationConfig;
-            StreamingComposition.CommittedText inserted = config.enabled
-                    ? streaming.trackCommit(committed) : null;
+            return;
+        }
+
+        if (text.isEmpty()) {
+            streaming.restore();
             streaming = null;
             pendingTranscriptSeq = -1;
-            committedText = committed;
-            selectCommittedText(connection, committed);
-            if (inserted != null && config.isConfigured()) {
-                // Keep the original editor attached until processing finishes.
-                // A requested keyboard switch is performed by finishDictationUi.
-                awaitingTranscript = false;
-                startPostProcessing(text, captureId, targetEditor, committed, config, inserted);
-                return;
+            handleNoSpeech();
+            return;
+        }
+        InputConnection connection = streaming.connection;
+        String committed = streaming.prepare(text + " ");
+        if (committed == null || !connection.commitText(committed, 1)) {
+            cancelStreaming(true);
+            showNotice(getString(R.string.streaming_editor_unavailable));
+            return;
+        }
+        PostProcessor.Config config = dictationConfig;
+        StreamingComposition.CommittedText inserted = config.enabled
+                ? streaming.trackCommit(committed) : null;
+        streaming = null;
+        pendingTranscriptSeq = -1;
+        committedText = committed;
+        selectCommittedText(connection, committed);
+        if (inserted != null && config.isConfigured()) {
+            // Keep the original editor attached until processing finishes.
+            awaitingTranscript = false;
+            startPostProcessing(text, captureId, targetEditor, committed, config, inserted);
+            return;
+        }
+        finishDictationUi();
+        if (inserted != null) showNotice(getString(R.string.ime_not_configured));
+    }
+
+    private void scheduleDraftConfirmation(StreamingComposition owner, int attemptsLeft) {
+        mainHandler.postDelayed(() -> {
+            // Cancelling, changing editors and starting a new capture all discard this owner.
+            if (streaming != owner) return;
+            if (owner.confirmDraft(attemptsLeft == 1)) {
+                Runnable next = nextStreamingResult;
+                nextStreamingResult = null;
+                if (next != null) next.run();
+            } else if (attemptsLeft > 1) {
+                scheduleDraftConfirmation(owner, attemptsLeft - 1);
+            } else {
+                cancelStreaming(true);
+                showNotice(getString(R.string.streaming_editor_unavailable));
             }
-            finishDictationUi();
-            if (inserted != null) showNotice(getString(R.string.ime_not_configured));
-        });
+        }, EDITOR_CONFIRM_INTERVAL_MS);
     }
 
     // Called from Rust
