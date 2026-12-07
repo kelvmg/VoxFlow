@@ -144,6 +144,7 @@ public class RustInputMethodService extends InputMethodService {
     private PostProcessor.Config dictationConfig;
     private int pendingTranscriptSeq = -1;
     private StreamingComposition streaming;
+    private android.view.autofill.AutofillId streamingFieldId;
     private Runnable nextStreamingResult;
     private static final int EDITOR_CONFIRM_INTERVAL_MS = 50;
     private static final int EDITOR_CONFIRM_ATTEMPTS = 6;
@@ -600,6 +601,9 @@ public class RustInputMethodService extends InputMethodService {
             }
             InputConnection connection = getCurrentInputConnection();
             if (!inputActive || connection == null) return;
+            EditorInfo info = getCurrentInputEditorInfo();
+            streamingFieldId = android.os.Build.VERSION.SDK_INT >= 36 && info != null
+                    ? info.getAutofillId() : null;
             streaming = new StreamingComposition(connection);
         } else if (!ModelStore.hasAnyModel(this)) {
             updateUiState();
@@ -783,8 +787,12 @@ public class RustInputMethodService extends InputMethodService {
         if (letterKeyboard != null) letterKeyboard.leavePanel();
         if (translationPanel != null) translationPanel.close();
         showEmojiRow(false);
-        if (streaming != null) cancelStreaming(false);
-        inputSession++;
+        boolean resumed = streaming != null && restarting && sameStreamingField(attribute)
+                && streaming.reconnect(getCurrentInputConnection());
+        if (!resumed) {
+            if (streaming != null) cancelStreaming(false);
+            inputSession++;
+        }
         inputActive = isTextEditor(attribute);
 
         // A field change makes both an in-flight clean-up and text deferred for
@@ -805,6 +813,14 @@ public class RustInputMethodService extends InputMethodService {
             pendingCommitSession = -1;
             showNotice(getString(R.string.ime_field_changed));
         }
+    }
+
+    private boolean sameStreamingField(EditorInfo next) {
+        if (targetEditor == null || !targetEditor.matches(next)) return false;
+        if (android.os.Build.VERSION.SDK_INT >= 36 && streamingFieldId != null) {
+            return streamingFieldId.equals(next.getAutofillId());
+        }
+        return targetEditor.hasStrongIdentity();
     }
 
     /**

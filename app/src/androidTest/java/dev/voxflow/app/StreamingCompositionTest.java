@@ -100,6 +100,46 @@ public class StreamingCompositionTest {
     }
 
     @Test
+    public void cancelImmediatelyRestoresAFilteredDraft() {
+        TestConnection editor = new TestConnection("До");
+        editor.getEditable().setFilters(new InputFilter[] { new InputFilter.LengthFilter(5) });
+        StreamingComposition composition = new StreamingComposition(editor);
+        assertTrue(composition.update("синтетическая"));
+        assertTrue(composition.awaitingEditor());
+        composition.restore();
+        assertEquals("До", editor.getEditable().toString());
+    }
+
+    @Test
+    public void cursorInsidePendingDraftIsNotMistakenForALengthFilter() {
+        TestConnection editor = new TestConnection("До");
+        editor.getEditable().setFilters(new InputFilter[] { new InputFilter.LengthFilter(8) });
+        StreamingComposition composition = new StreamingComposition(editor);
+        assertTrue(composition.update("синтетическая"));
+        Selection.setSelection(editor.getEditable(), 5);
+        assertTrue(composition.selectionMoved(8, 8, 5, 5, -1, -1));
+        assertFalse(composition.confirmDraft(true));
+        composition.restore();
+        assertEquals("До синте", editor.getEditable().toString());
+    }
+
+    @Test
+    public void restartingEditorReclaimsOnlyTheOriginalDraftRange() {
+        TestConnection old = new TestConnection("");
+        StreamingComposition composition = new StreamingComposition(old);
+        old.staleRead = true;
+        assertTrue(composition.update("первая"));
+        assertFalse(composition.reconnect(new TestConnection("чужая")));
+        TestConnection replacement = new TestConnection("Первая");
+        assertTrue(composition.reconnect(replacement));
+        assertTrue(composition.awaitingEditor());
+        assertTrue(composition.confirmDraft(false));
+        assertTrue(composition.update("первая фраза"));
+        assertEquals("первая фраза", replacement.getEditable().toString());
+        assertEquals("первая", old.getEditable().toString());
+    }
+
+    @Test
     public void processedTextReplacesTheOriginalRangeOnce() {
         TestConnection editor = new TestConnection("До после");
         Selection.setSelection(editor.getEditable(), "До".length());

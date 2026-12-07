@@ -8,7 +8,7 @@ import android.view.inputmethod.SurroundingText;
 
 /** Text owned by one capture and its original editor connection. */
 final class StreamingComposition {
-    final InputConnection connection;
+    InputConnection connection;
     private String replacedSelection = "";
     private String prefix = "";
     private String composing = "";
@@ -16,6 +16,8 @@ final class StreamingComposition {
     private int composingStart = -1;
     private boolean regionReported;
     private String pendingDraft;
+    private static final int SUFFIX_LIMIT = 32;
+    private String originalSuffix;
 
     boolean awaitingEditor() {
         return pendingDraft != null;
@@ -23,6 +25,25 @@ final class StreamingComposition {
 
     StreamingComposition(InputConnection connection) {
         this.connection = connection;
+    }
+
+    /** Android may replace the connection when a previously empty editor receives its first word. */
+    boolean reconnect(InputConnection replacement) {
+        String draft = awaitingEditor() ? pendingDraft : composing;
+        if (replacement == null || composingStart < 0 || draft.isEmpty()) return false;
+        int end = composingStart + draft.length();
+        int[] cursor = selection(replacement);
+        if (cursor == null || cursor[0] != end || cursor[1] != end) return false;
+        CharSequence before = replacement.getTextBeforeCursor(draft.length(), 0);
+        if (before == null || !draft.equalsIgnoreCase(before.toString())
+                || !replacement.setComposingRegion(composingStart, end)) return false;
+        connection = replacement;
+        composing = before.toString();
+        // Preserve the outstanding confirmation timer and any final result queued behind it.
+        if (awaitingEditor()) pendingDraft = composing;
+        lastRequest = draft;
+        regionReported = false;
+        return true;
     }
 
     boolean update(String text) {
@@ -50,7 +71,7 @@ final class StreamingComposition {
             // Some editors clamp the text to a length limit and drop its composing span.
             int length = end - composingStart;
             if (!allowFilteredPrefix || composingStart < 0 || length <= 0
-                    || length >= next.length() || length > before.length()) return false;
+                    || length >= next.length() || length > before.length() || !sameSuffix()) return false;
             String actual = before.subSequence(before.length() - length, before.length()).toString();
             if (!next.startsWith(actual) || !connection.setComposingRegion(composingStart, end)) {
                 return false;
@@ -65,6 +86,8 @@ final class StreamingComposition {
     String prepare(String text) {
         if (composing.isEmpty()) {
             composingStart = selectionStart();
+            CharSequence after = connection.getTextAfterCursor(SUFFIX_LIMIT, 0);
+            originalSuffix = after != null && after.length() < SUFFIX_LIMIT ? after.toString() : null;
             CharSequence selected = connection.getSelectedText(0);
             replacedSelection = selected == null ? "" : selected.toString();
             CharSequence before = connection.getTextBeforeCursor(1, 0);
@@ -77,7 +100,7 @@ final class StreamingComposition {
     }
 
     void restore() {
-        if (awaitingEditor() && !confirmDraft(false)) return;
+        if (awaitingEditor() && !confirmDraft(true)) return;
         if (!composing.isEmpty() && hasComposingText()) {
             connection.commitText(replacedSelection, 1);
         }
@@ -85,12 +108,24 @@ final class StreamingComposition {
 
     boolean selectionMoved(int oldStart, int oldEnd, int start, int end,
                            int candidatesStart, int candidatesEnd) {
-        if (composing.isEmpty()) return false;
+        if (composing.isEmpty() && !awaitingEditor()) return false;
         if (candidatesStart >= 0 && candidatesEnd >= candidatesStart) {
             regionReported = true;
             return start != end || end != candidatesEnd;
         }
+        if (start == end && composingStart >= 0) {
+            String submitted = awaitingEditor() ? pendingDraft : composing;
+            if (end == composingStart + submitted.length()) return false;
+            if (awaitingEditor() && end > composingStart && end < composingStart + submitted.length()
+                    && confirmDraft(true)) return false;
+        }
         return regionReported || start != oldStart || end != oldEnd;
+    }
+
+    private boolean sameSuffix() {
+        if (originalSuffix == null) return false;
+        CharSequence after = connection.getTextAfterCursor(SUFFIX_LIMIT, 0);
+        return after != null && originalSuffix.contentEquals(after);
     }
 
     private boolean hasComposingText() {
