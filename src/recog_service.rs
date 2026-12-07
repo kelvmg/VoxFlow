@@ -123,12 +123,15 @@ fn spawn_callback_reporter(
 )> {
     let (rms_tx, rms_rx) = bounded::<f32>(1);
     let (control_tx, control_rx) = bounded::<ServiceControlEvent>(4);
+    let (ready_tx, ready_rx) = bounded::<bool>(1);
     let handle = std::thread::Builder::new()
         .name("voxflow-recog-events".into())
         .spawn(move || {
             let Ok(mut env) = shared.jvm.attach_current_thread() else {
+                let _ = ready_tx.send(false);
                 return;
             };
+            let _ = ready_tx.send(true);
             let handle_control = |env: &mut JNIEnv, event: ServiceControlEvent| match event {
                 ServiceControlEvent::BeginningOfSpeech => {
                     if !shared.cancelled.load(Ordering::SeqCst) {
@@ -181,6 +184,13 @@ fn spawn_callback_reporter(
                 }
             }
         })?;
+    if ready_rx.recv().ok() != Some(true) {
+        let _ = handle.join();
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            "recognition event reporter failed to attach to JVM",
+        ));
+    }
     Ok((rms_tx, control_tx, handle))
 }
 

@@ -103,8 +103,15 @@ public class ConnectionActivityKeyTest {
 
         SecretStore.ReadResult duringOutage = SecretStore.readBound(context);
         assertTrue(duringOutage.isTemporaryError());
-        // Overwriting while ciphertext exists and alias is unavailable must fail without creating a new alias.
+        // Overwriting while ciphertext exists and alias is unavailable must fail without creating a new alias,
+        // even if a prior write left key_removal_unsettled marked on disk.
         assertFalse(SecretStore.putBound(context, "api.example.test", "sk-synthetic-new"));
+        context.getSharedPreferences("post_processing_secrets", Context.MODE_PRIVATE)
+                .edit().putBoolean("key_removal_unsettled", true).commit();
+        assertFalse(SecretStore.putBound(context, "api.example.test", "sk-synthetic-new"));
+        assertFalse(ks.containsAlias("voxflow_post_processing_key_v1"));
+        context.getSharedPreferences("post_processing_secrets", Context.MODE_PRIVATE)
+                .edit().remove("key_removal_unsettled").commit();
         assertFalse(PostProcessingSettings.setEndpoint(context, "https://other.example.test/v1"));
 
         try (ActivityScenario<ConnectionActivity> scenario =
@@ -115,13 +122,13 @@ public class ConnectionActivityKeyTest {
                 assertEquals("", keyInput.getText().toString());
                 assertNotNull(keyLayout.getError());
 
-                // Simulate Keystore recovery with a readable key while screen stays open.
-                assertTrue(SecretStore.clear(context));
+                // Simulate Keystore recovery with an inherited 0.5.0 unbound key
+                // (no key_host stored in preferences) while the screen stays open.
                 assertEquals(PostProcessingSettings.KEY_SAVED,
-                        PostProcessingSettings.setApiKeyForEndpoint(
-                                context, endpoint, "sk-synthetic-recovered"));
+                        PostProcessingSettings.setApiKeyForEndpoint(context, endpoint, ""));
+                assertTrue(SecretStore.putBound(context, "", "sk-synthetic-recovered"));
             });
-            // Moving to PAUSED calls onPause -> saveFields(), which must recover instead of wiping.
+            // Moving to PAUSED calls onPause -> saveFields(), which must recover and bind the legacy key.
             scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED);
             assertEquals("sk-synthetic-recovered",
                     PostProcessingSettings.getApiKeyFor(context, endpoint));

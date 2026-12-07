@@ -98,12 +98,15 @@ fn spawn_voice_reporter(
 ) -> std::io::Result<(Sender<f32>, Sender<VoiceControlEvent>)> {
     let (level_tx, level_rx) = bounded::<f32>(1);
     let (control_tx, control_rx) = bounded::<VoiceControlEvent>(4);
-    std::thread::Builder::new()
+    let (ready_tx, ready_rx) = bounded::<bool>(1);
+    let handle = std::thread::Builder::new()
         .name("voxflow-voice-events".into())
         .spawn(move || {
             let Ok(mut env) = jvm.attach_current_thread() else {
+                let _ = ready_tx.send(false);
                 return;
             };
+            let _ = ready_tx.send(true);
             let mut levels_open = true;
             let mut control_open = true;
             while levels_open || control_open {
@@ -143,6 +146,13 @@ fn spawn_voice_reporter(
                 }
             }
         })?;
+    if ready_rx.recv().ok() != Some(true) {
+        let _ = handle.join();
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            "voice event reporter failed to attach to JVM",
+        ));
+    }
     Ok((level_tx, control_tx))
 }
 
@@ -346,11 +356,12 @@ pub fn start_recording(
                 let jvm = state.jvm.clone();
                 let target_ref = state.target_ref.clone();
                 let started_at = Instant::now();
-                let _ = std::thread::Builder::new()
+                let mon_active = session_active.clone();
+                if let Err(e) = std::thread::Builder::new()
                     .name("voxflow-autostop".into())
                     .spawn(move || loop {
                         std::thread::sleep(Duration::from_millis(100));
-                        if !session_active.load(Ordering::SeqCst) {
+                        if !mon_active.load(Ordering::SeqCst) {
                             return;
                         }
                         let (speech, silence_ms) = {
@@ -364,7 +375,7 @@ pub fn start_recording(
                         if done {
                             // Claim the session so a simultaneous manual stop and
                             // this monitor can't both fire.
-                            if session_active.swap(false, Ordering::SeqCst) {
+                            if mon_active.swap(false, Ordering::SeqCst) {
                                 if let Ok(mut env) = jvm.attach_current_thread() {
                                     if env
                                         .call_method(
@@ -381,7 +392,15 @@ pub fn start_recording(
                             }
                             return;
                         }
-                    });
+                    })
+                {
+                    log::error!("Failed to spawn auto-stop monitor: {e}");
+                    session_active.store(false, Ordering::SeqCst);
+                    state.stream = None;
+                    lock_unpoisoned(&state.audio_buffer).clear();
+                    notify_capture_error(&mut env, state.target_ref.as_obj(), capture_id);
+                    return;
+                }
             }
         }
         Err(e) => {

@@ -498,11 +498,10 @@ public class ConnectionActivity extends AppCompatActivity {
         }
         if (keyReadUnavailable && !keyEditedByUser) {
             // Keystore recovered while this screen remained open: repopulate
-            // the field from storage instead of overwriting the stored key with
-            // an empty input, and let the pending check proceed immediately.
+            // the field from storage, then fall through so an inherited 0.5.0
+            // unbound key still gets bound to this host before testing.
             keyReadUnavailable = false;
             syncKeyFieldToHost();
-            return endpointSaved && lastKeyState == PostProcessingSettings.KEY_SAVED;
         }
         String key = keyInput.getText().toString();
         // A failed removal makes an empty field indistinguishable from a

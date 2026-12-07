@@ -58,8 +58,11 @@ final class SecretStore {
             return clear(context);
         }
         try {
-            boolean hasExistingCiphertext = !isRemovalUnsettled(context)
-                    && prefs(context).contains(KEY_CIPHERTEXT);
+            // Protect the existing Keystore alias whenever any ciphertext is
+            // still stored on disk, even if a prior commit left KEY_REMOVAL_UNSETTLED.
+            String existingCiphertext = prefs(context).getString(KEY_CIPHERTEXT, null);
+            boolean hasExistingCiphertext =
+                    existingCiphertext != null && !existingCiphertext.isEmpty();
             Cipher cipher = initEncryptCipher(!hasExistingCiphertext);
             byte[] iv = cipher.getIV();
             if (iv == null || iv.length == 0 || iv.length > 255) {

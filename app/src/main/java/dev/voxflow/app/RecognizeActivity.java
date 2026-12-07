@@ -127,6 +127,8 @@ public class RecognizeActivity extends AppCompatActivity {
         resultDelivered = false;
         state = STATE_IDLE;
         setIntent(intent);
+        if (translationPanel != null) translationPanel.close();
+        if (styleController != null && styleController.isOpen()) styleController.close();
         findViewById(R.id.voice_setup).setVisibility(View.GONE);
         mainPanel.setVisibility(View.VISIBLE);
         startFromCurrentIntent();
