@@ -1,0 +1,1 @@
+Hardened native audio capture, JNI safety, and model loading. Improved post-processing JSON parsing, HTTP 429/5xx error messages, and Keystore resilience. Left the default glossary empty and fixed RecognizeActivity re-entry and streaming composing recovery.
