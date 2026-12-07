@@ -1403,9 +1403,9 @@
                   "name": "Логотип VoxFlow",
                   "width": 42,
                   "height": 42,
-                  "fill": "#14161A",
+                  "fill": "#D7FF4F",
                   "cornerRadius": 12,
-                  "stroke": "#32373F",
+                  "stroke": "#D7FF4F",
                   "strokeWidth": 1,
                   "gap": 3,
                   "justifyContent": "center",
@@ -1416,7 +1416,7 @@
                       "cornerRadius": 2,
                       "id": "F6BX1i",
                       "name": "Полоса 0",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 8
                     },
@@ -1425,7 +1425,7 @@
                       "cornerRadius": 2,
                       "id": "Kb4qz",
                       "name": "Полоса 1",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 16
                     },
@@ -1434,7 +1434,7 @@
                       "cornerRadius": 2,
                       "id": "ajRRO",
                       "name": "Полоса 2",
-                      "fill": "#D7FF4F",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 24
                     },
@@ -1443,7 +1443,7 @@
                       "cornerRadius": 2,
                       "id": "GFOHr",
                       "name": "Полоса 3",
-                      "fill": "#D7FF4F",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 18
                     },
@@ -1452,7 +1452,7 @@
                       "cornerRadius": 2,
                       "id": "l0iSpM",
                       "name": "Полоса 4",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 10
                     }
@@ -2312,9 +2312,9 @@
                   "name": "Логотип VoxFlow",
                   "width": 42,
                   "height": 42,
-                  "fill": "#14161A",
+                  "fill": "#D7FF4F",
                   "cornerRadius": 12,
-                  "stroke": "#32373F",
+                  "stroke": "#D7FF4F",
                   "strokeWidth": 1,
                   "gap": 3,
                   "justifyContent": "center",
@@ -2325,7 +2325,7 @@
                       "cornerRadius": 2,
                       "id": "elTBI",
                       "name": "Полоса 0",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 8
                     },
@@ -2334,7 +2334,7 @@
                       "cornerRadius": 2,
                       "id": "A5iwa",
                       "name": "Полоса 1",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 16
                     },
@@ -2343,7 +2343,7 @@
                       "cornerRadius": 2,
                       "id": "u4OkMl",
                       "name": "Полоса 2",
-                      "fill": "#D7FF4F",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 24
                     },
@@ -2352,7 +2352,7 @@
                       "cornerRadius": 2,
                       "id": "oobrQ",
                       "name": "Полоса 3",
-                      "fill": "#D7FF4F",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 18
                     },
@@ -2361,7 +2361,7 @@
                       "cornerRadius": 2,
                       "id": "Nl1ig",
                       "name": "Полоса 4",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 10
                     }
@@ -15245,9 +15245,9 @@
                   "name": "Логотип VoxFlow",
                   "width": 42,
                   "height": 42,
-                  "fill": "#14161A",
+                  "fill": "#D7FF4F",
                   "cornerRadius": 12,
-                  "stroke": "#32373F",
+                  "stroke": "#D7FF4F",
                   "strokeWidth": 1,
                   "gap": 3,
                   "justifyContent": "center",
@@ -15258,7 +15258,7 @@
                       "cornerRadius": 2,
                       "id": "tiZ7f",
                       "name": "Полоса 0",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 8
                     },
@@ -15267,7 +15267,7 @@
                       "cornerRadius": 2,
                       "id": "EaWQu",
                       "name": "Полоса 1",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 16
                     },
@@ -15276,7 +15276,7 @@
                       "cornerRadius": 2,
                       "id": "AGAjH",
                       "name": "Полоса 2",
-                      "fill": "#D7FF4F",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 24
                     },
@@ -15285,7 +15285,7 @@
                       "cornerRadius": 2,
                       "id": "NLRGR",
                       "name": "Полоса 3",
-                      "fill": "#D7FF4F",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 18
                     },
@@ -15294,7 +15294,7 @@
                       "cornerRadius": 2,
                       "id": "xnQxf",
                       "name": "Полоса 4",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 10
                     }
@@ -16154,9 +16154,9 @@
                   "name": "Логотип VoxFlow",
                   "width": 42,
                   "height": 42,
-                  "fill": "#14161A",
+                  "fill": "#D7FF4F",
                   "cornerRadius": 12,
-                  "stroke": "#32373F",
+                  "stroke": "#D7FF4F",
                   "strokeWidth": 1,
                   "gap": 3,
                   "justifyContent": "center",
@@ -16167,7 +16167,7 @@
                       "cornerRadius": 2,
                       "id": "afpfT",
                       "name": "Полоса 0",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 8
                     },
@@ -16176,7 +16176,7 @@
                       "cornerRadius": 2,
                       "id": "sNwlX",
                       "name": "Полоса 1",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 16
                     },
@@ -16185,7 +16185,7 @@
                       "cornerRadius": 2,
                       "id": "F7gM3",
                       "name": "Полоса 2",
-                      "fill": "#D7FF4F",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 24
                     },
@@ -16194,7 +16194,7 @@
                       "cornerRadius": 2,
                       "id": "QIuUL",
                       "name": "Полоса 3",
-                      "fill": "#D7FF4F",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 18
                     },
@@ -16203,7 +16203,7 @@
                       "cornerRadius": 2,
                       "id": "LP5i5",
                       "name": "Полоса 4",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 10
                     }
@@ -40852,9 +40852,9 @@
                   "name": "Логотип VoxFlow",
                   "width": 42,
                   "height": 42,
-                  "fill": "#14161A",
+                  "fill": "#D7FF4F",
                   "cornerRadius": 12,
-                  "stroke": "#32373F",
+                  "stroke": "#D7FF4F",
                   "strokeWidth": 1,
                   "gap": 3,
                   "justifyContent": "center",
@@ -40865,7 +40865,7 @@
                       "cornerRadius": 2,
                       "id": "bbU4u",
                       "name": "Полоса 0",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 8
                     },
@@ -40874,7 +40874,7 @@
                       "cornerRadius": 2,
                       "id": "l90Wqv",
                       "name": "Полоса 1",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 16
                     },
@@ -40883,7 +40883,7 @@
                       "cornerRadius": 2,
                       "id": "Aab27",
                       "name": "Полоса 2",
-                      "fill": "#D7FF4F",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 24
                     },
@@ -40892,7 +40892,7 @@
                       "cornerRadius": 2,
                       "id": "i9iCUd",
                       "name": "Полоса 3",
-                      "fill": "#D7FF4F",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 18
                     },
@@ -40901,7 +40901,7 @@
                       "cornerRadius": 2,
                       "id": "q4xSi",
                       "name": "Полоса 4",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 10
                     }
@@ -41867,9 +41867,9 @@
                   "name": "Логотип VoxFlow",
                   "width": 42,
                   "height": 42,
-                  "fill": "#14161A",
+                  "fill": "#D7FF4F",
                   "cornerRadius": 12,
-                  "stroke": "#32373F",
+                  "stroke": "#D7FF4F",
                   "strokeWidth": 1,
                   "gap": 3,
                   "justifyContent": "center",
@@ -41880,7 +41880,7 @@
                       "cornerRadius": 2,
                       "id": "ykjWK",
                       "name": "Полоса 0",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 8
                     },
@@ -41889,7 +41889,7 @@
                       "cornerRadius": 2,
                       "id": "c2JsXs",
                       "name": "Полоса 1",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 16
                     },
@@ -41898,7 +41898,7 @@
                       "cornerRadius": 2,
                       "id": "mRU69",
                       "name": "Полоса 2",
-                      "fill": "#D7FF4F",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 24
                     },
@@ -41907,7 +41907,7 @@
                       "cornerRadius": 2,
                       "id": "qsOUi",
                       "name": "Полоса 3",
-                      "fill": "#D7FF4F",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 18
                     },
@@ -41916,7 +41916,7 @@
                       "cornerRadius": 2,
                       "id": "ud81N",
                       "name": "Полоса 4",
-                      "fill": "#F4F4EF",
+                      "fill": "#14161A",
                       "width": 3.5,
                       "height": 10
                     }

@@ -1,4 +1,4 @@
-# VoxFlow для Android
+# <img src="fastlane/metadata/android/en-US/images/icon.png" alt="" width="40" height="40" align="absmiddle"> VoxFlow для Android
 
 VoxFlow превращает речь в текст на телефоне. Диктовать можно с клавиатуры VoxFlow или из приложений, которые запрашивают голосовой ввод через Android. После скачивания речевой модели распознавание работает без интернета.
 

@@ -38,7 +38,7 @@
     <color name="status_busy">@color/md_primary</color>
 
     <!-- Application icon background (wave mark) -->
-    <color name="ic_launcher_background">#14161A</color>
+    <color name="ic_launcher_background">@color/md_primary_container</color>
 
     <!-- Surfaces used through drawables that cannot read theme attributes. -->
     <color name="card_bg">@color/md_surface_container_low</color>
