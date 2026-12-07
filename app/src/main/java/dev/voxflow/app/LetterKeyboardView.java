@@ -58,7 +58,7 @@ public final class LetterKeyboardView extends LinearLayout {
     private boolean symbols;
     private boolean emojiOpen;
     private final List<Button> letterKeys = new ArrayList<>();
-    private final Paint letterMeasure = new Paint();
+    private final Paint labelMeasure = new Paint();
 
     public LetterKeyboardView(Context context, Listener listener) {
         super(context);
@@ -236,14 +236,9 @@ public final class LetterKeyboardView extends LinearLayout {
         boolean isLetter = Character.isLetter(value.charAt(0));
         Button key = textKey(value, isLetter ? LETTER_SIZE_SP : 18, false, () -> typeCharacter(cased(value)));
         if (isLetter) {
-            key.setAutoSizeTextTypeWithDefaults(Button.AUTO_SIZE_TEXT_TYPE_NONE);
             key.setTypeface(Typeface.SANS_SERIF);
-            key.setLetterSpacing(0);
-            key.setHorizontallyScrolling(false);
             key.setPadding(dp(1.5f), 0, dp(1.5f), 0);
-            key.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
-                if (r - l != oldR - oldL || b - t != oldB - oldT) fitLetter(key);
-            });
+            fitOnResize(key, LETTER_SIZE_SP);
             letterKeys.add(key);
             key.setTag(value);
             bindLetterCase(key, value);
@@ -262,7 +257,7 @@ public final class LetterKeyboardView extends LinearLayout {
 
     private void bindLetterCase(Button key, String value) {
         key.setText(cased(value));
-        fitLetter(key);
+        fitLabel(key, LETTER_SIZE_SP);
         if ("е".equals(value)) {
             String alternate = uppercase ? "Ё" : "ё";
             String label = getResources().getString(R.string.letter_type_alternate, alternate);
@@ -276,15 +271,24 @@ public final class LetterKeyboardView extends LinearLayout {
         }
     }
 
-    private void fitLetter(Button key) {
+    private void fitOnResize(Button key, int maxSp) {
+        key.setAutoSizeTextTypeWithDefaults(Button.AUTO_SIZE_TEXT_TYPE_NONE);
+        key.setHorizontallyScrolling(false);
+        key.setLetterSpacing(0);
+        key.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (r - l != oldR - oldL || b - t != oldB - oldT) fitLabel(key, maxSp);
+        });
+    }
+
+    private void fitLabel(Button key, int maxSp) {
         int width = key.getWidth() - key.getPaddingLeft() - key.getPaddingRight();
         if (width <= 0 || key.getHeight() <= 0) return;
-        float max = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, LETTER_SIZE_SP,
+        float max = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, maxSp,
                 getResources().getDisplayMetrics());
-        letterMeasure.set(key.getPaint());
-        letterMeasure.setTextSize(max);
-        float widthScale = width / letterMeasure.measureText(key.getText(), 0, key.length());
-        float heightScale = key.getHeight() / (letterMeasure.descent() - letterMeasure.ascent());
+        labelMeasure.set(key.getPaint());
+        labelMeasure.setTextSize(max);
+        float widthScale = width / labelMeasure.measureText(key.getText(), 0, key.length());
+        float heightScale = key.getHeight() / (labelMeasure.descent() - labelMeasure.ascent());
         float size = (float) Math.floor(max * Math.min(1f, Math.min(widthScale, heightScale)));
         if (key.getTextSize() != size) key.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
     }
@@ -377,6 +381,7 @@ public final class LetterKeyboardView extends LinearLayout {
 
     private Button spaceKey() {
         Button key = textKey(getResources().getString(R.string.ime_space), 14, true, () -> listener.type(" "));
+        fitOnResize(key, 14);
         key.setContentDescription(getResources().getString(R.string.letter_space_hint));
         key.setLayoutParams(weighted(3.4f));
         key.setOnTouchListener(new SpaceGesture());

@@ -2,6 +2,7 @@ package dev.voxflow.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.os.SystemClock;
@@ -162,6 +163,20 @@ public class LetterKeyboardViewTest {
             assertEquals(1, labels(recreated, space).size());
             measure(recreated, 720);
             assertEquals(2, labels(recreated, space).size());
+        });
+    }
+
+    @Test public void spaceLabelFitsANarrowKeyboardWithLargeText() throws Throwable {
+        onMain(() -> {
+            Configuration config = new Configuration(context.getResources().getConfiguration());
+            config.fontScale = 1.5f;
+            config.setLocale(new java.util.Locale("ru"));
+            Context themed = new ContextThemeWrapper(context.createConfigurationContext(config), R.style.AppTheme);
+            LetterKeyboardView keyboard = new LetterKeyboardView(themed, actions);
+            measure(keyboard, 320);
+            TextView space = (TextView) label(keyboard, "Пробел");
+            assertTrue(space.getPaint().measureText("Пробел") <= space.getWidth()
+                    - space.getCompoundPaddingLeft() - space.getCompoundPaddingRight());
         });
     }
 

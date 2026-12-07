@@ -2,6 +2,9 @@ package dev.voxflow.app;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Rect;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
@@ -156,6 +159,34 @@ public class TranslationPanelTest {
                     assertEquals(new Rect(0, 0, key.getWidth(), key.getHeight()), bounds);
                 }
             }
+        }
+    }
+
+    @Test public void keyboardWaveGrowsWithLevelAndResetsToDots() {
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            scenario.onActivity(activity -> {
+                WaveformView wave = new WaveformView(activity);
+                float density = activity.getResources().getDisplayMetrics().density;
+                wave.useKeyboardBars();
+                wave.setBarColor(Color.RED);
+                wave.layout(0, 0, Math.round(180 * density), Math.round(60 * density));
+                Bitmap bitmap = Bitmap.createBitmap(wave.getWidth(), wave.getHeight(), Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(bitmap);
+                int center = wave.getHeight() / 2;
+                int x = Math.round(2 * density);
+                int peak = center - Math.round(25 * density);
+                wave.draw(canvas);
+                assertEquals(Color.RED, bitmap.getPixel(x, center));
+                assertEquals(Color.TRANSPARENT, bitmap.getPixel(x, peak));
+                for (int i = 0; i < 64; i++) wave.setLevel(1f);
+                wave.draw(canvas);
+                assertEquals(Color.RED, bitmap.getPixel(x, peak));
+                wave.reset();
+                bitmap.eraseColor(Color.TRANSPARENT);
+                wave.draw(canvas);
+                assertEquals(Color.TRANSPARENT, bitmap.getPixel(x, peak));
+                assertEquals(Color.RED, bitmap.getPixel(x, center));
+            });
         }
     }
 
