@@ -15,6 +15,7 @@ final class StreamingComposition {
     private String lastRequest = "";
     private int composingStart = -1;
     private boolean regionReported;
+    private boolean needsComposingRegionRestore;
     private String pendingDraft;
     private static final int SUFFIX_LIMIT = 32;
     private String originalSuffix;
@@ -43,6 +44,7 @@ final class StreamingComposition {
         if (awaitingEditor()) pendingDraft = composing;
         lastRequest = draft;
         regionReported = false;
+        needsComposingRegionRestore = false;
         return true;
     }
 
@@ -52,6 +54,7 @@ final class StreamingComposition {
         if (next.equals(lastRequest)) return true;
 
         if (awaitingEditor() || !connection.setComposingText(next, 1)) return false;
+        needsComposingRegionRestore = false;
         pendingDraft = next;
         confirmDraft(false);
         return true;
@@ -66,6 +69,13 @@ final class StreamingComposition {
         int end = selectionStart();
         if (next.contentEquals(before)
                 && (composingStart < 0 || end < 0 || end == composingStart + next.length())) {
+            if (needsComposingRegionRestore) {
+                if (composingStart < 0
+                        || !connection.setComposingRegion(composingStart, composingStart + next.length())) {
+                    return false;
+                }
+                needsComposingRegionRestore = false;
+            }
             composing = next;
         } else {
             // Some editors clamp the text to a length limit and drop its composing span.
@@ -76,6 +86,7 @@ final class StreamingComposition {
             if (!next.startsWith(actual) || !connection.setComposingRegion(composingStart, end)) {
                 return false;
             }
+            needsComposingRegionRestore = false;
             composing = actual;
         }
         lastRequest = next;
@@ -111,6 +122,7 @@ final class StreamingComposition {
         if (composing.isEmpty() && !awaitingEditor()) return false;
         if (candidatesStart >= 0 && candidatesEnd >= candidatesStart) {
             regionReported = true;
+            needsComposingRegionRestore = false;
             return start != end || end != candidatesEnd;
         }
         if (start == end && composingStart >= 0) {
@@ -118,12 +130,17 @@ final class StreamingComposition {
             if (end == composingStart + submitted.length()) {
                 // candidatesStart < 0 means the editor may have dropped the
                 // composing span (e.g. via finishComposingText). Re-establish it
-                // whenever the draft is already readable so the next partial
-                // replaces instead of duplicating it.
+                // immediately if readable, or remember to restore it once the
+                // delayed readback confirms the draft.
                 if (matchesBeforeCursor(submitted)) {
+                    needsComposingRegionRestore = false;
                     return !connection.setComposingRegion(composingStart, end);
                 }
-                return !awaitingEditor();
+                if (awaitingEditor()) {
+                    needsComposingRegionRestore = true;
+                    return false;
+                }
+                return true;
             }
             if (awaitingEditor() && end > composingStart && end < composingStart + submitted.length()
                     && confirmDraft(true)) return false;

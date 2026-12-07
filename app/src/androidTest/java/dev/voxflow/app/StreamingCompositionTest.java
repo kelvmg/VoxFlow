@@ -213,6 +213,51 @@ public class StreamingCompositionTest {
     }
 
     @Test
+    public void delayedReadbackAfterRepeatedSpanLossRestoresComposingRegion() {
+        TestConnection editor = new TestConnection("До");
+        editor.hideSelectionSnapshot = true;
+        StreamingComposition composition = new StreamingComposition(editor);
+
+        assertTrue(composition.update("раз"));
+        assertTrue(editor.finishComposingText());
+        assertFalse(composition.selectionMoved(2, 2, 6, 6, -1, -1));
+
+        editor.staleReadAfterNextWrite = true;
+        assertTrue(composition.update("раз два"));
+        assertTrue(composition.awaitingEditor());
+        assertTrue(editor.finishComposingText());
+        assertFalse(composition.selectionMoved(6, 6, 10, 10, -1, -1));
+
+        editor.staleRead = false;
+        assertTrue(composition.confirmDraft(false));
+        assertTrue(composition.update("раз два три"));
+        assertEquals("До раз два три", editor.getEditable().toString());
+    }
+
+    @Test
+    public void delayedReadbackWithRejectedComposingRegionDoesNotConfirm() {
+        TestConnection editor = new TestConnection("До");
+        editor.hideSelectionSnapshot = true;
+        StreamingComposition composition = new StreamingComposition(editor);
+
+        assertTrue(composition.update("раз"));
+        assertTrue(editor.finishComposingText());
+        assertFalse(composition.selectionMoved(2, 2, 6, 6, -1, -1));
+
+        editor.staleReadAfterNextWrite = true;
+        assertTrue(composition.update("раз два"));
+        assertTrue(composition.awaitingEditor());
+        assertTrue(editor.finishComposingText());
+        assertFalse(composition.selectionMoved(6, 6, 10, 10, -1, -1));
+
+        editor.rejectComposingRegion = true;
+        editor.staleRead = false;
+        assertFalse(composition.confirmDraft(false));
+        assertFalse(composition.confirmDraft(true));
+        assertTrue(composition.awaitingEditor());
+    }
+
+    @Test
     public void editorRejectingComposingRegionCancelsInsteadOfDuplicating() {
         TestConnection editor = new TestConnection("До");
         editor.hideSelectionSnapshot = true;
@@ -253,6 +298,7 @@ public class StreamingCompositionTest {
         private boolean rejectCommit;
         private boolean rejectComposingRegion;
         private boolean staleRead;
+        private boolean staleReadAfterNextWrite;
         private boolean hideSelectionSnapshot;
         private int draftWrites;
 
@@ -274,7 +320,12 @@ public class StreamingCompositionTest {
         @Override
         public boolean setComposingText(CharSequence value, int position) {
             draftWrites++;
-            return super.setComposingText(value, position);
+            boolean ok = super.setComposingText(value, position);
+            if (ok && staleReadAfterNextWrite) {
+                staleReadAfterNextWrite = false;
+                staleRead = true;
+            }
+            return ok;
         }
 
         TestConnection(String initial) {
