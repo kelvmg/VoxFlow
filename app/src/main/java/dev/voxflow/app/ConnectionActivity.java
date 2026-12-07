@@ -426,6 +426,10 @@ public class ConnectionActivity extends AppCompatActivity {
      * server. The field is disabled until the address names a host at all.
      */
     private void syncKeyFieldToHost() {
+        syncKeyFieldToHost(PostProcessingSettings.readBoundKey(this));
+    }
+
+    private void syncKeyFieldToHost(SecretStore.ReadResult read) {
         String host = PostProcessingSettings.hostOf(endpointInput.getText().toString());
         boolean hasHost = !host.isEmpty();
         // An error from a failed save belongs to the previous address.
@@ -443,7 +447,6 @@ public class ConnectionActivity extends AppCompatActivity {
         // from 0.5.0 has no host, so it is shown only while the address is the
         // one this screen was opened with; changing the address clears it
         // instead of carrying the key to another server.
-        SecretStore.ReadResult read = PostProcessingSettings.readBoundKey(this);
         keyReadUnavailable = read.isTemporaryError();
         keyEditedByUser = false;
         if (keyReadUnavailable) {
@@ -498,10 +501,11 @@ public class ConnectionActivity extends AppCompatActivity {
         }
         if (keyReadUnavailable && !keyEditedByUser) {
             // Keystore recovered while this screen remained open: repopulate
-            // the field from storage, then fall through so an inherited 0.5.0
-            // unbound key still gets bound to this host before testing.
+            // the field from the same ReadResult snapshot (no second Keystore
+            // read that could transiently fail), then fall through so an
+            // inherited 0.5.0 unbound key still gets bound to this host.
             keyReadUnavailable = false;
-            syncKeyFieldToHost();
+            syncKeyFieldToHost(currentRead);
         }
         String key = keyInput.getText().toString();
         // A failed removal makes an empty field indistinguishable from a

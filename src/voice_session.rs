@@ -79,11 +79,14 @@ pub(crate) fn spawn_level_reporter(
     std::thread::Builder::new()
         .name("voxflow-levels".into())
         .spawn(move || {
-            let Ok(mut env) = jvm.attach_current_thread() else {
-                return;
-            };
+            let mut attached = None;
             while let Ok(level) = rx.recv() {
-                notify_level(&mut env, target.as_obj(), level);
+                if attached.is_none() {
+                    attached = jvm.attach_current_thread().ok();
+                }
+                if let Some(env) = attached.as_mut() {
+                    notify_level(env, target.as_obj(), level);
+                }
             }
         })?;
     Ok(tx)

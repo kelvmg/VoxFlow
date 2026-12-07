@@ -119,11 +119,13 @@ fn spawn_callback_reporter(
 ) -> std::io::Result<(
     Sender<f32>,
     Sender<ServiceControlEvent>,
+    Sender<bool>,
     std::thread::JoinHandle<()>,
 )> {
     let (rms_tx, rms_rx) = bounded::<f32>(1);
     let (control_tx, control_rx) = bounded::<ServiceControlEvent>(4);
     let (ready_tx, ready_rx) = bounded::<bool>(1);
+    let (start_tx, start_rx) = bounded::<bool>(1);
     let handle = std::thread::Builder::new()
         .name("voxflow-recog-events".into())
         .spawn(move || {
@@ -132,6 +134,15 @@ fn spawn_callback_reporter(
                 return;
             };
             let _ = ready_tx.send(true);
+            // Wait until startListening publishes the session and spawns the
+            // monitor, then emit onReadyForSpeech strictly before any queued
+            // onBeginningOfSpeech / RMS / StreamError callbacks.
+            if start_rx.recv().ok() != Some(true) {
+                return;
+            }
+            if !shared.cancelled.load(Ordering::SeqCst) {
+                call_void(&mut env, shared.target.as_obj(), "onReadyForSpeech");
+            }
             let handle_control = |env: &mut JNIEnv, event: ServiceControlEvent| match event {
                 ServiceControlEvent::BeginningOfSpeech => {
                     if !shared.cancelled.load(Ordering::SeqCst) {
@@ -191,7 +202,7 @@ fn spawn_callback_reporter(
             "recognition event reporter failed to attach to JVM",
         ));
     }
-    Ok((rms_tx, control_tx, handle))
+    Ok((rms_tx, control_tx, start_tx, handle))
 }
 
 // --- JNI entry points ---------------------------------------------------------
@@ -287,16 +298,17 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_start
         buffer_size: cpal::BufferSize::Default,
     };
 
-    let (rms_tx, control_tx, reporter_handle) = match spawn_callback_reporter(shared.clone()) {
-        Ok(reporter) => reporter,
-        Err(e) => {
-            log::error!("Failed to spawn recognition event reporter: {e}");
-            if let Ok(mut env2) = jvm.attach_current_thread() {
-                call_error(&mut env2, shared.target.as_obj(), ERROR_AUDIO);
+    let (rms_tx, control_tx, start_tx, reporter_handle) =
+        match spawn_callback_reporter(shared.clone()) {
+            Ok(reporter) => reporter,
+            Err(e) => {
+                log::error!("Failed to spawn recognition event reporter: {e}");
+                if let Ok(mut env2) = jvm.attach_current_thread() {
+                    call_error(&mut env2, shared.target.as_obj(), ERROR_AUDIO);
+                }
+                return;
             }
-            return;
-        }
-    };
+        };
     *lock_unpoisoned(&shared.reporter_join) = Some(reporter_handle);
 
     let cb_shared = shared.clone();
@@ -325,6 +337,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_start
     match stream {
         Ok(s) => {
             if let Err(e) = s.play() {
+                let _ = start_tx.send(false);
                 log::error!("Failed to start microphone stream: {}", e);
                 if let Ok(mut env2) = jvm.attach_current_thread() {
                     call_error(&mut env2, shared.target.as_obj(), ERROR_AUDIO);
@@ -334,6 +347,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_start
             *lock_unpoisoned(&stream_holder) = Some(SendStream(s));
         }
         Err(e) => {
+            let _ = start_tx.send(false);
             log::error!("Failed to open microphone: {}", e);
             if let Ok(mut env2) = jvm.attach_current_thread() {
                 call_error(&mut env2, shared.target.as_obj(), ERROR_AUDIO);
@@ -348,6 +362,12 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_start
         let mut guard = lock_unpoisoned(&SESSION);
         if shared.finalized.load(Ordering::SeqCst) || shared.cancelled.load(Ordering::SeqCst) {
             *lock_unpoisoned(&stream_holder) = None;
+            let _ = start_tx.send(false);
+            if !shared.cancelled.load(Ordering::SeqCst) {
+                if let Ok(mut env2) = jvm.attach_current_thread() {
+                    call_error(&mut env2, shared.target.as_obj(), ERROR_AUDIO);
+                }
+            }
             return;
         }
         *guard = Some(Session {
@@ -367,17 +387,16 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_VoiceRecognitionService_start
         shared.finalized.store(true, Ordering::SeqCst);
         *lock_unpoisoned(&stream_holder) = None;
         clear_session(&shared);
+        let _ = start_tx.send(false);
         if let Ok(mut env2) = jvm.attach_current_thread() {
             call_error(&mut env2, shared.target.as_obj(), ERROR_AUDIO);
         }
         return;
     }
 
-    // Tell the keyboard we're ready to receive speech only after the mic and
-    // monitor are both running.
-    if let Ok(mut env2) = jvm.attach_current_thread() {
-        call_void(&mut env2, shared.target.as_obj(), "onReadyForSpeech");
-    };
+    // Release the callback reporter so onReadyForSpeech is delivered strictly
+    // before any buffered onBeginningOfSpeech, RMS or StreamError callbacks.
+    let _ = start_tx.send(true);
 }
 
 /// Called from `onStopListening`: the keyboard asked us to finish now. Finalise
