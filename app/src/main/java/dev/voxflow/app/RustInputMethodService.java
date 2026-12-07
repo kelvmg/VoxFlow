@@ -6,15 +6,11 @@ import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.inputmethod.InputConnection;
-import android.view.inputmethod.InputMethodManager;
-import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
-import android.os.Build;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
@@ -74,7 +70,9 @@ public class RustInputMethodService extends InputMethodService {
     private boolean viewIsNight = false;
     private Handler mainHandler;
     private boolean isRecording = false;
-    private boolean pendingSwitchBack = false;
+    private View dictationPanel;
+    private LetterKeyboardView letterKeyboard;
+    private boolean lettersOpen;
     private String lastStatus = "Initializing...";
 
     private static final int ACTION_NONE = 0;
@@ -251,14 +249,31 @@ public class RustInputMethodService extends InputMethodService {
 
             installTouchTargets(view);
 
-            switchKeyboardButton.setOnClickListener(v -> {
-                if (isRecording) {
-                    pendingSwitchBack = true;
-                    finishCapture();
-                } else {
-                    switchAwayFromVoiceKeyboard();
+            dictationPanel = view.findViewById(R.id.ime_dictation_panel);
+            letterKeyboard = new LetterKeyboardView(themed, new LetterKeyboardView.Listener() {
+                @Override public void type(String text) {
+                    if (!canEditLetters()) return;
+                    getCurrentInputConnection().commitText(text, 1);
+                }
+                @Override public void backspace() {
+                    if (canEditLetters()) deleteBackward();
+                }
+                @Override public void enter() {
+                    if (canEditLetters()) pressEnter();
+                }
+                @Override public void moveCursor(int steps) {
+                    if (!canEditLetters()) return;
+                    int key = steps < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
+                    for (int i = 0; i < Math.abs(steps); i++) sendDownUpKeyEvents(key);
+                }
+                @Override public void voice() {
+                    setLettersOpen(false);
                 }
             });
+            ((LinearLayout) view).addView(letterKeyboard, LinearLayout.LayoutParams.MATCH_PARENT,
+                    themed.getResources().getDimensionPixelSize(R.dimen.ime_panel_height));
+            applyKeyboardMode();
+            switchKeyboardButton.setOnClickListener(v -> setLettersOpen(true));
 
             // Key repeat runnable for backspace
             backspaceRepeatRunnable = new Runnable() {
@@ -612,7 +627,6 @@ public class RustInputMethodService extends InputMethodService {
         if (restoreSelection) streaming.restore();
         streaming = null;
         cancelRecording();
-        pendingSwitchBack = false;
         invalidateDictation();
         releaseAudioFocus();
         updateRecordButtonUI(false);
@@ -642,54 +656,34 @@ public class RustInputMethodService extends InputMethodService {
         }
     }
 
-    /**
-     * Leaves the voice keyboard. There is no previous keyboard when ours was
-     * picked in the system settings (common on Android TV) or after the input
-     * method history was reset; then fall back to the next enabled keyboard,
-     * and finally to the system picker, so the button never does nothing.
-     */
-    private void switchAwayFromVoiceKeyboard() {
-        if (switchToLastKeyboard() || switchToNextKeyboard()) return;
-        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-        if (imm != null) imm.showInputMethodPicker();
+    private boolean captureBusy() {
+        return isRecording || awaitingTranscript || postProcessingActive;
     }
 
-    // InputMethodService#switchToPreviousInputMethod / #switchToNextInputMethod
-    // only exist since API 28; older versions take the window token.
-    @SuppressWarnings("deprecation")
-    private boolean switchToLastKeyboard() {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                return switchToPreviousInputMethod();
-            }
-            IBinder token = imeWindowToken();
-            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-            return token != null && imm != null && imm.switchToLastInputMethod(token);
-        } catch (RuntimeException e) {
-            Log.w(TAG, "switching to the previous keyboard failed", e);
-            return false;
+    private boolean canEditLetters() {
+        return lettersOpen && inputActive && !captureBusy() && getCurrentInputConnection() != null;
+    }
+
+    private void setLettersOpen(boolean open) {
+        if (open == lettersOpen || captureBusy() || letterKeyboard == null) return;
+        if (open) {
+            translationPanel.close();
+            styleController.close();
+            showEmojiRow(false);
+            InputConnection connection = getCurrentInputConnection();
+            EditorInfo editor = getCurrentInputEditorInfo();
+            letterKeyboard.setUppercase(connection != null && editor != null
+                    && connection.getCursorCapsMode(editor.inputType) != 0);
+        } else {
+            letterKeyboard.cancelGestures();
         }
+        lettersOpen = open;
+        applyKeyboardMode();
     }
 
-    @SuppressWarnings("deprecation")
-    private boolean switchToNextKeyboard() {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                return switchToNextInputMethod(false);
-            }
-            IBinder token = imeWindowToken();
-            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-            return token != null && imm != null && imm.switchToNextInputMethod(token, false);
-        } catch (RuntimeException e) {
-            Log.w(TAG, "switching to the next keyboard failed", e);
-            return false;
-        }
-    }
-
-    private IBinder imeWindowToken() {
-        android.app.Dialog window = getWindow();
-        if (window == null || window.getWindow() == null) return null;
-        return window.getWindow().getAttributes().token;
+    private void applyKeyboardMode() {
+        dictationPanel.setVisibility(lettersOpen ? View.GONE : View.VISIBLE);
+        letterKeyboard.setVisibility(lettersOpen ? View.VISIBLE : View.GONE);
     }
 
     @Override
@@ -703,7 +697,7 @@ public class RustInputMethodService extends InputMethodService {
             updateRecordButtonUI(true);
             return;
         }
-        if (wasVisible) {
+        if (wasVisible || lettersOpen) {
             // Not a real hidden -> shown transition (e.g. a cursor tap in the
             // text area); never auto-start a recording from here.
             return;
@@ -736,7 +730,6 @@ public class RustInputMethodService extends InputMethodService {
             // has left the field. This covers the gap between stopping the
             // recording and the transcript arriving, before post-processing
             // has started.
-            pendingSwitchBack = false;
             invalidateDictation();
             updateUiState();
         } else if (isRecording) {
@@ -763,6 +756,7 @@ public class RustInputMethodService extends InputMethodService {
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
+        if (letterKeyboard != null) letterKeyboard.cancelGestures();
         if (translationPanel != null) translationPanel.close();
         showEmojiRow(false);
         if (streaming != null) cancelStreaming(false);
@@ -774,7 +768,6 @@ public class RustInputMethodService extends InputMethodService {
         // is focused now.
         if (inputActive && postProcessingTask != null && targetEditor != null
                 && !isSameField(targetEditor, attribute, targetInputSession)) {
-            pendingSwitchBack = false;
             cancelPostProcessing();
             showNotice(getString(R.string.ime_field_changed));
             updateUiState();
@@ -846,6 +839,7 @@ public class RustInputMethodService extends InputMethodService {
 
     @Override
     public void onFinishInputView(boolean finishingInput) {
+        if (letterKeyboard != null) letterKeyboard.cancelGestures();
         if (translationPanel != null) translationPanel.close();
         if (streaming != null) cancelStreaming(true);
         super.onFinishInputView(finishingInput);
@@ -1066,10 +1060,6 @@ public class RustInputMethodService extends InputMethodService {
             } else {
                 updateUiState();
             }
-            if (pendingSwitchBack && failed) {
-                pendingSwitchBack = false;
-                switchAwayFromVoiceKeyboard();
-            }
         });
     }
 
@@ -1090,6 +1080,10 @@ public class RustInputMethodService extends InputMethodService {
             if (!available) showEmojiRow(false);
             emojiToggle.setEnabled(available);
             emojiToggle.setAlpha(available ? 1f : 0.5f);
+        }
+        if (switchKeyboardButton != null) {
+            switchKeyboardButton.setEnabled(!captureBusy());
+            switchKeyboardButton.setAlpha(captureBusy() ? 0.5f : 1f);
         }
         if (recordContainer != null) {
             recordContainer.setEnabled(!busy);
@@ -1364,7 +1358,6 @@ public class RustInputMethodService extends InputMethodService {
                 }
                 return;
             }
-            boolean switchingKeyboard = pendingSwitchBack;
             boolean delivered = replaceInserted == null
                     ? deliverDictationText(cleaned, seq, target, rawText)
                     : replaceDictationText(cleaned, seq, target, replaceInserted, streamingText);
@@ -1372,7 +1365,7 @@ public class RustInputMethodService extends InputMethodService {
                 clearRetry();
                 if (!translationFailed) {
                     setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
-                } else if (switchingKeyboard || !windowVisible) {
+                } else if (!windowVisible) {
                     android.widget.Toast.makeText(getApplicationContext(), R.string.translation_failed,
                             android.widget.Toast.LENGTH_LONG).show();
                 } else {
@@ -1486,9 +1479,7 @@ public class RustInputMethodService extends InputMethodService {
         pendingCommitTarget = target;
         pendingCommitSession = targetInputSession;
         finishDictationUi();
-        if (!pendingSwitchBack) {
-            showNotice(getString(R.string.ime_deferred));
-        }
+        showNotice(getString(R.string.ime_deferred));
         return false;
     }
 
@@ -1498,10 +1489,6 @@ public class RustInputMethodService extends InputMethodService {
         releaseAudioFocus();
         updateRecordButtonUI(false);
         showNotice(getString(R.string.voice_no_speech));
-        if (pendingSwitchBack) {
-            pendingSwitchBack = false;
-            switchAwayFromVoiceKeyboard();
-        }
     }
 
     private void finishDictationUi() {
@@ -1510,10 +1497,6 @@ public class RustInputMethodService extends InputMethodService {
         releaseAudioFocus();
         updateRecordButtonUI(false);
         updateUiState();
-        if (pendingSwitchBack) {
-            pendingSwitchBack = false;
-            switchAwayFromVoiceKeyboard();
-        }
     }
 
     /**
@@ -1604,7 +1587,7 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void selectCommittedText(InputConnection ic, String committed) {
-        if (!pendingSwitchBack && new File(getFilesDir(), "select_transcription").exists()) {
+        if (new File(getFilesDir(), "select_transcription").exists()) {
             android.view.inputmethod.ExtractedText et = ic.getExtractedText(
                 new android.view.inputmethod.ExtractedTextRequest(), 0);
             if (et != null) {

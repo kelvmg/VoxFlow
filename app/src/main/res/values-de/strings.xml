@@ -98,7 +98,7 @@
     <string name="ime_tap_to_record">Zum Aufnehmen tippen</string>
     <string name="ime_tap_to_stop">Zum Beenden tippen</string>
     <string name="ime_need_mic">Keine Mikrofonberechtigung</string>
-    <string name="ime_switch_keyboard">Tastatur wechseln</string>
+    <string name="ime_open_letters">Buchstabentastatur öffnen</string>
     <string name="ime_space">Leerzeichen</string>
     <string name="ime_enter">Eingabe</string>
     <string name="ime_backspace">Rücktaste</string>

@@ -6,275 +6,285 @@
     android:orientation="vertical"
     android:background="?attr/colorSurface">
 
-    <!-- Normal keyboard: status row, wave + record button, keys -->
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content">
-
     <LinearLayout
-        android:id="@+id/ime_panel_main"
+        android:id="@+id/ime_dictation_panel"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingStart="14dp"
-        android:paddingTop="5dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="5dp">
+        android:layout_height="@dimen/ime_panel_height"
+        android:orientation="vertical">
+
+        <!-- Normal keyboard: status row, wave + record button, keys -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
 
         <LinearLayout
-            android:id="@+id/ime_status_row"
+            android:id="@+id/ime_panel_main"
+            android:layout_gravity="center_vertical"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:baselineAligned="false">
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="14dp"
+            android:paddingTop="5dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="5dp">
 
-            <!-- The style chip never moves: it stays left of the state, so
-                 the chosen variant is visible even while recording. -->
             <LinearLayout
-                android:id="@+id/ime_status_group"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
+                android:id="@+id/ime_status_row"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:paddingStart="2dp"
-                android:paddingEnd="2dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:clickable="true"
-                android:focusable="true">
+                android:baselineAligned="false">
 
-                <View
-                    android:id="@+id/ime_status_dot"
-                    android:layout_width="7dp"
-                    android:layout_height="7dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_ime_record"
-                    android:backgroundTint="?attr/colorOnSurfaceVariant" />
-
-                <TextView
-                    android:id="@+id/ime_style_chip"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:maxLines="1"
-                    android:textAppearance="?attr/textAppearanceLabelLarge"
-                    android:textColor="?attr/colorOnSurface"
-                    android:importantForAccessibility="no" />
-
-                <ImageView
-                    android:id="@+id/ime_status_chevron"
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
-                    android:layout_marginStart="6dp"
-                    android:src="@drawable/ic_chevron_down"
-                    android:scaleType="centerInside"
-                    android:tint="?attr/colorOnSurfaceVariant" />
-            </LinearLayout>
-
-            <include layout="@layout/translation_trigger" />
-
-            <FrameLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1">
+                <!-- The style chip never moves: it stays left of the state, so
+                     the chosen variant is visible even while recording. -->
                 <LinearLayout
-                    android:id="@+id/ime_state_group"
+                    android:id="@+id/ime_status_group"
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"
-                    android:paddingStart="10dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:visibility="gone">
+                    android:paddingStart="2dp"
+                    android:paddingEnd="2dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true">
 
-                    <ImageView
-                        android:id="@+id/ime_status_icon"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:src="@drawable/ic_mic"
-                        android:scaleType="fitCenter"
-                        android:importantForAccessibility="no" />
+                    <View
+                        android:id="@+id/ime_status_dot"
+                        android:layout_width="7dp"
+                        android:layout_height="7dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_ime_record"
+                        android:backgroundTint="?attr/colorOnSurfaceVariant" />
 
                     <TextView
-                        android:id="@+id/ime_status_text"
+                        android:id="@+id/ime_style_chip"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
                         android:maxLines="1"
-                        android:ellipsize="end"
-                        android:maxWidth="170dp"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textColor="?attr/colorOnSurface"
                         android:importantForAccessibility="no" />
+
+                    <ImageView
+                        android:id="@+id/ime_status_chevron"
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_marginStart="6dp"
+                        android:src="@drawable/ic_chevron_down"
+                        android:scaleType="centerInside"
+                        android:tint="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
-            </FrameLayout>
 
-            <ImageView
-                android:id="@+id/ime_action"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:padding="12dp"
-                android:src="@drawable/ic_close"
-                android:scaleType="fitCenter"
-                android:tint="?attr/colorOnSurfaceVariant"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:clickable="true"
-                android:focusable="true"
-                android:visibility="gone" />
+                <include layout="@layout/translation_trigger" />
 
-            <ImageView
-                android:id="@+id/ime_settings"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:padding="12dp"
-                android:src="@drawable/ic_settings"
-                android:scaleType="fitCenter"
-                android:tint="?attr/colorOnSurfaceVariant"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:clickable="true"
-                android:focusable="true"
-                android:contentDescription="@string/ime_settings" />
-        </LinearLayout>
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1">
+                    <LinearLayout
+                        android:id="@+id/ime_state_group"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:paddingStart="10dp"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:visibility="gone">
 
-        <LinearLayout
-            android:id="@+id/ime_voice_row"
-            android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:layout_marginTop="4dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:baselineAligned="false">
+                        <ImageView
+                            android:id="@+id/ime_status_icon"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:src="@drawable/ic_mic"
+                            android:scaleType="fitCenter"
+                            android:importantForAccessibility="no" />
 
-            <include layout="@layout/translation_choices" />
-
-            <dev.voxflow.app.WaveformView
-                android:id="@+id/ime_waveform"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1" />
-
-            <FrameLayout
-                android:id="@+id/ime_record_container"
-                android:layout_width="56dp"
-                android:layout_height="56dp"
-                android:layout_marginStart="10dp"
-                android:background="@drawable/bg_ime_record"
-                android:backgroundTint="?attr/colorPrimaryContainer"
-                android:clickable="true"
-                android:focusable="true"
-                android:contentDescription="@string/ime_tap_to_record">
+                        <TextView
+                            android:id="@+id/ime_status_text"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:maxWidth="170dp"
+                            android:textAppearance="?attr/textAppearanceLabelLarge"
+                            android:textColor="?attr/colorOnSurface"
+                            android:importantForAccessibility="no" />
+                    </LinearLayout>
+                </FrameLayout>
 
                 <ImageView
-                    android:id="@+id/ime_mic_icon"
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
-                    android:layout_gravity="center"
-                    android:src="@drawable/ic_mic"
+                    android:id="@+id/ime_action"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_close"
                     android:scaleType="fitCenter"
-                    android:tint="?attr/colorOnPrimaryContainer" />
-
-                <ProgressBar
-                    android:id="@+id/ime_record_progress"
-                    style="?android:attr/progressBarStyleSmall"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:layout_gravity="center"
-                    android:indeterminate="true"
-                    android:indeterminateTint="?attr/colorOnPrimaryContainer"
+                    android:tint="?attr/colorOnSurfaceVariant"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:visibility="gone" />
-            </FrameLayout>
+
+                <ImageView
+                    android:id="@+id/ime_settings"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_settings"
+                    android:scaleType="fitCenter"
+                    android:tint="?attr/colorOnSurfaceVariant"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/ime_settings" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/ime_voice_row"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:baselineAligned="false">
+
+                <include layout="@layout/translation_choices" />
+
+                <dev.voxflow.app.WaveformView
+                    android:id="@+id/ime_waveform"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1" />
+
+                <FrameLayout
+                    android:id="@+id/ime_record_container"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/bg_ime_record"
+                    android:backgroundTint="?attr/colorPrimaryContainer"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/ime_tap_to_record">
+
+                    <ImageView
+                        android:id="@+id/ime_mic_icon"
+                        android:layout_width="26dp"
+                        android:layout_height="26dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_mic"
+                        android:scaleType="fitCenter"
+                        android:tint="?attr/colorOnPrimaryContainer" />
+
+                    <ProgressBar
+                        android:id="@+id/ime_record_progress"
+                        style="?android:attr/progressBarStyleSmall"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:indeterminate="true"
+                        android:indeterminateTint="?attr/colorOnPrimaryContainer"
+                        android:visibility="gone" />
+                </FrameLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/ime_emoji_row"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginTop="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone" />
         </LinearLayout>
 
+        <!-- Style panel: same width, replaces the status row and the wave -->
+        <include layout="@layout/style_panel" />
+
+        </FrameLayout>
+
         <LinearLayout
-            android:id="@+id/ime_emoji_row"
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="48dp"
             android:layout_marginTop="4dp"
-            android:gravity="center_vertical"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
             android:orientation="horizontal"
-            android:visibility="gone" />
-    </LinearLayout>
+            android:baselineAligned="false">
 
-    <!-- Style panel: same width, replaces the status row and the wave -->
-    <include layout="@layout/style_panel" />
+            <ImageView
+                android:id="@+id/ime_switch_keyboard"
+                android:layout_width="52dp"
+                android:layout_height="48dp"
+                android:padding="12dp"
+                android:src="@drawable/ic_keyboard_switch"
+                android:backgroundTint="?attr/colorPrimaryContainer"
+                android:scaleType="centerInside"
+                android:background="@drawable/bg_ime_key"
+                android:tint="?attr/colorOnPrimaryContainer"
+                android:clickable="true"
+                android:focusable="true"
+                android:layout_marginEnd="8dp"
+                android:contentDescription="@string/ime_open_letters" />
 
-    </FrameLayout>
+            <ImageView
+                android:id="@+id/ime_emoji_toggle"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="8dp"
+                android:padding="12dp"
+                android:src="@drawable/ic_emoji"
+                android:background="@drawable/bg_ime_key"
+                android:backgroundTint="@color/ime_emoji_key_fill"
+                android:tint="@color/ime_emoji_key_ink"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/ime_emojis" />
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:layout_marginTop="4dp"
-        android:paddingStart="14dp"
-        android:paddingEnd="14dp"
-        android:orientation="horizontal"
-        android:baselineAligned="false">
+            <ImageView
+                android:id="@+id/ime_space"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:padding="10dp"
+                android:src="@drawable/ic_space"
+                android:scaleType="centerInside"
+                android:background="@drawable/bg_ime_key"
+                android:tint="?attr/colorOnSurfaceVariant"
+                android:clickable="true"
+                android:focusable="true"
+                android:layout_marginEnd="8dp"
+                android:contentDescription="@string/ime_space" />
 
-        <ImageView
-            android:id="@+id/ime_switch_keyboard"
-            android:layout_width="52dp"
-            android:layout_height="48dp"
-            android:padding="12dp"
-            android:src="@drawable/ic_keyboard_switch"
-            android:scaleType="centerInside"
-            android:background="@drawable/bg_ime_key"
-            android:tint="?attr/colorOnSurfaceVariant"
-            android:clickable="true"
-            android:focusable="true"
-            android:layout_marginEnd="8dp"
-            android:contentDescription="@string/ime_switch_keyboard" />
+            <ImageView
+                android:id="@+id/ime_enter"
+                android:layout_width="52dp"
+                android:layout_height="48dp"
+                android:padding="12dp"
+                android:src="@drawable/ic_enter"
+                android:scaleType="centerInside"
+                android:background="@drawable/bg_ime_key"
+                android:tint="?attr/colorOnSurfaceVariant"
+                android:clickable="true"
+                android:focusable="true"
+                android:layout_marginEnd="8dp"
+                android:contentDescription="@string/ime_enter" />
 
-        <ImageView
-            android:id="@+id/ime_emoji_toggle"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginEnd="8dp"
-            android:padding="12dp"
-            android:src="@drawable/ic_emoji"
-            android:background="@drawable/bg_ime_key"
-            android:backgroundTint="@color/ime_emoji_key_fill"
-            android:tint="@color/ime_emoji_key_ink"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="@string/ime_emojis" />
-
-        <ImageView
-            android:id="@+id/ime_space"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:padding="10dp"
-            android:src="@drawable/ic_space"
-            android:scaleType="centerInside"
-            android:background="@drawable/bg_ime_key"
-            android:tint="?attr/colorOnSurfaceVariant"
-            android:clickable="true"
-            android:focusable="true"
-            android:layout_marginEnd="8dp"
-            android:contentDescription="@string/ime_space" />
-
-        <ImageView
-            android:id="@+id/ime_enter"
-            android:layout_width="52dp"
-            android:layout_height="48dp"
-            android:padding="12dp"
-            android:src="@drawable/ic_enter"
-            android:scaleType="centerInside"
-            android:background="@drawable/bg_ime_key"
-            android:tint="?attr/colorOnSurfaceVariant"
-            android:clickable="true"
-            android:focusable="true"
-            android:layout_marginEnd="8dp"
-            android:contentDescription="@string/ime_enter" />
-
-        <ImageView
-            android:id="@+id/ime_backspace"
-            android:layout_width="52dp"
-            android:layout_height="48dp"
-            android:padding="12dp"
-            android:src="@drawable/ic_backspace"
-            android:scaleType="centerInside"
-            android:background="@drawable/bg_ime_key"
-            android:tint="?attr/colorOnSurfaceVariant"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="@string/ime_backspace" />
+            <ImageView
+                android:id="@+id/ime_backspace"
+                android:layout_width="52dp"
+                android:layout_height="48dp"
+                android:padding="12dp"
+                android:src="@drawable/ic_backspace"
+                android:scaleType="centerInside"
+                android:background="@drawable/bg_ime_key"
+                android:tint="?attr/colorOnSurfaceVariant"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/ime_backspace" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

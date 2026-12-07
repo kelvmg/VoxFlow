@@ -1,0 +1,214 @@
+package dev.voxflow.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Rect;
+import android.os.SystemClock;
+import android.view.ContextThemeWrapper;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+
+import androidx.test.core.app.ApplicationProvider;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.junit.After;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+@RunWith(AndroidJUnit4.class)
+public class LetterKeyboardViewTest {
+    private final String testPrefs = "letter_keyboard_test_" + System.nanoTime();
+    private final Context app = ApplicationProvider.getApplicationContext();
+    private final Context context = new ContextThemeWrapper(app, R.style.AppTheme) {
+        @Override public SharedPreferences getSharedPreferences(String name, int mode) {
+            if ("letter_keyboard".equals(name)) return app.getSharedPreferences(testPrefs, mode);
+            return super.getSharedPreferences(name, mode);
+        }
+    };
+    private final Actions actions = new Actions();
+
+    @After public void clearTestPreferences() {
+        app.deleteSharedPreferences(testPrefs);
+    }
+
+    @Test
+    public void typesLettersInBothLanguagesAndTimeInSymbols() throws Throwable {
+        onMain(() -> {
+            LetterKeyboardView keyboard = keyboardAt(320);
+            label(keyboard, "и").performClick();
+            label(keyboard, "е").performLongClick();
+            click(keyboard, R.id.letter_shift);
+            label(keyboard, "Е").performLongClick();
+            click(keyboard, R.id.letter_shift);
+            label(keyboard, "Я").performClick();
+            label(keyboard, "я").performClick();
+            click(keyboard, R.id.letter_language);
+            label(keyboard, "a").performClick();
+            click(keyboard, R.id.letter_symbols);
+            for (char c : "18:30".toCharArray()) label(keyboard, String.valueOf(c)).performClick();
+            click(keyboard, R.id.letter_symbols);
+            label(keyboard, "b").performClick();
+            assertEquals("иёЁЯяa18:30b", actions.typed.toString());
+
+            click(keyboard, R.id.letter_enter);
+            click(keyboard, R.id.letter_delete);
+            click(keyboard, R.id.letter_voice);
+            assertEquals(1, actions.enters);
+            assertEquals(1, actions.deletions);
+            assertEquals(1, actions.voiceRequests);
+        });
+    }
+
+    @Test
+    public void swipeMovesInBothDirectionsWithoutInsertingSpace() throws Throwable {
+        onMain(() -> {
+            LetterKeyboardView keyboard = keyboardAt(400);
+            View space = label(keyboard, context.getString(R.string.ime_space));
+            float middle = space.getWidth() / 2f;
+            gesture(space, middle, middle, MotionEvent.ACTION_UP);
+            assertEquals(" ", actions.typed.toString());
+            assertEquals(0, actions.cursorDelta);
+
+            gesture(space, middle, middle + dp(36), MotionEvent.ACTION_UP);
+            int afterRight = actions.cursorDelta;
+            assertTrue("drag right must advance the cursor", afterRight > 0);
+            gesture(space, middle, middle - dp(36), MotionEvent.ACTION_UP);
+            assertTrue("drag left must move the cursor back", actions.cursorDelta < afterRight);
+            gesture(space, middle, middle, MotionEvent.ACTION_CANCEL);
+            assertEquals(" ", actions.typed.toString());
+        });
+    }
+
+    @Test
+    public void foldingKeepsOneWaveAndRestoresTheWideLayoutPreference() throws Throwable {
+        onMain(() -> {
+            LetterKeyboardView keyboard = keyboardAt(320);
+            String space = context.getString(R.string.ime_space);
+            assertEquals(1, labels(keyboard, space).size());
+            measure(keyboard, 720);
+            List<View> spaces = labels(keyboard, space);
+            assertEquals(2, spaces.size());
+            Rect left = boundsIn(keyboard, spaces.get(0));
+            Rect right = boundsIn(keyboard, spaces.get(1));
+            assertTrue(left.right <= keyboard.getWidth() / 2);
+            assertTrue(right.left >= keyboard.getWidth() / 2);
+            Rect wave = boundsIn(keyboard, keyboard.findViewById(R.id.letter_voice));
+            assertTrue(wave.right <= left.left);
+            spaces.get(0).performClick();
+            spaces.get(1).performClick();
+            click(keyboard, R.id.letter_voice);
+            assertEquals("  ", actions.typed.toString());
+            assertEquals(1, actions.voiceRequests);
+
+            click(keyboard, R.id.letter_layout);
+            assertEquals(1, labels(keyboard, space).size());
+            LetterKeyboardView recreated = keyboardAt(720);
+            assertEquals(1, labels(recreated, space).size());
+            click(recreated, R.id.letter_layout);
+            assertEquals(2, labels(recreated, space).size());
+            measure(recreated, 320);
+            assertEquals(1, labels(recreated, space).size());
+            measure(recreated, 720);
+            assertEquals(2, labels(recreated, space).size());
+        });
+    }
+
+    private static Rect boundsIn(ViewGroup keyboard, View key) {
+        Rect bounds = new Rect();
+        key.getDrawingRect(bounds);
+        keyboard.offsetDescendantRectToMyCoords(key, bounds);
+        return bounds;
+    }
+
+    private static void onMain(Runnable assertions) throws Throwable {
+        FutureTask<Void> task = new FutureTask<>(assertions, null);
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(task);
+        try {
+            task.get();
+        } catch (ExecutionException e) {
+            throw e.getCause();
+        }
+    }
+
+    private LetterKeyboardView keyboardAt(int widthDp) {
+        LetterKeyboardView keyboard = new LetterKeyboardView(context, actions);
+        measure(keyboard, widthDp);
+        return keyboard;
+    }
+
+    private int dp(float value) {
+        return Math.round(context.getResources().getDisplayMetrics().density * value);
+    }
+
+    private void measure(View keyboard, int widthDp) {
+        keyboard.measure(View.MeasureSpec.makeMeasureSpec(dp(widthDp), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        keyboard.layout(0, 0, keyboard.getMeasuredWidth(), keyboard.getMeasuredHeight());
+    }
+
+    private static void click(View root, int id) {
+        View key = root.findViewById(id);
+        assertNotNull("key " + root.getResources().getResourceEntryName(id), key);
+        assertTrue(key.performClick());
+    }
+
+    private static View label(View root, String text) {
+        List<View> matches = labels(root, text);
+        assertEquals(text, 1, matches.size());
+        return matches.get(0);
+    }
+
+    private static List<View> labels(View root, String text) {
+        List<View> matches = new ArrayList<>();
+        if (root.getVisibility() != View.VISIBLE) return matches;
+        if (root instanceof TextView && text.contentEquals(((TextView) root).getText())) matches.add(root);
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) matches.addAll(labels(group.getChildAt(i), text));
+        }
+        return matches;
+    }
+
+    private static void gesture(View key, float from, float to, int endAction) {
+        long start = SystemClock.uptimeMillis();
+        float y = key.getHeight() / 2f;
+        sendTouch(key, start, start, MotionEvent.ACTION_DOWN, from, y);
+        sendTouch(key, start, start + 20, MotionEvent.ACTION_MOVE, to, y);
+        sendTouch(key, start, start + 40, endAction, to, y);
+    }
+
+    private static void sendTouch(View key, long start, long time, int action, float x, float y) {
+        MotionEvent event = MotionEvent.obtain(start, time, action, x, y, 0);
+        try {
+            key.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private static class Actions implements LetterKeyboardView.Listener {
+        final StringBuilder typed = new StringBuilder();
+        int enters;
+        int deletions;
+        int voiceRequests;
+        int cursorDelta;
+
+        @Override public void type(String text) { typed.append(text); }
+        @Override public void backspace() { deletions++; }
+        @Override public void enter() { enters++; }
+        @Override public void voice() { voiceRequests++; }
+        @Override public void moveCursor(int steps) { cursorDelta += steps; }
+    }
+}

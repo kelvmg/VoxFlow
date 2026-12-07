@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="letter_dictate">Перейти к диктовке</string>
+    <string name="letter_upper">Заглавные буквы</string>
+    <string name="letter_lower">Строчные буквы</string>
+    <string name="letter_to_en">Переключить на английский</string>
+    <string name="letter_to_ru">Переключить на русский</string>
+    <string name="letter_to_numbers">Цифры и знаки</string>
+    <string name="letter_to_letters">Вернуться к буквам</string>
+    <string name="letter_merged">Включить сплошную раскладку</string>
+    <string name="letter_split">Разделить клавиатуру под две руки</string>
+    <string name="letter_space_hint">Пробел. Проведите в сторону, чтобы переместить курсор.</string>
+    <string name="letter_move_left">Переместить курсор влево</string>
+    <string name="letter_move_right">Переместить курсор вправо</string>
+    <string name="letter_type_alternate">Ввести %1$s</string>
+</resources>

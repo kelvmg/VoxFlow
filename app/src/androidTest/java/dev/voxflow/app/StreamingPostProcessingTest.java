@@ -366,18 +366,19 @@ public class StreamingPostProcessingTest {
     }
 
     @Test
-    public void stoppingWithTheKeyboardSwitchProcessesBeforeSwitching() throws Exception {
+    public void processingAfterManualEditsChangesOnlyTheNewDictation() throws Exception {
         String body = "{\"choices\":[{\"message\":{\"content\":\"" + CLEANED + "\"}}]}";
-        checkKeyboardSwitch(200, body, CLEANED);
+        checkAfterManualEdit(200, body, CLEANED);
     }
 
     @Test
-    public void stoppingWithTheKeyboardSwitchKeepsRawTextOnServerError() throws Exception {
-        checkKeyboardSwitch(500, "{\"error\":\"Test failure\"}", RAW);
+    public void serverErrorPreservesManualEditsAndTheRawDictation() throws Exception {
+        checkAfterManualEdit(500, "{\"error\":\"Test failure\"}", RAW);
     }
 
-    private static void checkKeyboardSwitch(int status, String body, String finalText)
+    private static void checkAfterManualEdit(int status, String body, String finalText)
             throws Exception {
+        String typed = "Встреча в 18:30. ";
         try (ServerSocket server = openServer()) {
             Context context = settings(server);
             PostProcessingSettings.setEnabled(context, true);
@@ -391,30 +392,29 @@ public class StreamingPostProcessingTest {
                 set(service, "targetInputSession", 0);
                 set(service, "streaming", new StreamingComposition(service.editor));
                 set(service, "dictationConfig", PostProcessor.Config.freeze(context));
-                // State after the keyboard button requested a stop. The native
-                // callback is synthetic so no microphone is needed for this test.
-                set(service, "pendingSwitchBack", true);
+                service.editor.commitText(typed, 1);
                 set(service, "awaitingTranscript", true);
                 set(service, "pendingTranscriptSeq", 0);
                 service.onStreamingResult(RAW, 0, true, false);
             });
             TestIme service = ime.get();
             instrumentation.runOnMainSync(() -> {
-                assertEquals(RAW + " ", service.editor.getEditable().toString());
-                assertTrue((Boolean) get(service, "pendingSwitchBack"));
+                assertEquals(typed + RAW + " ", service.editor.getEditable().toString());
                 assertTrue((Boolean) get(service, "postProcessingActive"));
             });
-            assertTrue(reply(server, status, body).contains(RAW));
+            String request = reply(server, status, body);
+            assertTrue(request.contains(RAW));
+            assertFalse(request.contains(typed.trim()));
             AtomicReference<Boolean> pending = new AtomicReference<>(true);
             long deadline = SystemClock.uptimeMillis() + 5_000;
             do {
                 instrumentation.runOnMainSync(() ->
-                        pending.set((Boolean) get(service, "pendingSwitchBack")));
+                        pending.set((Boolean) get(service, "postProcessingActive")));
                 if (pending.get()) Thread.sleep(20);
             } while (pending.get() && SystemClock.uptimeMillis() < deadline);
             assertFalse(pending.get());
             instrumentation.runOnMainSync(() -> {
-                assertEquals(finalText + " ", service.editor.getEditable().toString());
+                assertEquals(typed + finalText + " ", service.editor.getEditable().toString());
                 assertFalse((Boolean) get(service, "postProcessingActive"));
             });
             assertNoRequest(server);

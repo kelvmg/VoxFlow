@@ -98,7 +98,7 @@
     <string name="ime_tap_to_record">Toca para grabar</string>
     <string name="ime_tap_to_stop">Toca para detener</string>
     <string name="ime_need_mic">Sin permiso de micrófono</string>
-    <string name="ime_switch_keyboard">Cambiar teclado</string>
+    <string name="ime_open_letters">Abrir teclado alfabético</string>
     <string name="ime_space">Espacio</string>
     <string name="ime_enter">Intro</string>
     <string name="ime_backspace">Retroceso</string>

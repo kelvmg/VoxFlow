@@ -111,7 +111,7 @@
     <string name="ime_tap_to_record">Tap to record</string>
     <string name="ime_tap_to_stop">Tap to stop</string>
     <string name="ime_need_mic">No microphone permission</string>
-    <string name="ime_switch_keyboard">Switch keyboard</string>
+    <string name="ime_open_letters">Open letter keyboard</string>
     <string name="ime_space">Space</string>
     <string name="ime_enter">Enter</string>
     <string name="ime_backspace">Backspace</string>

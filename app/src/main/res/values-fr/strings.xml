@@ -98,7 +98,7 @@
     <string name="ime_tap_to_record">Touchez pour enregistrer</string>
     <string name="ime_tap_to_stop">Touchez pour arrêter</string>
     <string name="ime_need_mic">Pas d\'autorisation du micro</string>
-    <string name="ime_switch_keyboard">Changer de clavier</string>
+    <string name="ime_open_letters">Ouvrir le clavier alphabétique</string>
     <string name="ime_space">Espace</string>
     <string name="ime_enter">Entrée</string>
     <string name="ime_backspace">Retour arrière</string>

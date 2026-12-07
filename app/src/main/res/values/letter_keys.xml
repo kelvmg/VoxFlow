@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="letter_voice" type="id" />
+    <item name="letter_shift" type="id" />
+    <item name="letter_language" type="id" />
+    <item name="letter_symbols" type="id" />
+    <item name="letter_delete" type="id" />
+    <item name="letter_layout" type="id" />
+    <item name="letter_enter" type="id" />
+    <string name="letter_dictate">Open dictation</string>
+    <string name="letter_upper">Uppercase</string>
+    <string name="letter_lower">Lowercase</string>
+    <string name="letter_to_en">Switch to English</string>
+    <string name="letter_to_ru">Switch to Russian</string>
+    <string name="letter_to_numbers">Numbers and punctuation</string>
+    <string name="letter_to_letters">Back to letters</string>
+    <string name="letter_merged">Use one keyboard</string>
+    <string name="letter_split">Split keyboard for two hands</string>
+    <string name="letter_space_hint">Space. Slide to move the cursor.</string>
+    <string name="letter_move_left">Move cursor left</string>
+    <string name="letter_move_right">Move cursor right</string>
+    <string name="letter_type_alternate">Type %1$s</string>
+</resources>

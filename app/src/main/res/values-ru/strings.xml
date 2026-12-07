@@ -102,7 +102,7 @@
     <string name="ime_tap_to_record">Нажмите для записи</string>
     <string name="ime_tap_to_stop">Нажмите, чтобы остановить</string>
     <string name="ime_need_mic">Нет разрешения на микрофон</string>
-    <string name="ime_switch_keyboard">Сменить клавиатуру</string>
+    <string name="ime_open_letters">Открыть буквенную клавиатуру</string>
     <string name="ime_space">Пробел</string>
     <string name="ime_enter">Ввод</string>
     <string name="ime_backspace">Удалить</string>
