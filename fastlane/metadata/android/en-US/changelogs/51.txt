@@ -1,0 +1,1 @@
+Digits and symbols on the keyboard are now as large as letters and scale to fit narrow keys.
