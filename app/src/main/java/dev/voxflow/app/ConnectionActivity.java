@@ -465,7 +465,7 @@ public class ConnectionActivity extends AppCompatActivity {
                 && read.pair != null && read.pair.length >= 2
                 && (read.pair[0] == null || read.pair[0].isEmpty())
                 && read.pair[1] != null && !read.pair[1].isEmpty()
-                && PostProcessingSettings.getKeyHost(this).isEmpty()) {
+                && PostProcessingSettings.getStoredKeyHost(this).isEmpty()) {
             ownedKey = read.pair[1];
         }
         if (!keyInput.getText().toString().equals(ownedKey)) {
@@ -473,7 +473,7 @@ public class ConnectionActivity extends AppCompatActivity {
             keyInput.setText(ownedKey);
             adjustingKey = false;
         }
-        keyHint.setText(PostProcessingSettings.isKeyBoundToOtherHost(this)
+        keyHint.setText(PostProcessingSettings.isKeyBoundToOtherHost(this, read.pair)
                 ? R.string.processing_key_other_host : R.string.processing_key_hint);
     }
 

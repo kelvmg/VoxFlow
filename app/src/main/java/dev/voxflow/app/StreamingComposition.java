@@ -122,8 +122,11 @@ final class StreamingComposition {
         if (start == end && composingStart < 0 && !regionReported && oldStart >= 0 && oldEnd >= 0) {
             String submitted = awaitingEditor() ? pendingDraft : composing;
             int base = Math.min(oldStart, oldEnd);
+            // Re-establish the composing span in case the editor dropped it
+            // (e.g. via finishComposingText) before reporting selection.
             if (!submitted.isEmpty() && end == base + submitted.length()
-                    && matchesBeforeCursor(submitted)) {
+                    && matchesBeforeCursor(submitted)
+                    && connection.setComposingRegion(base, end)) {
                 composingStart = base;
                 if (awaitingEditor()) confirmDraft(false);
                 return false;

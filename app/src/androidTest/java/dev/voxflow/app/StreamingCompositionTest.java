@@ -182,6 +182,31 @@ public class StreamingCompositionTest {
     }
 
     @Test
+    public void editorDroppingComposingSpanWithoutSelectionSnapshotDoesNotDuplicateDraft() {
+        TestConnection editor = new TestConnection("До");
+        editor.hideSelectionSnapshot = true;
+        StreamingComposition composition = new StreamingComposition(editor);
+
+        assertTrue(composition.update("раз"));
+        assertTrue(editor.finishComposingText());
+        assertFalse(composition.selectionMoved(2, 2, 6, 6, -1, -1));
+        assertTrue(composition.update("раз два"));
+        assertEquals("До раз два", editor.getEditable().toString());
+    }
+
+    @Test
+    public void editorRejectingComposingRegionCancelsInsteadOfDuplicating() {
+        TestConnection editor = new TestConnection("До");
+        editor.hideSelectionSnapshot = true;
+        editor.rejectComposingRegion = true;
+        StreamingComposition composition = new StreamingComposition(editor);
+
+        assertTrue(composition.update("раз"));
+        assertTrue(editor.finishComposingText());
+        assertTrue(composition.selectionMoved(2, 2, 6, 6, -1, -1));
+    }
+
+    @Test
     public void replaceKeepsTheOriginalWhenTheEditorRejectsCommit() {
         TestConnection editor = new TestConnection("");
         StreamingComposition.CommittedText fragment = commitStreaming(editor);
@@ -208,9 +233,15 @@ public class StreamingCompositionTest {
     static final class TestConnection extends BaseInputConnection {
         private final Editable text;
         private boolean rejectCommit;
+        private boolean rejectComposingRegion;
         private boolean staleRead;
         private boolean hideSelectionSnapshot;
         private int draftWrites;
+
+        @Override
+        public boolean setComposingRegion(int start, int end) {
+            return !rejectComposingRegion && super.setComposingRegion(start, end);
+        }
 
         @Override
         public android.view.inputmethod.SurroundingText getSurroundingText(int beforeLength, int afterLength, int flags) {

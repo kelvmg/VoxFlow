@@ -252,13 +252,24 @@ final class PostProcessingSettings {
 
     /** True when a key is stored but belongs to another server. */
     static boolean isKeyBoundToOtherHost(Context context) {
-        String[] bound = SecretStore.getBound(context);
-        if (bound == null || bound[1] == null || bound[1].isEmpty()) return false;
-        String boundHost = bound[0].isEmpty()
-                ? prefs(context).getString(KEY_KEY_HOST, "") : bound[0];
+        return isKeyBoundToOtherHost(context, SecretStore.getBound(context));
+    }
+
+    /** Same check using an already-decrypted pair, avoiding extra Keystore reads. */
+    static boolean isKeyBoundToOtherHost(Context context, String[] bound) {
+        if (bound == null || bound.length < 2 || bound[1] == null || bound[1].isEmpty()) {
+            return false;
+        }
+        String boundHost = bound[0] == null || bound[0].isEmpty()
+                ? getStoredKeyHost(context) : bound[0];
         if (boundHost.isEmpty()) return false;
         String host = hostOf(getEndpoint(context));
         return !host.isEmpty() && !host.equals(boundHost);
+    }
+
+    /** Host hint stored in preferences without touching Android Keystore. */
+    static String getStoredKeyHost(Context context) {
+        return hasUnsettledKeyRemoval(context) ? "" : prefs(context).getString(KEY_KEY_HOST, "");
     }
 
     /** The host the stored key belongs to, or an empty string. */
