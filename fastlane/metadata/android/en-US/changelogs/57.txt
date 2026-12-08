@@ -1,0 +1,1 @@
+Unified tactile studio capsule around the waveform and record button, 32dp top chips without circular borderless ripple artifacts, clean style icons without slot numbers, and labeled style tiles matching the translation picker.
