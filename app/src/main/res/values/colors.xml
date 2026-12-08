@@ -41,7 +41,7 @@
     <color name="ic_launcher_background">@color/md_primary_container</color>
 
     <!-- Surfaces used through drawables that cannot read theme attributes. -->
-    <color name="card_bg">@color/md_surface_container_low</color>
+    <color name="card_bg">@color/md_surface_container_lowest</color>
     <color name="privacy_line_bg">#E7EBDD</color>
     <color name="ime_wave_recording">#C74338</color>
 </resources>

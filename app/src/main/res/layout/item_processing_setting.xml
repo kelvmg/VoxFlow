@@ -17,12 +17,12 @@
 
     <ImageView
         android:id="@+id/setting_icon"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
-        android:padding="8dp"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:padding="9dp"
         android:src="@drawable/ic_edit"
         android:background="@drawable/bg_icon_box"
-        android:tint="?attr/colorOnSurfaceVariant"
+        android:tint="?attr/colorOnSurface"
         android:importantForAccessibility="no" />
 
     <LinearLayout

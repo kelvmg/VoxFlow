@@ -62,7 +62,7 @@
         android:layout_width="40dp"
         android:layout_height="40dp"
         android:layout_marginStart="2dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
+        android:background="@drawable/bg_ime_icon_button"
         android:clickable="true"
         android:focusable="true"
         android:contentDescription="@string/variants_row_edit"

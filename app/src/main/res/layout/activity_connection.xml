@@ -24,7 +24,7 @@
             android:src="@drawable/ic_arrow_back"
             android:scaleType="fitCenter"
             android:tint="?attr/colorOnSurface"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:background="@drawable/bg_ime_icon_button"
             android:clickable="true"
             android:focusable="true"
             android:contentDescription="@string/action_back" />
@@ -255,13 +255,16 @@
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
-                    <Button
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_params"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="match_parent"
                         android:layout_height="48dp"
                         android:layout_marginTop="12dp"
-                        android:text="@string/processing_params" />
+                        android:text="@string/processing_params"
+                        android:textColor="?attr/colorOnSurface"
+                        app:backgroundTint="?attr/colorSurfaceContainerHigh"
+                        app:cornerRadius="12dp" />
 
                     <TextView
                         android:id="@+id/text_params_hint"

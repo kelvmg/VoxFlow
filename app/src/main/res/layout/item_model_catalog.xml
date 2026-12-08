@@ -95,7 +95,7 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:src="@drawable/ic_delete"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:background="@drawable/bg_ime_icon_button"
             android:contentDescription="@string/models_delete"
             android:visibility="gone" />
     </LinearLayout>

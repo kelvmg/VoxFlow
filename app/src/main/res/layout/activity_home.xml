@@ -22,12 +22,12 @@
             android:gravity="center_vertical"
             android:paddingStart="4dp"
             android:paddingEnd="4dp"
-            android:paddingBottom="20dp"
+            android:paddingBottom="18dp"
             android:baselineAligned="false">
 
             <ImageView
-                android:layout_width="52dp"
-                android:layout_height="52dp"
+                android:layout_width="50dp"
+                android:layout_height="50dp"
                 android:src="@mipmap/ic_launcher"
                 android:contentDescription="@string/app_name" />
 
@@ -55,20 +55,30 @@
             </LinearLayout>
         </LinearLayout>
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_marginBottom="8dp"
+            android:text="@string/home_section_dictation"
+            android:textAppearance="?attr/textAppearanceLabelLarge"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
+            android:clipToOutline="true"
             android:background="@drawable/bg_group">
 
             <LinearLayout
                 android:id="@+id/row_keyboard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="76dp"
+                android:minHeight="72dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:paddingStart="16dp"
+                android:paddingStart="14dp"
                 android:paddingTop="12dp"
                 android:paddingEnd="12dp"
                 android:paddingBottom="12dp"
@@ -78,12 +88,12 @@
                 android:baselineAligned="false">
 
                 <ImageView
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:padding="10dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:padding="9dp"
                     android:src="@drawable/ic_keyboard_switch"
                     android:background="@drawable/bg_icon_box"
-                    android:tint="?attr/colorOnSurfaceVariant"
+                    android:tint="?attr/colorOnSurface"
                     android:importantForAccessibility="no" />
 
                 <LinearLayout
@@ -100,14 +110,29 @@
                         android:textAppearance="?attr/textAppearanceTitleSmall"
                         android:textColor="?attr/colorOnSurface" />
 
-                    <TextView
-                        android:id="@+id/text_keyboard_status"
+                    <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="@string/home_keyboard_off"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <View
+                            android:id="@+id/dot_keyboard"
+                            android:layout_width="7dp"
+                            android:layout_height="7dp"
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_ime_record"
+                            android:backgroundTint="@color/status_warn" />
+
+                        <TextView
+                            android:id="@+id/text_keyboard_status"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/home_keyboard_off"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <ImageView
@@ -124,17 +149,17 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginStart="68dp"
+                android:layout_marginStart="64dp"
                 android:background="?attr/colorOutlineVariant" />
 
             <LinearLayout
                 android:id="@+id/row_model"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="76dp"
+                android:minHeight="72dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:paddingStart="16dp"
+                android:paddingStart="14dp"
                 android:paddingTop="12dp"
                 android:paddingEnd="12dp"
                 android:paddingBottom="12dp"
@@ -144,12 +169,12 @@
                 android:baselineAligned="false">
 
                 <ImageView
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:padding="10dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:padding="9dp"
                     android:src="@drawable/ic_model"
                     android:background="@drawable/bg_icon_box"
-                    android:tint="?attr/colorOnSurfaceVariant"
+                    android:tint="?attr/colorOnSurface"
                     android:importantForAccessibility="no" />
 
                 <LinearLayout
@@ -166,14 +191,29 @@
                         android:textAppearance="?attr/textAppearanceTitleSmall"
                         android:textColor="?attr/colorOnSurface" />
 
-                    <TextView
-                        android:id="@+id/text_model_status"
+                    <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="@string/home_model_choose"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <View
+                            android:id="@+id/dot_model"
+                            android:layout_width="7dp"
+                            android:layout_height="7dp"
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_ime_record"
+                            android:backgroundTint="@color/status_warn" />
+
+                        <TextView
+                            android:id="@+id/text_model_status"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/home_model_choose"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <ImageView
@@ -190,17 +230,17 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginStart="68dp"
+                android:layout_marginStart="64dp"
                 android:background="?attr/colorOutlineVariant" />
 
             <LinearLayout
                 android:id="@+id/row_recording"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="76dp"
+                android:minHeight="72dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:paddingStart="16dp"
+                android:paddingStart="14dp"
                 android:paddingTop="12dp"
                 android:paddingEnd="12dp"
                 android:paddingBottom="12dp"
@@ -210,12 +250,12 @@
                 android:baselineAligned="false">
 
                 <ImageView
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:padding="10dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:padding="9dp"
                     android:src="@drawable/ic_mic"
                     android:background="@drawable/bg_icon_box"
-                    android:tint="?attr/colorOnSurfaceVariant"
+                    android:tint="?attr/colorOnSurface"
                     android:importantForAccessibility="no" />
 
                 <LinearLayout
@@ -233,76 +273,11 @@
                         android:textColor="?attr/colorOnSurface" />
 
                     <TextView
+                        android:id="@+id/text_recording_status"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="@string/home_recording_value"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
-                </LinearLayout>
-
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:layout_marginStart="6dp"
-                    android:src="@drawable/ic_chevron_down"
-                    android:rotation="270"
-                    android:scaleType="centerInside"
-                    android:tint="?attr/colorOnSurfaceVariant"
-                    android:importantForAccessibility="no" />
-            </LinearLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginStart="68dp"
-                android:background="?attr/colorOutlineVariant" />
-
-            <LinearLayout
-                android:id="@+id/row_processing"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="76dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingStart="16dp"
-                android:paddingTop="12dp"
-                android:paddingEnd="12dp"
-                android:paddingBottom="12dp"
-                android:background="?attr/selectableItemBackground"
-                android:clickable="true"
-                android:focusable="true"
-                android:baselineAligned="false">
-
-                <ImageView
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:padding="10dp"
-                    android:src="@drawable/ic_edit"
-                    android:background="@drawable/bg_icon_box"
-                    android:tint="?attr/colorOnSurfaceVariant"
-                    android:importantForAccessibility="no" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="12dp"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/home_processing"
-                        android:textAppearance="?attr/textAppearanceTitleSmall"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <TextView
-                        android:id="@+id/text_processing_status"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="@string/home_processing_off"
+                        android:text="@string/home_recording_default"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
@@ -322,10 +297,10 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:layout_marginTop="22dp"
+            android:layout_marginStart="6dp"
+            android:layout_marginTop="18dp"
             android:layout_marginBottom="8dp"
-            android:text="@string/home_settings"
+            android:text="@string/home_section_text_app"
             android:textAppearance="?attr/textAppearanceLabelLarge"
             android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -333,16 +308,17 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
+            android:clipToOutline="true"
             android:background="@drawable/bg_group">
 
             <LinearLayout
-                android:id="@+id/row_theme"
+                android:id="@+id/row_processing"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="76dp"
+                android:minHeight="72dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:paddingStart="16dp"
+                android:paddingStart="14dp"
                 android:paddingTop="12dp"
                 android:paddingEnd="12dp"
                 android:paddingBottom="12dp"
@@ -352,12 +328,93 @@
                 android:baselineAligned="false">
 
                 <ImageView
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:padding="10dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:padding="9dp"
+                    android:src="@drawable/ic_sparkles"
+                    android:background="@drawable/bg_icon_box"
+                    android:tint="?attr/colorOnSurface"
+                    android:importantForAccessibility="no" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/home_processing"
+                        android:textAppearance="?attr/textAppearanceTitleSmall"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <View
+                            android:id="@+id/dot_processing"
+                            android:layout_width="7dp"
+                            android:layout_height="7dp"
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_ime_record"
+                            android:backgroundTint="?attr/colorOnSurfaceVariant" />
+
+                        <TextView
+                            android:id="@+id/text_processing_status"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/home_processing_off"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="6dp"
+                    android:src="@drawable/ic_chevron_down"
+                    android:rotation="270"
+                    android:scaleType="centerInside"
+                    android:tint="?attr/colorOnSurfaceVariant"
+                    android:importantForAccessibility="no" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginStart="64dp"
+                android:background="?attr/colorOutlineVariant" />
+
+            <LinearLayout
+                android:id="@+id/row_theme"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="72dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="14dp"
+                android:paddingTop="12dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="12dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:baselineAligned="false">
+
+                <ImageView
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:padding="9dp"
                     android:src="@drawable/ic_palette"
                     android:background="@drawable/bg_icon_box"
-                    android:tint="?attr/colorOnSurfaceVariant"
+                    android:tint="?attr/colorOnSurface"
                     android:importantForAccessibility="no" />
 
                 <LinearLayout
@@ -399,7 +456,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="18dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingStart="12dp"

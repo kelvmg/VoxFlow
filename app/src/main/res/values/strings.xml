@@ -120,7 +120,9 @@
     <string name="ime_style_back_desc">Back to the keyboard</string>
     <string name="ime_recognizing">Recognizing…</string>
     <string name="ime_processing_text">Processing text…</string>
+    <string name="ime_processing_short">Processing…</string>
     <string name="ime_done">Text processed</string>
+    <string name="ime_done_short">Done</string>
     <string name="ime_failed">Processing failed</string>
     <string name="ime_failed_timeout">No answer in %1$d s</string>
     <string name="ime_failed_network">No connection to the server</string>
@@ -146,8 +148,11 @@
 
     <string name="action_back">Back</string>
     <string name="home_tagline">Local voice input</string>
-    <string name="home_keyboard">Voice keyboard</string>
-    <string name="home_keyboard_on">Selected</string>
+    <string name="home_section_dictation">Dictation</string>
+    <string name="home_section_text_app">Text and app</string>
+    <string name="home_keyboard">Keyboard</string>
+    <string name="home_keyboard_on">Selected · Mic allowed</string>
+    <string name="home_keyboard_no_mic">Selected · Allow microphone</string>
     <string name="home_keyboard_off">Enable in Android</string>
     <string name="home_keyboard_choose">Choose VoxFlow</string>
     <string name="home_model">Speech model</string>
@@ -156,15 +161,21 @@
     <string name="home_model_ordinary">%1$s · Standard mode</string>
     <string name="home_model_streaming">%1$s · Streaming mode</string>
     <string name="model_gigaam_v4" translatable="false">GigaAM v4 RNN-T</string>
-    <string name="home_processing">Text processing</string>
+    <string name="home_processing">Processing &amp; translation</string>
     <string name="home_processing_on">On · ^1</string>
+    <string name="home_processing_on_translated">^1 · Translate %2$s</string>
     <string name="home_processing_off">Off</string>
     <string name="home_processing_unconfigured">On · ^1, configure connection</string>
     <string name="home_settings">Settings</string>
-    <string name="home_recording">Recognition</string>
-    <string name="home_recording_value">Auto-start, background, silence</string>
-    <string name="recording_title">Recognition</string>
+    <string name="home_recording">Recording &amp; behavior</string>
+    <string name="home_recording_default">Standard behavior</string>
+    <string name="home_recording_auto">Auto-start</string>
+    <string name="home_recording_bg">Background</string>
+    <string name="home_recording_pause">Pause audio</string>
+    <string name="home_recording_select">Select text</string>
+    <string name="recording_title">Recording &amp; behavior</string>
     <string name="recording_intro">Changes apply immediately, but some of them take effect only from the next dictation.</string>
+    <string name="translation_enabled_lang">On · %1$s</string>
     <string name="home_theme">Appearance</string>
     <string name="home_theme_system">Follow system</string>
     <string name="home_theme_light">Light</string>

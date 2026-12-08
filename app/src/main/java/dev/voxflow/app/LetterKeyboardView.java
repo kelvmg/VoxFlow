@@ -76,12 +76,15 @@ public final class LetterKeyboardView extends LinearLayout {
     private int overlayIconRes;
     private int overlayIconColor;
     private String overlayStatusText;
+    private int overlayPillColor;
+    private int overlayTextColor;
     private int overlayActionIconRes;
     private String overlayActionDesc;
     private Runnable overlayActionHandler;
 
     private LinearLayout quickStripContainer;
     private LinearLayout statusOverlayContainer;
+    private LinearLayout overlayPillContainer;
     private View overlayDotView;
     private TextView overlayChipView;
     private ImageView overlayIconView;
@@ -144,12 +147,21 @@ public final class LetterKeyboardView extends LinearLayout {
     void setStatusOverlay(int dotColor, CharSequence chipText, int iconRes, int iconColor,
                           String statusText, int actionIconRes, String actionDesc,
                           Runnable onAction) {
+        setStatusOverlay(dotColor, chipText, iconRes, iconColor, statusText,
+                Color.TRANSPARENT, ink, actionIconRes, actionDesc, onAction);
+    }
+
+    void setStatusOverlay(int dotColor, CharSequence chipText, int iconRes, int iconColor,
+                          String statusText, int pillColor, int textColor,
+                          int actionIconRes, String actionDesc, Runnable onAction) {
         statusOverlayActive = true;
         overlayDotColor = dotColor;
         overlayChipText = chipText;
         overlayIconRes = iconRes;
         overlayIconColor = iconColor;
         overlayStatusText = statusText == null ? "" : statusText;
+        overlayPillColor = pillColor;
+        overlayTextColor = textColor;
         overlayActionIconRes = actionIconRes;
         overlayActionDesc = actionDesc;
         overlayActionHandler = onAction;
@@ -212,7 +224,17 @@ public final class LetterKeyboardView extends LinearLayout {
 
         statusOverlayContainer = horizontal();
         statusOverlayContainer.setGravity(Gravity.CENTER_VERTICAL);
-        statusOverlayContainer.setPadding(dp(6), 0, 0, 0);
+        statusOverlayContainer.setPadding(dp(2), 0, 0, 0);
+
+        LinearLayout chipBox = horizontal();
+        chipBox.setGravity(Gravity.CENTER_VERTICAL);
+        chipBox.setPadding(dp(9), 0, dp(9), 0);
+        GradientDrawable chipBg = new GradientDrawable();
+        chipBg.setCornerRadius(dp(8));
+        chipBg.setColor(quickFill);
+        chipBox.setBackground(chipBg);
+        LayoutParams chipBoxLp = new LayoutParams(LayoutParams.WRAP_CONTENT, dp(32));
+        chipBoxLp.setMarginEnd(dp(6));
 
         overlayDotView = new View(getContext());
         GradientDrawable dotDrawable = new GradientDrawable();
@@ -220,28 +242,40 @@ public final class LetterKeyboardView extends LinearLayout {
         overlayDotView.setBackground(dotDrawable);
         LayoutParams dotLp = new LayoutParams(dp(7), dp(7));
         dotLp.setMarginEnd(dp(6));
-        statusOverlayContainer.addView(overlayDotView, dotLp);
+        chipBox.addView(overlayDotView, dotLp);
 
         overlayChipView = new TextView(getContext());
         overlayChipView.setMaxLines(1);
+        overlayChipView.setIncludeFontPadding(false);
         overlayChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         overlayChipView.setTextColor(ink);
-        LayoutParams chipLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        chipLp.setMarginEnd(dp(8));
-        statusOverlayContainer.addView(overlayChipView, chipLp);
+        chipBox.addView(overlayChipView, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        statusOverlayContainer.addView(chipBox, chipBoxLp);
+
+        android.widget.FrameLayout pillSlot = new android.widget.FrameLayout(getContext());
+        overlayPillContainer = horizontal();
+        overlayPillContainer.setGravity(Gravity.CENTER_VERTICAL);
+        overlayPillContainer.setPadding(dp(9), 0, dp(10), 0);
 
         overlayIconView = new ImageView(getContext());
         overlayIconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LayoutParams iconLp = new LayoutParams(dp(18), dp(18));
-        iconLp.setMarginEnd(dp(6));
-        statusOverlayContainer.addView(overlayIconView, iconLp);
+        LayoutParams iconLp = new LayoutParams(dp(16), dp(16));
+        iconLp.setMarginEnd(dp(5));
+        overlayPillContainer.addView(overlayIconView, iconLp);
 
         overlayTextView = new TextView(getContext());
         overlayTextView.setMaxLines(1);
         overlayTextView.setEllipsize(TextUtils.TruncateAt.END);
-        overlayTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        overlayTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         overlayTextView.setTextColor(ink);
-        statusOverlayContainer.addView(overlayTextView, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        overlayPillContainer.addView(overlayTextView,
+                new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+
+        android.widget.FrameLayout.LayoutParams pillLp =
+                new android.widget.FrameLayout.LayoutParams(
+                        LayoutParams.WRAP_CONTENT, dp(28), Gravity.CENTER_VERTICAL);
+        pillSlot.addView(overlayPillContainer, pillLp);
+        statusOverlayContainer.addView(pillSlot, new LayoutParams(0, FILL, 1));
 
         overlayActionView = new ImageView(getContext());
         overlayActionView.setId(R.id.letter_status_action);
@@ -304,7 +338,20 @@ public final class LetterKeyboardView extends LinearLayout {
             overlayIconView.setVisibility(GONE);
         }
         overlayTextView.setText(overlayStatusText);
+        overlayTextView.setTextColor(overlayTextColor);
         overlayTextView.setVisibility(overlayStatusText.isEmpty() ? GONE : VISIBLE);
+        if (overlayPillContainer != null) {
+            if (overlayPillColor != Color.TRANSPARENT) {
+                GradientDrawable pillBg = new GradientDrawable();
+                pillBg.setCornerRadius(dp(99));
+                pillBg.setColor(overlayPillColor);
+                overlayPillContainer.setBackground(pillBg);
+                overlayPillContainer.setPadding(dp(9), 0, dp(10), 0);
+            } else {
+                overlayPillContainer.setBackground(null);
+                overlayPillContainer.setPadding(dp(4), 0, dp(4), 0);
+            }
+        }
         if (overlayActionIconRes != 0 && overlayActionHandler != null) {
             overlayActionView.setVisibility(VISIBLE);
             overlayActionView.setImageResource(overlayActionIconRes);

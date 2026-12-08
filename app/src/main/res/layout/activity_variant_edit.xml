@@ -24,7 +24,7 @@
             android:src="@drawable/ic_arrow_back"
             android:scaleType="fitCenter"
             android:tint="?attr/colorOnSurface"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:background="@drawable/bg_ime_icon_button"
             android:clickable="true"
             android:focusable="true"
             android:contentDescription="@string/action_back" />
@@ -92,8 +92,7 @@
                         android:paddingHorizontal="8dp"
                         android:textSize="22sp"
                         android:textColor="?attr/colorOnSurface"
-                        android:background="@drawable/bg_style_tile"
-                        android:foreground="?attr/selectableItemBackground"
+                        android:background="@drawable/bg_ime_chip"
                         android:drawableEnd="@drawable/ic_chevron_down"
                         android:drawableTint="?attr/colorOnSurfaceVariant"
                         android:clickable="true"
@@ -136,10 +135,11 @@
                 android:orientation="horizontal"
                 android:baselineAligned="false">
 
-                <Button
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_restore_instruction"
-                    app:backgroundTint="@color/style_save_fill"
-                    android:textColor="@color/style_save_ink"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    app:backgroundTint="?attr/colorSurfaceContainerHigh"
+                    android:textColor="?attr/colorOnSurface"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:minHeight="54dp"

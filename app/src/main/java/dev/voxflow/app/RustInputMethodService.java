@@ -1240,6 +1240,7 @@ public class RustInputMethodService extends InputMethodService {
         int iconColor = dot;
         int textColor = MaterialColors.getColor(statusView,
                 com.google.android.material.R.attr.colorOnSurface, 0xFF17181C);
+        int pillColor = Color.TRANSPARENT;
         String text = "";
         boolean chevron = false;
         int action = ACTION_NONE;
@@ -1252,6 +1253,8 @@ public class RustInputMethodService extends InputMethodService {
                 text = getString(R.string.voice_mic_busy);
                 icon = R.drawable.ic_error;
                 iconColor = uiColor(R.color.status_warn);
+                textColor = iconColor;
+                pillColor = withAlpha(iconColor, 0.16f);
                 action = ACTION_CANCEL;
                 actionIcon = R.drawable.ic_close;
                 actionDesc = getString(R.string.ime_cancel);
@@ -1262,38 +1265,46 @@ public class RustInputMethodService extends InputMethodService {
                         String.format(Locale.getDefault(), "%d:%02d", elapsed / 60, elapsed % 60));
                 icon = R.drawable.ic_mic;
                 iconColor = uiColor(R.color.record_red);
+                pillColor = withAlpha(iconColor, 0.16f);
                 action = ACTION_CANCEL;
                 actionIcon = R.drawable.ic_close;
                 actionDesc = getString(R.string.ime_cancel);
                 stateDescription = getString(R.string.ime_status_recording, text);
             }
         } else if (postProcessingActive) {
+            text = getString(R.string.ime_processing_short);
             icon = R.drawable.ic_sparkles;
             iconColor = uiColor(R.color.status_busy);
+            textColor = iconColor;
+            pillColor = withAlpha(iconColor, viewIsNight ? 0.14f : 0.12f);
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
             stateDescription = getString(R.string.ime_processing_text);
         } else if (awaitingTranscript) {
+            text = getString(R.string.ime_recognizing);
             icon = R.drawable.ic_waveform;
             iconColor = uiColor(R.color.status_busy);
+            textColor = iconColor;
+            pillColor = withAlpha(iconColor, viewIsNight ? 0.14f : 0.12f);
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
-            stateDescription = getString(R.string.ime_recognizing);
+            stateDescription = text;
         } else if (noticeKind == NOTICE_SUCCESS) {
-            // The green check is the receipt; the chip next to it names the
-            // variant, so no extra word is needed. The receipt never locks
-            // the style list: choosing a style for the next dictation is
-            // valid again as soon as the text is inserted.
+            text = getString(R.string.ime_done_short);
             icon = R.drawable.ic_check_circle;
             iconColor = uiColor(R.color.status_ok);
+            textColor = iconColor;
+            pillColor = withAlpha(iconColor, 0.15f);
             chevron = true;
             stateDescription = getString(R.string.ime_done);
         } else if (noticeKind == NOTICE_ERROR) {
             text = noticeText != null ? noticeText : getString(R.string.ime_failed);
             icon = R.drawable.ic_error;
             iconColor = uiColor(R.color.status_warn);
+            textColor = iconColor;
+            pillColor = withAlpha(iconColor, 0.16f);
             chevron = true;
             if (retryAvailable) {
                 action = ACTION_RETRY;
@@ -1303,10 +1314,16 @@ public class RustInputMethodService extends InputMethodService {
             stateDescription = text;
         } else if (noticeKind == NOTICE_INFO) {
             text = noticeText != null ? noticeText : getString(R.string.ime_done);
+            pillColor = MaterialColors.getColor(statusView,
+                    com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFFEFEFE9);
             chevron = true;
             stateDescription = text;
         } else if (noModel) {
             text = getString(R.string.no_model_title);
+            icon = R.drawable.ic_error;
+            iconColor = uiColor(R.color.status_warn);
+            textColor = iconColor;
+            pillColor = withAlpha(iconColor, 0.16f);
             chevron = true;
             stateDescription = text;
         } else {
@@ -1331,16 +1348,15 @@ public class RustInputMethodService extends InputMethodService {
             }
         }
         if (stateGroup != null) {
-            stateGroup.setVisibility(
-                    icon == 0 && text.isEmpty() ? View.GONE : View.VISIBLE);
+            boolean visible = icon != 0 || !text.isEmpty();
+            stateGroup.setVisibility(visible ? View.VISIBLE : View.GONE);
             stateGroup.setContentDescription(stateDescription);
-            boolean timerPill = isRecording && !micSilenceMonitor.isCurrentlySilenced();
-            if (timerPill) {
+            if (visible && pillColor != Color.TRANSPARENT) {
                 GradientDrawable pill = new GradientDrawable();
                 pill.setCornerRadius(dp(99));
-                pill.setColor(withAlpha(uiColor(R.color.record_red), 0.16f));
+                pill.setColor(pillColor);
                 stateGroup.setBackground(pill);
-                stateGroup.setPadding(dp(9), 0, dp(9), 0);
+                stateGroup.setPadding(dp(9), 0, dp(10), 0);
             } else {
                 stateGroup.setBackground(null);
                 stateGroup.setPadding(dp(4), 0, dp(4), 0);
@@ -1372,9 +1388,10 @@ public class RustInputMethodService extends InputMethodService {
                     || noticeKind == NOTICE_INFO;
             if (showOnLetters) {
                 String letterStatusText = text.isEmpty() && postProcessingActive
-                        ? getString(R.string.ime_processing_text)
+                        ? getString(R.string.ime_processing_short)
                         : text;
                 letterKeyboard.setStatusOverlay(dot, chip, icon, iconColor, letterStatusText,
+                        pillColor, textColor,
                         actionIcon, actionDesc, action == ACTION_NONE ? null : this::onActionClicked);
             } else {
                 letterKeyboard.clearStatusOverlay();

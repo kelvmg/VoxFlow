@@ -45,16 +45,17 @@
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="16dp"
         android:orientation="horizontal">
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_restore_instruction"
+            style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:minHeight="48dp"
             android:paddingHorizontal="8dp"
             android:text="@string/rules_restore"
-            android:textColor="@color/style_save_ink"
-            app:backgroundTint="@color/style_save_fill" />
+            android:textColor="?attr/colorOnSurface"
+            app:backgroundTint="?attr/colorSurfaceContainerHigh" />
         <Button
             android:id="@+id/btn_save"
             android:layout_width="0dp"
