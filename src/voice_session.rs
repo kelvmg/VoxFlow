@@ -7,7 +7,6 @@ use crossbeam_channel::{bounded, select, Sender};
 use jni::objects::{GlobalRef, JObject};
 use jni::JNIEnv;
 
-use crate::endpoint::Endpointer;
 use crate::engine;
 
 fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -17,12 +16,6 @@ fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 enum VoiceControlEvent {
     StreamError { capture_id: i32 },
 }
-
-// --- Optional auto-stop endpointing ------------------------------------------
-/// Trailing silence after speech that triggers auto-stop.
-const AUTO_STOP_SILENCE_MS: u64 = 2000;
-/// If no speech is ever detected, auto-stop after this long.
-const AUTO_STOP_NO_SPEECH_MS: u64 = 8000;
 
 pub struct SendStream(#[allow(dead_code)] pub cpal::Stream);
 unsafe impl Send for SendStream {}
@@ -248,14 +241,10 @@ pub fn init_session(
     Ok(state)
 }
 
-/// Begin microphone capture. With `auto_stop` set, a monitor thread watches
-/// for trailing silence after speech (or a no-speech timeout) and invokes the
-/// Java-side `onAutoStop()` callback, which is expected to stop the recording
-/// the same way a manual tap would.
+/// Begin manual microphone capture for the keyboard service.
 pub fn start_recording(
     mut env: JNIEnv,
     state: &mut VoiceSessionState,
-    auto_stop: bool,
     capture_id: i32,
 ) {
     state.capture_id = capture_id;
@@ -285,12 +274,6 @@ pub fn start_recording(
     let session_active = Arc::new(AtomicBool::new(true));
     state.session_active = session_active.clone();
 
-    let endpoint = if auto_stop {
-        Some(Arc::new(Mutex::new(Endpointer::new())))
-    } else {
-        None
-    };
-
     let (level_tx, control_tx) =
         match spawn_voice_reporter(state.jvm.clone(), state.target_ref.clone()) {
             Ok(channels) => channels,
@@ -302,7 +285,6 @@ pub fn start_recording(
             }
         };
     let mut last_sent = Instant::now();
-    let endpoint_cb = endpoint.clone();
 
     let err_active = session_active.clone();
     let err_control_tx = control_tx;
@@ -319,10 +301,6 @@ pub fn start_recording(
             }
             let rms = (sum / (data.len().max(1) as f32)).sqrt();
             let level = (rms * 6.0).clamp(0.0, 1.0);
-
-            if let Some(ep) = &endpoint_cb {
-                lock_unpoisoned(ep).push(data);
-            }
 
             // throttle updates without touching JNI on the audio thread
             if last_sent.elapsed() >= Duration::from_millis(50) {
@@ -360,57 +338,6 @@ pub fn start_recording(
                     .spawn(move || {
                         let _ = engine::ensure_loaded_from_thread(&jvm, &target_ref);
                     });
-            }
-
-            if let Some(ep) = endpoint {
-                let jvm = state.jvm.clone();
-                let target_ref = state.target_ref.clone();
-                let started_at = Instant::now();
-                let mon_active = session_active.clone();
-                if let Err(e) = std::thread::Builder::new()
-                    .name("voxflow-autostop".into())
-                    .spawn(move || loop {
-                        std::thread::sleep(Duration::from_millis(100));
-                        if !mon_active.load(Ordering::SeqCst) {
-                            return;
-                        }
-                        let (speech, silence_ms) = {
-                            let ep = lock_unpoisoned(&ep);
-                            (ep.speech_started(), ep.silence_ms())
-                        };
-                        let done = (speech && silence_ms >= AUTO_STOP_SILENCE_MS)
-                            || (!speech
-                                && started_at.elapsed()
-                                    >= Duration::from_millis(AUTO_STOP_NO_SPEECH_MS));
-                        if done {
-                            // Claim the session so a simultaneous manual stop and
-                            // this monitor can't both fire.
-                            if mon_active.swap(false, Ordering::SeqCst) {
-                                if let Ok(mut env) = jvm.attach_current_thread() {
-                                    if env
-                                        .call_method(
-                                            target_ref.as_obj(),
-                                            "onAutoStop",
-                                            "()V",
-                                            &[],
-                                        )
-                                        .is_err()
-                                    {
-                                        let _ = env.exception_clear();
-                                    }
-                                }
-                            }
-                            return;
-                        }
-                    })
-                {
-                    log::error!("Failed to spawn auto-stop monitor: {e}");
-                    session_active.store(false, Ordering::SeqCst);
-                    state.stream = None;
-                    lock_unpoisoned(&state.audio_buffer).clear();
-                    notify_capture_error(&mut env, state.target_ref.as_obj(), capture_id);
-                    return;
-                }
             }
         }
         Err(e) => {

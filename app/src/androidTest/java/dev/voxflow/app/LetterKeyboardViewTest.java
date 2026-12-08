@@ -9,6 +9,7 @@ import android.os.SystemClock;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.ContextThemeWrapper;
+import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -240,6 +241,59 @@ public class LetterKeyboardViewTest {
         }
     }
 
+    @Test public void quickPunctuationSettingsAndStatusOverlayWorkInTopBar() throws Throwable {
+        onMain(() -> {
+            LetterKeyboardView keyboard = keyboardAt(411);
+            for (String mark : new String[]{",", "?", "!", "-", ":", "(", ")"}) {
+                label(keyboard, mark).performClick();
+            }
+            assertEquals(",?!-:()", actions.typed.toString());
+
+            click(keyboard, R.id.letter_settings);
+            assertEquals(1, actions.settingsRequests);
+
+            int[] actionClicks = {0};
+            keyboard.setStatusOverlay(0xFF00AA00, "1 ✨", R.drawable.ic_sparkles, 0xFF00AA00,
+                    "Обрабатываю текст…", R.drawable.ic_close, "Отмена", () -> actionClicks[0]++);
+            assertTrue(labels(keyboard, ",").isEmpty());
+            assertNotNull(label(keyboard, "Обрабатываю текст…"));
+            click(keyboard, R.id.letter_status_action);
+            assertEquals(1, actionClicks[0]);
+
+            keyboard.clearStatusOverlay();
+            assertNotNull(label(keyboard, ","));
+            assertTrue(labels(keyboard, "Обрабатываю текст…").isEmpty());
+        });
+    }
+
+    @Test public void anchorsAlignPixelForPixelWithVoiceKeyboard() throws Throwable {
+        onMain(() -> {
+            for (int width : new int[]{320, 411}) {
+                ViewGroup voice = (ViewGroup) LayoutInflater.from(context).inflate(R.layout.ime_layout, null);
+                LetterKeyboardView letters = new LetterKeyboardView(context, actions);
+                measure(voice, width);
+                measure(letters, width);
+
+                assertEquals("total height at " + width + "dp", voice.getHeight(), letters.getHeight());
+                assertEquals("bottom bar at " + width + "dp",
+                        boundsIn(voice, voice.findViewById(R.id.ime_bottom_bar)),
+                        boundsIn(letters, letters.findViewById(R.id.letter_bottom_bar)));
+                assertEquals("mode switch at " + width + "dp",
+                        boundsIn(voice, voice.findViewById(R.id.ime_switch_keyboard)),
+                        boundsIn(letters, letters.findViewById(R.id.letter_voice)));
+                assertEquals("emoji toggle at " + width + "dp",
+                        boundsIn(voice, voice.findViewById(R.id.ime_emoji_toggle)),
+                        boundsIn(letters, letters.findViewById(R.id.letter_emoji)));
+                assertEquals("enter key at " + width + "dp",
+                        boundsIn(voice, voice.findViewById(R.id.ime_enter)),
+                        boundsIn(letters, letters.findViewById(R.id.letter_enter)));
+                assertEquals("settings button at " + width + "dp",
+                        boundsIn(voice, voice.findViewById(R.id.ime_settings)),
+                        boundsIn(letters, letters.findViewById(R.id.letter_settings)));
+            }
+        });
+    }
+
     private static Rect boundsIn(ViewGroup keyboard, View key) {
         Rect bounds = new Rect();
         key.getDrawingRect(bounds);
@@ -319,11 +373,13 @@ public class LetterKeyboardViewTest {
         int deletions;
         int voiceRequests;
         int cursorDelta;
+        int settingsRequests;
 
         @Override public void type(String text) { typed.append(text); }
         @Override public void backspace() { deletions++; }
         @Override public void enter() { enters++; }
         @Override public void voice() { voiceRequests++; }
         @Override public void moveCursor(int steps) { cursorDelta += steps; }
+        @Override public void openSettings() { settingsRequests++; }
     }
 }

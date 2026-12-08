@@ -48,25 +48,4 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>
-
-    <!-- Voice-input popup (RecognizeActivity): a translucent window so the
-         calling app stays visible (and keeps its UI state) behind the compact
-         bottom panel, instead of a full-screen takeover. -->
-    <style name="AppTheme.VoicePanel">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowContentOverlay">@null</item>
-        <item name="android:windowAnimationStyle">@android:style/Animation.InputMethod</item>
-        <!-- Unspecified, not stateAlwaysHidden: either way the panel (which has
-             no text field) takes focus, so the caller's keyboard hides and
-             cannot cover the panel. But an always-hidden window also sends a
-             hide request when it loses focus; that lands just as the caller's
-             field reconnects and makes keyboards that insert the result
-             themselves (SwiftKey) lose it much more often. -->
-        <item name="android:windowSoftInputMode">stateUnspecified</item>
-        <!-- The panel is drawn edge to edge: the surface reaches the screen
-             edge and only its content is padded by the navigation inset. -->
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-    </style>
 </resources>

@@ -1,23 +1,14 @@
-//! Energy-based speech endpointing, shared by the voice popup's auto-stop and
-//! the RecognitionService, and trimming of quiet stretches around finished
-//! recordings before they are transcribed.
+//! Trimming of quiet stretches around finished recordings before they are
+//! transcribed.
 //!
-//! Works on fixed 20 ms frames (callback buffer sizes differ between devices)
-//! and compares each frame's energy to an adaptive noise floor: a low
-//! percentile of the last two seconds. Because the floor follows the quiet
-//! parts of whatever is recorded, it adapts to loud steady background noise
-//! (fan, car, café) as well as to quiet or loud microphones, instead of
-//! relying on absolute thresholds that some devices never cross. Time is
-//! measured in audio samples, so the result doesn't depend on thread timing.
+//! Works on fixed 20 ms frames and compares each frame's energy to an adaptive
+//! noise floor: a low percentile over the whole recording. Because the floor
+//! follows the quiet parts of whatever is recorded, it adapts to steady
+//! background noise (fan, car, café) as well as to quiet or loud microphones.
 
-use std::collections::VecDeque;
-
-const SAMPLE_RATE: u64 = 16_000;
-/// 20 ms frames.
+/// 20 ms frames at 16 kHz.
 const FRAME: usize = 320;
-/// Noise floor window: the last 2 s of frames.
-const FLOOR_FRAMES: usize = 100;
-/// Percentile of the window used as the floor (robust to dropout frames).
+/// Percentile of the recording used as the floor (robust to dropout frames).
 const FLOOR_PERCENTILE: f32 = 0.1;
 /// A frame is voiced this far above the noise floor.
 const SPEECH_DB: f32 = 10.0;
@@ -39,10 +30,10 @@ const MIN_TRIM: usize = 2 * 16_000;
 /// before the first and after the last speech are cut, keeping a margin:
 /// after ~10 s of quiet the model drops or garbles a short phrase, and it
 /// invents sentences in long trailing silence (the user paused before
-/// speaking, or forgot to stop). Unlike the live endpointer, the noise floor
-/// is taken over the whole recording, so speech right at the start still
-/// stands out. Empty if the recording is digital silence only; the whole
-/// recording if no speech is found (very quiet speech is left to the model).
+/// speaking, or forgot to stop). The noise floor is taken over the whole
+/// recording, so speech right at the start still stands out. Empty if the
+/// recording is digital silence only; the whole recording if no speech is
+/// found (very quiet speech is left to the model).
 pub fn speech_range(samples: &[f32]) -> std::ops::Range<usize> {
     let mut prev: Option<f32> = None;
     let smoothed: Vec<Option<f32>> = samples
@@ -88,100 +79,4 @@ pub fn speech_range(samples: &[f32]) -> std::ops::Range<usize> {
         end = samples.len();
     }
     start..end
-}
-
-pub struct Endpointer {
-    partial: Vec<f32>,
-    /// Smoothed frame energies (dB) of the floor window.
-    history: VecDeque<f32>,
-    smoothed: Option<f32>,
-    voiced_run: u32,
-    speech_started: bool,
-    frames: u64,
-    last_voice_frame: u64,
-}
-
-impl Default for Endpointer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Endpointer {
-    pub fn new() -> Self {
-        Endpointer {
-            partial: Vec::with_capacity(FRAME),
-            history: VecDeque::with_capacity(FLOOR_FRAMES + 1),
-            smoothed: None,
-            voiced_run: 0,
-            speech_started: false,
-            frames: 0,
-            last_voice_frame: 0,
-        }
-    }
-
-    /// Feeds 16 kHz samples. Returns true when this call detected the start
-    /// of speech (only once per endpointer).
-    pub fn push(&mut self, samples: &[f32]) -> bool {
-        let was_started = self.speech_started;
-        let mut rest = samples;
-        while !rest.is_empty() {
-            let take = (FRAME - self.partial.len()).min(rest.len());
-            self.partial.extend_from_slice(&rest[..take]);
-            rest = &rest[take..];
-            if self.partial.len() == FRAME {
-                let energy = self.partial.iter().map(|x| x * x).sum::<f32>() / FRAME as f32;
-                self.partial.clear();
-                self.frame(10.0 * (energy + 1e-10).log10());
-            }
-        }
-        !was_started && self.speech_started
-    }
-
-    fn frame(&mut self, db: f32) {
-        self.frames += 1;
-        if db < DIGITAL_SILENCE_DB {
-            self.voiced_run = 0;
-            self.smoothed = None;
-            return;
-        }
-        // Light smoothing so single noisy frames don't decide anything.
-        let s = match self.smoothed {
-            Some(prev) => 0.5 * prev + 0.5 * db,
-            None => db,
-        };
-        self.smoothed = Some(s);
-
-        let floor = self.floor().unwrap_or(s);
-        let voiced = s > floor + SPEECH_DB && s > MIN_SPEECH_DB;
-        self.voiced_run = if voiced { self.voiced_run + 1 } else { 0 };
-        if self.voiced_run >= MIN_VOICED_RUN {
-            self.speech_started = true;
-            self.last_voice_frame = self.frames;
-        }
-
-        self.history.push_back(s);
-        if self.history.len() > FLOOR_FRAMES {
-            self.history.pop_front();
-        }
-    }
-
-    fn floor(&self) -> Option<f32> {
-        if self.history.is_empty() {
-            return None;
-        }
-        let mut sorted: Vec<f32> = self.history.iter().copied().collect();
-        sorted.sort_by(|a, b| a.total_cmp(b));
-        let idx = ((sorted.len() - 1) as f32 * FLOOR_PERCENTILE) as usize;
-        Some(sorted[idx])
-    }
-
-    pub fn speech_started(&self) -> bool {
-        self.speech_started
-    }
-
-    /// Milliseconds of audio since the last speech (since the start if none).
-    pub fn silence_ms(&self) -> u64 {
-        (self.frames - self.last_voice_frame) * FRAME as u64 * 1000 / SAMPLE_RATE
-    }
 }

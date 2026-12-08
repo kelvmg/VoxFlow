@@ -23,7 +23,6 @@ public class RecordingSettingsActivity extends AppCompatActivity {
         bind(R.id.switch_select_transcription, MarkerPrefs.SELECT_TRANSCRIPTION, false);
         bind(R.id.switch_pause_audio, MarkerPrefs.PAUSE_AUDIO, false);
         bind(R.id.switch_record_background, MarkerPrefs.STOP_ON_HIDE, true);
-        bind(R.id.switch_auto_stop, MarkerPrefs.AUTO_STOP, false);
     }
 
     private void bind(int switchId, String fileName, boolean inverted) {

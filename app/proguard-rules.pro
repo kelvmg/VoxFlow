@@ -6,17 +6,10 @@
 -keepclassmembers class dev.voxflow.app.** {
     void onStatusUpdate(...);
     void onAudioLevel(...);
-    void onAutoStop(...);
     void onTextTranscribed(...);
     void onTranscriptionFinished(...);
     void onCaptureError(...);
     void onStreamingResult(...);
-    void onReadyForSpeech(...);
-    void onBeginningOfSpeech(...);
-    void onEndOfSpeech(...);
-    void onRmsChanged(...);
-    void onResults(...);
-    void onError(...);
 }
 
 # Shrink and optimize, but keep class and method names, so stack traces in

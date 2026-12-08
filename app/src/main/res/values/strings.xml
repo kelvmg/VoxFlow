@@ -15,11 +15,6 @@
     <string name="setting_record_background">Record in background</string>
     <string name="setting_record_background_desc">Keep recording when the voice keyboard is hidden; the text is inserted when you return</string>
 
-    <string name="setting_auto_stop">Auto-stop after silence</string>
-    <string name="setting_auto_stop_desc">End the voice input popup automatically ~2 seconds after you stop speaking</string>
-
-    <string name="recognition_service_label" translatable="false">VoxFlow</string>
-
     <!-- Speech model management (transcribe.cpp GGUF backend) -->
     <string name="model_detail_title">About the model</string>
     <string name="model_detail_ordinary">Text appears after you stop recording.</string>
@@ -102,9 +97,7 @@
     <string name="no_model_title">No speech model installed</string>
     <string name="no_model_short">No speech model installed. Open VoxFlow to add one.</string>
 
-    <!-- Primary voice-input flow: apps fire RECOGNIZE_SPEECH and RecognizeActivity handles it. -->
-
-    <!-- Voice panel and keyboard -->
+    <!-- Voice keyboard -->
     <string name="voice_listening">Listening… (tap to stop)</string>
     <string name="voice_no_speech">No speech recognized</string>
     <string name="voice_mic_busy">Microphone is in use by another app</string>
@@ -316,10 +309,12 @@
     <string name="voice_permission_settings">App permissions</string>
     <string name="voice_ordinary_required">A model for standard dictation is required</string>
     <string name="translation_enable">Translate dictation</string>
-    <string name="translation_enable_desc">Choose a language on the keyboard or voice input panel. The same server translates the styled text.</string>
+    <string name="translation_enable_desc">Choose a language on the keyboard. The same server translates the styled text.</string>
     <string name="translation_needs_processing">Enable text processing to use translation.</string>
     <string name="translation_language">Translation language</string>
     <string name="translation_none">No translation</string>
+    <string name="translation_none_short">Off</string>
+    <string name="translation_badge_off">off</string>
     <string name="translation_chinese">Chinese</string>
     <string name="translation_english">English</string>
     <string name="translation_failed">Translation failed. Kept the styled text.</string>

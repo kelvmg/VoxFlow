@@ -9,6 +9,7 @@ import android.graphics.Rect;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -19,7 +20,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class TranslationPanelTest {
-    @Test public void languageIsSelectableOnlyBetweenDictationsInBothPanels() {
+    @Test public void languageIsSelectableOnlyBetweenDictationsInKeyboard() {
         try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
             scenario.onActivity(activity -> {
                 boolean processing = PostProcessingSettings.isEnabled(activity);
@@ -29,8 +30,7 @@ public class TranslationPanelTest {
                     PostProcessingSettings.setEnabled(activity, true);
                     TranslationSettings.setEnabled(activity, true);
                     for (float scale : new float[]{1f, 2f}) {
-                        exercisePicker(activity, scale, true);
-                        exercisePicker(activity, scale, false);
+                        exercisePicker(activity, scale);
                     }
                 } finally {
                     PostProcessingSettings.setEnabled(activity, true);
@@ -42,55 +42,76 @@ public class TranslationPanelTest {
         }
     }
 
-    private static void exercisePicker(HomeActivity activity, float fontScale, boolean keyboard) {
+    private static void exercisePicker(HomeActivity activity, float fontScale) {
         PostProcessingSettings.setEnabled(activity, true);
         TranslationSettings.select(activity, "");
         Configuration config = new Configuration(activity.getResources().getConfiguration());
         config.fontScale = fontScale;
         Context themed = new ContextThemeWrapper(activity.createConfigurationContext(config), R.style.AppTheme);
-        View root = LayoutInflater.from(themed).inflate(
-                keyboard ? R.layout.ime_layout : R.layout.recognize_activity, null);
+        View root = LayoutInflater.from(themed).inflate(R.layout.ime_layout, null);
         activity.setContentView(root);
-        View panel = keyboard ? root : root.findViewById(R.id.panel);
-        View main = root.findViewById(keyboard ? R.id.ime_panel_main : R.id.panel_main);
-        View wave = root.findViewById(keyboard ? R.id.ime_waveform : R.id.waveform);
-        View microphone = root.findViewById(keyboard ? R.id.ime_record_container : R.id.record_container);
+        View main = root.findViewById(R.id.ime_panel_main);
+        View voiceRow = root.findViewById(R.id.ime_voice_row);
+        View microphone = root.findViewById(R.id.ime_record_container);
         int[] stops = {0};
         microphone.setOnClickListener(v -> stops[0]++);
-        TranslationPanelController language = new TranslationPanelController(panel, wave, microphone, () -> {});
+        TranslationPanelController language = new TranslationPanelController(root, main, () -> {});
         View trigger = root.findViewById(R.id.translation_trigger);
-        View choices = root.findViewById(R.id.translation_choices);
+        View translationPanel = root.findViewById(R.id.ime_panel_translation);
+        View backButton = root.findViewById(R.id.translation_back);
         View arrow = root.findViewById(R.id.translation_arrow);
         TextView code = root.findViewById(R.id.translation_code);
+        TextView badge = root.findViewById(R.id.translation_status_badge);
         LinearLayout items = root.findViewById(R.id.translation_items);
-        TextView chip = root.findViewById(keyboard ? R.id.ime_style_chip : R.id.txt_chip);
+        TextView chip = root.findViewById(R.id.ime_style_chip);
         chip.setText(VariantStore.shortLabel(themed, 0));
-        View state = root.findViewById(keyboard ? R.id.ime_state_group : R.id.state_group);
+        View state = root.findViewById(R.id.ime_state_group);
         state.setVisibility(View.VISIBLE);
-        ((TextView) root.findViewById(keyboard ? R.id.ime_status_text : R.id.txt_status)).setText("00:12");
-        // The keyboard locks style during a capture; the external window keeps its chevron.
-        if (keyboard) root.findViewById(R.id.ime_status_chevron).setVisibility(View.GONE);
-        root.findViewById(keyboard ? R.id.ime_action : R.id.btn_close).setVisibility(View.VISIBLE);
-        int normalHeight = measureAt320dp(root, panel);
+        ((TextView) root.findViewById(R.id.ime_status_text)).setText("00:12");
+        root.findViewById(R.id.ime_status_chevron).setVisibility(View.GONE);
+        root.findViewById(R.id.ime_action).setVisibility(View.VISIBLE);
+
+        int expectedHeight = themed.getResources().getDimensionPixelSize(R.dimen.ime_panel_height);
+        int normalHeight = measureAt320dp(root);
+        assertEquals(expectedHeight, normalHeight);
+
+        // Opening T3 translation panel replaces main panel while keeping 224dp total height.
         trigger.performClick();
-        assertEquals(normalHeight, measureAt320dp(root, panel));
-        assertEquals(View.GONE, microphone.getVisibility());
-        assertEquals(View.GONE, wave.getVisibility());
-        assertEquals(View.VISIBLE, choices.getVisibility());
+        assertEquals(normalHeight, measureAt320dp(root));
+        assertEquals(View.INVISIBLE, main.getVisibility());
+        assertEquals(View.VISIBLE, translationPanel.getVisibility());
         assertEquals(3, items.getChildCount());
         assertTrue(items.getChildAt(0).isSelected());
+        assertEquals(View.VISIBLE, items.getChildAt(0).findViewById(R.id.translation_off_icon).getVisibility());
+        assertEquals(View.GONE, items.getChildAt(0).findViewById(R.id.translation_flag).getVisibility());
+        for (int i = 1; i <= 2; i++) {
+            ImageView flag = items.getChildAt(i).findViewById(R.id.translation_flag);
+            assertEquals(View.VISIBLE, flag.getVisibility());
+            assertNotNull(flag.getDrawable());
+            assertEquals(View.GONE, items.getChildAt(i).findViewById(R.id.translation_off_icon).getVisibility());
+        }
+        assertEquals(themed.getString(R.string.translation_badge_off), badge.getText().toString());
+
+        // Back arrow closes T3 panel without changing selection.
+        backButton.performClick();
+        assertEquals(View.GONE, translationPanel.getVisibility());
+        assertEquals(View.VISIBLE, main.getVisibility());
+        assertEquals(TranslationSettings.ORIGINAL, TranslationSettings.selected(activity));
+
+        // Selecting Chinese updates header code and closes panel.
+        trigger.performClick();
         items.getChildAt(1).performClick();
         assertEquals(TranslationSettings.CHINESE, TranslationSettings.selected(activity));
         assertEquals("ZH", code.getText().toString());
-        assertEquals(View.GONE, choices.getVisibility());
+        assertEquals(View.GONE, translationPanel.getVisibility());
+        assertEquals(View.VISIBLE, main.getVisibility());
 
         // Capture can begin while the picker is open. Only the language of that session is shown.
         trigger.performClick();
         language.update(TranslationSettings.CHINESE);
-        assertEquals(normalHeight, measureAt320dp(root, panel));
-        assertEquals(View.GONE, choices.getVisibility());
-        assertEquals(View.VISIBLE, microphone.getVisibility());
-        assertEquals(View.VISIBLE, wave.getVisibility());
+        assertEquals(normalHeight, measureAt320dp(root));
+        assertEquals(View.GONE, translationPanel.getVisibility());
+        assertEquals(View.VISIBLE, main.getVisibility());
         assertEquals(View.VISIBLE, trigger.getVisibility());
         assertEquals(View.GONE, arrow.getVisibility());
         assertFalse(trigger.isEnabled());
@@ -100,14 +121,14 @@ public class TranslationPanelTest {
 
         trigger.performClick();
         items.getChildAt(2).performClick();
-        assertEquals(View.GONE, choices.getVisibility());
+        assertEquals(View.GONE, translationPanel.getVisibility());
         assertEquals(TranslationSettings.CHINESE, TranslationSettings.selected(activity));
-        // A selection made by the other panel is for the next dictation.
+        // A selection made elsewhere is for the next dictation.
         TranslationSettings.select(activity, TranslationSettings.ENGLISH);
         assertEquals("ZH", code.getText().toString());
         assertTrue(trigger.getContentDescription().toString().contains(currentLanguage));
         Rect bounds = new Rect();
-        String dimensions = (keyboard ? "keyboard" : "external panel") + ", fontScale=" + fontScale;
+        String dimensions = "keyboard, fontScale=" + fontScale;
         assertTrue(dimensions, microphone.getLocalVisibleRect(bounds));
         assertEquals(dimensions, new Rect(0, 0, microphone.getWidth(), microphone.getHeight()), bounds);
         microphone.performClick();
@@ -118,6 +139,7 @@ public class TranslationPanelTest {
         assertTrue(trigger.isClickable());
         assertEquals(View.VISIBLE, arrow.getVisibility());
         assertEquals("EN", code.getText().toString());
+        assertEquals("EN", badge.getText().toString());
         trigger.performClick();
         items.getChildAt(0).performClick();
         language.update(TranslationSettings.ORIGINAL);
@@ -127,37 +149,38 @@ public class TranslationPanelTest {
         language.update(null);
         trigger.performClick();
         PostProcessingSettings.setEnabled(activity, false);
-        assertEquals(View.GONE, choices.getVisibility());
+        assertEquals(View.GONE, translationPanel.getVisibility());
         assertEquals(View.GONE, trigger.getVisibility());
-        assertEquals(normalHeight, measureAt320dp(root, panel));
+        assertEquals(normalHeight, measureAt320dp(root));
 
-        StylePanelController styles = new StylePanelController(themed, panel, main, new StylePanelController.Listener() {
+        StylePanelController styles = new StylePanelController(themed, root, main, new StylePanelController.Listener() {
             @Override public void onClosed() {}
             @Override public void onProcessingChanged() {}
             @Override public void onEditRequested() {}
         });
         styles.open();
-        assertEquals(normalHeight, measureAt320dp(root, panel));
+        assertEquals(normalHeight, measureAt320dp(root));
         assertTrue(root.findViewById(R.id.ime_variant_1).getHeight() > 0);
         styles.close();
-        assertEquals(normalHeight, measureAt320dp(root, panel));
-        if (keyboard) {
-            main.setVisibility(View.INVISIBLE);
-            LinearLayout palette = root.findViewById(R.id.ime_emoji_row);
-            EmojiPalette.populate(palette, emoji -> {});
-            palette.setVisibility(View.VISIBLE);
-            assertEquals(normalHeight, measureAt320dp(root, panel));
-            assertEquals(activity.getString(R.string.ime_space),
-                    ((TextView) root.findViewById(R.id.ime_space)).getText().toString());
-            assertEquals(2, palette.getChildCount());
-            for (int i = 0; i < palette.getChildCount(); i++) {
-                LinearLayout row = (LinearLayout) palette.getChildAt(i);
-                assertEquals(6, row.getChildCount());
-                for (int j = 0; j < row.getChildCount(); j++) {
-                    View key = row.getChildAt(j);
-                    assertTrue(key.getLocalVisibleRect(bounds));
-                    assertEquals(new Rect(0, 0, key.getWidth(), key.getHeight()), bounds);
-                }
+        assertEquals(normalHeight, measureAt320dp(root));
+
+        // Emoji opens inside the 138dp middle slot, keeping the top bar and 224dp total height intact.
+        voiceRow.setVisibility(View.GONE);
+        LinearLayout palette = root.findViewById(R.id.ime_emoji_row);
+        EmojiPalette.populate(palette, emoji -> {});
+        palette.setVisibility(View.VISIBLE);
+        assertEquals(normalHeight, measureAt320dp(root));
+        assertEquals(View.VISIBLE, root.findViewById(R.id.ime_status_row).getVisibility());
+        assertEquals(activity.getString(R.string.ime_space),
+                ((TextView) root.findViewById(R.id.ime_space)).getText().toString());
+        assertEquals(2, palette.getChildCount());
+        for (int i = 0; i < palette.getChildCount(); i++) {
+            LinearLayout row = (LinearLayout) palette.getChildAt(i);
+            assertEquals(6, row.getChildCount());
+            for (int j = 0; j < row.getChildCount(); j++) {
+                View key = row.getChildAt(j);
+                assertTrue(key.getLocalVisibleRect(bounds));
+                assertEquals(new Rect(0, 0, key.getWidth(), key.getHeight()), bounds);
             }
         }
     }
@@ -190,15 +213,11 @@ public class TranslationPanelTest {
         }
     }
 
-    private static int measureAt320dp(View root, View panel) {
+    private static int measureAt320dp(View root) {
         int width = Math.round(320 * root.getResources().getDisplayMetrics().density);
-        // The external sheet is aligned to the bottom of a transparent full-screen parent.
-        // Lay out that parent too: a sheet-only layout leaves its clipping ancestor at 0x0.
-        int heightSpec = root == panel
-                ? View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-                : View.MeasureSpec.makeMeasureSpec(((View) root.getParent()).getHeight(), View.MeasureSpec.EXACTLY);
-        root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), heightSpec);
+        root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         root.layout(0, 0, width, root.getMeasuredHeight());
-        return panel.getHeight();
+        return root.getHeight();
     }
 }

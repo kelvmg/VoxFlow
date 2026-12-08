@@ -2,5 +2,4 @@
 <resources>
     <!-- Distinguishes the side-by-side test build from the original app. -->
     <string name="app_name" translatable="false">VoxFlow (тест)</string>
-    <string name="recognition_service_label" translatable="false">VoxFlow (тест)</string>
 </resources>

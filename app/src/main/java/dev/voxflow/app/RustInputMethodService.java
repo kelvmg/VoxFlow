@@ -62,6 +62,7 @@ public class RustInputMethodService extends InputMethodService {
     private View switchKeyboardButton;
     private View inputView;
     private LinearLayout mainPanel;
+    private View voiceRow;
     private StylePanelController styleController;
     private TranslationPanelController translationPanel;
     // Night flag the current input view was inflated with, so it can be rebuilt
@@ -105,7 +106,6 @@ public class RustInputMethodService extends InputMethodService {
     private static final long REPEAT_INITIAL_DELAY = 400; // ms before repeat starts
     private static final long REPEAT_INTERVAL = 50; // ms between repeats
     private Runnable backspaceRepeatRunnable;
-    private Runnable spaceRepeatRunnable;
     private final AudioFocusPauser audioPauser = new AudioFocusPauser();
     private final MicSilenceMonitor micSilenceMonitor = new MicSilenceMonitor();
     private boolean pauseAudioActive = false;
@@ -228,6 +228,7 @@ public class RustInputMethodService extends InputMethodService {
             enterButton = view.findViewById(R.id.ime_enter);
             switchKeyboardButton = view.findViewById(R.id.ime_switch_keyboard);
             mainPanel = view.findViewById(R.id.ime_panel_main);
+            voiceRow = view.findViewById(R.id.ime_voice_row);
             styleController = new StylePanelController(this, view, mainPanel,
                     new StylePanelController.Listener() {
                         @Override
@@ -247,8 +248,10 @@ public class RustInputMethodService extends InputMethodService {
                     });
 
             bindEmojiKeys(view);
-            translationPanel = new TranslationPanelController(view, waveform, recordContainer,
-                    () -> showEmojiRow(false));
+            translationPanel = new TranslationPanelController(view, mainPanel, () -> {
+                if (styleController.isOpen()) styleController.close();
+                showEmojiRow(false);
+            });
             statusGroup.setOnClickListener(v -> openStylePanel());
             actionButton.setOnClickListener(v -> onActionClicked());
             settingsButton.setOnClickListener(v -> openAppSettings());
@@ -273,13 +276,13 @@ public class RustInputMethodService extends InputMethodService {
                     pressEnter();
                 }
                 @Override public void moveCursor(int steps) {
-                    if (!canEditLetters()) return;
-                    cancelBatchPostProcessingOnManualEdit();
-                    int key = steps < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
-                    for (int i = 0; i < Math.abs(steps); i++) sendDownUpKeyEvents(key);
+                    moveCursorBy(steps);
                 }
                 @Override public void voice() {
                     setLettersOpen(false);
+                }
+                @Override public void openSettings() {
+                    openAppSettings();
                 }
             });
             ((LinearLayout) view).addView(letterKeyboard, LinearLayout.LayoutParams.MATCH_PARENT,
@@ -292,15 +295,6 @@ public class RustInputMethodService extends InputMethodService {
                 @Override
                 public void run() {
                     deleteBackward();
-                    mainHandler.postDelayed(this, REPEAT_INTERVAL);
-                }
-            };
-
-            // Key repeat runnable for space
-            spaceRepeatRunnable = new Runnable() {
-                @Override
-                public void run() {
-                    insertSpace();
                     mainHandler.postDelayed(this, REPEAT_INTERVAL);
                 }
             };
@@ -323,20 +317,7 @@ public class RustInputMethodService extends InputMethodService {
             });
             backspaceButton.setOnClickListener(v -> deleteBackward());
 
-            spaceButton.setOnTouchListener((v, event) -> {
-                switch (event.getAction()) {
-                    case MotionEvent.ACTION_DOWN:
-                        insertSpace();
-                        mainHandler.postDelayed(spaceRepeatRunnable, REPEAT_INITIAL_DELAY);
-                        return true;
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL:
-                        mainHandler.removeCallbacks(spaceRepeatRunnable);
-                        return true;
-                }
-                return false;
-            });
-            spaceButton.setOnClickListener(v -> insertSpace());
+            SpaceSwipeController.attach(spaceButton, this::insertSpace, this::moveCursorBy);
 
             enterButton.setOnClickListener(v -> pressEnter());
 
@@ -373,6 +354,7 @@ public class RustInputMethodService extends InputMethodService {
         if (mainPanel != null) {
             TouchDelegateGroup main = new TouchDelegateGroup(mainPanel);
             main.add(mainPanel, statusGroup, 44);
+            main.add(mainPanel, view.findViewById(R.id.translation_trigger), 44);
             main.add(mainPanel, actionButton, 44);
             main.add(mainPanel, settingsButton, 44);
             main.install(mainPanel);
@@ -399,7 +381,7 @@ public class RustInputMethodService extends InputMethodService {
         if (emojiToggle == null || emojiToggle.isSelected() == open) return;
         emojiToggle.setSelected(open);
         emojiRow.setVisibility(open ? View.VISIBLE : View.GONE);
-        mainPanel.setVisibility(open ? View.INVISIBLE : View.VISIBLE);
+        if (voiceRow != null) voiceRow.setVisibility(open ? View.GONE : View.VISIBLE);
     }
 
     /** Opens the style panel, but never in the middle of a dictation. */
@@ -593,6 +575,18 @@ public class RustInputMethodService extends InputMethodService {
         if (ic != null) {
             ic.commitText(" ", 1);
         }
+    }
+
+    private void moveCursorBy(int steps) {
+        if (streaming != null) cancelStreaming(true);
+        if (lettersOpen) {
+            if (!canEditLetters()) return;
+            cancelBatchPostProcessingOnManualEdit();
+        } else if (!inputActive || getCurrentInputConnection() == null) {
+            return;
+        }
+        int key = steps < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
+        for (int i = 0; i < Math.abs(steps); i++) sendDownUpKeyEvents(key);
     }
 
     private void startCapture() {
@@ -918,7 +912,6 @@ public class RustInputMethodService extends InputMethodService {
     private void stopKeyRepeats() {
         if (mainHandler == null) return;
         if (backspaceRepeatRunnable != null) mainHandler.removeCallbacks(backspaceRepeatRunnable);
-        if (spaceRepeatRunnable != null) mainHandler.removeCallbacks(spaceRepeatRunnable);
     }
 
     @Override
@@ -1339,6 +1332,21 @@ public class RustInputMethodService extends InputMethodService {
             if (actionIcon != 0) {
                 ((ImageView) actionButton).setImageResource(actionIcon);
                 actionButton.setContentDescription(actionDesc);
+            }
+        }
+        if (letterKeyboard != null) {
+            boolean showOnLetters = postProcessingActive
+                    || noticeKind == NOTICE_ERROR
+                    || noticeKind == NOTICE_SUCCESS
+                    || noticeKind == NOTICE_INFO;
+            if (showOnLetters) {
+                String letterStatusText = text.isEmpty() && postProcessingActive
+                        ? getString(R.string.ime_processing_text)
+                        : text;
+                letterKeyboard.setStatusOverlay(dot, chip, icon, iconColor, letterStatusText,
+                        actionIcon, actionDesc, action == ACTION_NONE ? null : this::onActionClicked);
+            } else {
+                letterKeyboard.clearStatusOverlay();
             }
         }
     }

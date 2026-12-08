@@ -8,6 +8,10 @@
     <item name="letter_delete" type="id" />
     <item name="letter_layout" type="id" />
     <item name="letter_enter" type="id" />
+    <item name="letter_settings" type="id" />
+    <item name="letter_top_bar" type="id" />
+    <item name="letter_bottom_bar" type="id" />
+    <item name="letter_status_action" type="id" />
     <string name="letter_dictate">Open dictation</string>
     <string name="letter_upper">Uppercase</string>
     <string name="letter_lower">Lowercase</string>

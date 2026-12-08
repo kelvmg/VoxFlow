@@ -76,8 +76,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_startR
     if let Some(state) = guard.as_mut() {
         state.streaming = None;
         state.streaming_model = ModelCache::default();
-        // The IME keyboard is manual tap-to-stop; no silence auto-stop.
-        voice_session::start_recording(env, &mut state.voice, false, capture_id);
+        voice_session::start_recording(env, &mut state.voice, capture_id);
     }
 }
 

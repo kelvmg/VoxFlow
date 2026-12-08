@@ -1,0 +1,33 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="19dp"
+    android:viewportWidth="28"
+    android:viewportHeight="19">
+    <group>
+        <clip-path android:pathData="M2.5,0 H25.5 A2.5,2.5 0 0 1 28,2.5 V16.5 A2.5,2.5 0 0 1 25.5,19 H2.5 A2.5,2.5 0 0 1 0,16.5 V2.5 A2.5,2.5 0 0 1 2.5,0 Z" />
+        <!-- Royal blue field -->
+        <path
+            android:fillColor="#012169"
+            android:pathData="M0,0h28v19h-28z" />
+        <!-- White saltire -->
+        <path
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="3.6"
+            android:pathData="M0,0 L28,19 M28,0 L0,19" />
+        <!-- Red saltire -->
+        <path
+            android:strokeColor="#C8102E"
+            android:strokeWidth="1.5"
+            android:pathData="M0,0 L28,19 M28,0 L0,19" />
+        <!-- White cross -->
+        <path
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="5.4"
+            android:pathData="M14,0 V19 M0,9.5 H28" />
+        <!-- Red St George cross -->
+        <path
+            android:strokeColor="#C8102E"
+            android:strokeWidth="3.2"
+            android:pathData="M14,0 V19 M0,9.5 H28" />
+    </group>
+</vector>

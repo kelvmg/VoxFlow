@@ -9,15 +9,16 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewConfiguration;
 import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import androidx.core.view.ViewCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
@@ -27,7 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Local manual editing surface. Only the IME owns the connection to the current editor. */
+/** Local manual editing surface aligned with the unified 224dp IME shell. */
 public final class LetterKeyboardView extends LinearLayout {
     public interface Listener {
         void type(String text);
@@ -35,20 +36,27 @@ public final class LetterKeyboardView extends LinearLayout {
         void enter();
         void voice();
         void moveCursor(int steps);
+        default void openSettings() {}
     }
 
     private static final String[] RUSSIAN = {"йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю"};
     private static final String[] ENGLISH = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
     private static final String[] SYMBOLS = {"1234567890", "@#₽$%&*()-+", "!?,«»/:;'_\"="};
+    private static final String[] QUICK_PUNCTUATION = {",", "?", "!", "-", ":", "(", ")"};
+    private static final String[] QUICK_EXTRA_SYMBOLS = {"№", "€", "[", "]", "{", "}", "\\"};
     private static final int FILL = LayoutParams.MATCH_PARENT;
     private static final int CHARACTER_SIZE_SP = 28;
+    private static final float KEY_RADIUS_DP = 7f;
+    private static final float BOTTOM_KEY_RADIUS_DP = 9f;
 
     private final Listener listener;
     private final SharedPreferences prefs;
     private final int keyFill;
+    private final int quickFill;
     private final int actionFill;
     private final int accentFill;
     private final int ink;
+    private final int mutedInk;
     private final int accentInk;
     private final int ripple;
     private boolean wide;
@@ -60,6 +68,26 @@ public final class LetterKeyboardView extends LinearLayout {
     private final List<Button> letterKeys = new ArrayList<>();
     private final Paint labelMeasure = new Paint();
 
+    // Persistent top-bar status overlay state so background LLM status updates
+    // never rebuild the keyboard or interrupt active letter presses.
+    private boolean statusOverlayActive;
+    private int overlayDotColor;
+    private CharSequence overlayChipText;
+    private int overlayIconRes;
+    private int overlayIconColor;
+    private String overlayStatusText;
+    private int overlayActionIconRes;
+    private String overlayActionDesc;
+    private Runnable overlayActionHandler;
+
+    private LinearLayout quickStripContainer;
+    private LinearLayout statusOverlayContainer;
+    private View overlayDotView;
+    private TextView overlayChipView;
+    private ImageView overlayIconView;
+    private TextView overlayTextView;
+    private ImageView overlayActionView;
+
     public LetterKeyboardView(Context context, Listener listener) {
         super(context);
         this.listener = listener;
@@ -67,15 +95,17 @@ public final class LetterKeyboardView extends LinearLayout {
         preferSplit = prefs.getBoolean("split", true);
         english = prefs.getBoolean("english", false);
         keyFill = color(com.google.android.material.R.attr.colorSurfaceContainerLowest);
+        quickFill = color(com.google.android.material.R.attr.colorSurfaceContainerHigh);
         actionFill = color(com.google.android.material.R.attr.colorSurfaceContainerHighest);
         accentFill = color(com.google.android.material.R.attr.colorPrimaryContainer);
         ink = color(com.google.android.material.R.attr.colorOnSurface);
+        mutedInk = color(com.google.android.material.R.attr.colorOnSurfaceVariant);
         accentInk = color(com.google.android.material.R.attr.colorOnPrimaryContainer);
         ripple = color(android.R.attr.colorControlHighlight);
         setOrientation(VERTICAL);
         // Key order (including the Russian/English layouts) is independent of the UI locale.
         setLayoutDirection(LAYOUT_DIRECTION_LTR);
-        setPadding(dp(4), dp(2), dp(4), dp(2));
+        setPadding(0, 0, 0, 0);
         setBaselineAligned(false);
     }
 
@@ -107,6 +137,32 @@ public final class LetterKeyboardView extends LinearLayout {
         if (shift != null) updateShift(shift);
     }
 
+    /**
+     * Temporarily replaces the top quick-punctuation strip with background
+     * post-processing or notice status while keeping Settings pinned on the right.
+     */
+    void setStatusOverlay(int dotColor, CharSequence chipText, int iconRes, int iconColor,
+                          String statusText, int actionIconRes, String actionDesc,
+                          Runnable onAction) {
+        statusOverlayActive = true;
+        overlayDotColor = dotColor;
+        overlayChipText = chipText;
+        overlayIconRes = iconRes;
+        overlayIconColor = iconColor;
+        overlayStatusText = statusText == null ? "" : statusText;
+        overlayActionIconRes = actionIconRes;
+        overlayActionDesc = actionDesc;
+        overlayActionHandler = onAction;
+        bindStatusOverlayViews();
+    }
+
+    void clearStatusOverlay() {
+        if (!statusOverlayActive) return;
+        statusOverlayActive = false;
+        overlayActionHandler = null;
+        bindStatusOverlayViews();
+    }
+
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
         boolean isWide = MeasureSpec.getSize(widthSpec) >= dp(600);
@@ -122,23 +178,167 @@ public final class LetterKeyboardView extends LinearLayout {
         if (getChildCount() > 0) cancelGestures();
         removeAllViews();
         letterKeys.clear();
+        addTopBar();
+        addMiddleArea();
+        addControls();
+    }
+
+    private void addTopBar() {
+        LinearLayout bar = horizontal();
+        bar.setId(R.id.letter_top_bar);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(4), 0, dp(4), 0);
+        int topHeight = getResources().getDimensionPixelSize(R.dimen.ime_top_bar_height);
+        addView(bar, new LayoutParams(FILL, topHeight));
+
+        // Left weight=1 slot switches in-place between quick punctuation and live status.
+        android.widget.FrameLayout slot = new android.widget.FrameLayout(getContext());
+        bar.addView(slot, new LayoutParams(0, FILL, 1));
+
+        quickStripContainer = horizontal();
+        quickStripContainer.setGravity(Gravity.CENTER_VERTICAL);
+        String[] quickItems = symbols ? QUICK_EXTRA_SYMBOLS : QUICK_PUNCTUATION;
+        for (int i = 0; i < quickItems.length; i++) {
+            String value = quickItems[i];
+            Button key = textKey(value, 16, false, () -> listener.type(value));
+            key.setTypeface(Typeface.SANS_SERIF);
+            paintKey(key, quickFill, ink, KEY_RADIUS_DP);
+            LayoutParams lp = new LayoutParams(0, dp(32), 1);
+            lp.setMargins(0, 0, dp(3), 0);
+            key.setLayoutParams(lp);
+            quickStripContainer.addView(key);
+        }
+        slot.addView(quickStripContainer, new android.widget.FrameLayout.LayoutParams(FILL, FILL));
+
+        statusOverlayContainer = horizontal();
+        statusOverlayContainer.setGravity(Gravity.CENTER_VERTICAL);
+        statusOverlayContainer.setPadding(dp(6), 0, 0, 0);
+
+        overlayDotView = new View(getContext());
+        GradientDrawable dotDrawable = new GradientDrawable();
+        dotDrawable.setShape(GradientDrawable.OVAL);
+        overlayDotView.setBackground(dotDrawable);
+        LayoutParams dotLp = new LayoutParams(dp(7), dp(7));
+        dotLp.setMarginEnd(dp(6));
+        statusOverlayContainer.addView(overlayDotView, dotLp);
+
+        overlayChipView = new TextView(getContext());
+        overlayChipView.setMaxLines(1);
+        overlayChipView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        overlayChipView.setTextColor(ink);
+        LayoutParams chipLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        chipLp.setMarginEnd(dp(8));
+        statusOverlayContainer.addView(overlayChipView, chipLp);
+
+        overlayIconView = new ImageView(getContext());
+        overlayIconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LayoutParams iconLp = new LayoutParams(dp(18), dp(18));
+        iconLp.setMarginEnd(dp(6));
+        statusOverlayContainer.addView(overlayIconView, iconLp);
+
+        overlayTextView = new TextView(getContext());
+        overlayTextView.setMaxLines(1);
+        overlayTextView.setEllipsize(TextUtils.TruncateAt.END);
+        overlayTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        overlayTextView.setTextColor(ink);
+        statusOverlayContainer.addView(overlayTextView, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+
+        overlayActionView = new ImageView(getContext());
+        overlayActionView.setId(R.id.letter_status_action);
+        overlayActionView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        overlayActionView.setPadding(dp(10), dp(10), dp(10), dp(10));
+        overlayActionView.setImageTintList(ColorStateList.valueOf(mutedInk));
+        overlayActionView.setBackground(borderlessRipple());
+        overlayActionView.setClickable(true);
+        overlayActionView.setFocusable(true);
+        overlayActionView.setOnClickListener(v -> {
+            if (overlayActionHandler != null) overlayActionHandler.run();
+        });
+        statusOverlayContainer.addView(overlayActionView, new LayoutParams(dp(40), dp(40)));
+        slot.addView(statusOverlayContainer, new android.widget.FrameLayout.LayoutParams(FILL, FILL));
+
+        if (wide) {
+            ImageButton layout = iconKey(R.drawable.letter_split_icon, R.id.letter_layout,
+                    divided() ? R.string.letter_merged : R.string.letter_split, () -> {
+                        preferSplit = !preferSplit;
+                        prefs.edit().putBoolean("split", preferSplit).apply();
+                        rebuild();
+                    });
+            layout.setSelected(divided());
+            paintKey(layout, divided() ? keyFill : quickFill, ink, KEY_RADIUS_DP);
+            LayoutParams layoutLp = new LayoutParams(dp(38), dp(32));
+            layoutLp.setMarginEnd(dp(2));
+            layout.setLayoutParams(layoutLp);
+            bar.addView(layout);
+        }
+
+        ImageView settings = new ImageView(getContext());
+        settings.setId(R.id.letter_settings);
+        settings.setImageResource(R.drawable.ic_settings);
+        settings.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        settings.setPadding(dp(10), dp(10), dp(10), dp(10));
+        settings.setImageTintList(ColorStateList.valueOf(mutedInk));
+        settings.setBackground(borderlessRipple());
+        settings.setClickable(true);
+        settings.setFocusable(true);
+        settings.setContentDescription(getResources().getString(R.string.ime_settings));
+        settings.setOnClickListener(v -> listener.openSettings());
+        bar.addView(settings, new LayoutParams(dp(40), dp(40)));
+
+        bindStatusOverlayViews();
+    }
+
+    private void bindStatusOverlayViews() {
+        if (quickStripContainer == null || statusOverlayContainer == null) return;
+        quickStripContainer.setVisibility(statusOverlayActive ? GONE : VISIBLE);
+        statusOverlayContainer.setVisibility(statusOverlayActive ? VISIBLE : GONE);
+        if (!statusOverlayActive) return;
+
+        overlayDotView.setBackgroundTintList(ColorStateList.valueOf(overlayDotColor));
+        overlayChipView.setText(overlayChipText != null ? overlayChipText : "");
+        if (overlayIconRes != 0) {
+            overlayIconView.setVisibility(VISIBLE);
+            overlayIconView.setImageResource(overlayIconRes);
+            overlayIconView.setColorFilter(overlayIconColor);
+        } else {
+            overlayIconView.setVisibility(GONE);
+        }
+        overlayTextView.setText(overlayStatusText);
+        overlayTextView.setVisibility(overlayStatusText.isEmpty() ? GONE : VISIBLE);
+        if (overlayActionIconRes != 0 && overlayActionHandler != null) {
+            overlayActionView.setVisibility(VISIBLE);
+            overlayActionView.setImageResource(overlayActionIconRes);
+            overlayActionView.setContentDescription(overlayActionDesc);
+        } else {
+            overlayActionView.setVisibility(GONE);
+        }
+    }
+
+    private void addMiddleArea() {
+        LinearLayout middle = new LinearLayout(getContext());
+        middle.setOrientation(VERTICAL);
+        middle.setPadding(dp(4), 0, dp(4), 0);
+        middle.setBaselineAligned(false);
+        addView(middle, new LayoutParams(FILL, 0, 1));
+
         if (emojiOpen) {
             LinearLayout palette = new LinearLayout(getContext());
             EmojiPalette.populate(palette, emoji -> {
                 listener.type(emoji);
                 leavePanel();
             });
-            addView(palette, new LayoutParams(FILL, 0, 3));
+            middle.addView(palette, new LayoutParams(FILL, FILL));
         } else {
-            addCharacterRows();
+            addCharacterRows(middle);
         }
-        addControls();
     }
 
-    private void addCharacterRows() {
-        for (String line : symbols ? SYMBOLS : english ? ENGLISH : RUSSIAN) {
+    private void addCharacterRows(LinearLayout container) {
+        String[] rows = symbols ? SYMBOLS : english ? ENGLISH : RUSSIAN;
+        for (int rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+            String line = rows[rowIndex];
             List<View> keys = new ArrayList<>();
-            boolean last = getChildCount() == 2;
+            boolean last = rowIndex == rows.length - 1;
             if (last && !symbols) {
                 Button shift = textKey("⇧", 19, true, () -> setUppercase(!uppercase));
                 updateShift(shift);
@@ -150,7 +350,7 @@ public final class LetterKeyboardView extends LinearLayout {
             }
             if (last) keys.add(deleteKey());
             int middle = divided() ? (keys.size() + 1) / 2 : keys.size();
-            addRow(keys.subList(0, middle), keys.subList(middle, keys.size()));
+            addCharacterRow(container, keys.subList(0, middle), keys.subList(middle, keys.size()));
         }
     }
 
@@ -158,9 +358,9 @@ public final class LetterKeyboardView extends LinearLayout {
         return wide && preferSplit;
     }
 
-    private void addRow(List<View> left, List<View> right) {
+    private void addCharacterRow(LinearLayout container, List<View> left, List<View> right) {
         LinearLayout row = horizontal();
-        addView(row, new LayoutParams(FILL, 0, 1));
+        container.addView(row, new LayoutParams(FILL, 0, 1));
         if (divided()) {
             LinearLayout first = horizontal(), second = horizontal();
             row.addView(first, new LayoutParams(0, FILL, 1));
@@ -181,15 +381,34 @@ public final class LetterKeyboardView extends LinearLayout {
         return row;
     }
 
+    /**
+     * Unified 46dp bottom bar matching ime_layout.xml anchor coordinates:
+     * Left anchors [Wave 48dp][Emoji 42dp], right anchor [Enter 48dp], 9dp radius.
+     */
     private void addControls() {
+        LinearLayout bar = horizontal();
+        bar.setId(R.id.letter_bottom_bar);
+        bar.setPadding(dp(4), dp(3), dp(4), dp(4));
+        int bottomHeight = getResources().getDimensionPixelSize(R.dimen.ime_bottom_bar_height);
+        addView(bar, new LayoutParams(FILL, bottomHeight));
+
         List<View> left = new ArrayList<>(), right = new ArrayList<>();
+
         // The original adaptive icon includes its Android mask safe-zone. FIT_CENTER
         // uses that intrinsic padding to produce a 24dp mark on a 48dp key.
         ImageButton voice = iconKey(R.drawable.ic_launcher_monochrome, R.id.letter_voice,
                 R.string.letter_dictate, listener::voice);
         voice.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        paintKey(voice, accentFill, accentInk);
-        left.add(fixed(voice, 48));
+        paintKey(voice, accentFill, accentInk, BOTTOM_KEY_RADIUS_DP);
+        left.add(bottomFixed(voice, 48, true));
+
+        ImageButton emoji = iconKey(R.drawable.ic_emoji, R.id.letter_emoji, R.string.ime_emojis, () -> {
+            emojiOpen = !emojiOpen;
+            rebuild();
+        });
+        emoji.setSelected(emojiOpen);
+        paintKey(emoji, emojiOpen ? accentFill : actionFill, emojiOpen ? accentInk : ink, BOTTOM_KEY_RADIUS_DP);
+        left.add(bottomFixed(emoji, 42, true));
 
         Button numbers = textKey(symbols ? (english ? "ABC" : "АБВ") : "123", 13, true, () -> {
             emojiOpen = false;
@@ -197,7 +416,9 @@ public final class LetterKeyboardView extends LinearLayout {
             rebuild();
         });
         describe(numbers, R.id.letter_symbols, symbols ? R.string.letter_to_letters : R.string.letter_to_numbers);
-        left.add(fixed(numbers, 40));
+        paintKey(numbers, actionFill, ink, BOTTOM_KEY_RADIUS_DP);
+        left.add(bottomFixed(numbers, 36, true));
+
         ImageButton language = iconKey(R.drawable.letter_globe, R.id.letter_language,
                 english ? R.string.letter_to_ru : R.string.letter_to_en, () -> {
                     emojiOpen = false;
@@ -206,30 +427,34 @@ public final class LetterKeyboardView extends LinearLayout {
                     prefs.edit().putBoolean("english", english).apply();
                     rebuild();
                 });
-        left.add(fixed(language, 40));
-        left.add(spaceKey());
-        if (divided()) right.add(spaceKey());
-        ImageButton emoji = iconKey(R.drawable.ic_emoji, R.id.letter_emoji, R.string.ime_emojis, () -> {
-            emojiOpen = !emojiOpen;
-            rebuild();
-        });
-        emoji.setSelected(emojiOpen);
-        if (emojiOpen) paintKey(emoji, accentFill, accentInk);
-        right.add(fixed(emoji, 42));
-        if (wide) {
-            ImageButton layout = iconKey(R.drawable.letter_split_icon, R.id.letter_layout,
-                    divided() ? R.string.letter_merged : R.string.letter_split, () -> {
-                        preferSplit = !preferSplit;
-                        prefs.edit().putBoolean("split", preferSplit).apply();
-                        rebuild();
-                    });
-            layout.setSelected(divided());
-            if (divided()) paintKey(layout, keyFill, ink);
-            right.add(fixed(layout, 48));
+        paintKey(language, actionFill, ink, BOTTOM_KEY_RADIUS_DP);
+        left.add(bottomFixed(language, 36, true));
+
+        left.add(spaceKey(!divided()));
+
+        if (divided()) {
+            right.add(spaceKey(true));
         }
-        right.add(fixed(character("."), 32));
-        right.add(fixed(iconKey(R.drawable.ic_enter, R.id.letter_enter, R.string.ime_enter, listener::enter), 48));
-        addRow(left, right);
+
+        Button period = character(".");
+        paintKey(period, keyFill, ink, BOTTOM_KEY_RADIUS_DP);
+        right.add(bottomFixed(period, 32, true));
+
+        ImageButton enter = iconKey(R.drawable.ic_enter, R.id.letter_enter, R.string.ime_enter, listener::enter);
+        paintKey(enter, actionFill, ink, BOTTOM_KEY_RADIUS_DP);
+        right.add(bottomFixed(enter, 48, false));
+
+        if (divided()) {
+            LinearLayout first = horizontal(), second = horizontal();
+            bar.addView(first, new LayoutParams(0, FILL, 1));
+            bar.addView(new android.widget.Space(getContext()), new LayoutParams(dp(54), FILL));
+            bar.addView(second, new LayoutParams(0, FILL, 1));
+            for (View key : left) first.addView(key);
+            for (View key : right) second.addView(key);
+        } else {
+            for (View key : left) bar.addView(key);
+            for (View key : right) bar.addView(key);
+        }
     }
 
     private Button character(String value) {
@@ -251,7 +476,7 @@ public final class LetterKeyboardView extends LinearLayout {
 
     private void updateShift(Button shift) {
         describe(shift, R.id.letter_shift, uppercase ? R.string.letter_lower : R.string.letter_upper);
-        paintKey(shift, uppercase ? accentFill : actionFill, uppercase ? accentInk : ink);
+        paintKey(shift, uppercase ? accentFill : actionFill, uppercase ? accentInk : ink, KEY_RADIUS_DP);
     }
 
     private void bindLetterCase(Button key, String value) {
@@ -331,13 +556,13 @@ public final class LetterKeyboardView extends LinearLayout {
         key.setFocusable(true);
         key.setOnClickListener(v -> click.run());
         key.setLayoutParams(weighted(1));
-        paintKey(key, action ? actionFill : keyFill, ink);
+        paintKey(key, action ? actionFill : keyFill, ink, KEY_RADIUS_DP);
     }
 
-    private View fixed(View key, int widthDp) {
-        LayoutParams lp = (LayoutParams) key.getLayoutParams();
-        lp.width = dp(widthDp);
-        lp.weight = 0;
+    private View bottomFixed(View key, int widthDp, boolean gapAfter) {
+        LayoutParams lp = new LayoutParams(dp(widthDp), FILL);
+        lp.setMargins(0, 0, gapAfter ? dp(3) : 0, 0);
+        key.setLayoutParams(lp);
         return key;
     }
 
@@ -347,13 +572,22 @@ public final class LetterKeyboardView extends LinearLayout {
         return lp;
     }
 
-    private void paintKey(View key, int fill, int foreground) {
+    private void paintKey(View key, int fill, int foreground, float radiusDp) {
         GradientDrawable face = new GradientDrawable();
         face.setColor(fill);
-        face.setCornerRadius(dp(7));
+        face.setCornerRadius(dp(radiusDp));
         key.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), face, null));
         if (key instanceof Button) ((Button) key).setTextColor(foreground);
         else ((ImageButton) key).setImageTintList(ColorStateList.valueOf(foreground));
+    }
+
+    private android.graphics.drawable.Drawable borderlessRipple() {
+        TypedValue out = new TypedValue();
+        if (getContext().getTheme().resolveAttribute(
+                android.R.attr.selectableItemBackgroundBorderless, out, true)) {
+            return getContext().getDrawable(out.resourceId);
+        }
+        return null;
     }
 
     private ImageButton deleteKey() {
@@ -378,64 +612,15 @@ public final class LetterKeyboardView extends LinearLayout {
         return key;
     }
 
-    private Button spaceKey() {
+    private Button spaceKey(boolean gapAfter) {
         Button key = textKey(getResources().getString(R.string.ime_space), 14, true, () -> listener.type(" "));
         fitOnResize(key, 14);
-        key.setContentDescription(getResources().getString(R.string.letter_space_hint));
-        key.setLayoutParams(weighted(3.4f));
-        key.setOnTouchListener(new SpaceGesture());
-        ViewCompat.addAccessibilityAction(key, getResources().getString(R.string.letter_move_left),
-                (view, args) -> { listener.moveCursor(-1); return true; });
-        ViewCompat.addAccessibilityAction(key, getResources().getString(R.string.letter_move_right),
-                (view, args) -> { listener.moveCursor(1); return true; });
+        paintKey(key, actionFill, ink, BOTTOM_KEY_RADIUS_DP);
+        LayoutParams lp = new LayoutParams(0, FILL, 1f);
+        lp.setMargins(0, 0, gapAfter ? dp(3) : 0, 0);
+        key.setLayoutParams(lp);
+        SpaceSwipeController.attach(key, () -> listener.type(" "), listener::moveCursor);
         return key;
-    }
-
-    /** A drag consumes the gesture so that lifting a finger never inserts a space. */
-    private final class SpaceGesture implements OnTouchListener {
-        private final int step = dp(12);
-        private final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
-        private float startX, startY, anchorX;
-        private boolean dragged, cancelled;
-
-        @Override public boolean onTouch(View key, MotionEvent event) {
-            switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    startX = anchorX = event.getX();
-                    startY = event.getY();
-                    dragged = cancelled = false;
-                    key.setPressed(true);
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    move(event);
-                    return true;
-                case MotionEvent.ACTION_UP:
-                    move(event);
-                    key.setPressed(false);
-                    if (!dragged && !cancelled) key.performClick();
-                    return true;
-                case MotionEvent.ACTION_POINTER_DOWN:
-                case MotionEvent.ACTION_CANCEL:
-                    cancelled = true;
-                    key.setPressed(false);
-                    return true;
-                default:
-                    return true;
-            }
-        }
-
-        private void move(MotionEvent event) {
-            float dx = event.getX() - startX;
-            float dy = event.getY() - startY;
-            if (!dragged && Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) cancelled = true;
-            if (cancelled || (!dragged && Math.abs(dx) <= slop)) return;
-            dragged = true;
-            int steps = (int) ((event.getX() - anchorX) / step);
-            if (steps != 0) {
-                listener.moveCursor(steps);
-                anchorX += steps * step;
-            }
-        }
     }
 
     private int color(int attribute) {

@@ -13,9 +13,6 @@
     <string name="setting_record_background">Im Hintergrund aufnehmen</string>
     <string name="setting_record_background_desc">Aufnahme fortsetzen, wenn die Sprach-Tastatur ausgeblendet ist; der Text wird bei Rückkehr eingefügt</string>
 
-    <string name="setting_auto_stop">Auto-Stopp bei Stille</string>
-    <string name="setting_auto_stop_desc">Spracheingabe-Popup automatisch ~2 Sekunden nach dem Sprechende beenden</string>
-
     <string name="model_detail_title">Über das Modell</string>
     <string name="model_detail_ordinary">Der Text erscheint, wenn du die Aufnahme beendest.</string>
     <string name="model_detail_streaming">Ein Entwurf erscheint schon beim Sprechen.</string>

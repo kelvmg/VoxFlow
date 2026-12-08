@@ -13,9 +13,6 @@
     <string name="setting_record_background">Запись в фоне</string>
     <string name="setting_record_background_desc">Продолжать запись, когда голосовая клавиатура скрыта; текст вставляется по возвращении</string>
 
-    <string name="setting_auto_stop">Автостоп при тишине</string>
-    <string name="setting_auto_stop_desc">Автоматически закрывать окно голосового ввода примерно через 2 секунды после окончания речи</string>
-
     <string name="model_detail_title">О модели</string>
     <string name="model_detail_ordinary">Текст появляется после остановки записи.</string>
     <string name="model_detail_streaming">Черновик появляется во время речи.</string>
@@ -306,10 +303,12 @@
     <string name="voice_permission_settings">Разрешения приложения</string>
     <string name="voice_ordinary_required">Нужна модель для обычной диктовки</string>
     <string name="translation_enable">Перевод при диктовке</string>
-    <string name="translation_enable_desc">Язык можно выбрать на клавиатуре и в окне голосового ввода. Текст в выбранном стиле переводит тот же сервер.</string>
+    <string name="translation_enable_desc">Язык можно выбрать на клавиатуре. Текст в выбранном стиле переводит тот же сервер.</string>
     <string name="translation_needs_processing">Чтобы пользоваться переводом, включите обработку текста.</string>
     <string name="translation_language">Язык перевода</string>
     <string name="translation_none">Без перевода</string>
+    <string name="translation_none_short">Нет</string>
+    <string name="translation_badge_off">выкл</string>
     <string name="translation_chinese">Китайский</string>
     <string name="translation_english">Английский</string>
     <string name="translation_failed">Не удалось перевести. Сохранён текст в выбранном стиле.</string>

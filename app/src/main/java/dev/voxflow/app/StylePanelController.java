@@ -10,12 +10,11 @@ import android.widget.TextView;
 import com.google.android.material.color.MaterialColors;
 
 /**
- * Shared variant panel: the keyboard and the system recognition window show the
- * same four tiles, the same processing switch and the same selection colors.
+ * Variant picker panel shown inside the keyboard above the unified bottom bar.
  *
  * <p>The host owns the surrounding state: when the panel may open and what
  * happens after it closes. This class binds the views, paints the selection
- * and stores the chosen variant, so the two surfaces cannot drift apart.
+ * and stores the chosen variant.
  */
 final class StylePanelController {
 

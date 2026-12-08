@@ -6,8 +6,6 @@ mod gigaam_multilingual;
 pub mod ime;
 pub mod models;
 mod ort_runtime;
-pub mod recog_service;
-pub mod recognize;
 mod streaming;
 mod streaming_capture;
 mod streaming_mel;

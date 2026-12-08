@@ -13,9 +13,6 @@
     <string name="setting_record_background">Enregistrer en arrière-plan</string>
     <string name="setting_record_background_desc">Continuer l\'enregistrement quand le clavier vocal est masqué ; le texte est inséré à votre retour</string>
 
-    <string name="setting_auto_stop">Arrêt automatique après un silence</string>
-    <string name="setting_auto_stop_desc">Fermer automatiquement la fenêtre de saisie vocale ~2 secondes après la fin de la parole</string>
-
     <string name="model_detail_title">À propos du modèle</string>
     <string name="model_detail_ordinary">Le texte apparaît à la fin de l’enregistrement.</string>
     <string name="model_detail_streaming">Un brouillon apparaît pendant que vous parlez.</string>
