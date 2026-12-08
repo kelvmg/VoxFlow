@@ -1,0 +1,1 @@
+Remove 1dp stroke outlines from the voice capsule and unselected style/translation tiles so every surface uses pure tonal contrast like letter keys, add a soft warm background tint while recording, and highlight the recording timer in a red pill.
