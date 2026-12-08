@@ -1,0 +1,1 @@
+Aligned the voice keyboard capsule to the full outer keyboard grid with a tall rounded-rectangle record pad inside, upgraded the audio meter to full-height vertical equalizer channels, and unified the settings gear and status action buttons as matching 32dp tactile chips across both voice and letter keyboards.
