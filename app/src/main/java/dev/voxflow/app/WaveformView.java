@@ -2,6 +2,7 @@ package dev.voxflow.app;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.util.AttributeSet;
 import android.view.View;
@@ -9,12 +10,8 @@ import android.view.View;
 import com.google.android.material.color.MaterialColors;
 
 /**
- * Living level line above the record button.
- *
- * <p>Bars are laid out across the available width, newest sample on the right,
- * oldest on the left. With no signal every bar keeps the minimum height, so the
- * line reads as a row of dots. The number of bars follows the width instead of
- * a fixed value: a narrow keyboard draws fewer, wider gaps.
+ * Equalizer-style channel tracks (W2): vertical full-height slots with live
+ * symmetric level fill scrolling from right (newest) to left (oldest).
  */
 public class WaveformView extends View {
 
@@ -25,6 +22,7 @@ public class WaveformView extends View {
     private static final float GAP_DP = 7f;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private float[] levels = new float[0];
     private int bars = 0;
     private float barWidth;
@@ -34,6 +32,7 @@ public class WaveformView extends View {
     private float maxHeight;
     private float smoothed;
     private boolean keyboardBars;
+    private int trackColor = Color.TRANSPARENT;
 
     public WaveformView(Context context) {
         super(context);
@@ -56,24 +55,24 @@ public class WaveformView extends View {
         maxHeight = dp(MAX_BAR_DP);
         paint.setColor(MaterialColors.getColor(this,
                 com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96));
+        trackPaint.setColor(trackColor);
     }
 
     void useKeyboardBars() {
         keyboardBars = true;
-        minHeight = dp(5);
-        maxHeight = dp(58);
+        minHeight = dp(6f);
+        maxHeight = dp(112f);
         radius = minHeight / 2f;
         if (getWidth() > 0) recomputeBars(getWidth());
     }
 
     public void setLevel(float level) {
         if (bars <= 0) return;
-        // Drop the quiet-room noise floor so silence reads as dots, then
-        // lift soft speech with a square root so a voice at arm's length
-        // still moves the line.
+        // Drop the quiet-room noise floor so silence reads as calm centers, then
+        // lift soft speech with a square root so a voice at arm's length moves cleanly.
         float clamped = Math.max(0f, Math.min(1f, (level - 0.02f) / 0.98f));
         clamped = (float) Math.sqrt(clamped);
-        smoothed = smoothed * 0.55f + clamped * 0.45f;
+        smoothed = smoothed * 0.50f + clamped * 0.50f;
         System.arraycopy(levels, 1, levels, 0, bars - 1);
         levels[bars - 1] = smoothed;
         invalidate();
@@ -90,6 +89,12 @@ public class WaveformView extends View {
         invalidate();
     }
 
+    public void setTrackColor(int color) {
+        trackColor = color;
+        trackPaint.setColor(color);
+        invalidate();
+    }
+
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
@@ -97,8 +102,8 @@ public class WaveformView extends View {
     }
 
     private void recomputeBars(int width) {
-        float bw = dp(keyboardBars ? 5 : BAR_WIDTH_DP);
-        float wantedGap = dp(keyboardBars ? 4 : GAP_DP);
+        float bw = dp(keyboardBars ? 6f : BAR_WIDTH_DP);
+        float wantedGap = dp(keyboardBars ? 6f : GAP_DP);
         int count = Math.max(8, (int) Math.floor((width + wantedGap) / (bw + wantedGap)));
         count = Math.min(count, MAX_LEVELS);
         // A very narrow view still needs a positive gap.
@@ -107,6 +112,7 @@ public class WaveformView extends View {
         }
         bars = count;
         barWidth = bw;
+        radius = bw / 2f;
         gap = count > 1 ? Math.max(0f, (width - count * bw) / (count - 1)) : 0f;
         levels = new float[count];
         smoothed = 0f;
@@ -116,14 +122,20 @@ public class WaveformView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (bars <= 0) return;
+        if (bars <= 0 || getHeight() <= 0) return;
         float total = bars * barWidth + (bars - 1) * gap;
         float x = (getWidth() - total) / 2f;
-        float centerY = getHeight() / 2f;
+        float fullH = getHeight();
+        float centerY = fullH / 2f;
+        float peakH = keyboardBars ? fullH : Math.min(fullH, maxHeight);
+        boolean drawTracks = Color.alpha(trackColor) > 0;
         for (int i = 0; i < bars; i++) {
-            float height = minHeight + (maxHeight - minHeight)
+            if (drawTracks) {
+                canvas.drawRoundRect(x, 0f, x + barWidth, fullH, radius, radius, trackPaint);
+            }
+            float height = minHeight + (peakH - minHeight)
                     * (float) Math.pow(levels[i], 0.7);
-            height = Math.min(getHeight(), height);
+            height = Math.min(fullH, height);
             float top = centerY - height / 2f;
             canvas.drawRoundRect(x, top, x + barWidth, top + height, radius, radius, paint);
             x += barWidth + gap;

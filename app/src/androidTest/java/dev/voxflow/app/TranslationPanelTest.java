@@ -194,23 +194,24 @@ public class TranslationPanelTest {
                 WaveformView wave = new WaveformView(activity);
                 float density = activity.getResources().getDisplayMetrics().density;
                 wave.useKeyboardBars();
+                wave.setTrackColor(Color.DKGRAY);
                 wave.setBarColor(Color.RED);
                 wave.layout(0, 0, Math.round(180 * density), Math.round(60 * density));
                 Bitmap bitmap = Bitmap.createBitmap(wave.getWidth(), wave.getHeight(), Bitmap.Config.ARGB_8888);
                 Canvas canvas = new Canvas(bitmap);
                 int center = wave.getHeight() / 2;
-                int x = Math.round(2 * density);
+                int x = Math.round(3 * density);
                 int peak = center - Math.round(25 * density);
                 wave.draw(canvas);
                 assertEquals(Color.RED, bitmap.getPixel(x, center));
-                assertEquals(Color.TRANSPARENT, bitmap.getPixel(x, peak));
+                assertEquals(Color.DKGRAY, bitmap.getPixel(x, peak));
                 for (int i = 0; i < 64; i++) wave.setLevel(1f);
                 wave.draw(canvas);
                 assertEquals(Color.RED, bitmap.getPixel(x, peak));
                 wave.reset();
                 bitmap.eraseColor(Color.TRANSPARENT);
                 wave.draw(canvas);
-                assertEquals(Color.TRANSPARENT, bitmap.getPixel(x, peak));
+                assertEquals(Color.DKGRAY, bitmap.getPixel(x, peak));
                 assertEquals(Color.RED, bitmap.getPixel(x, center));
             });
         }

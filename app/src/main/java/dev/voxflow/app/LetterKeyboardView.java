@@ -280,15 +280,17 @@ public final class LetterKeyboardView extends LinearLayout {
         overlayActionView = new ImageView(getContext());
         overlayActionView.setId(R.id.letter_status_action);
         overlayActionView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        overlayActionView.setPadding(dp(10), dp(10), dp(10), dp(10));
+        overlayActionView.setPadding(dp(7), dp(7), dp(7), dp(7));
         overlayActionView.setImageTintList(ColorStateList.valueOf(mutedInk));
-        overlayActionView.setBackground(borderlessRipple());
+        overlayActionView.setBackground(getContext().getDrawable(R.drawable.bg_ime_chip));
         overlayActionView.setClickable(true);
         overlayActionView.setFocusable(true);
         overlayActionView.setOnClickListener(v -> {
             if (overlayActionHandler != null) overlayActionHandler.run();
         });
-        statusOverlayContainer.addView(overlayActionView, new LayoutParams(dp(40), dp(40)));
+        LayoutParams actLp = new LayoutParams(dp(34), dp(32));
+        actLp.setMarginEnd(dp(4));
+        statusOverlayContainer.addView(overlayActionView, actLp);
         slot.addView(statusOverlayContainer, new android.widget.FrameLayout.LayoutParams(FILL, FILL));
 
         if (wide) {
@@ -301,7 +303,7 @@ public final class LetterKeyboardView extends LinearLayout {
             layout.setSelected(divided());
             paintKey(layout, divided() ? keyFill : quickFill, ink, KEY_RADIUS_DP);
             LayoutParams layoutLp = new LayoutParams(dp(38), dp(32));
-            layoutLp.setMarginEnd(dp(2));
+            layoutLp.setMarginEnd(dp(4));
             layout.setLayoutParams(layoutLp);
             bar.addView(layout);
         }
@@ -310,14 +312,14 @@ public final class LetterKeyboardView extends LinearLayout {
         settings.setId(R.id.letter_settings);
         settings.setImageResource(R.drawable.ic_settings);
         settings.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        settings.setPadding(dp(10), dp(10), dp(10), dp(10));
-        settings.setImageTintList(ColorStateList.valueOf(mutedInk));
-        settings.setBackground(borderlessRipple());
+        settings.setPadding(dp(7), dp(7), dp(7), dp(7));
+        settings.setImageTintList(ColorStateList.valueOf(ink));
+        settings.setBackground(getContext().getDrawable(R.drawable.bg_ime_chip));
         settings.setClickable(true);
         settings.setFocusable(true);
         settings.setContentDescription(getResources().getString(R.string.ime_settings));
         settings.setOnClickListener(v -> listener.openSettings());
-        bar.addView(settings, new LayoutParams(dp(40), dp(40)));
+        bar.addView(settings, new LayoutParams(dp(38), dp(32)));
 
         bindStatusOverlayViews();
     }
@@ -626,10 +628,6 @@ public final class LetterKeyboardView extends LinearLayout {
         key.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), face, null));
         if (key instanceof Button) ((Button) key).setTextColor(foreground);
         else ((ImageButton) key).setImageTintList(ColorStateList.valueOf(foreground));
-    }
-
-    private android.graphics.drawable.Drawable borderlessRipple() {
-        return getContext().getDrawable(R.drawable.bg_ime_icon_button);
     }
 
     private ImageButton deleteKey() {
