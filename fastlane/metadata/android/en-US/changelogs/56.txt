@@ -1,0 +1,1 @@
+Unified 224dp keyboard redesign with zero height shift across voice, letters, emoji, styles, and translation; fixed bottom-bar anchors with swipe-cursor on both spacebars; contextual top quick-punctuation and status bar on letters; redesigned translation panel with vector flags; and removal of RecognizeActivity and VoiceRecognitionService.
