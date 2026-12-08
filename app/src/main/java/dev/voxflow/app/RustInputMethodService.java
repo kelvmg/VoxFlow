@@ -107,7 +107,9 @@ public class RustInputMethodService extends InputMethodService {
     private Runnable backspaceRepeatRunnable;
     private Runnable spaceRepeatRunnable;
     private final AudioFocusPauser audioPauser = new AudioFocusPauser();
+    private final MicSilenceMonitor micSilenceMonitor = new MicSilenceMonitor();
     private boolean pauseAudioActive = false;
+    private boolean postProcessingInPlace = false;
     // Whether an editor is currently focused/started for input. Tracked via
     // onStartInput/onFinishInput because getCurrentInputConnection() returns a
     // non-null no-op connection when nothing is focused, so commitText would be
@@ -257,16 +259,22 @@ public class RustInputMethodService extends InputMethodService {
             letterKeyboard = new LetterKeyboardView(themed, new LetterKeyboardView.Listener() {
                 @Override public void type(String text) {
                     if (!canEditLetters()) return;
+                    cancelBatchPostProcessingOnManualEdit();
                     getCurrentInputConnection().commitText(text, 1);
                 }
                 @Override public void backspace() {
-                    if (canEditLetters()) deleteBackward();
+                    if (!canEditLetters()) return;
+                    cancelBatchPostProcessingOnManualEdit();
+                    deleteBackward();
                 }
                 @Override public void enter() {
-                    if (canEditLetters()) pressEnter();
+                    if (!canEditLetters()) return;
+                    cancelBatchPostProcessingOnManualEdit();
+                    pressEnter();
                 }
                 @Override public void moveCursor(int steps) {
                     if (!canEditLetters()) return;
+                    cancelBatchPostProcessingOnManualEdit();
                     int key = steps < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
                     for (int i = 0; i < Math.abs(steps); i++) sendDownUpKeyEvents(key);
                 }
@@ -458,6 +466,9 @@ public class RustInputMethodService extends InputMethodService {
             return;
         }
         if (awaitingTranscript || postProcessingActive) {
+            if (awaitingTranscript) {
+                try { cancelRecording(); } catch (Throwable ignored) { }
+            }
             invalidateDictation();
             finishDictationUi();
         }
@@ -615,6 +626,7 @@ public class RustInputMethodService extends InputMethodService {
             audioPauser.request(this);
             pauseAudioActive = true;
         }
+        micSilenceMonitor.start(this, mainHandler, silenced -> updateStatusRow());
         if (useStreaming) {
             startStreaming(dictationSeq, model.getAbsolutePath(), runtime);
         } else {
@@ -644,6 +656,7 @@ public class RustInputMethodService extends InputMethodService {
         // Remember which dictation it belongs to.
         pendingTranscriptSeq = dictationSeq;
         awaitingTranscript = true;
+        micSilenceMonitor.stop();
         stopRecording();
         releaseAudioFocus();
         updateRecordButtonUI(false);
@@ -661,12 +674,23 @@ public class RustInputMethodService extends InputMethodService {
         return isRecording || awaitingTranscript || postProcessingActive;
     }
 
+    private boolean recordingOrRecognizing() {
+        return isRecording || awaitingTranscript;
+    }
+
     private boolean canEditLetters() {
-        return lettersOpen && inputActive && !captureBusy() && getCurrentInputConnection() != null;
+        return lettersOpen && inputActive && !recordingOrRecognizing() && getCurrentInputConnection() != null;
+    }
+
+    private void cancelBatchPostProcessingOnManualEdit() {
+        if (postProcessingActive && !postProcessingInPlace) {
+            invalidateDictation();
+            updateUiState();
+        }
     }
 
     private void setLettersOpen(boolean open) {
-        if (open == lettersOpen || captureBusy() || letterKeyboard == null) return;
+        if (open == lettersOpen || recordingOrRecognizing() || letterKeyboard == null) return;
         if (open) {
             translationPanel.close();
             styleController.close();
@@ -746,6 +770,7 @@ public class RustInputMethodService extends InputMethodService {
     @Override
     public void onWindowHidden() {
         super.onWindowHidden();
+        stopKeyRepeats();
         if (letterKeyboard != null) letterKeyboard.leavePanel();
         showEmojiRow(false);
         windowVisible = false;
@@ -758,6 +783,9 @@ public class RustInputMethodService extends InputMethodService {
             // has left the field. This covers the gap between stopping the
             // recording and the transcript arriving, before post-processing
             // has started.
+            if (awaitingTranscript) {
+                try { cancelRecording(); } catch (Throwable ignored) { }
+            }
             invalidateDictation();
             updateUiState();
         } else if (isRecording) {
@@ -880,10 +908,17 @@ public class RustInputMethodService extends InputMethodService {
 
     @Override
     public void onFinishInputView(boolean finishingInput) {
+        stopKeyRepeats();
         if (letterKeyboard != null) letterKeyboard.leavePanel();
         if (translationPanel != null) translationPanel.close();
         if (streaming != null) cancelStreaming(true);
         super.onFinishInputView(finishingInput);
+    }
+
+    private void stopKeyRepeats() {
+        if (mainHandler == null) return;
+        if (backspaceRepeatRunnable != null) mainHandler.removeCallbacks(backspaceRepeatRunnable);
+        if (spaceRepeatRunnable != null) mainHandler.removeCallbacks(spaceRepeatRunnable);
     }
 
     @Override
@@ -1007,11 +1042,15 @@ public class RustInputMethodService extends InputMethodService {
 
     @Override
     public void onDestroy() {
+        stopKeyRepeats();
+        micSilenceMonitor.stop();
+        micSilenceMonitor.resetCapture();
         if (streaming != null) cancelStreaming(inputActive);
         super.onDestroy();
         cancelPostProcessing();
         cleanupNative(this);
         releaseAudioFocus();
+        if (mainHandler != null) mainHandler.removeCallbacksAndMessages(null);
     }
 
     // Native methods
@@ -1152,8 +1191,9 @@ public class RustInputMethodService extends InputMethodService {
             emojiToggle.setAlpha(available ? 1f : 0.5f);
         }
         if (switchKeyboardButton != null) {
-            switchKeyboardButton.setEnabled(!captureBusy());
-            switchKeyboardButton.setAlpha(captureBusy() ? 0.5f : 1f);
+            boolean allowLetters = !recordingOrRecognizing();
+            switchKeyboardButton.setEnabled(allowLetters);
+            switchKeyboardButton.setAlpha(allowLetters ? 1f : 0.5f);
         }
         if (recordContainer != null) {
             recordContainer.setEnabled(!busy);
@@ -1195,15 +1235,25 @@ public class RustInputMethodService extends InputMethodService {
         String stateDescription = null;
 
         if (isRecording) {
-            long elapsed = Math.max(0, SystemClock.elapsedRealtime() - recordingStartedAt) / 1000;
-            text = getString(R.string.ime_listening_timer,
-                    String.format(Locale.getDefault(), "%d:%02d", elapsed / 60, elapsed % 60));
-            icon = R.drawable.ic_mic;
-            iconColor = uiColor(R.color.record_red);
-            action = ACTION_CANCEL;
-            actionIcon = R.drawable.ic_close;
-            actionDesc = getString(R.string.ime_cancel);
-            stateDescription = getString(R.string.ime_status_recording, text);
+            if (micSilenceMonitor.isCurrentlySilenced()) {
+                text = getString(R.string.voice_mic_busy);
+                icon = R.drawable.ic_error;
+                iconColor = uiColor(R.color.status_warn);
+                action = ACTION_CANCEL;
+                actionIcon = R.drawable.ic_close;
+                actionDesc = getString(R.string.ime_cancel);
+                stateDescription = text;
+            } else {
+                long elapsed = Math.max(0, SystemClock.elapsedRealtime() - recordingStartedAt) / 1000;
+                text = getString(R.string.ime_listening_timer,
+                        String.format(Locale.getDefault(), "%d:%02d", elapsed / 60, elapsed % 60));
+                icon = R.drawable.ic_mic;
+                iconColor = uiColor(R.color.record_red);
+                action = ACTION_CANCEL;
+                actionIcon = R.drawable.ic_close;
+                actionDesc = getString(R.string.ime_cancel);
+                stateDescription = getString(R.string.ime_status_recording, text);
+            }
         } else if (postProcessingActive) {
             icon = R.drawable.ic_sparkles;
             iconColor = uiColor(R.color.status_busy);
@@ -1365,12 +1415,16 @@ public class RustInputMethodService extends InputMethodService {
             if (captureId == pendingTranscriptSeq) {
                 pendingTranscriptSeq = -1;
                 awaitingTranscript = false;
+                micSilenceMonitor.stop();
+                micSilenceMonitor.resetCapture();
                 releaseAudioFocus();
                 updateRecordButtonUI(false);
                 showNotice(getString(R.string.ime_recognize_failed));
             } else if (isRecording && streaming == null && captureId == dictationSeq) {
                 // Release the native stream and accumulated audio buffer as well
                 // as the recording UI state and audio focus.
+                micSilenceMonitor.stop();
+                micSilenceMonitor.resetCapture();
                 cancelRecording();
                 releaseAudioFocus();
                 updateRecordButtonUI(false);
@@ -1403,6 +1457,7 @@ public class RustInputMethodService extends InputMethodService {
             return;
         }
         postProcessingActive = true;
+        postProcessingInPlace = replaceInserted != null;
         clearRetry();
         setNotice(NOTICE_NONE, null, 0);
         updateUiState();
@@ -1416,6 +1471,7 @@ public class RustInputMethodService extends InputMethodService {
             }
             postProcessingTask = null;
             postProcessingActive = false;
+            postProcessingInPlace = false;
 
             if (streamingText != null && "disabled".equals(error)) {
                 finishDictationUi();
@@ -1578,19 +1634,25 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void handleNoSpeech() {
+        boolean micBusy = micSilenceMonitor.wasBlockedByOtherApp();
+        micSilenceMonitor.stop();
+        micSilenceMonitor.resetCapture();
         awaitingTranscript = false;
         lastStatus = "Ready";
         releaseAudioFocus();
         updateRecordButtonUI(false);
-        showNotice(getString(R.string.voice_no_speech));
+        showNotice(getString(micBusy ? R.string.voice_mic_busy : R.string.voice_no_speech));
     }
 
     private void finishDictationUi() {
+        micSilenceMonitor.stop();
+        micSilenceMonitor.resetCapture();
         awaitingTranscript = false;
         lastStatus = "Ready";
         releaseAudioFocus();
         updateRecordButtonUI(false);
         updateUiState();
+        if (lettersOpen && letterKeyboard != null) refreshLetterCase(getCurrentInputEditorInfo());
     }
 
     /**
@@ -1646,6 +1708,8 @@ public class RustInputMethodService extends InputMethodService {
 
     /** Cancels the current dictation and every late result it could produce. */
     private void invalidateDictation() {
+        micSilenceMonitor.stop();
+        micSilenceMonitor.resetCapture();
         dictationSeq++;
         pendingTranscriptSeq = -1;
         awaitingTranscript = false;
@@ -1663,6 +1727,7 @@ public class RustInputMethodService extends InputMethodService {
             postProcessingTask = null;
         }
         postProcessingActive = false;
+        postProcessingInPlace = false;
     }
 
     // Commits transcribed text into the active input connection, optionally
@@ -1727,9 +1792,11 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     public void onAudioLevel(float level) {
-        if (waveform != null) {
-            mainHandler.post(() -> waveform.setLevel(level));
-        }
+        if (mainHandler == null) return;
+        mainHandler.post(() -> {
+            if (isRecording) micSilenceMonitor.onAudioLevel(level);
+            if (waveform != null) waveform.setLevel(level);
+        });
     }
 
     private boolean isPauseAudioEnabled() {

@@ -98,6 +98,7 @@
     <!-- Voice panel and keyboard -->
     <string name="voice_listening">Слушаю… (нажмите, чтобы остановить)</string>
     <string name="voice_no_speech">Речь не распознана</string>
+    <string name="voice_mic_busy">Микрофон занят другим приложением</string>
     <string name="voice_retry_record">Повторить запись</string>
     <string name="ime_tap_to_record">Нажмите для записи</string>
     <string name="ime_tap_to_stop">Нажмите, чтобы остановить</string>

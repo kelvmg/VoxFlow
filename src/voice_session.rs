@@ -36,6 +36,10 @@ pub struct VoiceSessionState {
     /// True while the current recording runs; flipped off on stop/cancel so
     /// the auto-stop monitor (if any) exits.
     pub session_active: Arc<AtomicBool>,
+    /// Shared cancellation flag for the most recent offline transcription job.
+    /// Flipped on cancel, cleanup, or when a newer recording starts so multi-chunk
+    /// transcription stops at the next chunk boundary instead of holding GLOBAL_ENGINE.
+    pub transcribe_cancel: Arc<AtomicBool>,
     /// Identifier the Java side passed to `start_recording` for the capture
     /// that is currently running (or was last stopped). It is echoed back with
     /// the transcript and with a no-text notification, so a late result from an
@@ -225,6 +229,7 @@ pub fn init_session(
         jvm: vm_arc.clone(),
         target_ref: target_ref.clone(),
         session_active: Arc::new(AtomicBool::new(false)),
+        transcribe_cancel: Arc::new(AtomicBool::new(false)),
         capture_id: 0,
     };
 
@@ -254,6 +259,8 @@ pub fn start_recording(
     capture_id: i32,
 ) {
     state.capture_id = capture_id;
+    state.transcribe_cancel.store(true, Ordering::SeqCst);
+    state.transcribe_cancel = Arc::new(AtomicBool::new(false));
     let host = cpal::default_host();
     let device = match host.default_input_device() {
         Some(d) => d,
@@ -437,12 +444,16 @@ pub fn stop_recording(mut env: JNIEnv, state: &mut VoiceSessionState) {
 
     let jvm = state.jvm.clone();
     let target_ref = state.target_ref.clone();
+    let cancel_flag = state.transcribe_cancel.clone();
 
     notify_status(&mut env, target_ref.as_obj(), "Transcribing...");
 
     let spawn_result = std::thread::Builder::new()
         .name("voxflow-transcribe".into())
         .spawn(move || {
+            if cancel_flag.load(Ordering::Acquire) {
+                return;
+            }
             let mut env = match jvm.attach_current_thread() {
                 Ok(e) => e,
                 Err(_) => return,
@@ -453,18 +464,27 @@ pub fn stop_recording(mut env: JNIEnv, state: &mut VoiceSessionState) {
             // model settings changed since it was loaded.
             if !engine::is_current() {
                 if let Err(_) = engine::ensure_loaded(&mut env, obj) {
-                    notify_no_text(&mut env, obj, capture_id);
+                    if !cancel_flag.load(Ordering::Acquire) {
+                        notify_no_text(&mut env, obj, capture_id);
+                    }
                     return;
                 }
             }
 
+            if cancel_flag.load(Ordering::Acquire) {
+                return;
+            }
+
             if let Some(eng_arc) = engine::get_engine() {
-                let res = engine::transcribe_speech(&eng_arc, buffer);
+                let res = engine::transcribe_speech_cancellable(&eng_arc, buffer, &cancel_flag);
 
                 match res {
-                    Ok(text) => {
+                    Ok(Some(text)) => {
                         notify_status(&mut env, obj, "Ready");
                         notify_text(&mut env, obj, &text, capture_id);
+                    }
+                    Ok(None) => {
+                        log::info!("transcription canceled for capture {}", capture_id);
                     }
                     Err(e) => {
                         notify_status(&mut env, obj, &format!("Error: {}", e));
@@ -484,6 +504,7 @@ pub fn stop_recording(mut env: JNIEnv, state: &mut VoiceSessionState) {
 
 pub fn cancel_recording(mut env: JNIEnv, state: &mut VoiceSessionState) {
     state.session_active.store(false, Ordering::SeqCst);
+    state.transcribe_cancel.store(true, Ordering::SeqCst);
     state.stream = None;
     lock_unpoisoned(&state.audio_buffer).clear();
     notify_status(&mut env, state.target_ref.as_obj(), "Canceled");

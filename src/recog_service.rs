@@ -555,17 +555,29 @@ fn finalize(shared: Arc<Endpoint>, stream: Arc<Mutex<Option<SendStream>>>) {
         return;
     }
 
+    if shared.cancelled.load(Ordering::SeqCst) {
+        clear_session(&shared);
+        return;
+    }
+
     if !engine::is_current() {
         if engine::ensure_loaded(&mut env, target).is_err() {
-            call_error(&mut env, target, ERROR_SERVER);
+            if !shared.cancelled.load(Ordering::SeqCst) {
+                call_error(&mut env, target, ERROR_SERVER);
+            }
             clear_session(&shared);
             return;
         }
     }
 
+    if shared.cancelled.load(Ordering::SeqCst) {
+        clear_session(&shared);
+        return;
+    }
+
     match engine::get_engine() {
         Some(eng_arc) => {
-            let res = engine::transcribe_speech(&eng_arc, buffer);
+            let res = engine::transcribe_speech_cancellable(&eng_arc, buffer, &shared.cancelled);
             // The client may have cancelled (and started a new session)
             // while this ran; its result must not be delivered anymore.
             if shared.cancelled.load(Ordering::SeqCst) {
@@ -573,8 +585,9 @@ fn finalize(shared: Arc<Endpoint>, stream: Arc<Mutex<Option<SendStream>>>) {
                 return;
             }
             match res {
-                Ok(text) if !text.trim().is_empty() => call_results(&mut env, target, &text),
-                Ok(_) => call_error(&mut env, target, ERROR_NO_MATCH),
+                Ok(Some(text)) if !text.trim().is_empty() => call_results(&mut env, target, &text),
+                Ok(Some(_)) => call_error(&mut env, target, ERROR_NO_MATCH),
+                Ok(None) => {}
                 Err(e) => {
                     log::error!("Transcription failed: {}", e);
                     call_error(&mut env, target, ERROR_SERVER);

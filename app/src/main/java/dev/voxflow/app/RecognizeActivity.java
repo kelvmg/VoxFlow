@@ -96,6 +96,7 @@ public class RecognizeActivity extends AppCompatActivity {
 
     private int state = STATE_IDLE;
     private final AudioFocusPauser audioPauser = new AudioFocusPauser();
+    private final MicSilenceMonitor micSilenceMonitor = new MicSilenceMonitor();
     private boolean pauseAudioActive = false;
     private PostProcessor.Task postProcessingTask;
     private boolean resultDelivered = false;
@@ -279,6 +280,9 @@ public class RecognizeActivity extends AppCompatActivity {
             audioPauser.request(this);
             pauseAudioActive = true;
         }
+        micSilenceMonitor.start(this, ui, silenced -> {
+            if (state == STATE_RECORDING) updateTimerText();
+        });
         startRecording(capture, isAutoStopEnabled());
     }
 
@@ -296,6 +300,7 @@ public class RecognizeActivity extends AppCompatActivity {
         // progress instead of leaving a panel that hides what is happening.
         if (styleController.isOpen()) styleController.close();
         render();
+        micSilenceMonitor.stop();
         stopRecording(capture);
         if (pauseAudioActive) {
             audioPauser.abandon(this);
@@ -354,7 +359,10 @@ public class RecognizeActivity extends AppCompatActivity {
 
         public void onAudioLevel(float level) {
             post(() -> {
-                if (state == STATE_RECORDING) waveform.setLevel(level);
+                if (state == STATE_RECORDING) {
+                    micSilenceMonitor.onAudioLevel(level);
+                    waveform.setLevel(level);
+                }
             });
         }
 
@@ -390,7 +398,8 @@ public class RecognizeActivity extends AppCompatActivity {
 
     private void acceptTranscript(String text, PostProcessor.Config config) {
         if (text == null || text.trim().isEmpty()) {
-            showError(getString(R.string.voice_no_speech));
+            boolean micBusy = micSilenceMonitor.wasBlockedByOtherApp();
+            showError(getString(micBusy ? R.string.voice_mic_busy : R.string.voice_no_speech));
             return;
         }
         String raw = text.trim();
@@ -634,6 +643,10 @@ public class RecognizeActivity extends AppCompatActivity {
 
     private void updateTimerText() {
         if (state != STATE_RECORDING) return;
+        if (micSilenceMonitor.isCurrentlySilenced()) {
+            setStatusText(getString(R.string.voice_mic_busy));
+            return;
+        }
         long elapsed = Math.max(0,
                 SystemClock.elapsedRealtime() - recordingStartedAt) / 1000;
         setStatusText(getString(R.string.ime_listening_timer,
@@ -682,6 +695,8 @@ public class RecognizeActivity extends AppCompatActivity {
     private void discardCapture() {
         Capture old = capture;
         capture = null;
+        micSilenceMonitor.stop();
+        micSilenceMonitor.resetCapture();
         if (old != null) releaseRecording(old);
         ui.removeCallbacks(recordingTick);
         waveResetSafely();

@@ -57,7 +57,15 @@ public class VoiceRecognitionService extends RecognitionService {
 
     @Override
     protected void onStartListening(Intent recognizerIntent, Callback callback) {
-        if (session != null) session.end();
+        if (session != null) {
+            session.end();
+            session = null;
+            try {
+                cancelNative();
+            } catch (Throwable t) {
+                Log.e(TAG, "cancel before restart failed", t);
+            }
+        }
         session = new Session(callback);
 
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
@@ -87,6 +95,7 @@ public class VoiceRecognitionService extends RecognitionService {
 
     @Override
     protected void onStopListening(Callback callback) {
+        if (session == null || !session.matches(callback)) return;
         try {
             stopListening();
         } catch (Throwable t) {
@@ -96,10 +105,9 @@ public class VoiceRecognitionService extends RecognitionService {
 
     @Override
     protected void onCancel(Callback callback) {
-        if (session != null) {
-            session.end();
-            session = null;
-        }
+        if (session == null || !session.matches(callback)) return;
+        session.end();
+        session = null;
         try {
             cancelNative();
         } catch (Throwable t) {
@@ -145,6 +153,10 @@ public class VoiceRecognitionService extends RecognitionService {
         Session(Callback callback) {
             this.callback = callback;
             this.config = PostProcessor.Config.freeze(VoiceRecognitionService.this);
+        }
+
+        boolean matches(Callback candidate) {
+            return candidate != null && callback == candidate;
         }
 
         /** Main thread only. */

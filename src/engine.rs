@@ -7,6 +7,7 @@
 
 use once_cell::sync::Lazy;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::SystemTime;
 
@@ -217,24 +218,40 @@ impl Engine {
     }
 
     /// Transcribes 16 kHz mono samples, splitting long inputs at quiet points.
-    pub fn transcribe(&mut self, samples: Vec<f32>) -> Result<String, String> {
+    /// Returns `Ok(None)` if `cancelled` becomes true before a chunk runs.
+    pub fn transcribe_cancellable(
+        &mut self,
+        samples: Vec<f32>,
+        cancelled: &AtomicBool,
+    ) -> Result<Option<String>, String> {
+        if cancelled.load(Ordering::Acquire) {
+            return Ok(None);
+        }
         let limit = match &self.0 {
             Backend::Gguf(_) => MAX_RUN_SAMPLES,
             Backend::GigaamV4(_) => gigaam_ctc::MAX_SAMPLES,
             Backend::MultilingualV2(_) => gigaam_multilingual::MAX_SAMPLES,
         };
         if samples.len() <= limit {
-            return self.run(&samples);
+            return self.run(&samples).map(Some);
         }
         let mut text = String::new();
         let mut rest = samples.as_slice();
         while !rest.is_empty() {
+            if cancelled.load(Ordering::Acquire) {
+                log::info!("transcription canceled before next chunk");
+                return Ok(None);
+            }
             let take = if rest.len() <= limit {
                 rest.len()
             } else {
                 crate::audio::find_quietest_split(rest, limit - SPLIT_SEARCH_SAMPLES, limit)
             };
             let piece = self.run(&rest[..take])?;
+            if cancelled.load(Ordering::Acquire) {
+                log::info!("transcription canceled after chunk");
+                return Ok(None);
+            }
             let piece = piece.trim();
             if !piece.is_empty() {
                 if !text.is_empty() {
@@ -244,7 +261,7 @@ impl Engine {
             }
             rest = &rest[take..];
         }
-        Ok(text)
+        Ok(Some(text))
     }
 }
 
@@ -337,11 +354,19 @@ pub fn get_engine() -> Option<Arc<Mutex<Engine>>> {
 }
 
 /// Leave out long quiet stretches before and after the dictated speech.
-pub fn transcribe_speech(engine: &Arc<Mutex<Engine>>, samples: Vec<f32>) -> Result<String, String> {
+/// Returns `Ok(None)` when `cancelled` stops the run before completion.
+pub fn transcribe_speech_cancellable(
+    engine: &Arc<Mutex<Engine>>,
+    samples: Vec<f32>,
+    cancelled: &AtomicBool,
+) -> Result<Option<String>, String> {
+    if cancelled.load(Ordering::Acquire) {
+        return Ok(None);
+    }
     let speech = crate::endpoint::speech_range(&samples);
     if speech.is_empty() {
         log::info!("only digital silence recorded; nothing to transcribe");
-        return Ok(String::new());
+        return Ok(Some(String::new()));
     }
     let samples = if speech.len() < samples.len() {
         log::info!(
@@ -354,7 +379,7 @@ pub fn transcribe_speech(engine: &Arc<Mutex<Engine>>, samples: Vec<f32>) -> Resu
     } else {
         samples
     };
-    transcribe_guarded(engine, samples)
+    transcribe_guarded(engine, samples, cancelled)
 }
 
 /// Runs a transcription on the shared engine. Two layers of hardening keep a
@@ -363,12 +388,19 @@ pub fn transcribe_speech(engine: &Arc<Mutex<Engine>>, samples: Vec<f32>) -> Resu
 /// coming): a panic anywhere in the engine stack is caught and surfaced as a
 /// normal error, and a lock poisoned by an earlier panic is recovered instead
 /// of propagating the poison forever.
-fn transcribe_guarded(engine: &Arc<Mutex<Engine>>, samples: Vec<f32>) -> Result<String, String> {
+fn transcribe_guarded(
+    engine: &Arc<Mutex<Engine>>,
+    samples: Vec<f32>,
+    cancelled: &AtomicBool,
+) -> Result<Option<String>, String> {
     let audio_secs = samples.len() as f64 / 16_000.0;
     let started = std::time::Instant::now();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if cancelled.load(Ordering::Acquire) {
+            return Ok(None);
+        }
         let mut guard = engine.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        guard.transcribe(samples)
+        guard.transcribe_cancellable(samples, cancelled)
     }))
     .unwrap_or_else(|_| {
         log::error!("transcription panicked; reporting as error");

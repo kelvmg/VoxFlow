@@ -28,6 +28,8 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RecognizeActivity_startRecord
     if let Some(mut old) = guard.take() {
         old.session_active
             .store(false, std::sync::atomic::Ordering::SeqCst);
+        old.transcribe_cancel
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         old.stream = None;
         voice_session::notify_capture_error(&mut env, old.target_ref.as_obj(), 0);
     }

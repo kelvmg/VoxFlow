@@ -55,7 +55,14 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_cleanu
         env.is_same_object(&s.voice.target_ref, &service)
             .unwrap_or(false)
     }) {
-        *guard = None;
+        if let Some(old) = guard.take() {
+            old.voice
+                .session_active
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+            old.voice
+                .transcribe_cancel
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
     }
 }
 

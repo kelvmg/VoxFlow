@@ -37,6 +37,7 @@ public class TouchDelegateGroup extends TouchDelegate {
 
     private final List<Target> targets = new ArrayList<>();
     private final List<TouchDelegate> delegates = new ArrayList<>();
+    private TouchDelegate activeDelegate;
     private View installedOn;
 
     public TouchDelegateGroup(View parent) {
@@ -84,9 +85,26 @@ public class TouchDelegateGroup extends TouchDelegate {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        for (TouchDelegate delegate : delegates) {
-            if (delegate.onTouchEvent(event)) return true;
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            // Recompute bounds on gesture start so controls that became
+            // VISIBLE inside a fixed-size container still get expanded hit areas.
+            rebuild();
+            activeDelegate = null;
+            for (TouchDelegate delegate : delegates) {
+                if (delegate.onTouchEvent(event)) {
+                    activeDelegate = delegate;
+                    return true;
+                }
+            }
+            return false;
         }
-        return false;
+        TouchDelegate target = activeDelegate;
+        if (target == null) return false;
+        boolean handled = target.onTouchEvent(event);
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            activeDelegate = null;
+        }
+        return handled;
     }
 }
