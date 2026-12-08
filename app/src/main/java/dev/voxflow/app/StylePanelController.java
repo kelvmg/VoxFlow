@@ -143,19 +143,14 @@ final class StylePanelController {
                 com.google.android.material.R.attr.colorPrimaryContainer, 0xFFEAF3CF);
         int selectedInk = MaterialColors.getColor(processingSwitch,
                 com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF2A3600);
-        int outlineVariant = MaterialColors.getColor(processingSwitch,
-                com.google.android.material.R.attr.colorOutlineVariant, 0xFFDADBD2);
         int onSurface = MaterialColors.getColor(processingSwitch,
                 com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
         int tileFill = MaterialColors.getColor(processingSwitch,
-                com.google.android.material.R.attr.colorSurfaceContainerLow, 0xFFFCFCF7);
+                com.google.android.material.R.attr.colorSurfaceContainerLowest, 0xFFFFFFFF);
         for (int i = 0; i < tiles.length; i++) {
             boolean selected = enabled && i == current;
             GradientDrawable background = new GradientDrawable();
             background.setCornerRadius(dp(14));
-            // Only unselected tiles get a border: the selected one is told
-            // apart by its container fill.
-            if (!selected) background.setStroke((int) dp(1), outlineVariant);
             background.setColor(selected ? selectedFill : tileFill);
             tiles[i].setBackground(background);
             // While a capture runs the switch is locked, so the selection must

@@ -529,6 +529,13 @@ public class RustInputMethodService extends InputMethodService {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+    private static int blendColor(int base, int overlay, float alpha) {
+        int r = Math.round(Color.red(base) * (1f - alpha) + Color.red(overlay) * alpha);
+        int g = Math.round(Color.green(base) * (1f - alpha) + Color.green(overlay) * alpha);
+        int b = Math.round(Color.blue(base) * (1f - alpha) + Color.blue(overlay) * alpha);
+        return Color.rgb(r, g, b);
+    }
+
     private static int withAlpha(int color, float alpha) {
         return Color.argb(Math.round(255 * alpha), Color.red(color),
                 Color.green(color), Color.blue(color));
@@ -1034,16 +1041,14 @@ public class RustInputMethodService extends InputMethodService {
                             com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96));
         }
         if (voiceCapsule != null) {
-            int capsuleFill = MaterialColors.getColor(voiceCapsule,
+            int capsuleBase = MaterialColors.getColor(voiceCapsule,
                     com.google.android.material.R.attr.colorSurfaceContainerLowest, 0xFF0D0F12);
-            int capsuleStroke = isRecording
-                    ? withAlpha(uiColor(R.color.record_red), 0.55f)
-                    : MaterialColors.getColor(voiceCapsule,
-                            com.google.android.material.R.attr.colorOutlineVariant, 0xFF2F343D);
+            int capsuleFill = isRecording
+                    ? blendColor(capsuleBase, uiColor(R.color.record_red), viewIsNight ? 0.10f : 0.06f)
+                    : capsuleBase;
             GradientDrawable capsuleBg = new GradientDrawable();
-            capsuleBg.setCornerRadius(dp(18));
+            capsuleBg.setCornerRadius(dp(14));
             capsuleBg.setColor(capsuleFill);
-            capsuleBg.setStroke(Math.max(1, dp(1)), capsuleStroke);
             voiceCapsule.setBackground(capsuleBg);
         }
     }
@@ -1329,6 +1334,17 @@ public class RustInputMethodService extends InputMethodService {
             stateGroup.setVisibility(
                     icon == 0 && text.isEmpty() ? View.GONE : View.VISIBLE);
             stateGroup.setContentDescription(stateDescription);
+            boolean timerPill = isRecording && !micSilenceMonitor.isCurrentlySilenced();
+            if (timerPill) {
+                GradientDrawable pill = new GradientDrawable();
+                pill.setCornerRadius(dp(99));
+                pill.setColor(withAlpha(uiColor(R.color.record_red), 0.16f));
+                stateGroup.setBackground(pill);
+                stateGroup.setPadding(dp(9), 0, dp(9), 0);
+            } else {
+                stateGroup.setBackground(null);
+                stateGroup.setPadding(dp(4), 0, dp(4), 0);
+            }
         }
         if (statusChevron != null) {
             statusChevron.setVisibility(chevron ? View.VISIBLE : View.GONE);
