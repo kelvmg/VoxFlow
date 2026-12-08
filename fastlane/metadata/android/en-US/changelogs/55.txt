@@ -1,0 +1,1 @@
+Detect when Android silences VoxFlow's microphone because another app holds it and show a clear notice instead of "No speech recognized". Cancel long local transcriptions between chunks, allow switching to the letter keyboard during post-processing, and fix IME touch targets, key repeat cleanup, and RecognitionService callback matching.
