@@ -26,7 +26,7 @@
             android:src="@drawable/ic_arrow_back"
             android:scaleType="fitCenter"
             android:tint="?attr/colorOnSurface"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:background="@drawable/bg_ime_icon_button"
             android:clickable="true"
             android:focusable="true"
             android:contentDescription="@string/ime_style_back_desc" />

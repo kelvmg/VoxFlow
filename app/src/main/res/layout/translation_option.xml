@@ -8,7 +8,6 @@
     android:paddingHorizontal="6dp"
     android:paddingVertical="10dp"
     android:background="@drawable/bg_translation_option"
-    android:foreground="?attr/selectableItemBackground"
     android:clickable="true"
     android:focusable="true">
 

@@ -63,6 +63,7 @@ public class RustInputMethodService extends InputMethodService {
     private View inputView;
     private LinearLayout mainPanel;
     private View voiceRow;
+    private View voiceCapsule;
     private StylePanelController styleController;
     private TranslationPanelController translationPanel;
     // Night flag the current input view was inflated with, so it can be rebuilt
@@ -229,6 +230,7 @@ public class RustInputMethodService extends InputMethodService {
             switchKeyboardButton = view.findViewById(R.id.ime_switch_keyboard);
             mainPanel = view.findViewById(R.id.ime_panel_main);
             voiceRow = view.findViewById(R.id.ime_voice_row);
+            voiceCapsule = view.findViewById(R.id.ime_voice_capsule);
             styleController = new StylePanelController(this, view, mainPanel,
                     new StylePanelController.Listener() {
                         @Override
@@ -1030,6 +1032,19 @@ public class RustInputMethodService extends InputMethodService {
                     ? uiColor(R.color.ime_wave_recording)
                     : MaterialColors.getColor(waveform,
                             com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96));
+        }
+        if (voiceCapsule != null) {
+            int capsuleFill = MaterialColors.getColor(voiceCapsule,
+                    com.google.android.material.R.attr.colorSurfaceContainerLowest, 0xFF0D0F12);
+            int capsuleStroke = isRecording
+                    ? withAlpha(uiColor(R.color.record_red), 0.55f)
+                    : MaterialColors.getColor(voiceCapsule,
+                            com.google.android.material.R.attr.colorOutlineVariant, 0xFF2F343D);
+            GradientDrawable capsuleBg = new GradientDrawable();
+            capsuleBg.setCornerRadius(dp(18));
+            capsuleBg.setColor(capsuleFill);
+            capsuleBg.setStroke(Math.max(1, dp(1)), capsuleStroke);
+            voiceCapsule.setBackground(capsuleBg);
         }
     }
 

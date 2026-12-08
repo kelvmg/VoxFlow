@@ -167,12 +167,7 @@ final class VariantStore {
     static CharSequence shortLabel(Context context, int index) {
         StyleIcon icon = getIcon(context, index);
         CharSequence symbol = icon == null ? legacyEmoji(context, index) : icon.symbol(context);
-        return numberedSymbol(index, symbol);
-    }
-
-    static CharSequence numberedSymbol(int index, CharSequence symbol) {
-        String number = String.valueOf(clamp(index) + 1);
-        return symbol.length() == 0 ? number : android.text.TextUtils.concat(number, " ", symbol);
+        return symbol.length() == 0 ? String.valueOf(clamp(index) + 1) : symbol;
     }
 
     static CharSequence namedLabel(Context context, int index) {

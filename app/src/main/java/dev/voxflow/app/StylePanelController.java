@@ -37,6 +37,7 @@ final class StylePanelController {
 
     private final LinearLayout[] tiles;
     private final TextView[] labels;
+    private final TextView[] names;
     private final ImeSwitch processingSwitch;
     private final TextView switchLabel;
     /** True while a dictation is running and the switch may not change. */
@@ -59,6 +60,12 @@ final class StylePanelController {
                 panel.findViewById(R.id.ime_variant_2_label),
                 panel.findViewById(R.id.ime_variant_3_label),
                 panel.findViewById(R.id.ime_variant_4_label)
+        };
+        names = new TextView[]{
+                panel.findViewById(R.id.ime_variant_1_name),
+                panel.findViewById(R.id.ime_variant_2_name),
+                panel.findViewById(R.id.ime_variant_3_name),
+                panel.findViewById(R.id.ime_variant_4_name)
         };
         processingSwitch = panel.findViewById(R.id.ime_style_switch);
         switchLabel = panel.findViewById(R.id.ime_style_switch_label);
@@ -104,14 +111,18 @@ final class StylePanelController {
         refresh();
         // The invisible main panel still measures the natural height for this host.
         mainPanel.setVisibility(View.INVISIBLE);
+        mainPanel.jumpDrawablesToCurrentState();
         panel.setVisibility(View.VISIBLE);
+        panel.jumpDrawablesToCurrentState();
     }
 
     /** Returns to the host panel; does nothing when the panel is already closed. */
     void close() {
         if (!isOpen()) return;
         panel.setVisibility(View.GONE);
+        panel.jumpDrawablesToCurrentState();
         mainPanel.setVisibility(View.VISIBLE);
+        mainPanel.jumpDrawablesToCurrentState();
         listener.onClosed();
     }
 
@@ -152,10 +163,14 @@ final class StylePanelController {
             // its start, and a tile tap would suggest otherwise.
             tiles[i].setEnabled(!processingLocked);
             tiles[i].setAlpha(processingLocked ? 0.6f : 1f);
+            String name = VariantStore.getName(context, i);
             labels[i].setText(VariantStore.shortLabel(context, i));
             labels[i].setTextColor(selected ? selectedInk : onSurface);
             labels[i].setAlpha(enabled ? 1f : 0.55f);
-            tiles[i].setContentDescription(VariantStore.getName(context, i));
+            names[i].setText(name);
+            names[i].setTextColor(selected ? selectedInk : onSurface);
+            names[i].setAlpha(enabled ? 1f : 0.55f);
+            tiles[i].setContentDescription(name);
         }
         // At large system fonts the title, the label and the switch leave no
         // room for a visible word, so hide it and let the switch keep its

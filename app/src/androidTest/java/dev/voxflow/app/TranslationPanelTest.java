@@ -161,8 +161,11 @@ public class TranslationPanelTest {
         styles.open();
         assertEquals(normalHeight, measureAt320dp(root));
         assertTrue(root.findViewById(R.id.ime_variant_1).getHeight() > 0);
+        assertEquals(VariantStore.getName(themed, 0),
+                ((TextView) root.findViewById(R.id.ime_variant_1_name)).getText().toString());
         styles.close();
         assertEquals(normalHeight, measureAt320dp(root));
+        assertEquals(View.VISIBLE, root.findViewById(R.id.ime_voice_capsule).getVisibility());
 
         // Emoji opens inside the 138dp middle slot, keeping the top bar and 224dp total height intact.
         voiceRow.setVisibility(View.GONE);

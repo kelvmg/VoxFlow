@@ -582,12 +582,7 @@ public final class LetterKeyboardView extends LinearLayout {
     }
 
     private android.graphics.drawable.Drawable borderlessRipple() {
-        TypedValue out = new TypedValue();
-        if (getContext().getTheme().resolveAttribute(
-                android.R.attr.selectableItemBackgroundBorderless, out, true)) {
-            return getContext().getDrawable(out.resourceId);
-        }
-        return null;
+        return getContext().getDrawable(R.drawable.bg_ime_icon_button);
     }
 
     private ImageButton deleteKey() {

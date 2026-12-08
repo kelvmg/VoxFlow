@@ -33,7 +33,7 @@ public class StyleIconTest {
         prefs.edit().putString("1_emoji", "🚀").putString("1_prompt", "Keep this instruction").commit();
         assertNull(VariantStore.getIcon(context, 1));
         VariantStore.save(context, 1, "Office", null, "Keep this instruction", true);
-        assertEquals("2 🚀", VariantStore.shortLabel(context, 1).toString());
+        assertEquals("🚀", VariantStore.shortLabel(context, 1).toString());
         VariantStore.save(context, 1, "Office", StyleIcon.MAIL, "Keep this instruction", true);
         assertEquals(StyleIcon.MAIL, VariantStore.getIcon(context, 1));
         assertFalse(prefs.contains("1_emoji"));

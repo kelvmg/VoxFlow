@@ -131,7 +131,9 @@ final class TranslationPanelController {
         if (open == value) return;
         open = value;
         panel.setVisibility(open ? View.VISIBLE : View.GONE);
+        panel.jumpDrawablesToCurrentState();
         mainPanel.setVisibility(open ? View.INVISIBLE : View.VISIBLE);
+        mainPanel.jumpDrawablesToCurrentState();
         refresh();
     }
 

@@ -27,7 +27,7 @@
             android:src="@drawable/ic_arrow_back"
             android:scaleType="fitCenter"
             android:tint="?attr/colorOnSurface"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:background="@drawable/bg_ime_icon_button"
             android:clickable="true"
             android:focusable="true"
             android:contentDescription="@string/ime_style_back_desc" />
@@ -46,7 +46,7 @@
 
         <ImageView
             android:id="@+id/ime_style_edit"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:background="@drawable/bg_ime_icon_button"
             android:focusable="true"
             android:layout_width="40dp"
             android:layout_height="40dp"
@@ -54,6 +54,7 @@
             android:src="@drawable/ic_edit"
             android:tint="?attr/colorOnSurfaceVariant"
             android:contentDescription="@string/ime_style_configure" />
+
         <TextView
             android:id="@+id/ime_style_switch_label"
             android:layout_width="wrap_content"
@@ -84,8 +85,10 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:orientation="horizontal"
+            android:orientation="vertical"
             android:gravity="center"
+            android:paddingHorizontal="4dp"
+            android:paddingVertical="10dp"
             android:background="@drawable/bg_style_tile"
             android:clickable="true"
             android:focusable="true">
@@ -94,9 +97,28 @@
                 android:id="@+id/ime_variant_1_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
                 android:maxLines="1"
-                android:textAppearance="?attr/textAppearanceTitleMedium"
-                android:textColor="?attr/colorOnSurface" />
+                android:includeFontPadding="false"
+                android:textSize="23sp"
+                android:textColor="?attr/colorOnSurface"
+                android:importantForAccessibility="no" />
+
+            <TextView
+                android:id="@+id/ime_variant_1_name"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="9sp"
+                android:autoSizeMaxTextSize="13sp"
+                android:autoSizeStepGranularity="1sp"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                android:textColor="?attr/colorOnSurface"
+                android:importantForAccessibility="no" />
         </LinearLayout>
 
         <LinearLayout
@@ -105,8 +127,10 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:layout_marginStart="8dp"
-            android:orientation="horizontal"
+            android:orientation="vertical"
             android:gravity="center"
+            android:paddingHorizontal="4dp"
+            android:paddingVertical="10dp"
             android:background="@drawable/bg_style_tile"
             android:clickable="true"
             android:focusable="true">
@@ -115,9 +139,28 @@
                 android:id="@+id/ime_variant_2_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
                 android:maxLines="1"
-                android:textAppearance="?attr/textAppearanceTitleMedium"
-                android:textColor="?attr/colorOnSurface" />
+                android:includeFontPadding="false"
+                android:textSize="23sp"
+                android:textColor="?attr/colorOnSurface"
+                android:importantForAccessibility="no" />
+
+            <TextView
+                android:id="@+id/ime_variant_2_name"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="9sp"
+                android:autoSizeMaxTextSize="13sp"
+                android:autoSizeStepGranularity="1sp"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                android:textColor="?attr/colorOnSurface"
+                android:importantForAccessibility="no" />
         </LinearLayout>
 
         <LinearLayout
@@ -126,8 +169,10 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:layout_marginStart="8dp"
-            android:orientation="horizontal"
+            android:orientation="vertical"
             android:gravity="center"
+            android:paddingHorizontal="4dp"
+            android:paddingVertical="10dp"
             android:background="@drawable/bg_style_tile"
             android:clickable="true"
             android:focusable="true">
@@ -136,9 +181,28 @@
                 android:id="@+id/ime_variant_3_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
                 android:maxLines="1"
-                android:textAppearance="?attr/textAppearanceTitleMedium"
-                android:textColor="?attr/colorOnSurface" />
+                android:includeFontPadding="false"
+                android:textSize="23sp"
+                android:textColor="?attr/colorOnSurface"
+                android:importantForAccessibility="no" />
+
+            <TextView
+                android:id="@+id/ime_variant_3_name"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="9sp"
+                android:autoSizeMaxTextSize="13sp"
+                android:autoSizeStepGranularity="1sp"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                android:textColor="?attr/colorOnSurface"
+                android:importantForAccessibility="no" />
         </LinearLayout>
 
         <LinearLayout
@@ -147,8 +211,10 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:layout_marginStart="8dp"
-            android:orientation="horizontal"
+            android:orientation="vertical"
             android:gravity="center"
+            android:paddingHorizontal="4dp"
+            android:paddingVertical="10dp"
             android:background="@drawable/bg_style_tile"
             android:clickable="true"
             android:focusable="true">
@@ -157,9 +223,28 @@
                 android:id="@+id/ime_variant_4_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
                 android:maxLines="1"
-                android:textAppearance="?attr/textAppearanceTitleMedium"
-                android:textColor="?attr/colorOnSurface" />
+                android:includeFontPadding="false"
+                android:textSize="23sp"
+                android:textColor="?attr/colorOnSurface"
+                android:importantForAccessibility="no" />
+
+            <TextView
+                android:id="@+id/ime_variant_4_name"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="9sp"
+                android:autoSizeMaxTextSize="13sp"
+                android:autoSizeStepGranularity="1sp"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                android:textColor="?attr/colorOnSurface"
+                android:importantForAccessibility="no" />
         </LinearLayout>
     </LinearLayout>
 
