@@ -1,9 +1,13 @@
 package dev.voxflow.app;
 
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.List;
 
@@ -14,6 +18,9 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class Wave2LogicTest {
+
+    @Rule
+    public final TemporaryFolder tempFolder = new TemporaryFolder();
 
     @Test
     public void parsesPlainListBulletsCommasAndJson() {
@@ -136,5 +143,22 @@ public class Wave2LogicTest {
             assertTrue(tpl.subtitleRes != 0);
             assertTrue(tpl.taskRes != 0);
         }
+    }
+
+    @Test
+    public void writeNativeGlossaryFileSyncsAtomicallyAndDeletesOnEmpty() throws Exception {
+        File dir = tempFolder.newFolder("files");
+        File target = new File(dir, VariantStore.NATIVE_GLOSSARY_FILE);
+        File tmp = new File(dir, VariantStore.NATIVE_GLOSSARY_FILE + ".tmp");
+
+        VariantStore.writeNativeGlossaryFile(dir, "  VoxFlow \n\n  Кириллица  \nClickHouse\n");
+        assertTrue(target.isFile());
+        assertFalse(tmp.exists());
+        String content = new String(Files.readAllBytes(target.toPath()), StandardCharsets.UTF_8);
+        assertEquals("VoxFlow\nКириллица\nClickHouse", content);
+
+        VariantStore.writeNativeGlossaryFile(dir, "   \n  ");
+        assertFalse(target.exists());
+        assertFalse(tmp.exists());
     }
 }

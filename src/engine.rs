@@ -33,6 +33,13 @@ const MODEL_LANGUAGE_FILE: &str = "model_language";
 /// Optional file in filesDir with the CPU thread count for inference.
 /// Absent/invalid/0 = automatic thread selection.
 const MODEL_THREADS_FILE: &str = "model_threads";
+/// Optional file in filesDir with newline-separated glossary terms synced from
+/// VariantStore. Read before each recognition run so dictionary edits apply on
+/// the next dictation without reloading model weights.
+pub(crate) const MODEL_GLOSSARY_FILE: &str = "model_glossary";
+/// Cap on terms handed to `transcribe-cpp` per run; `transcribe-cpp` itself
+/// binary-searches the exact prefix that fits the model's token budget.
+const MAX_VOCABULARY_TERMS: usize = 256;
 
 /// Longest audio passed to the model in one run (60 s). Offline conformer
 /// models use full self-attention, whose cost grows quadratically with input
@@ -50,11 +57,16 @@ struct GgufEngine {
     /// Family-specific decode options attached to every run; `None` for
     /// models that don't take the whisper run extension.
     run_ext: Option<transcribe_cpp::RunExtension>,
+    /// Whether the loaded GGUF architecture accepts `RunOptions::vocabulary`
+    /// (Whisper `<|startofprev|>`, Parakeet TDT/RNN-T biasing, Qwen3-ASR, etc.).
+    supports_vocabulary: bool,
+    glossary_path: PathBuf,
 }
 
 impl GgufEngine {
     fn load(
         model_path: &Path,
+        files_dir: &Path,
         language: Option<String>,
         threads: i32,
     ) -> Result<Self, String> {
@@ -82,11 +94,13 @@ impl GgufEngine {
         } else {
             None
         };
+        let supports_vocabulary = model.supports(transcribe_cpp::Feature::Vocabulary);
 
         log::info!(
-            "engine: {} threads, single-pass decode: {}",
+            "engine: {} threads, single-pass decode: {}, vocabulary: {}",
             threads,
-            run_ext.is_some()
+            run_ext.is_some(),
+            supports_vocabulary
         );
         let options = transcribe_cpp::SessionOptions {
             n_threads: threads,
@@ -97,6 +111,8 @@ impl GgufEngine {
             session,
             language,
             run_ext,
+            supports_vocabulary,
+            glossary_path: files_dir.join(MODEL_GLOSSARY_FILE),
         })
     }
 
@@ -106,11 +122,17 @@ impl GgufEngine {
     /// locales/short codes, English-only models take none). The degraded
     /// value is kept so later runs skip the rejected attempts.
     fn run(&mut self, samples: &[f32]) -> Result<String, String> {
+        let mut vocabulary = if self.supports_vocabulary {
+            read_glossary_vocabulary(&self.glossary_path)
+        } else {
+            Vec::new()
+        };
         loop {
             let opts = transcribe_cpp::RunOptions {
                 language: self.language.clone(),
                 task: transcribe_cpp::Task::Transcribe,
                 family: self.run_ext.clone(),
+                vocabulary: vocabulary.clone(),
                 ..Default::default()
             };
             match self.session.run(samples, &opts) {
@@ -132,6 +154,16 @@ impl GgufEngine {
                         msg,
                         self.language
                     );
+                }
+                // A glossary term that happens to collide with a model-specific
+                // control token literal (`[PAD]`, `<unk>`, etc.) must never
+                // break offline dictation: drop the vocabulary for this run.
+                Err(transcribe_cpp::Error::InvalidArgument(msg)) if !vocabulary.is_empty() => {
+                    log::warn!(
+                        "vocabulary rejected by model ({}); retrying without vocabulary",
+                        msg
+                    );
+                    vocabulary.clear();
                 }
                 Err(e) => return Err(e.to_string()),
             }
@@ -155,13 +187,14 @@ impl Engine {
     fn load(
         env: &mut JNIEnv,
         context: &JObject,
+        files_dir: &Path,
         model_path: &Path,
         language: Option<String>,
         threads: i32,
     ) -> Result<Self, String> {
         let model_name = model_path.file_name().and_then(|name| name.to_str());
         if !matches!(model_name, Some(gigaam_ctc::FILE_NAME | gigaam_multilingual::DIRECTORY)) {
-            return GgufEngine::load(model_path, language, threads)
+            return GgufEngine::load(model_path, files_dir, language, threads)
                 .map(|model| Self(Backend::Gguf(model)));
         }
 
@@ -204,7 +237,13 @@ impl Engine {
             gigaam_multilingual::Model::load(model_path, library, language.as_deref(), threads)
                 .map(Backend::MultilingualV2)
         } else {
-            gigaam_ctc::Model::load(model_path, library, threads).map(Backend::GigaamV4)
+            gigaam_ctc::Model::load(
+                model_path,
+                library,
+                files_dir.join(MODEL_GLOSSARY_FILE),
+                threads,
+            )
+            .map(Backend::GigaamV4)
         };
         backend.map(Self).map_err(|error| error.to_string())
     }
@@ -648,6 +687,64 @@ fn read_config(path: &Path) -> Option<String> {
     }
 }
 
+/// True if `term` contains a `<|...|>` special-token literal, which Whisper
+/// and LLM-based GGUF tokenizers reject in plain vocabulary strings.
+fn contains_pipe_special_token(term: &str) -> bool {
+    let bytes = term.as_bytes();
+    let mut i = 0;
+    while i + 3 < bytes.len() {
+        if bytes[i] == b'<' && bytes[i + 1] == b'|' {
+            if let Some(rel) = term[i + 2..].find("|>") {
+                if rel <= 48 {
+                    return true;
+                }
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Parses newline-separated glossary text into sanitized, case-insensitively
+/// deduplicated vocabulary terms in priority order, capped at
+/// [`MAX_VOCABULARY_TERMS`].
+pub(crate) fn parse_glossary_vocabulary(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen_lower = std::collections::HashSet::new();
+    for line in raw.lines() {
+        let cleaned = if line.contains('\0') {
+            std::borrow::Cow::Owned(line.replace('\0', ""))
+        } else {
+            std::borrow::Cow::Borrowed(line)
+        };
+        let term = cleaned.trim();
+        if term.is_empty() || contains_pipe_special_token(term) {
+            continue;
+        }
+        if seen_lower.insert(term.to_lowercase()) {
+            out.push(term.to_string());
+            if out.len() >= MAX_VOCABULARY_TERMS {
+                break;
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn read_glossary_vocabulary(path: &Path) -> Vec<String> {
+    match std::fs::read_to_string(path) {
+        Ok(raw) => parse_glossary_vocabulary(&raw),
+        Err(_) => Vec::new(),
+    }
+}
+
+pub(crate) fn read_glossary_from_context(env: &mut JNIEnv, context: &JObject) -> Vec<String> {
+    match files_dir(env, context) {
+        Ok(dir) => read_glossary_vocabulary(&dir.join(MODEL_GLOSSARY_FILE)),
+        Err(_) => Vec::new(),
+    }
+}
+
 /// Resolves the app's `filesDir` via the given Context.
 fn files_dir(env: &mut JNIEnv, context: &JObject) -> anyhow::Result<PathBuf> {
     let result = (|| -> anyhow::Result<PathBuf> {
@@ -691,6 +788,7 @@ fn do_load(env: &mut JNIEnv, context: &JObject) -> Result<(), String> {
     let engine = Engine::load(
         env,
         context,
+        &files_dir,
         &path,
         config.language.clone(),
         threads,
@@ -705,4 +803,46 @@ fn do_load(env: &mut JNIEnv, context: &JObject) -> Result<(), String> {
     *lock_unpoisoned(&LOADED_CONFIG) = Some((files_dir, config));
     notify_status(env, context, "Ready");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_glossary_trims_and_deduplicates_case_insensitively() {
+        let raw = "  VoxFlow \r\n\n  voxflow\nКириллица\nкириллица\nClickHouse  ";
+        assert_eq!(
+            parse_glossary_vocabulary(raw),
+            vec!["VoxFlow", "Кириллица", "ClickHouse"]
+        );
+    }
+
+    #[test]
+    fn filters_pipe_special_tokens_and_interior_nuls() {
+        let raw = "Kubernetes\0\n<|endoftext|>\nprefix <|startofprev|> suffix\nC++ <3\n[v2]";
+        assert_eq!(
+            parse_glossary_vocabulary(raw),
+            vec!["Kubernetes", "C++ <3", "[v2]"]
+        );
+    }
+
+    #[test]
+    fn caps_glossary_vocabulary_at_max_terms() {
+        let mut raw = String::new();
+        for i in 0..(MAX_VOCABULARY_TERMS + 40) {
+            raw.push_str(&format!("Term_{i}\n"));
+        }
+        let parsed = parse_glossary_vocabulary(&raw);
+        assert_eq!(parsed.len(), MAX_VOCABULARY_TERMS);
+        assert_eq!(parsed[0], "Term_0");
+        assert_eq!(parsed[MAX_VOCABULARY_TERMS - 1], format!("Term_{}", MAX_VOCABULARY_TERMS - 1));
+    }
+
+    #[test]
+    fn missing_glossary_file_returns_empty_vec() {
+        let missing = std::env::temp_dir().join("voxflow_nonexistent_model_glossary_test");
+        let _ = std::fs::remove_file(&missing);
+        assert!(read_glossary_vocabulary(&missing).is_empty());
+    }
 }

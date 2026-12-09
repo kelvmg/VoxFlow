@@ -157,7 +157,11 @@ impl Worker {
             );
         }
         let model = cache.as_mut().expect("streaming model is loaded");
-        let mut pipe = Pipe::new(model)?;
+        let terms = env
+            .as_deref_mut()
+            .map(|e| engine::read_glossary_from_context(e, self.target.as_obj()))
+            .unwrap_or_default();
+        let mut pipe = Pipe::new(model, &terms)?;
         let mut first = true;
         while !self.canceled.load(Ordering::Relaxed) {
             if self.failed.load(Ordering::Relaxed) {

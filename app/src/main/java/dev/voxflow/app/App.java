@@ -17,6 +17,7 @@ public class App extends Application {
         ModelStore.migrateLegacyModel(this);
         ModelStore.ensureValidSelection(this);
         StreamingSettings.cleanupIncompleteInstall(this);
+        VariantStore.syncNativeGlossary(this);
         ThemePrefs.apply(this);
     }
 }

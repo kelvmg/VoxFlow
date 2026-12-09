@@ -2,12 +2,22 @@ package dev.voxflow.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.Log;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 
 /** Shared rules, per-style tasks and backward-compatible full instructions. */
 final class VariantStore {
 
     static final int COUNT = 4;
+    /** UTF-8 file in {@code filesDir} read by the native GGUF engine before each dictation. */
+    static final String NATIVE_GLOSSARY_FILE = "model_glossary";
 
+    private static final String TAG = "VariantStore";
     private static final String PREFS = "processing_variants";
     private static final String KEY_SELECTED = "selected";
 
@@ -129,7 +139,44 @@ final class VariantStore {
     }
 
     static void saveGlossary(Context context, String terms) {
-        prefs(context).edit().putString("term_dictionary", terms.trim()).apply();
+        String clean = terms == null ? "" : terms.trim();
+        prefs(context).edit().putString("term_dictionary", clean).apply();
+        writeNativeGlossaryFile(context.getFilesDir(), clean);
+    }
+
+    /** Mirrors the stored SharedPreferences dictionary to {@code filesDir/model_glossary} on startup. */
+    static void syncNativeGlossary(Context context) {
+        writeNativeGlossaryFile(context.getFilesDir(), getGlossary(context));
+    }
+
+    /**
+     * Atomically writes (or removes when empty) the compact glossary file read
+     * by {@code src/engine.rs}, so an edit takes effect on the next GGUF
+     * dictation without reloading the speech model or racing an active read.
+     */
+    static void writeNativeGlossaryFile(File filesDir, String rawTerms) {
+        if (filesDir == null) return;
+        File target = new File(filesDir, NATIVE_GLOSSARY_FILE);
+        String compact = compactGlossary(rawTerms);
+        if (compact.isEmpty()) {
+            if (target.exists() && !target.delete()) {
+                Log.w(TAG, "Failed to remove empty native glossary file");
+            }
+            return;
+        }
+        File tmp = new File(filesDir, NATIVE_GLOSSARY_FILE + ".tmp");
+        try {
+            Files.write(tmp.toPath(), compact.getBytes(StandardCharsets.UTF_8));
+            try {
+                Files.move(tmp.toPath(), target.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException atomicUnsupported) {
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            Log.w(TAG, "Failed to sync native glossary file", e);
+            tmp.delete();
+        }
     }
 
     static String glossaryPrefix(Context context) {

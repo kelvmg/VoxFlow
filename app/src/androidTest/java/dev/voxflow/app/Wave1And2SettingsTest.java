@@ -57,6 +57,7 @@ public class Wave1And2SettingsTest {
     @After
     public void restorePreferences() {
         restoreMap(context.getSharedPreferences("processing_variants", 0), backupVariants);
+        VariantStore.syncNativeGlossary(context);
         restoreMap(context.getSharedPreferences("post_processing", 0), backupPostProcessing);
         InstrumentationRegistry.getInstrumentation().runOnMainSync(
                 () -> ThemePrefs.setMode(context, backupThemeMode));
@@ -119,6 +120,21 @@ public class Wave1And2SettingsTest {
             String merged = VariantStore.getGlossary(context);
             assertTrue(merged.contains("SyntheticTermAlpha"));
             assertTrue(merged.contains("SyntheticTermBeta"));
+
+            java.io.File nativeFile = new java.io.File(
+                    context.getFilesDir(), VariantStore.NATIVE_GLOSSARY_FILE);
+            assertTrue(nativeFile.isFile());
+            try {
+                String disk = new String(java.nio.file.Files.readAllBytes(nativeFile.toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                assertTrue(disk.contains("SyntheticTermAlpha"));
+                assertTrue(disk.contains(GlossaryPacks.PACKS[0].terms[0]));
+            } catch (java.io.IOException e) {
+                throw new AssertionError(e);
+            }
+
+            VariantStore.saveGlossary(context, "");
+            assertFalse(nativeFile.exists());
         }
     }
 

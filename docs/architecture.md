@@ -25,8 +25,8 @@ VoxFlow состоит из двух изолированных слоёв:
 
 | Режим | Движок и модели | Основные файлы |
 |---|---|---|
-| Обычная диктовка | Модели GGUF через `transcribe.cpp`, GigaAM v4 CTC и GigaAM Multilingual v2 RNN-T через ONNX Runtime | `src/voice_session.rs`, `src/engine.rs`, `src/gigaam_ctc.rs`, `src/gigaam_multilingual.rs` |
-| Потоковая диктовка | GigaAM v4 RNN-T (шаг 320 мс, INT8) через ONNX Runtime с живым черновиком в поле ввода | `src/streaming_capture.rs`, `src/streaming.rs`, `src/streaming_mel.rs`, `StreamingComposition.java` |
+| Обычная диктовка | Модели GGUF через `transcribe.cpp` (с локальной подсказкой терминов из `files/model_glossary` для архитектур с `Feature::Vocabulary`), `GigaAM v4 CTC` через ONNX Runtime (префиксный лучевой поиск с подсказками словаря `PhraseBoost`) и `GigaAM Multilingual v2 RNN-T` через ONNX Runtime (жадный цикл декодера зашит внутрь `multilingual_v2_rnnt_advance.onnx`, поэтому словарь к ней применяется только на этапе постобработки) | `src/voice_session.rs`, `src/engine.rs`, `src/gigaam_ctc.rs`, `src/phrase_boost.rs`, `src/gigaam_multilingual.rs` |
+| Потоковая диктовка | `GigaAM v4 RNN-T` (шаг 320 мс, INT8) через ONNX Runtime с живым черновиком в поле ввода и локальной BPE-подсказкой терминов из `files/model_glossary` | `src/streaming_capture.rs`, `src/streaming.rs`, `src/phrase_boost.rs`, `src/streaming_mel.rs`, `StreamingComposition.java` |
 | Каталог и целостность | Встроенный каталог с размерами и SHA-256, атомарные `.part`-файлы и блокировка целевого пути | `assets/models.json`, `ModelCatalog.java`, `ModelDownloader.java`, `ModelImport.java`, `ModelStore.java` |
 
 Подробности проверки контрольных сумм и структуры пакетов описаны в [документации каталога моделей](model-catalog.md).

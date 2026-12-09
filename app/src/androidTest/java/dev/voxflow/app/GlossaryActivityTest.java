@@ -32,6 +32,7 @@ public class GlossaryActivityTest {
 
     @After public void restoreGlossary() {
         prefs.edit().putString("term_dictionary", previous).commit();
+        VariantStore.syncNativeGlossary(context);
     }
 
     @Test public void editsFilteredLegacyEntryWithoutReorderingOtherTerms() {

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
@@ -7,6 +8,7 @@ use ort::session::{Session, SessionInputValue};
 use ort::value::{Tensor, TensorElementType, Value};
 
 use crate::ort_runtime;
+use crate::phrase_boost::{expand_term_variants, PhraseBoost};
 use crate::streaming_mel::{Mel, HOP, N_FFT, N_MELS};
 
 const FRAMES: usize = 32;
@@ -15,6 +17,7 @@ const ENCODER_WIDTH: i64 = 768;
 const DECODER_WIDTH: i64 = 320;
 const BLANK: usize = 1024;
 const MAX_TOKENS_PER_FRAME: usize = 10;
+const VOCABULARY_BOOST: f32 = 2.0;
 
 pub struct Model {
     frontend: Session,
@@ -69,13 +72,17 @@ pub struct Pipe {
     position: i64,
     valid: i64,
     text: String,
+    boost: PhraseBoost,
+    boost_state: usize,
+    boost_scratch: Vec<f32>,
 }
 
 impl Pipe {
-    pub fn new(model: &mut Model) -> Result<Self> {
+    pub fn new(model: &mut Model, terms: &[String]) -> Result<Self> {
         let zeros = vec![0.0; DECODER_WIDTH as usize];
         let h = tensor([1, 1, DECODER_WIDTH], zeros.clone())?;
         let c = tensor([1, 1, DECODER_WIDTH], zeros)?;
+        let boost = build_phrase_boost(&model.pieces, terms);
         Ok(Self {
             mel: Mel::new(),
             pcm: Vec::with_capacity(STRIDE + N_FFT),
@@ -85,6 +92,9 @@ impl Pipe {
             position: 0,
             valid: 0,
             text: String::new(),
+            boost,
+            boost_state: PhraseBoost::ROOT,
+            boost_scratch: Vec::new(),
         })
     }
 
@@ -160,15 +170,16 @@ impl Pipe {
                 let outputs = model.joint.run(ort::inputs![&input, prediction])?;
                 let (_, probabilities) = outputs[0].try_extract_tensor::<f32>()?;
                 ensure!(probabilities.len() == BLANK + 1, "invalid vocabulary size");
-                let mut best = 0;
-                for token in 1..probabilities.len() {
-                    if probabilities[token] > probabilities[best] {
-                        best = token;
-                    }
-                }
+                let best = self.boost.biased_argmax(
+                    self.boost_state,
+                    probabilities,
+                    BLANK,
+                    &mut self.boost_scratch,
+                );
                 if best == BLANK {
                     break;
                 }
+                self.boost_state = self.boost.next(self.boost_state, best);
                 self.text.push_str(&model.pieces[best]);
                 self.decoder_state = decode(&mut model.decoder, best, h, c)?;
             }
@@ -328,4 +339,168 @@ fn skip_field(data: &mut &[u8], key: u64) -> Result<()> {
         _ => bail!("unsupported tokenizer field"),
     }
     Ok(())
+}
+
+fn build_phrase_boost(pieces: &[String], terms: &[String]) -> PhraseBoost {
+    if terms.is_empty() {
+        return PhraseBoost::default();
+    }
+    let variants = expand_term_variants(terms, true);
+    if variants.is_empty() {
+        return PhraseBoost::default();
+    }
+    let piece_to_id: HashMap<&str, usize> = pieces
+        .iter()
+        .enumerate()
+        .filter(|(_, piece)| piece.as_str() != " ⁇ ")
+        .map(|(id, piece)| (piece.as_str(), id))
+        .collect();
+    let phrases: Vec<Vec<usize>> = variants
+        .iter()
+        .filter_map(|variant| encode_bpe_phrase(&piece_to_id, variant))
+        .collect();
+    PhraseBoost::for_bpe(&phrases, VOCABULARY_BOOST)
+}
+
+/// Encodes `term` with GigaAM v4's SentencePiece BPE vocabulary (whose pieces
+/// are ordered strictly by BPE merge priority: smaller ID = earlier merge,
+/// with `'▁'` already converted to `' '`). Returns `None` if any character is
+/// outside the model's vocabulary.
+fn encode_bpe_phrase(piece_to_id: &HashMap<&str, usize>, term: &str) -> Option<Vec<usize>> {
+    let collapsed = term.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        return None;
+    }
+    let prefixed = format!(" {collapsed}");
+    let mut symbols: Vec<String> = prefixed.chars().map(|ch| ch.to_string()).collect();
+    while symbols.len() > 1 {
+        let mut best: Option<(usize, usize)> = None;
+        for idx in 0..(symbols.len() - 1) {
+            let mut merged = String::with_capacity(symbols[idx].len() + symbols[idx + 1].len());
+            merged.push_str(&symbols[idx]);
+            merged.push_str(&symbols[idx + 1]);
+            if let Some(&id) = piece_to_id.get(merged.as_str()) {
+                if best.is_none_or(|(best_id, _)| id < best_id) {
+                    best = Some((id, idx));
+                }
+            }
+        }
+        let Some((_, idx)) = best else {
+            break;
+        };
+        let right = symbols.remove(idx + 1);
+        symbols[idx].push_str(&right);
+    }
+    let mut ids = Vec::with_capacity(symbols.len());
+    for sym in &symbols {
+        ids.push(*piece_to_id.get(sym.as_str())?);
+    }
+    Some(ids)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn synthetic_pieces() -> Vec<String> {
+        vec![
+            " ⁇ ".to_string(),  // 0 (<unk>)
+            " ко".to_string(),  // 1 (highest priority merge of " к" + "о")
+            "во".to_string(),   // 2
+            "ве".to_string(),   // 3
+            " V".to_string(),   // 4
+            "ow".to_string(),   // 5
+            " Ко".to_string(),  // 6 (merge of " К" + "о")
+            " к".to_string(),   // 7 (intermediate merge of " " + "к")
+            " К".to_string(),   // 8 (intermediate merge of " " + "К")
+            " ".to_string(),    // 9
+            "к".to_string(),    // 10
+            "о".to_string(),    // 11
+            "в".to_string(),    // 12
+            "е".to_string(),    // 13
+            "р".to_string(),    // 14
+            "г".to_string(),    // 15
+            "К".to_string(),    // 16
+            "V".to_string(),    // 17
+            "o".to_string(),    // 18
+            "x".to_string(),    // 19
+            "F".to_string(),    // 20
+            "l".to_string(),    // 21
+            "w".to_string(),    // 22
+        ]
+    }
+
+    #[test]
+    fn encodes_bpe_phrases_by_merge_rank_and_skips_unknown_chars() {
+        let pieces = synthetic_pieces();
+        let map: HashMap<&str, usize> = pieces
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.as_str() != " ⁇ ")
+            .map(|(id, p)| (p.as_str(), id))
+            .collect();
+
+        // "коворк" -> [" ко" (1), "во" (2), "р" (14), "к" (10)]
+        assert_eq!(encode_bpe_phrase(&map, "коворк"), Some(vec![1, 2, 14, 10]));
+        // "VoxFlow" -> [" V" (4), "o" (18), "x" (19), "F" (20), "l" (21), "ow" (5)]
+        assert_eq!(
+            encode_bpe_phrase(&map, "VoxFlow"),
+            Some(vec![4, 18, 19, 20, 21, 5])
+        );
+        // Unknown character '漢' returns None cleanly without emitting <unk>.
+        assert_eq!(encode_bpe_phrase(&map, "Vox漢"), None);
+    }
+
+    #[test]
+    fn phrase_boost_steers_rnnt_subwords_without_overriding_blank() {
+        let pieces = synthetic_pieces();
+        let boost = build_phrase_boost(&pieces, &["коворк".to_string()]);
+        assert!(!boost.is_empty());
+
+        let blank = pieces.len();
+        let mut scratch = Vec::new();
+        let mut state = PhraseBoost::ROOT;
+
+        // Step 1: acoustic model starts with " ко" (1).
+        let mut logits = vec![-10.0; blank + 1];
+        logits[1] = -0.2;
+        logits[blank] = -3.0;
+        let t1 = boost.biased_argmax(state, &logits, blank, &mut scratch);
+        assert_eq!(t1, 1);
+        state = boost.next(state, t1);
+
+        // Step 2 (same frame): model prefers BLANK (-0.05) over "во" (-1.5) -> must stay BLANK.
+        let mut blank_step = vec![-10.0; blank + 1];
+        blank_step[2] = -1.5;
+        blank_step[blank] = -0.05;
+        assert_eq!(
+            boost.biased_argmax(state, &blank_step, blank, &mut scratch),
+            blank
+        );
+
+        // Step 3 (next frame): model slightly prefers "ве" (3, -0.6) over "во" (2, -1.4),
+        // e.g. "коверк" vs "коворк". Dictionary boost (+2.0) steers to "во" (2).
+        let mut step2 = vec![-10.0; blank + 1];
+        step2[3] = -0.6;
+        step2[2] = -1.4;
+        step2[blank] = -4.0;
+        let t2 = boost.biased_argmax(state, &step2, blank, &mut scratch);
+        assert_eq!(t2, 2);
+        state = boost.next(state, t2);
+
+        // Steps 4 & 5: "р" (14) and "к" (10) over word-final devoiced "г" (15).
+        let mut step3 = vec![-10.0; blank + 1];
+        step3[14] = -0.3;
+        step3[blank] = -4.0;
+        let t3 = boost.biased_argmax(state, &step3, blank, &mut scratch);
+        assert_eq!(t3, 14);
+        state = boost.next(state, t3);
+
+        let mut step4 = vec![-10.0; blank + 1];
+        step4[15] = -0.7; // "г"
+        step4[10] = -1.3; // "к"
+        step4[blank] = -4.0;
+        let t4 = boost.biased_argmax(state, &step4, blank, &mut scratch);
+        assert_eq!(t4, 10);
+    }
 }

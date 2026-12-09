@@ -6,6 +6,7 @@ mod gigaam_multilingual;
 pub mod ime;
 pub mod models;
 mod ort_runtime;
+mod phrase_boost;
 mod streaming;
 mod streaming_capture;
 mod streaming_mel;
