@@ -236,6 +236,44 @@ public class TranslationPanelTest {
                         hasOpaquePixelNear(bitmap, centerX, peakY, Math.round(4 * density)));
                 assertTrue("Reset IDLE keeps center dots",
                         hasOpaquePixelNear(bitmap, centerX, centerY, Math.round(4 * density)));
+
+                // RecordPadView stays solid-filled across all states and syncs icons + perimeter arc.
+                RecordPadView pad = new RecordPadView(activity);
+                ImageView iconView = new ImageView(activity);
+                pad.addView(iconView);
+                int padW = Math.round(84 * density);
+                int padH = Math.round(112 * density);
+                pad.layout(0, 0, padW, padH);
+                Bitmap padBitmap = Bitmap.createBitmap(padW, padH, Bitmap.Config.ARGB_8888);
+                Canvas padCanvas = new Canvas(padBitmap);
+
+                pad.setPadState(WaveformView.WaveState.IDLE, true, iconView);
+                assertEquals(R.drawable.ic_mic, pad.getCurrentIconRes());
+                assertFalse(pad.isShowingProgressArc());
+                pad.draw(padCanvas);
+                assertTrue("IDLE pad must be solid-filled", Color.alpha(padBitmap.getPixel(padW / 2, padH / 2)) > 240);
+
+                pad.setPadState(WaveformView.WaveState.IDLE, false, iconView);
+                assertEquals(R.drawable.ic_mic_off, pad.getCurrentIconRes());
+                assertFalse(pad.isShowingProgressArc());
+
+                pad.setPadState(WaveformView.WaveState.RECORDING, true, iconView);
+                assertEquals(R.drawable.ic_stop, pad.getCurrentIconRes());
+                assertFalse(pad.isShowingProgressArc());
+
+                pad.setPadState(WaveformView.WaveState.TRANSCRIBING, true, iconView);
+                assertEquals(R.drawable.ic_waveform, pad.getCurrentIconRes());
+                assertTrue(pad.isShowingProgressArc());
+                padBitmap.eraseColor(Color.TRANSPARENT);
+                pad.draw(padCanvas);
+                assertTrue("TRANSCRIBING pad must stay solid-filled", Color.alpha(padBitmap.getPixel(padW / 2, padH / 2)) > 240);
+
+                pad.setPadState(WaveformView.WaveState.POST_PROCESSING, true, iconView);
+                assertEquals(R.drawable.ic_sparkles, pad.getCurrentIconRes());
+                assertTrue(pad.isShowingProgressArc());
+                padBitmap.eraseColor(Color.TRANSPARENT);
+                pad.draw(padCanvas);
+                assertTrue("POST_PROCESSING pad must stay solid-filled", Color.alpha(padBitmap.getPixel(padW / 2, padH / 2)) > 240);
             });
         }
     }

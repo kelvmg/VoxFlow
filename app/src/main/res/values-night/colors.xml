@@ -26,7 +26,6 @@
 
     <color name="status_ok">#81C784</color>
     <color name="status_warn">#FFB95C</color>
-    <color name="status_busy">@color/md_primary</color>
     <color name="card_bg">@color/md_surface_container_low</color>
     <color name="ime_capsule_bg">@color/card_bg</color>
     <color name="ime_key_letter_fill">@color/md_surface_container_highest</color>
@@ -44,4 +43,21 @@
     <color name="wave_asr_end">#FFC27A</color>
     <color name="wave_ai_start">#8B7CFF</color>
     <color name="wave_ai_end">#C084FC</color>
+
+    <!-- Synchronized solid action pad tokens (Dark theme). -->
+    <color name="pad_loading_start">#2A3321</color>
+    <color name="pad_loading_end">#3B482B</color>
+    <color name="pad_loading_arc">@color/md_primary_container</color>
+    <color name="pad_loading_icon">@color/md_primary_container</color>
+    <color name="pad_rec_start">#FF4D3D</color>
+    <color name="pad_rec_end">#E53935</color>
+    <color name="pad_rec_icon">#FFFFFF</color>
+    <color name="pad_asr_start">#A8511A</color>
+    <color name="pad_asr_end">#D4742C</color>
+    <color name="pad_asr_arc">#FFE5BE</color>
+    <color name="pad_asr_icon">#FFF9F0</color>
+    <color name="pad_ai_start">#4F3BA8</color>
+    <color name="pad_ai_end">#7656DF</color>
+    <color name="pad_ai_arc">#EEDBFF</color>
+    <color name="pad_ai_icon">#FAF6FF</color>
 </resources>

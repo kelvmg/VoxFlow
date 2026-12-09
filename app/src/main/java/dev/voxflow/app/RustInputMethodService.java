@@ -1,14 +1,15 @@
 package dev.voxflow.app;
 
+import android.animation.ValueAnimator;
 import android.inputmethodservice.InputMethodService;
 import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.InputConnection;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.os.Handler;
 import android.os.Looper;
@@ -50,9 +51,8 @@ public class RustInputMethodService extends InputMethodService {
     private View statusChevron;
     private View actionButton;
     private View settingsButton;
-    private View recordContainer;
+    private RecordPadView recordContainer;
     private ImageView micIcon;
-    private ProgressBar recordProgress;
     private WaveformView waveform;
     private View backspaceButton;
     private View spaceButton;
@@ -64,6 +64,9 @@ public class RustInputMethodService extends InputMethodService {
     private LinearLayout mainPanel;
     private View voiceRow;
     private View voiceCapsule;
+    private GradientDrawable capsuleBgDrawable;
+    private int capsuleCurrentColor = Color.TRANSPARENT;
+    private ValueAnimator capsuleColorAnimator;
     private StylePanelController styleController;
     private TranslationPanelController translationPanel;
     // Night flag the current input view was inflated with, so it can be rebuilt
@@ -221,7 +224,6 @@ public class RustInputMethodService extends InputMethodService {
             settingsButton = view.findViewById(R.id.ime_settings);
             recordContainer = view.findViewById(R.id.ime_record_container);
             micIcon = view.findViewById(R.id.ime_mic_icon);
-            recordProgress = view.findViewById(R.id.ime_record_progress);
             waveform = view.findViewById(R.id.ime_waveform);
             waveform.useKeyboardBars();
             backspaceButton = view.findViewById(R.id.ime_backspace);
@@ -231,6 +233,12 @@ public class RustInputMethodService extends InputMethodService {
             mainPanel = view.findViewById(R.id.ime_panel_main);
             voiceRow = view.findViewById(R.id.ime_voice_row);
             voiceCapsule = view.findViewById(R.id.ime_voice_capsule);
+            if (capsuleColorAnimator != null) {
+                capsuleColorAnimator.cancel();
+                capsuleColorAnimator = null;
+            }
+            capsuleBgDrawable = null;
+            capsuleCurrentColor = Color.TRANSPARENT;
             styleController = new StylePanelController(this, view, mainPanel,
                     new StylePanelController.Listener() {
                         @Override
@@ -999,87 +1007,88 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     /**
-     * Paints the round button for the current state: accent microphone when
-     * idle, red stop while recording, spinner while text is on its way. A
-     * notice never repaints it: the failure is explained in the status row, so
-     * the microphone, and with it the next dictation, stays one tap away.
+     * Synchronizes the action pad, mirrored bar waveform, and voice capsule
+     * ambient tint to one unified state palette. A notice never repaints the
+     * pad, so the microphone stays one tap away after transient errors.
      */
     private void updateRecordVisual() {
         if (recordContainer == null || micIcon == null) return;
-        boolean busy = awaitingTranscript || postProcessingActive;
-        int circle;
-        int iconTint;
-        int icon = R.drawable.ic_mic;
-        boolean showProgress = false;
-        int onStatusColor = viewIsNight ? 0xFF17171A : 0xFFFFFFFF;
+        boolean modelLoading = !StreamingSettings.enabled(this)
+                && lastStatus != null
+                && lastStatus.startsWith("Loading");
+        WaveformView.WaveState waveState;
         if (isRecording) {
-            circle = uiColor(R.color.record_red);
-            iconTint = onStatusColor;
-            icon = R.drawable.ic_stop;
-        } else if (busy) {
-            circle = MaterialColors.getColor(recordContainer,
-                    com.google.android.material.R.attr.colorPrimaryContainer, 0xFFD7FF4F);
-            iconTint = MaterialColors.getColor(recordContainer,
-                    com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF14161A);
-            showProgress = true;
-        } else if (!hasMicPermission()) {
-            circle = uiColor(R.color.ime_key_action_fill);
-            iconTint = MaterialColors.getColor(recordContainer,
-                    com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5C5F66);
-            icon = R.drawable.ic_mic_off;
+            waveState = WaveformView.WaveState.RECORDING;
+        } else if (postProcessingActive) {
+            waveState = WaveformView.WaveState.POST_PROCESSING;
+        } else if (awaitingTranscript) {
+            waveState = WaveformView.WaveState.TRANSCRIBING;
+        } else if (modelLoading) {
+            waveState = WaveformView.WaveState.LOADING;
         } else {
-            circle = MaterialColors.getColor(recordContainer,
-                    com.google.android.material.R.attr.colorPrimaryContainer, 0xFFD7FF4F);
-            iconTint = MaterialColors.getColor(recordContainer,
-                    com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF14161A);
+            waveState = WaveformView.WaveState.IDLE;
         }
-        recordContainer.setBackgroundTintList(ColorStateList.valueOf(circle));
+        boolean micGranted = hasMicPermission();
         recordContainer.setContentDescription(getString(
                 isRecording ? R.string.ime_tap_to_stop
-                        : hasMicPermission() ? R.string.ime_tap_to_record
+                        : micGranted ? R.string.ime_tap_to_record
                         : R.string.ime_need_mic));
-        micIcon.setImageResource(icon);
-        micIcon.setColorFilter(iconTint);
-        micIcon.setVisibility(showProgress ? View.GONE : View.VISIBLE);
-        if (recordProgress != null) {
-            recordProgress.setVisibility(showProgress ? View.VISIBLE : View.GONE);
-            if (showProgress) {
-                recordProgress.setIndeterminateTintList(ColorStateList.valueOf(iconTint));
-            }
-        }
+        recordContainer.setPadState(waveState, micGranted, micIcon);
         if (waveform != null) {
-            boolean modelLoading = !StreamingSettings.enabled(this)
-                    && lastStatus != null
-                    && lastStatus.startsWith("Loading");
-            WaveformView.WaveState waveState;
-            if (isRecording) {
-                waveState = WaveformView.WaveState.RECORDING;
-            } else if (postProcessingActive) {
-                waveState = WaveformView.WaveState.POST_PROCESSING;
-            } else if (awaitingTranscript) {
-                waveState = WaveformView.WaveState.TRANSCRIBING;
-            } else if (modelLoading) {
-                waveState = WaveformView.WaveState.LOADING;
-            } else {
-                waveState = WaveformView.WaveState.IDLE;
-            }
             waveform.setWaveState(waveState);
         }
-        if (voiceCapsule != null) {
-            int capsuleBase = uiColor(R.color.ime_capsule_bg);
-            int capsuleFill = isRecording
-                    ? blendColor(capsuleBase, uiColor(R.color.record_red), viewIsNight ? 0.12f : 0.06f)
-                    : capsuleBase;
-            GradientDrawable capsuleBg = new GradientDrawable();
-            capsuleBg.setCornerRadius(dp(14));
-            capsuleBg.setColor(capsuleFill);
-            voiceCapsule.setBackground(capsuleBg);
+        updateCapsuleTint(waveState);
+    }
+
+    private void updateCapsuleTint(WaveformView.WaveState waveState) {
+        if (voiceCapsule == null) return;
+        int capsuleBase = uiColor(R.color.ime_capsule_bg);
+        int targetFill = capsuleBase;
+        if (waveState == WaveformView.WaveState.RECORDING) {
+            targetFill = blendColor(capsuleBase, uiColor(R.color.wave_rec_start), viewIsNight ? 0.12f : 0.06f);
+        } else if (waveState == WaveformView.WaveState.TRANSCRIBING) {
+            targetFill = blendColor(capsuleBase, uiColor(R.color.wave_asr_start), viewIsNight ? 0.12f : 0.06f);
+        } else if (waveState == WaveformView.WaveState.POST_PROCESSING) {
+            targetFill = blendColor(capsuleBase, uiColor(R.color.wave_ai_start), viewIsNight ? 0.13f : 0.07f);
         }
+        if (capsuleBgDrawable == null) {
+            capsuleBgDrawable = new GradientDrawable();
+            capsuleBgDrawable.setCornerRadius(dp(14));
+            capsuleCurrentColor = targetFill;
+            capsuleBgDrawable.setColor(targetFill);
+            voiceCapsule.setBackground(capsuleBgDrawable);
+            return;
+        }
+        if (capsuleCurrentColor == targetFill) return;
+        if (capsuleColorAnimator != null) {
+            capsuleColorAnimator.cancel();
+            capsuleColorAnimator = null;
+        }
+        if (!ValueAnimator.areAnimatorsEnabled() || !voiceCapsule.isAttachedToWindow()) {
+            capsuleCurrentColor = targetFill;
+            capsuleBgDrawable.setColor(targetFill);
+            return;
+        }
+        final int startColor = capsuleCurrentColor;
+        final int endColor = targetFill;
+        capsuleColorAnimator = ValueAnimator.ofFloat(0f, 1f);
+        capsuleColorAnimator.setDuration(420L);
+        capsuleColorAnimator.setInterpolator(new DecelerateInterpolator(1.25f));
+        capsuleColorAnimator.addUpdateListener(anim -> {
+            float f = (float) anim.getAnimatedValue();
+            capsuleCurrentColor = blendColor(startColor, endColor, f);
+            capsuleBgDrawable.setColor(capsuleCurrentColor);
+        });
+        capsuleColorAnimator.start();
     }
 
     @Override
     public void onDestroy() {
         stopKeyRepeats();
+        if (capsuleColorAnimator != null) {
+            capsuleColorAnimator.cancel();
+            capsuleColorAnimator = null;
+        }
         micSilenceMonitor.stop();
         micSilenceMonitor.resetCapture();
         if (streaming != null) cancelStreaming(inputActive);
@@ -1288,7 +1297,7 @@ public class RustInputMethodService extends InputMethodService {
                 text = getString(R.string.ime_listening_timer,
                         String.format(Locale.getDefault(), "%d:%02d", elapsed / 60, elapsed % 60));
                 icon = R.drawable.ic_mic;
-                iconColor = uiColor(R.color.record_red);
+                iconColor = uiColor(R.color.wave_rec_start);
                 pillColor = withAlpha(iconColor, 0.16f);
                 action = ACTION_CANCEL;
                 actionIcon = R.drawable.ic_close;
@@ -1298,9 +1307,9 @@ public class RustInputMethodService extends InputMethodService {
         } else if (postProcessingActive) {
             text = getString(R.string.ime_processing_short);
             icon = R.drawable.ic_sparkles;
-            iconColor = uiColor(R.color.status_busy);
+            iconColor = uiColor(R.color.wave_ai_start);
             textColor = iconColor;
-            pillColor = withAlpha(iconColor, viewIsNight ? 0.14f : 0.12f);
+            pillColor = withAlpha(iconColor, viewIsNight ? 0.18f : 0.13f);
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);
@@ -1308,9 +1317,9 @@ public class RustInputMethodService extends InputMethodService {
         } else if (awaitingTranscript) {
             text = getString(R.string.ime_recognizing);
             icon = R.drawable.ic_waveform;
-            iconColor = uiColor(R.color.status_busy);
+            iconColor = uiColor(R.color.wave_asr_start);
             textColor = iconColor;
-            pillColor = withAlpha(iconColor, viewIsNight ? 0.14f : 0.12f);
+            pillColor = withAlpha(iconColor, viewIsNight ? 0.18f : 0.13f);
             action = ACTION_CANCEL;
             actionIcon = R.drawable.ic_close;
             actionDesc = getString(R.string.ime_cancel);

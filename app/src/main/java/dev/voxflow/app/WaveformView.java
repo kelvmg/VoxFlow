@@ -1,6 +1,5 @@
 package dev.voxflow.app;
 
-import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
@@ -16,8 +15,9 @@ import android.view.animation.DecelerateInterpolator;
 
 /**
  * Mirrored capsule-bar waveform visualizer (24-32 bars) supporting five
- * semantic states with 60 fps physics, smooth color/height morphing, and zero
- * allocations inside {@link #onDraw(Canvas)}.
+ * semantic states with 60 fps physics, spatial right-to-left HSV color sweeps
+ * synchronized with {@link RecordPadView}, and zero allocations inside
+ * {@link #onDraw(Canvas)}.
  */
 public class WaveformView extends View {
 
@@ -38,16 +38,20 @@ public class WaveformView extends View {
     private static final int EDGE_FADE_BARS = 4;
     private static final float ATTACK = 0.45f;
     private static final float RELEASE = 0.14f;
-    private static final long COLOR_MORPH_MS = 280L;
+    private static final long COLOR_SWEEP_MS = 450L;
+    private static final float SWEEP_BAND = 0.24f;
 
     private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix shaderMatrix = new Matrix();
-    private final ArgbEvaluator argbEvaluator = new ArgbEvaluator();
     private final int[] gradientColors = new int[3];
     private final float[] gradientPositions = new float[]{0f, 0.5f, 1f};
+    private final float[] hsvFrom = new float[3];
+    private final float[] hsvTo = new float[3];
+    private final float[] hsvOut = new float[3];
 
     // Theme tokens resolved once from this view's themed context.
     private int idleColor;
+    private boolean idleBrightAccent;
     private int loadingBgColor;
     private int loadingPulseColor;
     private int recStartColor;
@@ -57,17 +61,17 @@ public class WaveformView extends View {
     private int aiStartColor;
     private int aiEndColor;
 
-    // Active morphed gradient endpoints (center -> tip).
-    private int currentStartColor;
-    private int currentEndColor;
-    private int animFromStart;
-    private int animFromEnd;
-    private int animToStart;
-    private int animToEnd;
-    private LinearGradient barShader;
-    private int shaderStartColor;
-    private int shaderEndColor;
-    private ValueAnimator colorAnimator;
+    // Outgoing & incoming state shaders for zero-allocation spatial right-to-left sweeps.
+    private WaveState fromState = WaveState.IDLE;
+    private WaveState state = WaveState.IDLE;
+    private int fromStartColor;
+    private int fromEndColor;
+    private int toStartColor;
+    private int toEndColor;
+    private LinearGradient fromBarShader;
+    private LinearGradient toBarShader;
+    private float sweepProgress = 1f;
+    private ValueAnimator sweepAnimator;
 
     // Pre-allocated per-bar buffers (reallocated only in recomputeBars).
     private int bars = 0;
@@ -83,7 +87,6 @@ public class WaveformView extends View {
     private float[] bellWeights = new float[0];
     private float[] edgeAlphas = new float[0];
 
-    private WaveState state = WaveState.IDLE;
     private float smoothedRms = 0f;
     private float phaseSeconds = 0f;
     private long lastFrameMs = 0L;
@@ -122,6 +125,7 @@ public class WaveformView extends View {
         minHeight = dp(MIN_HEIGHT_DP);
         maxHeight = dp(MAX_KEYBOARD_HEIGHT_DP);
         idleColor = context.getColor(R.color.wave_idle);
+        idleBrightAccent = Color.luminance(idleColor) > 0.45f;
         loadingBgColor = context.getColor(R.color.wave_loading_bg);
         loadingPulseColor = context.getColor(R.color.wave_loading_pulse);
         recStartColor = context.getColor(R.color.wave_rec_start);
@@ -131,10 +135,13 @@ public class WaveformView extends View {
         aiStartColor = context.getColor(R.color.wave_ai_start);
         aiEndColor = context.getColor(R.color.wave_ai_end);
 
-        currentStartColor = idleColor;
-        currentEndColor = idleColor;
+        fromStartColor = idleColor;
+        fromEndColor = idleColor;
+        toStartColor = idleColor;
+        toEndColor = idleColor;
+        fromBarShader = buildShader(fromStartColor, fromEndColor);
+        toBarShader = buildShader(toStartColor, toEndColor);
         barPaint.setStyle(Paint.Style.FILL);
-        rebuildShaderIfNeeded();
     }
 
     /** Configures full keyboard capsule vertical amplitude. */
@@ -151,7 +158,22 @@ public class WaveformView extends View {
     public void setWaveState(WaveState next) {
         if (next == null || next == state) return;
         WaveState previous = state;
+
+        // Snapshot outgoing visuals cleanly even if a previous sweep was mid-flight.
+        fromState = previous;
+        fromStartColor = sweepProgress < 1f
+                ? blendHsv(fromStartColor, toStartColor, sweepProgress)
+                : toStartColor;
+        fromEndColor = sweepProgress < 1f
+                ? blendHsv(fromEndColor, toEndColor, sweepProgress)
+                : toEndColor;
+        fromBarShader = buildShader(fromStartColor, fromEndColor);
+
         state = next;
+        toStartColor = startColorFor(next);
+        toEndColor = endColorFor(next);
+        toBarShader = buildShader(toStartColor, toEndColor);
+
         if (next == WaveState.IDLE || (next == WaveState.RECORDING && previous != WaveState.RECORDING)) {
             smoothedRms = 0f;
             for (int i = 0; i < bars; i++) {
@@ -159,9 +181,9 @@ public class WaveformView extends View {
                 if (next == WaveState.IDLE) targetLevels[i] = 0f;
             }
         }
-        morphColorsTo(next);
+
+        startColorSweep();
         if (!areAnimationsEnabled()) {
-            // Settle synchronously when system animations are disabled.
             stepPhysics(0.25f);
         }
         updateAnimationLoop();
@@ -221,9 +243,9 @@ public class WaveformView extends View {
     @Override
     protected void onDetachedFromWindow() {
         stopAnimationLoop();
-        if (colorAnimator != null) {
-            colorAnimator.cancel();
-            colorAnimator = null;
+        if (sweepAnimator != null) {
+            sweepAnimator.cancel();
+            sweepAnimator = null;
         }
         super.onDetachedFromWindow();
     }
@@ -274,33 +296,24 @@ public class WaveformView extends View {
         invalidate();
     }
 
-    private void morphColorsTo(WaveState next) {
-        int targetStart = startColorFor(next);
-        int targetEnd = endColorFor(next);
-        if (colorAnimator != null) {
-            colorAnimator.cancel();
+    private void startColorSweep() {
+        if (sweepAnimator != null) {
+            sweepAnimator.cancel();
+            sweepAnimator = null;
         }
         if (!areAnimationsEnabled() || !isAttachedToWindow()) {
-            currentStartColor = targetStart;
-            currentEndColor = targetEnd;
-            rebuildShaderIfNeeded();
+            sweepProgress = 1f;
             return;
         }
-        animFromStart = currentStartColor;
-        animFromEnd = currentEndColor;
-        animToStart = targetStart;
-        animToEnd = targetEnd;
-        colorAnimator = ValueAnimator.ofFloat(0f, 1f);
-        colorAnimator.setDuration(COLOR_MORPH_MS);
-        colorAnimator.setInterpolator(new DecelerateInterpolator());
-        colorAnimator.addUpdateListener(anim -> {
-            float fraction = (float) anim.getAnimatedValue();
-            currentStartColor = (Integer) argbEvaluator.evaluate(fraction, animFromStart, animToStart);
-            currentEndColor = (Integer) argbEvaluator.evaluate(fraction, animFromEnd, animToEnd);
-            rebuildShaderIfNeeded();
+        sweepProgress = 0f;
+        sweepAnimator = ValueAnimator.ofFloat(0f, 1f);
+        sweepAnimator.setDuration(COLOR_SWEEP_MS);
+        sweepAnimator.setInterpolator(new DecelerateInterpolator(1.25f));
+        sweepAnimator.addUpdateListener(anim -> {
+            sweepProgress = (float) anim.getAnimatedValue();
             invalidate();
         });
-        colorAnimator.start();
+        sweepAnimator.start();
     }
 
     private int startColorFor(WaveState s) {
@@ -325,18 +338,11 @@ public class WaveformView extends View {
         }
     }
 
-    private void rebuildShaderIfNeeded() {
-        if (barShader != null
-                && shaderStartColor == currentStartColor
-                && shaderEndColor == currentEndColor) {
-            return;
-        }
-        shaderStartColor = currentStartColor;
-        shaderEndColor = currentEndColor;
-        gradientColors[0] = currentEndColor;
-        gradientColors[1] = currentStartColor;
-        gradientColors[2] = currentEndColor;
-        barShader = new LinearGradient(
+    private LinearGradient buildShader(int centerColor, int tipColor) {
+        gradientColors[0] = tipColor;
+        gradientColors[1] = centerColor;
+        gradientColors[2] = tipColor;
+        return new LinearGradient(
                 0f, 0f, 0f, 1f,
                 gradientColors, gradientPositions, Shader.TileMode.CLAMP);
     }
@@ -365,7 +371,6 @@ public class WaveformView extends View {
             case RECORDING:
                 for (int i = 0; i < bars; i++) {
                     float u = bars > 1 ? i / (float) (bars - 1) : 0.5f;
-                    // Subtle live organic micro-modulation so steady vowels still breathe.
                     float micro = 0.88f + 0.12f * (float) Math.sin(u * 14f - phaseSeconds * 6f);
                     targetLevels[i] = Math.min(1f, rawHistory[i] * micro);
                 }
@@ -421,72 +426,127 @@ public class WaveformView extends View {
         if (peakH < minHeight) peakH = minHeight;
 
         boolean animationsOn = areAnimationsEnabled();
-        // Smooth comet position for IDLE (bright gliding dot with soft trailing fade).
+        // Crisp gliding bright dot for IDLE (no blurred halo, clean trailing fade).
         float idleHead = ((phaseSeconds * 0.34f) % 1.44f) - 0.22f;
         float loadingHead = ((phaseSeconds * 0.72f) % 1.36f) - 0.18f;
 
-        if (state == WaveState.IDLE) {
-            barPaint.setShader(null);
-            boolean brightAccent = Color.luminance(currentStartColor) > 0.45f;
-            for (int i = 0; i < bars; i++) {
-                float u = bars > 1 ? i / (float) (bars - 1) : 0.5f;
-                float glow = 0f;
-                if (animationsOn) {
-                    float delta = idleHead - u; // positive = trailing behind the comet head
-                    if (delta >= -0.06f && delta <= 0.30f) {
-                        glow = delta < 0f
-                                ? (float) Math.exp(-(delta / 0.035f) * (delta / 0.035f))
-                                : (float) Math.exp(-(delta / 0.14f) * (delta / 0.14f));
-                    }
-                }
-                int dotColor = (brightAccent && glow > 0.005f)
-                        ? blendRgb(currentStartColor, Color.WHITE, glow * 0.48f)
-                        : currentStartColor;
-                float restingAlpha = 0.30f + 0.70f * glow;
-                int alpha = Math.round(255f * edgeAlphas[i] * restingAlpha);
-                barPaint.setColor((alpha << 24) | (dotColor & 0x00FFFFFF));
-                float h = minHeight + (peakH - minHeight) * currentLevels[i] * bellWeights[i];
-                if (h < minHeight) h = minHeight;
-                float top = centerY - h / 2f;
-                canvas.drawRoundRect(x, top, x + barWidth, top + h, cornerRadius, cornerRadius, barPaint);
-                x += barWidth + gap;
-            }
-            return;
-        }
+        boolean sweeping = sweepProgress < 0.999f;
+        // Wavefront launches from the right button (u = 1) and sweeps left (u = 0).
+        float front = (1f + SWEEP_BAND) - sweepProgress * (1f + 2f * SWEEP_BAND);
 
-        if (state == WaveState.LOADING) {
-            barPaint.setShader(null);
-            for (int i = 0; i < bars; i++) {
-                float u = bars > 1 ? i / (float) (bars - 1) : 0.5f;
-                float d = u - loadingHead;
-                float pulse = animationsOn ? Math.min(1f, (float) Math.exp(-d * d * 46.0) * 1.25f) : 0.5f;
-                int blended = blendRgb(loadingBgColor, currentStartColor, pulse);
-                int alpha = Math.round(255f * edgeAlphas[i]);
-                barPaint.setColor((alpha << 24) | (blended & 0x00FFFFFF));
-                float h = minHeight + (peakH - minHeight) * currentLevels[i] * bellWeights[i];
-                if (h < minHeight) h = minHeight;
-                float top = centerY - h / 2f;
-                canvas.drawRoundRect(x, top, x + barWidth, top + h, cornerRadius, cornerRadius, barPaint);
-                x += barWidth + gap;
-            }
-            return;
-        }
-
-        // RECORDING / TRANSCRIBING / POST_PROCESSING: vertical mirrored gradient via Matrix (0 alloc).
-        rebuildShaderIfNeeded();
-        barPaint.setShader(barShader);
         for (int i = 0; i < bars; i++) {
+            float u = bars > 1 ? i / (float) (bars - 1) : 0.5f;
             float h = minHeight + (peakH - minHeight) * currentLevels[i] * bellWeights[i];
             if (h < minHeight) h = minHeight;
             float top = centerY - h / 2f;
-            shaderMatrix.setScale(1f, h);
-            shaderMatrix.postTranslate(0f, top);
-            barShader.setLocalMatrix(shaderMatrix);
-            barPaint.setAlpha(Math.round(255f * edgeAlphas[i]));
-            canvas.drawRoundRect(x, top, x + barWidth, top + h, cornerRadius, cornerRadius, barPaint);
+
+            if (!sweeping) {
+                drawBarForState(canvas, state, toBarShader, toStartColor,
+                        x, top, h, u, edgeAlphas[i], animationsOn, idleHead, loadingHead);
+            } else {
+                float rawT = (u - front) / SWEEP_BAND;
+                if (rawT <= 0f) {
+                    drawBarForState(canvas, fromState, fromBarShader, fromStartColor,
+                            x, top, h, u, edgeAlphas[i], animationsOn, idleHead, loadingHead);
+                } else if (rawT >= 1f) {
+                    drawBarForState(canvas, state, toBarShader, toStartColor,
+                            x, top, h, u, edgeAlphas[i], animationsOn, idleHead, loadingHead);
+                } else {
+                    // Smoothstep across the moving HSV wavefront: zero muddy gray midpoint.
+                    float t = rawT * rawT * (3f - 2f * rawT);
+                    int oldColor = sampleBarRgb(fromState, fromStartColor, u, animationsOn, idleHead, loadingHead);
+                    int newColor = sampleBarRgb(state, toStartColor, u, animationsOn, idleHead, loadingHead);
+                    float oldAlpha = sampleBarAlpha(fromState, u, animationsOn, idleHead);
+                    float newAlpha = sampleBarAlpha(state, u, animationsOn, idleHead);
+                    int blendedRgb = blendHsv(oldColor, newColor, t) & 0x00FFFFFF;
+                    float blendedAlpha = oldAlpha + (newAlpha - oldAlpha) * t;
+                    int alpha = Math.round(255f * edgeAlphas[i] * blendedAlpha);
+                    barPaint.setShader(null);
+                    barPaint.setColor((alpha << 24) | blendedRgb);
+                    canvas.drawRoundRect(x, top, x + barWidth, top + h, cornerRadius, cornerRadius, barPaint);
+                }
+            }
             x += barWidth + gap;
         }
         barPaint.setAlpha(255);
+    }
+
+    private void drawBarForState(
+            Canvas canvas,
+            WaveState targetState,
+            LinearGradient shader,
+            int solidColor,
+            float x,
+            float top,
+            float h,
+            float u,
+            float edgeAlpha,
+            boolean animationsOn,
+            float idleHead,
+            float loadingHead
+    ) {
+        if (targetState == WaveState.IDLE) {
+            barPaint.setShader(null);
+            int rgb = sampleBarRgb(WaveState.IDLE, solidColor, u, animationsOn, idleHead, loadingHead) & 0x00FFFFFF;
+            float restingAlpha = sampleBarAlpha(WaveState.IDLE, u, animationsOn, idleHead);
+            int alpha = Math.round(255f * edgeAlpha * restingAlpha);
+            barPaint.setColor((alpha << 24) | rgb);
+            canvas.drawRoundRect(x, top, x + barWidth, top + h, cornerRadius, cornerRadius, barPaint);
+            return;
+        }
+        if (targetState == WaveState.LOADING) {
+            barPaint.setShader(null);
+            int rgb = sampleBarRgb(WaveState.LOADING, solidColor, u, animationsOn, idleHead, loadingHead) & 0x00FFFFFF;
+            int alpha = Math.round(255f * edgeAlpha);
+            barPaint.setColor((alpha << 24) | rgb);
+            canvas.drawRoundRect(x, top, x + barWidth, top + h, cornerRadius, cornerRadius, barPaint);
+            return;
+        }
+        barPaint.setShader(shader);
+        shaderMatrix.setScale(1f, h);
+        shaderMatrix.postTranslate(0f, top);
+        shader.setLocalMatrix(shaderMatrix);
+        barPaint.setAlpha(Math.round(255f * edgeAlpha));
+        canvas.drawRoundRect(x, top, x + barWidth, top + h, cornerRadius, cornerRadius, barPaint);
+    }
+
+    private int sampleBarRgb(
+            WaveState targetState,
+            int baseColor,
+            float u,
+            boolean animationsOn,
+            float idleHead,
+            float loadingHead
+    ) {
+        if (targetState == WaveState.IDLE) {
+            float glow = idleCometStrength(u, animationsOn, idleHead);
+            if (idleBrightAccent && glow > 0.005f) {
+                return blendRgb(baseColor, Color.WHITE, glow * 0.48f);
+            }
+            return baseColor;
+        }
+        if (targetState == WaveState.LOADING) {
+            float d = u - loadingHead;
+            float pulse = animationsOn ? Math.min(1f, (float) Math.exp(-d * d * 46.0) * 1.25f) : 0.5f;
+            return blendRgb(loadingBgColor, baseColor, pulse);
+        }
+        return baseColor;
+    }
+
+    private float sampleBarAlpha(WaveState targetState, float u, boolean animationsOn, float idleHead) {
+        if (targetState == WaveState.IDLE) {
+            return 0.30f + 0.70f * idleCometStrength(u, animationsOn, idleHead);
+        }
+        return 1.0f;
+    }
+
+    private static float idleCometStrength(float u, boolean animationsOn, float idleHead) {
+        if (!animationsOn) return 0f;
+        float delta = idleHead - u;
+        if (delta < -0.06f || delta > 0.30f) return 0f;
+        return delta < 0f
+                ? (float) Math.exp(-(delta / 0.035f) * (delta / 0.035f))
+                : (float) Math.exp(-(delta / 0.14f) * (delta / 0.14f));
     }
 
     private boolean shouldAnimate() {
@@ -518,6 +578,22 @@ public class WaveformView extends View {
         frameScheduled = false;
         lastFrameMs = 0L;
         removeCallbacks(frameTicker);
+    }
+
+    private int blendHsv(int from, int to, float ratio) {
+        if (ratio <= 0f) return from;
+        if (ratio >= 1f) return to;
+        Color.colorToHSV(from, hsvFrom);
+        Color.colorToHSV(to, hsvTo);
+        if (hsvFrom[1] < 0.04f) hsvFrom[0] = hsvTo[0];
+        if (hsvTo[1] < 0.04f) hsvTo[0] = hsvFrom[0];
+        float dh = hsvTo[0] - hsvFrom[0];
+        if (dh > 180f) dh -= 360f;
+        if (dh < -180f) dh += 360f;
+        hsvOut[0] = (hsvFrom[0] + dh * ratio + 360f) % 360f;
+        hsvOut[1] = hsvFrom[1] + (hsvTo[1] - hsvFrom[1]) * ratio;
+        hsvOut[2] = hsvFrom[2] + (hsvTo[2] - hsvFrom[2]) * ratio;
+        return Color.HSVToColor(hsvOut);
     }
 
     private static int blendRgb(int from, int to, float ratio) {

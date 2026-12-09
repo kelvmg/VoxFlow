@@ -29,13 +29,8 @@
     <color name="md_on_error_container">#410E0B</color>
 
     <!-- Colours with a fixed meaning, not roles of the scheme. -->
-    <!-- Recording is a state, not an error: its red never means "failed". -->
-    <color name="record_red">#FF5A4E</color>
     <color name="status_ok">#2E7D32</color>
     <color name="status_warn">#B45309</color>
-    <!-- Busy (recognising, processing, enabled) repeats the primary accent, so
-         the dot stays readable in both themes. -->
-    <color name="status_busy">@color/md_primary</color>
 
     <!-- Application icon background (wave mark) -->
     <color name="ic_launcher_background">@color/md_primary_container</color>
@@ -58,4 +53,21 @@
     <color name="wave_asr_end">#F59E0B</color>
     <color name="wave_ai_start">#7C3AED</color>
     <color name="wave_ai_end">#9333EA</color>
+
+    <!-- Synchronized solid action pad tokens (Light theme). -->
+    <color name="pad_loading_start">#DCE8C8</color>
+    <color name="pad_loading_end">#CBE0AE</color>
+    <color name="pad_loading_arc">#65A30D</color>
+    <color name="pad_loading_icon">#365314</color>
+    <color name="pad_rec_start">#E11D48</color>
+    <color name="pad_rec_end">#EA580C</color>
+    <color name="pad_rec_icon">#FFFFFF</color>
+    <color name="pad_asr_start">#B85D09</color>
+    <color name="pad_asr_end">#D97706</color>
+    <color name="pad_asr_arc">#FEF3C7</color>
+    <color name="pad_asr_icon">#FFFFFF</color>
+    <color name="pad_ai_start">#5B21B6</color>
+    <color name="pad_ai_end">#7C3AED</color>
+    <color name="pad_ai_arc">#F3E8FF</color>
+    <color name="pad_ai_icon">#FFFFFF</color>
 </resources>

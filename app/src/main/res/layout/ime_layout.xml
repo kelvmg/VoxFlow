@@ -187,13 +187,12 @@
                                 android:layout_height="match_parent"
                                 android:layout_weight="1" />
 
-                            <FrameLayout
+                            <dev.voxflow.app.RecordPadView
                                 android:id="@+id/ime_record_container"
                                 android:layout_width="84dp"
                                 android:layout_height="match_parent"
                                 android:layout_marginStart="12dp"
-                                android:background="@drawable/bg_ime_record_pad"
-                                android:backgroundTint="?attr/colorPrimaryContainer"
+                                android:foreground="@drawable/bg_ime_record_pad"
                                 android:clickable="true"
                                 android:focusable="true"
                                 android:contentDescription="@string/ime_tap_to_record">
@@ -205,18 +204,9 @@
                                     android:layout_gravity="center"
                                     android:src="@drawable/ic_mic"
                                     android:scaleType="fitCenter"
-                                    android:tint="?attr/colorOnPrimaryContainer" />
-
-                                <ProgressBar
-                                    android:id="@+id/ime_record_progress"
-                                    style="?android:attr/progressBarStyleSmall"
-                                    android:layout_width="24dp"
-                                    android:layout_height="24dp"
-                                    android:layout_gravity="center"
-                                    android:indeterminate="true"
-                                    android:indeterminateTint="?attr/colorOnPrimaryContainer"
-                                    android:visibility="gone" />
-                            </FrameLayout>
+                                    android:tint="?attr/colorOnPrimaryContainer"
+                                    android:importantForAccessibility="no" />
+                            </dev.voxflow.app.RecordPadView>
                         </LinearLayout>
                     </FrameLayout>
 
