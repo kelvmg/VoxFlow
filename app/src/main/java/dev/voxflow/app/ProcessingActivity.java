@@ -1,6 +1,7 @@
 package dev.voxflow.app;
 
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.ImageView;
@@ -14,16 +15,44 @@ import com.google.android.material.materialswitch.MaterialSwitch;
 public class ProcessingActivity extends AppCompatActivity {
     private MaterialSwitch processingSwitch;
     private MaterialSwitch translationSwitch;
+    private View translationLangSegments;
+    private TextView segLangNone;
+    private TextView segLangEn;
+    private TextView segLangZh;
     private TextView variant;
+    private TextView commonRules;
+    private TextView glossary;
     private TextView connection;
+    private View connectionDot;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_processing);
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
+        findViewById(R.id.btn_profile_menu).setOnClickListener(v ->
+                ProfileTransferSheet.create().show(getSupportFragmentManager(), ProfileTransferSheet.RESULT));
+        getSupportFragmentManager().setFragmentResultListener(ProfileTransferSheet.RESULT, this, (k, res) -> {
+            refreshSummaries();
+            String msg = res.getString(ProfileTransferSheet.MESSAGE, "");
+            if (!msg.isEmpty()) {
+                com.google.android.material.snackbar.Snackbar
+                        .make(findViewById(android.R.id.content), msg,
+                                com.google.android.material.snackbar.Snackbar.LENGTH_SHORT).show();
+            }
+        });
         processingSwitch = findViewById(R.id.switch_processing);
         translationSwitch = findViewById(R.id.switch_translation);
+        translationLangSegments = findViewById(R.id.translation_lang_segments);
+        segLangNone = findViewById(R.id.seg_lang_none);
+        segLangEn = findViewById(R.id.seg_lang_en);
+        segLangZh = findViewById(R.id.seg_lang_zh);
+
+        findViewById(R.id.row_processing_toggle).setOnClickListener(v -> processingSwitch.toggle());
+        findViewById(R.id.row_translation_toggle).setOnClickListener(v -> {
+            if (translationSwitch.isEnabled()) translationSwitch.toggle();
+        });
+
         translationSwitch.setOnCheckedChangeListener((button, enabled) -> {
             TranslationSettings.setEnabled(this, enabled);
             updateSwitchLabel();
@@ -33,25 +62,62 @@ public class ProcessingActivity extends AppCompatActivity {
             PostProcessingSettings.setEnabled(this, enabled);
             updateSwitchLabel();
         });
+
+        segLangNone.setOnClickListener(v -> selectTranslationLanguage(TranslationSettings.ORIGINAL));
+        segLangEn.setOnClickListener(v -> selectTranslationLanguage(TranslationSettings.ENGLISH));
+        segLangZh.setOnClickListener(v -> selectTranslationLanguage(TranslationSettings.CHINESE));
+
         variant = settingRow(R.id.row_variants, R.string.processing_variants, R.drawable.ic_style_text,
                 v -> startActivity(new Intent(this, VariantsActivity.class)));
-        settingRow(R.id.row_common_rules, R.string.common_rules, R.drawable.ic_edit,
-                v -> startActivity(new Intent(this, CommonRulesActivity.class)))
-                .setText(R.string.common_desc);
-        settingRow(R.id.btn_glossary, R.string.glossary_title, R.drawable.ic_style_notebook,
-                v -> startActivity(new Intent(this, GlossaryActivity.class)))
-                .setText(R.string.dictionary_desc);
-        connection = settingRow(R.id.row_connection, R.string.processing_connection, R.drawable.ic_settings,
-                v -> startActivity(new Intent(this, ConnectionActivity.class)));
+        commonRules = settingRow(R.id.row_common_rules, R.string.common_rules, R.drawable.ic_edit,
+                v -> startActivity(new Intent(this, CommonRulesActivity.class)));
+        glossary = settingRow(R.id.btn_glossary, R.string.glossary_title, R.drawable.ic_style_notebook,
+                v -> startActivity(new Intent(this, GlossaryActivity.class)));
+
+        connection = findViewById(R.id.text_connection_value);
+        connectionDot = findViewById(R.id.dot_connection);
+        findViewById(R.id.row_connection).setOnClickListener(v ->
+                startActivity(new Intent(this, ConnectionActivity.class)));
+        findViewById(R.id.btn_test_processing).setOnClickListener(v -> {
+            String styleName = VariantStore.getName(this, VariantStore.getSelected(this));
+            ProcessingTestSheet.forActiveSettings(styleName)
+                    .show(getSupportFragmentManager(), "processing_test");
+        });
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        refreshSummaries();
+    }
+
+    private void refreshSummaries() {
         processingSwitch.setChecked(PostProcessingSettings.isEnabled(this));
         updateSwitchLabel();
-        variant.setText(VariantStore.namedLabel(this, VariantStore.getSelected(this)));
+
+        String activeStyle = VariantStore.getName(this, VariantStore.getSelected(this));
+        variant.setText(getResources().getQuantityString(
+                R.plurals.processing_variants_count, VariantStore.COUNT,
+                activeStyle, VariantStore.COUNT));
+
+        commonRules.setText(VariantStore.isCommonRulesModified(this)
+                ? R.string.processing_rules_modified : R.string.processing_rules_default);
+
+        int count = VariantStore.glossaryCount(this);
+        glossary.setText(count == 0
+                ? getString(R.string.processing_glossary_empty)
+                : getResources().getQuantityString(R.plurals.processing_glossary_count, count, count));
+
+        boolean configured = PostProcessingSettings.isConfigured(this);
         connection.setText(connectionSummary());
+        connectionDot.setBackgroundTintList(ColorStateList.valueOf(
+                getColor(configured ? R.color.status_ok : R.color.status_warn)));
+    }
+
+    private void selectTranslationLanguage(String code) {
+        if (!TranslationSettings.available(this)) return;
+        TranslationSettings.select(this, code);
+        updateSwitchLabel();
     }
 
     private String connectionSummary() {
@@ -72,10 +138,15 @@ public class ProcessingActivity extends AppCompatActivity {
         translationSwitch.setChecked(translation);
         translationSwitch.setEnabled(processing);
         TextView trDesc = findViewById(R.id.translation_switch_description);
+        boolean showSegments = processing && translation;
+        translationLangSegments.setVisibility(showSegments ? View.VISIBLE : View.GONE);
         if (!processing) {
             trDesc.setText(R.string.translation_needs_processing);
         } else if (translation) {
             String lang = TranslationSettings.selected(this);
+            HomeActivity.styleSegment(segLangNone, lang.isEmpty());
+            HomeActivity.styleSegment(segLangEn, TranslationSettings.ENGLISH.equals(lang));
+            HomeActivity.styleSegment(segLangZh, TranslationSettings.CHINESE.equals(lang));
             if (TranslationSettings.CHINESE.equals(lang)) {
                 trDesc.setText(getString(R.string.translation_enabled_lang,
                         getString(R.string.translation_chinese)));

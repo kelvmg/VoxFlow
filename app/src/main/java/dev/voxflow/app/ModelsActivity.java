@@ -49,8 +49,6 @@ import java.util.Locale;
  */
 public class ModelsActivity extends AppCompatActivity {
     private static final String TAG = "ModelsActivity";
-    private static final String LEGEND_EXPANDED = "legend_expanded";
-    private static final String ADVANCED_EXPANDED = "advanced_expanded";
     private static final int REQ_PICK_MODEL = 301;
     /** Keep this much free space beyond the model file itself. */
     private static final long FREE_SPACE_MARGIN = 64L * 1024 * 1024;
@@ -66,6 +64,8 @@ public class ModelsActivity extends AppCompatActivity {
 
     private LinearLayout modelList;
     private TextView statusText;
+    private View testDictationButton;
+    private TextView languageDescText;
     private View importArea;
     private ProgressBar importBar;
     private TextView importText;
@@ -74,7 +74,6 @@ public class ModelsActivity extends AppCompatActivity {
     private TextView catalogErrorText;
     private List<ModelCatalog.Entry> catalog = new ArrayList<>();
     private String catalogError;
-    private ModelCatalog.Entry detail;
     private final java.util.Map<String, String> downloadErrors = new java.util.HashMap<>();
 
     private ModelDownloader downloader;
@@ -98,6 +97,8 @@ public class ModelsActivity extends AppCompatActivity {
 
         modelList = findViewById(R.id.model_list);
         statusText = findViewById(R.id.txt_model_status);
+        testDictationButton = findViewById(R.id.btn_test_dictation);
+        languageDescText = findViewById(R.id.text_model_language_desc);
         importArea = findViewById(R.id.import_area);
         importBar = findViewById(R.id.import_progress);
         importText = findViewById(R.id.txt_import);
@@ -119,56 +120,12 @@ public class ModelsActivity extends AppCompatActivity {
             intent.setType("*/*");
             startActivityForResult(intent, REQ_PICK_MODEL);
         });
+        testDictationButton.setOnClickListener(v -> openDictationTest());
 
-        setupDisclosure(R.id.btn_model_icon_legend, R.id.model_icon_legend,
-                savedInstanceState != null && savedInstanceState.getBoolean(LEGEND_EXPANDED));
-        setupDisclosure(R.id.btn_model_advanced, R.id.model_advanced,
-                savedInstanceState != null && savedInstanceState.getBoolean(ADVANCED_EXPANDED));
         setupLanguageChoice();
         setupThreadsChoice();
 
         refreshList();
-        if (savedInstanceState != null) {
-            for (ModelCatalog.Entry entry : catalog) {
-                if (entry.id.equals(savedInstanceState.getString("detail_model"))) {
-                    showCatalogDetails(entry);
-                    break;
-                }
-            }
-        }
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle outState) {
-        super.onSaveInstanceState(outState);
-        if (detail != null) outState.putString("detail_model", detail.id);
-        outState.putBoolean(LEGEND_EXPANDED, findViewById(R.id.model_icon_legend).getVisibility() == View.VISIBLE);
-        outState.putBoolean(ADVANCED_EXPANDED, findViewById(R.id.model_advanced).getVisibility() == View.VISIBLE);
-    }
-
-    private void setupDisclosure(int buttonId, int contentId, boolean expanded) {
-        MaterialButton button = findViewById(buttonId);
-        View content = findViewById(contentId);
-        setExpanded(button, content, expanded);
-        button.setOnClickListener(v -> {
-            boolean open = content.getVisibility() != View.VISIBLE;
-            setExpanded(button, content, open);
-            if (open) {
-                content.post(() -> {
-                    if (content.isShown()) {
-                        content.requestRectangleOnScreen(
-                                new android.graphics.Rect(0, 0, content.getWidth(), content.getHeight()));
-                    }
-                });
-            }
-        });
-    }
-
-    private void setExpanded(MaterialButton button, View content, boolean expanded) {
-        content.setVisibility(expanded ? View.VISIBLE : View.GONE);
-        button.setIconResource(expanded ? R.drawable.ic_chevron_up : R.drawable.ic_chevron_down);
-        ViewCompat.setStateDescription(button, getString(expanded
-                ? R.string.models_expanded : R.string.models_collapsed));
     }
 
     // --- Language selection -------------------------------------------------
@@ -203,7 +160,8 @@ public class ModelsActivity extends AppCompatActivity {
                     : Locale.forLanguageTag(tag).getDisplayName() + " (" + tag + ")");
         }
 
-        setupConfigChoice(R.id.btn_model_language, R.string.models_language_section,
+        setupConfigChoice(R.id.row_model_language, R.id.text_model_language_value,
+                R.string.models_language_section,
                 "model_language", tags, labels, R.string.models_language_saved);
     }
 
@@ -229,16 +187,17 @@ public class ModelsActivity extends AppCompatActivity {
             labels.add(v.isEmpty() ? getString(R.string.models_threads_auto) : v);
         }
 
-        setupConfigChoice(R.id.btn_model_threads, R.string.models_threads_section,
+        setupConfigChoice(R.id.row_model_threads, R.id.text_model_threads_value,
+                R.string.models_threads_section,
                 "model_threads", values, labels, 0);
     }
 
-    private void setupConfigChoice(int buttonId, int title, String key, List<String> values,
+    private void setupConfigChoice(int rowId, int valueId, int title, String key, List<String> values,
                                    List<String> labels, int savedMessage) {
-        MaterialButton button = findViewById(buttonId);
-        button.setText(labels.get(Math.max(0, values.indexOf(readConfig(key)))));
+        TextView valueView = findViewById(valueId);
+        valueView.setText(labels.get(Math.max(0, values.indexOf(readConfig(key)))));
         CharSequence[] choices = labels.toArray(new CharSequence[0]);
-        button.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
+        findViewById(rowId).setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
                 .setTitle(title)
                 .setSingleChoiceItems(choices, Math.max(0, values.indexOf(readConfig(key))),
                         (dialog, position) -> {
@@ -246,7 +205,7 @@ public class ModelsActivity extends AppCompatActivity {
                             String value = values.get(position);
                             if (value.equals(readConfig(key))) return;
                             writeConfig(key, value);
-                            button.setText(labels.get(position));
+                            valueView.setText(labels.get(position));
                             if (savedMessage != 0) snackbar(getString(savedMessage));
                             setStatus(getString(R.string.models_loading));
                             reloadModelNative(this);
@@ -426,9 +385,41 @@ public class ModelsActivity extends AppCompatActivity {
                 addImportedRow(fileName, !useStreaming && fileName.equals(active));
             }
         }
-        findViewById(R.id.no_model_area).setVisibility(
-                modelList.getChildCount() == 0 ? View.VISIBLE : View.GONE);
-        if (detail != null) showCatalogDetails(detail);
+        boolean hasInstalled = modelList.getChildCount() > 0;
+        findViewById(R.id.no_model_area).setVisibility(hasInstalled ? View.GONE : View.VISIBLE);
+        testDictationButton.setVisibility(hasInstalled ? View.VISIBLE : View.GONE);
+        refreshLanguageHint(useStreaming, active);
+        androidx.fragment.app.Fragment existingDetail =
+                getSupportFragmentManager().findFragmentByTag(ModelDetailSheet.TAG);
+        if (existingDetail instanceof ModelDetailSheet) {
+            ((ModelDetailSheet) existingDetail).refreshIfAttached();
+        }
+    }
+
+    private void openDictationTest() {
+        boolean streaming = StreamingSettings.enabled(this);
+        String name = streaming ? getString(R.string.model_gigaam_v4) : ModelStore.ordinaryModelName(this);
+        if (name == null) name = getString(R.string.home_model_missing);
+        String mode = getString(streaming ? R.string.models_badge_streaming : R.string.models_badge_ordinary);
+        DictationTestSheet.create(name, mode).show(getSupportFragmentManager(), "dictation_test");
+    }
+
+    private void refreshLanguageHint(boolean streaming, String activeFile) {
+        if (streaming) {
+            languageDescText.setText(getString(R.string.models_language_fixed_hint,
+                    getString(R.string.model_gigaam_v4)));
+            return;
+        }
+        for (ModelCatalog.Entry entry : catalog) {
+            if (!entry.isStreaming() && entry.file.equals(activeFile)) {
+                if ("ru".equals(entry.languages) || "en".equals(entry.languages)) {
+                    languageDescText.setText(getString(R.string.models_language_fixed_hint, entry.name));
+                    return;
+                }
+                break;
+            }
+        }
+        languageDescText.setText(R.string.models_language_desc);
     }
 
     private static boolean isSelected(ModelCatalog.Entry entry, boolean useStreaming, String ordinary) {
@@ -493,11 +484,11 @@ public class ModelsActivity extends AppCompatActivity {
     }
 
     private void showMode(View row, boolean streaming) {
-        ImageView mode = row.findViewById(R.id.catalog_mode_icon);
-        mode.setImageResource(streaming ? R.drawable.ic_waveform : R.drawable.ic_file);
-        mode.setContentDescription(getString(streaming
+        TextView badge = row.findViewById(R.id.catalog_mode_badge);
+        badge.setText(streaming ? R.string.models_badge_streaming : R.string.models_badge_ordinary);
+        badge.setContentDescription(getString(streaming
                 ? R.string.models_mode_streaming : R.string.models_mode_ordinary));
-        mode.setVisibility(View.VISIBLE);
+        badge.setVisibility(View.VISIBLE);
     }
 
     private void addModelRow(LinearLayout list, View row) {
@@ -728,58 +719,46 @@ public class ModelsActivity extends AppCompatActivity {
     private void showCatalogDetails(ModelCatalog.Entry entry) {
         boolean installed = ModelStore.isInstalled(this, entry);
         if (!installed && !entry.offerDownload) {
-            closeDetails();
             return;
         }
-        detail = entry;
-        ((TextView) findViewById(R.id.models_heading)).setText(R.string.model_detail_title);
-        ((TextView) findViewById(R.id.detail_name)).setText(entry.name);
-        ((TextView) findViewById(R.id.detail_meta)).setText(getString(R.string.models_catalog_metadata,
-                languagesLabel(entry.languages), formattedSize(entry.downloadBytes())));
-        ((TextView) findViewById(R.id.detail_mode)).setText(entry.isStreaming()
-                ? R.string.model_detail_streaming : R.string.model_detail_ordinary);
-        boolean unverified = installed && !entry.isStreaming()
-                && !ModelStore.isVerified(this, entry.file, entry.sha256);
-        findViewById(R.id.detail_checksum).setVisibility(unverified ? View.VISIBLE : View.GONE);
-        Button license = findViewById(R.id.detail_license);
-        license.setText(getString(R.string.model_detail_license, entry.license));
-        license.setEnabled(!entry.licenseUrl.isEmpty());
-        license.setOnClickListener(v -> openInBrowser(entry.licenseUrl));
-        findViewById(R.id.detail_source).setOnClickListener(v -> openInBrowser(entry.source));
-        findViewById(R.id.models_scroll).setVisibility(View.GONE);
-        findViewById(R.id.model_detail).setVisibility(View.VISIBLE);
-        ViewCompat.setAccessibilityPaneTitle(findViewById(R.id.model_detail), entry.name);
-        bindDetailAction(entry, installed);
+        if (getSupportFragmentManager().findFragmentByTag(ModelDetailSheet.TAG) != null) {
+            return;
+        }
+        ModelDetailSheet.create(entry.id).show(getSupportFragmentManager(), ModelDetailSheet.TAG);
     }
 
-    private void bindDetailAction(ModelCatalog.Entry entry, boolean installed) {
-        boolean selected = installed && isSelected(entry, StreamingSettings.enabled(this),
-                ModelStore.activeModel(this));
-        boolean inProgress = entry.id.equals(downloadingId);
-        Button action = findViewById(R.id.detail_action);
-        action.setText(selected ? R.string.models_catalog_active : installed ? R.string.models_catalog_use
-                : inProgress ? R.string.models_catalog_cancel : R.string.models_catalog_download);
-        action.setEnabled(!selected);
-        action.setOnClickListener(v -> {
-            // A busy download reports its status on this screen, just as it does in the list.
-            if (installed || inProgress || downloadingId == null) closeDetails();
-            if (installed) selectModel(entry.file, entry.isStreaming());
-            else if (inProgress) cancelDownload();
-            else startDownload(entry);
-        });
+    ModelCatalog.Entry findCatalogEntry(String entryId) {
+        for (ModelCatalog.Entry entry : catalog) {
+            if (entry.id.equals(entryId)) return entry;
+        }
+        return null;
     }
 
-    private void closeDetails() {
-        detail = null;
-        findViewById(R.id.model_detail).setVisibility(View.GONE);
-        findViewById(R.id.models_scroll).setVisibility(View.VISIBLE);
-        ((TextView) findViewById(R.id.models_heading)).setText(R.string.models_title);
+    String entryMetadata(ModelCatalog.Entry entry) {
+        return getString(R.string.models_catalog_metadata,
+                languagesLabel(entry.languages), formattedSize(entry.downloadBytes()));
+    }
+
+    boolean isEntrySelected(ModelCatalog.Entry entry) {
+        return isSelected(entry, StreamingSettings.enabled(this), ModelStore.activeModel(this));
+    }
+
+    boolean isEntryDownloading(ModelCatalog.Entry entry) {
+        return entry.id.equals(downloadingId);
+    }
+
+    boolean isAnyDownloadRunning() {
+        return downloadingId != null;
+    }
+
+    void onDetailActionClicked(ModelCatalog.Entry entry, boolean installed, boolean inProgress) {
+        if (installed) selectModel(entry.file, entry.isStreaming());
+        else if (inProgress) cancelDownload();
+        else startDownload(entry);
     }
 
     private void navigateBack() {
-        if (detail != null) {
-            closeDetails();
-        } else if (downloadingId != null) {
+        if (downloadingId != null) {
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.models_exit_download)
                     .setNegativeButton(android.R.string.cancel, null)
@@ -805,7 +784,7 @@ public class ModelsActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
-    private void openInBrowser(String url) {
+    void openInBrowser(String url) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (android.content.ActivityNotFoundException e) {

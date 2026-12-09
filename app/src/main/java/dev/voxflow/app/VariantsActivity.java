@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -12,9 +13,8 @@ import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 
 /**
- * The four numbered processing variants. A tap selects the variant for the next
- * dictation, so the screen and the keyboard panel choose the same thing; the
- * arrow opens the editor.
+ * The four numbered processing styles. The radio button on the left selects the
+ * active style for the next dictation; tapping the row opens the editor.
  */
 public class VariantsActivity extends AppCompatActivity {
 
@@ -41,34 +41,33 @@ public class VariantsActivity extends AppCompatActivity {
         int selected = VariantStore.getSelected(this);
         for (int i = 0; i < VariantStore.COUNT; i++) {
             View row = inflater.inflate(R.layout.item_variant_row, list, false);
+            RadioButton radio = row.findViewById(R.id.row_radio);
             TextView badge = row.findViewById(R.id.row_badge);
             TextView name = row.findViewById(R.id.row_name);
+            TextView customBadge = row.findViewById(R.id.row_custom_badge);
             TextView preview = row.findViewById(R.id.row_preview);
-            View check = row.findViewById(R.id.row_check);
 
+            String styleName = VariantStore.getName(this, i);
             badge.setText(VariantStore.shortLabel(this, i));
-            name.setText(VariantStore.getName(this, i));
+            name.setText(styleName);
+            customBadge.setVisibility(VariantStore.isStyleCustomized(this, i)
+                    ? View.VISIBLE : View.GONE);
             String old = VariantStore.legacyPrompt(this, i);
             preview.setText(firstLine(old == null ? VariantStore.styleTask(this, i) : old));
+
             boolean isSelected = i == selected;
-            check.setVisibility(isSelected ? View.VISIBLE : View.GONE);
-            // The check mark ignores accessibility, so the row itself must say
-            // whether this variant is the active one.
-            row.setSelected(isSelected);
-            ViewCompat.setStateDescription(row, getString(isSelected
+            radio.setChecked(isSelected);
+            radio.setContentDescription(styleName);
+            ViewCompat.setStateDescription(radio, getString(isSelected
                     ? R.string.variants_selected : R.string.variants_not_selected));
-            // The drawable is white, so it needs an image tint, not a
-            // background tint, or the mark disappears in the light theme.
-            ((android.widget.ImageView) check).setImageTintList(
-                    android.content.res.ColorStateList.valueOf(
-                            ContextCompat.getColor(this, R.color.status_ok)));
+            row.setSelected(isSelected);
 
             final int index = i;
-            row.setOnClickListener(v -> {
+            radio.setOnClickListener(v -> {
                 VariantStore.setSelected(this, index);
                 render();
             });
-            row.findViewById(R.id.row_edit).setOnClickListener(v -> {
+            row.setOnClickListener(v -> {
                 Intent intent = new Intent(this, VariantEditActivity.class);
                 intent.putExtra(VariantEditActivity.EXTRA_INDEX, index);
                 startActivity(intent);
@@ -79,7 +78,7 @@ public class VariantsActivity extends AppCompatActivity {
                 int height = (int) (1 * getResources().getDisplayMetrics().density);
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, height);
-                params.leftMargin = (int) (66 * getResources().getDisplayMetrics().density);
+                params.leftMargin = (int) (54 * getResources().getDisplayMetrics().density);
                 divider.setLayoutParams(params);
                 divider.setBackgroundColor(ContextCompat.getColor(this, R.color.md_outline_variant));
                 list.addView(divider);

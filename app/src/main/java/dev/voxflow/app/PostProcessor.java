@@ -317,18 +317,28 @@ final class PostProcessor {
      * after a timeout or a screen exit is dropped. No dictation text is sent.
      */
     static Task listModels(Context context, ModelsCallback callback) {
+        return listModelsInternal(context, true, callback);
+    }
+
+    /**
+     * Explicit user-initiated connection check from ConnectionActivity. Runs
+     * even while automatic dictation processing is switched off, so users can
+     * verify their server and load models before turning processing on.
+     */
+    static Task listModelsForUserTest(Context context, ModelsCallback callback) {
+        return listModelsInternal(context, false, callback);
+    }
+
+    private static Task listModelsInternal(Context context, boolean requireConsent,
+                                           ModelsCallback callback) {
         Context app = context.getApplicationContext();
         Task task = new Task();
-        task.app = app;
-        task.consentEpoch = PostProcessingSettings.getConsentEpoch(app);
+        task.app = requireConsent ? app : null;
+        task.consentEpoch = requireConsent ? PostProcessingSettings.getConsentEpoch(app) : 0L;
         EXECUTOR.execute(() -> {
             if (task.isUserCancelled()) return;
 
-            // The switch may have been turned off while this task waited in
-            // the queue: do not open a socket for a check nobody consented to.
-            // A toggle off and back on is a new consent period, so the check
-            // must compare the period, not only the current value.
-            if (!PostProcessingSettings.isConsentCurrent(app, task.consentEpoch)) {
+            if (requireConsent && !PostProcessingSettings.isConsentCurrent(app, task.consentEpoch)) {
                 deliverModels(task, callback, null, "disabled");
                 return;
             }
@@ -377,9 +387,7 @@ final class PostProcessor {
                 deliverModels(task, callback, null, result.error);
                 return;
             }
-            // Do not apply a model list fetched in a consent period that has
-            // ended.
-            if (!PostProcessingSettings.isConsentCurrent(app, task.consentEpoch)) {
+            if (requireConsent && !PostProcessingSettings.isConsentCurrent(app, task.consentEpoch)) {
                 deliverModels(task, callback, null, "disabled");
                 return;
             }
@@ -463,6 +471,30 @@ final class PostProcessor {
             return freeze(app, PostProcessingSettings.getTimeoutMs(app), this);
         }
 
+        /**
+         * Explicit user-initiated test on a synthetic sample phrase from Settings
+         * (ProcessingActivity or VariantEditActivity draft test). Does not require
+         * background dictation processing to be switched on.
+         */
+        static Config forUserTest(Context context, String promptOverride, boolean includeTranslation) {
+            Context app = context.getApplicationContext();
+            String endpoint = PostProcessingSettings.getEndpoint(app);
+            String model = PostProcessingSettings.getModel(app);
+            String language = (includeTranslation && TranslationSettings.featureEnabled(app))
+                    ? TranslationSettings.selected(app) : TranslationSettings.ORIGINAL;
+            String prompt = promptOverride != null ? promptOverride : PostProcessingSettings.getPrompt(app);
+            return new Config(
+                    null,
+                    true,
+                    endpoint,
+                    model,
+                    PostProcessingSettings.getApiKeyFor(app, endpoint),
+                    prompt,
+                    PostProcessingSettings.getTimeoutMs(app),
+                    ModelParams.load(app, endpoint, model),
+                    0L, 0L, language, VariantStore.glossaryPrefix(app));
+        }
+
         static Config freeze(Context context) {
             return freeze(context, PostProcessingSettings.getTimeoutMs(context));
         }
@@ -516,7 +548,7 @@ final class PostProcessor {
         private volatile String styledText;
 
         private boolean translationWithdrawn() {
-            return styledText != null && (!TranslationSettings.featureEnabled(app)
+            return styledText != null && app != null && (!TranslationSettings.featureEnabled(app)
                     || TranslationSettings.epoch(app) != translationEpoch);
         }
 

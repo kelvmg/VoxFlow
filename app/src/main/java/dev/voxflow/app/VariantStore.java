@@ -151,17 +151,41 @@ final class VariantStore {
         return compact.toString();
     }
 
+    static boolean isCommonRulesModified(Context context) {
+        return !commonRules(context).trim().equals(context.getString(R.string.variant_rules).trim());
+    }
+
+    static int glossaryCount(Context context) {
+        String compact = compactGlossary(getGlossary(context));
+        if (compact.isEmpty()) return 0;
+        return compact.split("\n", -1).length;
+    }
+
+    static boolean isStyleCustomized(Context context, int index) {
+        int i = clamp(index);
+        if (legacyPrompt(context, i) != null) return true;
+        if (!styleTask(context, i).equals(defaultTask(context, i))) return true;
+        if (!getName(context, i).equals(defaultName(context, i))) return true;
+        return getIcon(context, i) != defaultIcon(i);
+    }
+
+    static String buildPromptForTask(Context context, int index, String draftTask, boolean legacy) {
+        int i = clamp(index);
+        String text = draftTask == null ? "" : draftTask;
+        if (legacy) return text;
+        String prompt = text + "\n\n" + commonRules(context);
+        if (text.equals(defaultTask(context, i))) {
+            prompt += "\n\n" + context.getString(EXAMPLE_IDS[i]);
+        }
+        return prompt + "\n\n" + context.getString(R.string.dictation_template, PostProcessingLogic.PLACEHOLDER);
+    }
+
     /** The editable instruction of the selected variant. */
     static String getSelectedPrompt(Context context) {
         int index = getSelected(context);
         String legacy = legacyPrompt(context, index);
         if (legacy != null) return legacy;
-        String task = styleTask(context, index);
-        String prompt = task + "\n\n" + commonRules(context);
-        if (task.equals(defaultTask(context, index))) {
-            prompt += "\n\n" + context.getString(EXAMPLE_IDS[index]);
-        }
-        return prompt + "\n\n" + context.getString(R.string.dictation_template, PostProcessingLogic.PLACEHOLDER);
+        return buildPromptForTask(context, index, styleTask(context, index), false);
     }
 
     static CharSequence shortLabel(Context context, int index) {

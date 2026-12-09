@@ -15,9 +15,9 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
 
 import com.google.android.material.color.MaterialColors;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,7 +36,9 @@ public class HomeActivity extends AppCompatActivity {
     private TextView modelStatus;
     private TextView recordingStatus;
     private TextView processingStatus;
-    private TextView themeStatus;
+    private TextView segThemeSystem;
+    private TextView segThemeLight;
+    private TextView segThemeDark;
     private View keyboardDot;
     private View modelDot;
     private View processingDot;
@@ -57,7 +59,9 @@ public class HomeActivity extends AppCompatActivity {
         modelStatus = findViewById(R.id.text_model_status);
         recordingStatus = findViewById(R.id.text_recording_status);
         processingStatus = findViewById(R.id.text_processing_status);
-        themeStatus = findViewById(R.id.text_theme_status);
+        segThemeSystem = findViewById(R.id.seg_theme_system);
+        segThemeLight = findViewById(R.id.seg_theme_light);
+        segThemeDark = findViewById(R.id.seg_theme_dark);
         keyboardDot = findViewById(R.id.dot_keyboard);
         modelDot = findViewById(R.id.dot_model);
         processingDot = findViewById(R.id.dot_processing);
@@ -69,7 +73,9 @@ public class HomeActivity extends AppCompatActivity {
                 startActivity(new Intent(this, ProcessingActivity.class)));
         findViewById(R.id.row_recording).setOnClickListener(v ->
                 startActivity(new Intent(this, RecordingSettingsActivity.class)));
-        findViewById(R.id.row_theme).setOnClickListener(v -> showTheme());
+        segThemeSystem.setOnClickListener(v -> selectTheme(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM));
+        segThemeLight.setOnClickListener(v -> selectTheme(AppCompatDelegate.MODE_NIGHT_NO));
+        segThemeDark.setOnClickListener(v -> selectTheme(AppCompatDelegate.MODE_NIGHT_YES));
 
         ((TextView) findViewById(R.id.text_version)).setText(versionLine());
 
@@ -163,7 +169,7 @@ public class HomeActivity extends AppCompatActivity {
             }
             setDot(processingDot, getColor(R.color.status_ok));
         }
-        themeStatus.setText(themeLabel());
+        refreshThemeSegments();
     }
 
     private String recordingSummary() {
@@ -237,39 +243,27 @@ public class HomeActivity extends AppCompatActivity {
         if (imm != null) imm.showInputMethodPicker();
     }
 
-    private void showTheme() {
-        String[] options = {
-                getString(R.string.home_theme_system),
-                getString(R.string.home_theme_light),
-                getString(R.string.home_theme_dark)
-        };
-        int mode = ThemePrefs.getMode(this);
-        int checked = mode == androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO ? 1
-                : mode == androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES ? 2 : 0;
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.home_theme)
-                .setSingleChoiceItems(options, checked, (d, which) -> {
-                    ThemePrefs.setMode(this,
-                            which == 1 ? androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
-                                    : which == 2
-                                    ? androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
-                                    : androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
-                    d.dismiss();
-                    refresh();
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+    private void selectTheme(int mode) {
+        if (ThemePrefs.getMode(this) == mode) return;
+        ThemePrefs.setMode(this, mode);
+        refreshThemeSegments();
     }
 
-    private String themeLabel() {
+    private void refreshThemeSegments() {
         int mode = ThemePrefs.getMode(this);
-        if (mode == androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO) {
-            return getString(R.string.home_theme_light);
-        }
-        if (mode == androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES) {
-            return getString(R.string.home_theme_dark);
-        }
-        return getString(R.string.home_theme_system);
+        styleSegment(segThemeSystem, mode != AppCompatDelegate.MODE_NIGHT_NO
+                && mode != AppCompatDelegate.MODE_NIGHT_YES);
+        styleSegment(segThemeLight, mode == AppCompatDelegate.MODE_NIGHT_NO);
+        styleSegment(segThemeDark, mode == AppCompatDelegate.MODE_NIGHT_YES);
+    }
+
+    static void styleSegment(TextView segment, boolean selected) {
+        segment.setSelected(selected);
+        segment.setBackgroundResource(selected ? R.drawable.bg_segment_selected : 0);
+        int textColor = MaterialColors.getColor(segment, selected
+                ? com.google.android.material.R.attr.colorOnPrimaryContainer
+                : com.google.android.material.R.attr.colorOnSurfaceVariant);
+        segment.setTextColor(textColor);
     }
 
     private String versionLine() {

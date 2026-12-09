@@ -30,7 +30,7 @@
 
         <activity
             android:name=".ProcessingActivity"
-            android:label="@string/processing_title"
+            android:label="@string/home_processing"
             android:configChanges="orientation|keyboardHidden|screenSize"
             android:exported="false" />
 

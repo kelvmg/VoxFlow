@@ -3,23 +3,26 @@ package dev.voxflow.app;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
-import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /** Local connection settings and the user-initiated server check. */
@@ -48,10 +51,10 @@ public class ConnectionActivity extends AppCompatActivity {
             "glm-4-flash"
     };
 
-    private AutoCompleteTextView providerInput;
+    private TextView providerValue;
     private TextInputEditText endpointInput;
     private TextInputEditText keyInput;
-    private AutoCompleteTextView modelInput;
+    private TextView modelValue;
     private AutoCompleteTextView reasoningInput;
     private AutoCompleteTextView temperatureInput;
     private TextInputEditText maxTokensInput;
@@ -59,6 +62,9 @@ public class ConnectionActivity extends AppCompatActivity {
     private TextView testResult;
     private TextView cleartextWarning;
     private TextView keyHint;
+    private TextView advancedSummary;
+    private ImageView advancedChevron;
+    private String[] providerNames;
     private String[] reasoningLabels;
     private String[] temperatureLabels;
     /** Request fields the dropdowns map to; indexes follow the label arrays. */
@@ -66,6 +72,9 @@ public class ConnectionActivity extends AppCompatActivity {
             ModelParams.REASONING_NONE, ModelParams.REASONING_LOW, ModelParams.REASONING_HIGH
     };
     private static final String[] TEMPERATURE_VALUES = {"", "0", "0.3", "0.7", "1"};
+    private String selectedProvider = "";
+    private String selectedModel = "";
+    private ArrayList<String> fetchedModels = new ArrayList<>();
     private int reasoningIndex;
     private int temperatureIndex;
     /** True while the parameter fields are filled from storage. */
@@ -102,10 +111,10 @@ public class ConnectionActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_connection);
 
-        providerInput = findViewById(R.id.input_provider);
+        providerValue = findViewById(R.id.text_provider_value);
         endpointInput = findViewById(R.id.input_endpoint);
         keyInput = findViewById(R.id.input_key);
-        modelInput = findViewById(R.id.input_model);
+        modelValue = findViewById(R.id.text_model_value);
         reasoningInput = findViewById(R.id.input_reasoning);
         temperatureInput = findViewById(R.id.input_temperature);
         maxTokensInput = findViewById(R.id.input_max_tokens);
@@ -113,27 +122,41 @@ public class ConnectionActivity extends AppCompatActivity {
         testResult = findViewById(R.id.text_test_result);
         cleartextWarning = findViewById(R.id.text_cleartext_warning);
         keyHint = findViewById(R.id.text_key_hint);
-        String[] providerNames = getResources().getStringArray(R.array.processing_providers);
+        advancedSummary = findViewById(R.id.text_advanced_summary);
+        advancedChevron = findViewById(R.id.icon_advanced_chevron);
+        providerNames = getResources().getStringArray(R.array.processing_providers);
+
+        if (savedInstanceState != null) {
+            ArrayList<String> restored = savedInstanceState.getStringArrayList("fetched_models");
+            if (restored != null) fetchedModels = restored;
+        }
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         showAdvanced(savedInstanceState != null && savedInstanceState.getBoolean("advanced"));
-        findViewById(R.id.btn_advanced).setOnClickListener(v ->
-                showAdvanced(findViewById(R.id.advanced_fields).getVisibility() != View.VISIBLE));
-
-        providerInput.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_list_item_1, providerNames));
-        providerInput.setOnItemClickListener((parent, view, position, id) -> {
-            PostProcessingSettings.setProvider(this, providerNames[position]);
-            String endpoint = PROVIDER_ENDPOINTS[position];
-            if (!endpoint.isEmpty()) {
-                endpointInput.setText(endpoint);
-            }
-            if (modelInput.getText().toString().trim().isEmpty()
-                    && !PROVIDER_MODELS[position].isEmpty()) {
-                modelInput.setText(PROVIDER_MODELS[position]);
-            }
-            refreshStatus();
+        findViewById(R.id.btn_advanced).setOnClickListener(v -> {
+            if (!findViewById(R.id.btn_advanced).isEnabled()) return;
+            showAdvanced(findViewById(R.id.advanced_fields).getVisibility() != View.VISIBLE);
         });
+
+        getSupportFragmentManager().setFragmentResultListener(
+                ProviderPickerSheet.RESULT, this, (key, result) -> {
+                    int position = result.getInt(ProviderPickerSheet.INDEX, 0);
+                    if (position >= 0 && position < providerNames.length) {
+                        onProviderSelected(position);
+                    }
+                });
+        getSupportFragmentManager().setFragmentResultListener(
+                ModelPickerSheet.RESULT, this, (key, result) -> {
+                    String model = result.getString(ModelPickerSheet.MODEL, "");
+                    onModelSelected(model);
+                });
+
+        findViewById(R.id.row_provider).setOnClickListener(v ->
+                ProviderPickerSheet.create(selectedProvider)
+                        .show(getSupportFragmentManager(), ProviderPickerSheet.RESULT));
+        findViewById(R.id.row_model).setOnClickListener(v ->
+                ModelPickerSheet.create(selectedModel, fetchedModels)
+                        .show(getSupportFragmentManager(), ModelPickerSheet.RESULT));
 
         reasoningLabels = getResources().getStringArray(R.array.processing_reasoning_values);
         temperatureLabels = getResources().getStringArray(R.array.processing_temperature_values);
@@ -176,17 +199,7 @@ public class ConnectionActivity extends AppCompatActivity {
                     syncKeyFieldToHost();
                 }
                 loadParams();
-                invalidateTest(true);
-            }
-        });
-        modelInput.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void afterTextChanged(Editable s) {
-                if (loading) return;
-                saveEndpointAndModel();
-                loadParams();
-                invalidateTest(false);
+                invalidateTest(!sameHost);
             }
         });
         keyInput.addTextChangedListener(new TextWatcher() {
@@ -227,19 +240,83 @@ public class ConnectionActivity extends AppCompatActivity {
         refreshStatus();
     }
 
+    private void onProviderSelected(int position) {
+        selectedProvider = providerNames[position];
+        renderProvider();
+        PostProcessingSettings.setProvider(this, selectedProvider);
+        String endpoint = PROVIDER_ENDPOINTS[position];
+        if (!endpoint.isEmpty()) {
+            endpointInput.setText(endpoint);
+        }
+        if (selectedModel.trim().isEmpty() && !PROVIDER_MODELS[position].isEmpty()) {
+            onModelSelected(PROVIDER_MODELS[position]);
+        } else {
+            refreshStatus();
+        }
+    }
+
+    private void onModelSelected(String model) {
+        selectedModel = model == null ? "" : model.trim();
+        renderModel();
+        saveEndpointAndModel();
+        loadParams();
+        invalidateTest(false);
+    }
+
+    private void renderProvider() {
+        String label = selectedProvider == null || selectedProvider.trim().isEmpty()
+                ? providerNames[0] : selectedProvider;
+        providerValue.setText(label);
+    }
+
+    private void renderModel() {
+        if (selectedModel == null || selectedModel.trim().isEmpty()) {
+            modelValue.setText(R.string.processing_model_empty);
+            modelValue.setTextColor(MaterialColors.getColor(modelValue,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant));
+        } else {
+            modelValue.setText(selectedModel);
+            modelValue.setTextColor(MaterialColors.getColor(modelValue,
+                    com.google.android.material.R.attr.colorOnSurface));
+        }
+    }
+
     private void showAdvanced(boolean open) {
         findViewById(R.id.advanced_fields).setVisibility(open ? View.VISIBLE : View.GONE);
-        Button button = findViewById(R.id.btn_advanced);
-        button.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0,
-                open ? R.drawable.ic_chevron_up : R.drawable.ic_chevron_down, 0);
-        ViewCompat.setStateDescription(button, getString(open
+        advancedChevron.setImageResource(open ? R.drawable.ic_chevron_up : R.drawable.ic_chevron_down);
+        ViewCompat.setStateDescription(findViewById(R.id.btn_advanced), getString(open
                 ? R.string.processing_expanded : R.string.processing_collapsed));
+    }
+
+    private void refreshAdvancedSummary() {
+        List<String> parts = new ArrayList<>();
+        if (reasoningIndex > 0 && reasoningIndex < reasoningLabels.length) {
+            parts.add(getString(R.string.processing_reasoning) + ": " + reasoningLabels[reasoningIndex]);
+        }
+        if (temperatureIndex > 0 && temperatureIndex < temperatureLabels.length) {
+            parts.add(getString(R.string.processing_temperature) + ": " + temperatureLabels[temperatureIndex]);
+        }
+        String tokens = maxTokensInput.getText() == null ? "" : maxTokensInput.getText().toString().trim();
+        if (!tokens.isEmpty()) {
+            parts.add(getString(R.string.processing_max_tokens) + ": " + tokens);
+        }
+        String endpoint = endpointInput.getText() == null ? "" : endpointInput.getText().toString();
+        if (!PostProcessingSettings.hostOf(endpoint).isEmpty() && !selectedModel.trim().isEmpty()) {
+            String extra = ModelParams.load(this, endpoint, selectedModel).extra;
+            if (extra != null && !extra.trim().isEmpty()) {
+                parts.add(getString(R.string.processing_params));
+            }
+        }
+        advancedSummary.setText(parts.isEmpty()
+                ? getString(R.string.processing_advanced_default)
+                : String.join(" · ", parts));
     }
 
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putBoolean("advanced", findViewById(R.id.advanced_fields).getVisibility() == View.VISIBLE);
+        state.putStringArrayList("fetched_models", fetchedModels);
     }
 
     @Override
@@ -296,12 +373,13 @@ public class ConnectionActivity extends AppCompatActivity {
 
     private void loadFields() {
         loading = true;
-        String provider = PostProcessingSettings.getProvider(this);
-        providerInput.setText(provider, false);
+        selectedProvider = PostProcessingSettings.getProvider(this);
+        renderProvider();
         endpointInput.setText(PostProcessingSettings.getEndpoint(this));
         String key = PostProcessingSettings.getApiKey(this);
         keyInput.setText(key == null ? "" : key);
-        modelInput.setText(PostProcessingSettings.getModel(this), false);
+        selectedModel = PostProcessingSettings.getModel(this);
+        renderModel();
         loadedKeyHost = PostProcessingSettings.hostOf(
                 PostProcessingSettings.getEndpoint(this));
         currentEndpointHost = loadedKeyHost;
@@ -313,7 +391,7 @@ public class ConnectionActivity extends AppCompatActivity {
     private void loadParams() {
         loadingParams = true;
         ModelParams params = ModelParams.load(this,
-                endpointInput.getText().toString(), modelInput.getText().toString());
+                endpointInput.getText().toString(), selectedModel);
         reasoningIndex = indexOf(REASONING_VALUES, params.reasoning);
         temperatureIndex = indexOf(TEMPERATURE_VALUES, params.temperature);
         reasoningInput.setText(reasoningLabels[reasoningIndex], false);
@@ -324,13 +402,14 @@ public class ConnectionActivity extends AppCompatActivity {
             ((TextInputLayout) layout).setError(null);
         }
         loadingParams = false;
+        refreshAdvancedSummary();
     }
 
     /** Stores the fields for the endpoint and model they belong to. */
     private void saveParams() {
         if (loading || loadingParams) return;
         String endpoint = endpointInput.getText().toString();
-        String model = modelInput.getText().toString();
+        String model = selectedModel;
         if (PostProcessingSettings.hostOf(endpoint).isEmpty() || model.trim().isEmpty()) {
             return;
         }
@@ -339,6 +418,7 @@ public class ConnectionActivity extends AppCompatActivity {
         params.temperature = TEMPERATURE_VALUES[temperatureIndex];
         params.maxTokens = maxTokensInput.getText().toString().trim();
         params.save(this, endpoint, model);
+        refreshAdvancedSummary();
     }
 
     private static int indexOf(String[] values, String value) {
@@ -363,7 +443,7 @@ public class ConnectionActivity extends AppCompatActivity {
     /** Edits the custom request fields as one name=value line per field. */
     private void editExtraParams() {
         final String endpoint = endpointInput.getText().toString();
-        final String model = modelInput.getText().toString();
+        final String model = selectedModel;
         if (PostProcessingSettings.hostOf(endpoint).isEmpty() || model.trim().isEmpty()) {
             return;
         }
@@ -399,6 +479,7 @@ public class ConnectionActivity extends AppCompatActivity {
                     params.extra = raw;
                     params.save(this, endpoint, model);
                     dialog.dismiss();
+                    refreshAdvancedSummary();
                     invalidateTest(false);
                 }));
         dialog.show();
@@ -407,14 +488,13 @@ public class ConnectionActivity extends AppCompatActivity {
     private boolean saveEndpointAndModel() {
         boolean endpointSaved = PostProcessingSettings.setEndpoint(
                 this, endpointInput.getText().toString());
-        PostProcessingSettings.setModel(this, modelInput.getText().toString());
+        PostProcessingSettings.setModel(this, selectedModel);
         View layout = findViewById(R.id.layout_endpoint);
         if (layout instanceof TextInputLayout) {
             ((TextInputLayout) layout).setError(endpointSaved
                     ? null : getString(R.string.pp_endpoint_not_saved));
         }
         if (!endpointSaved && PostProcessingSettings.hasUnsettledKeyRemoval(this)) {
-            // The address is blocked by a key that could not be removed yet.
             showKeyError(PostProcessingSettings.KEY_UNSETTLED);
         }
         return endpointSaved;
@@ -432,21 +512,10 @@ public class ConnectionActivity extends AppCompatActivity {
     private void syncKeyFieldToHost(SecretStore.ReadResult read) {
         String host = PostProcessingSettings.hostOf(endpointInput.getText().toString());
         boolean hasHost = !host.isEmpty();
-        // An error from a failed save belongs to the previous address.
         showKeyError(PostProcessingSettings.KEY_SAVED);
         if (PostProcessingSettings.hasUnsettledKeyRemoval(this)) {
-            // The old key may still be on disk. Do not show it and do not let
-            // the screen look ready until a new key is written.
             showKeyError(PostProcessingSettings.KEY_UNSETTLED);
         }
-        // An address change already settled a key inherited from 0.5.0 in
-        // PostProcessingSettings.setEndpoint: the key is bound to the original
-        // host or dropped before the new address is stored. Here the field
-        // only decides what to show for the address in the field.
-        // The field shows only a key stored for this host. An inherited key
-        // from 0.5.0 has no host, so it is shown only while the address is the
-        // one this screen was opened with; changing the address clears it
-        // instead of carrying the key to another server.
         keyReadUnavailable = read.isTemporaryError();
         keyEditedByUser = false;
         if (keyReadUnavailable) {
@@ -481,15 +550,12 @@ public class ConnectionActivity extends AppCompatActivity {
     private boolean saveFields() {
         cancelPendingKeySave();
         boolean endpointSaved = saveEndpointAndModel();
-        PostProcessingSettings.setProvider(this, providerInput.getText().toString());
+        PostProcessingSettings.setProvider(this, selectedProvider);
         if (!endpointSaved) {
-            // The field shows why. Do not bind its key to an address that is
-            // not stored, or the key would belong to another server.
             return false;
         }
         String endpoint = endpointInput.getText().toString();
         if (PostProcessingSettings.hostOf(endpoint).isEmpty()) {
-            // Without a host the key field is disabled and holds no value.
             return endpointSaved
                     && lastKeyState == PostProcessingSettings.KEY_SAVED;
         }
@@ -500,20 +566,11 @@ public class ConnectionActivity extends AppCompatActivity {
             return false;
         }
         if (keyReadUnavailable && !keyEditedByUser) {
-            // Keystore recovered while this screen remained open: repopulate
-            // the field from the same ReadResult snapshot (no second Keystore
-            // read that could transiently fail), then fall through so an
-            // inherited 0.5.0 unbound key still gets bound to this host.
             keyReadUnavailable = false;
             syncKeyFieldToHost(currentRead);
         }
         String key = keyInput.getText().toString();
-        // A failed removal makes an empty field indistinguishable from a
-        // confirmed one. Write the field once more so the removal is retried
-        // instead of being taken for done.
         boolean retryRemoval = PostProcessingSettings.hasUnsettledKeyRemoval(this);
-        // The field shows exactly the key usable for this host. Writing it back
-        // only when it differs keeps a key for another server intact.
         String storedForHost = currentRead.isTemporaryError()
                 ? null : PostProcessingSettings.keyFor(endpoint, currentRead.pair);
         if (retryRemoval || storedForHost == null || !key.equals(storedForHost)) {
@@ -555,27 +612,25 @@ public class ConnectionActivity extends AppCompatActivity {
     }
 
     private void refreshStatus() {
-        boolean enabled = PostProcessingSettings.isEnabled(this);
         boolean hasHost = !PostProcessingSettings.hostOf(endpointInput.getText().toString()).isEmpty();
-        boolean hasModel = !modelInput.getText().toString().trim().isEmpty();
+        boolean hasModel = !selectedModel.trim().isEmpty();
         findViewById(R.id.layout_key).setEnabled(hasHost);
-        findViewById(R.id.btn_advanced).setEnabled(hasHost && hasModel);
+        View advBtn = findViewById(R.id.btn_advanced);
+        advBtn.setEnabled(hasHost && hasModel);
+        advBtn.setAlpha(hasHost && hasModel ? 1f : 0.5f);
         if (!hasHost || !hasModel) showAdvanced(false);
-        testButton.setEnabled(enabled && hasHost && testTask == null);
-        findViewById(R.id.test_disabled_hint).setVisibility(enabled ? View.GONE : View.VISIBLE);
+        testButton.setEnabled(hasHost && testTask == null);
         String endpoint = endpointInput.getText().toString();
         cleartextWarning.setVisibility(
                 endpoint.toLowerCase(java.util.Locale.ROOT).startsWith("http://")
                         ? View.VISIBLE : View.GONE);
         keyHint.setText(PostProcessingSettings.isKeyBoundToOtherHost(this)
                 ? R.string.processing_key_other_host : R.string.processing_key_hint);
+        refreshAdvancedSummary();
     }
 
     private void runTest() {
         if (!saveFields()) {
-            // A field shows the reason. Do not start a check that would use
-            // the previously stored value while the form shows another one
-            // that was rejected.
             View endpointLayout = findViewById(R.id.layout_endpoint);
             boolean endpointError = endpointLayout instanceof TextInputLayout
                     && ((TextInputLayout) endpointLayout).getError() != null;
@@ -587,8 +642,6 @@ public class ConnectionActivity extends AppCompatActivity {
             return;
         }
         String endpoint = PostProcessingSettings.getEndpoint(this);
-        // A half-typed address ("https:/") has no host, so a check would ask
-        // for a server that is not named yet. Treat it as empty.
         if (PostProcessingSettings.hostOf(endpoint).isEmpty()) {
             showTestResult(false, getString(R.string.processing_test_no_endpoint));
             return;
@@ -596,25 +649,25 @@ public class ConnectionActivity extends AppCompatActivity {
         if (testTask != null) testTask.cancel();
         final int generation = ++testGeneration;
         final String testedEndpoint = endpoint;
+        final long startedMs = SystemClock.elapsedRealtime();
         testButton.setEnabled(false);
         testResult.setVisibility(View.VISIBLE);
+        testResult.setBackgroundResource(R.drawable.bg_privacy_banner);
         testResult.setText(R.string.processing_test_running);
         testResult.setTextColor(ContextCompat.getColor(this, R.color.md_on_surface_variant));
 
-        testTask = PostProcessor.listModels(this, (models, error) -> {
-            // The address, model or key changed while the request was running:
-            // this answer describes another server and must not be applied.
+        testTask = PostProcessor.listModelsForUserTest(this, (models, error) -> {
             if (generation != testGeneration
                     || !testedEndpoint.equals(PostProcessingSettings.getEndpoint(this))) {
                 return;
             }
             testTask = null;
+            long elapsedMs = Math.max(1L, SystemClock.elapsedRealtime() - startedMs);
             if (error != null) {
                 showTestResult(false, getString(R.string.processing_test_failed, describeError(error)));
             } else {
-
-                showTestResult(true, getString(R.string.processing_test_ok,
-                        models == null ? 0 : models.size()));
+                int count = models == null ? 0 : models.size();
+                showTestResult(true, getString(R.string.processing_test_ok_latency, elapsedMs, count));
                 populateModels(models);
             }
             refreshStatus();
@@ -630,33 +683,34 @@ public class ConnectionActivity extends AppCompatActivity {
         }
 
         testResult.setVisibility(View.GONE);
-        if (clearModels) modelInput.setAdapter(null);
+        if (clearModels) fetchedModels.clear();
         refreshStatus();
     }
 
     private void populateModels(List<String> models) {
+        fetchedModels.clear();
         if (models == null || models.isEmpty()) return;
-        List<String> sorted = new ArrayList<>(models);
-        java.util.Collections.sort(sorted);
-        modelInput.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_list_item_1, sorted));
-        if (modelInput.getText().toString().trim().isEmpty()) {
+        fetchedModels.addAll(models);
+        Collections.sort(fetchedModels);
+        if (selectedModel.trim().isEmpty()) {
             String saved = PostProcessingSettings.getModel(this);
-            if (!saved.isEmpty()) modelInput.setText(saved, false);
+            if (!saved.isEmpty()) {
+                selectedModel = saved;
+                renderModel();
+            }
         }
     }
 
     private void showTestResult(boolean ok, String message) {
         testResult.setVisibility(View.VISIBLE);
         testResult.setText(message);
+        testResult.setBackgroundResource(ok ? R.drawable.bg_privacy_banner : R.drawable.bg_error_banner);
         testResult.setTextColor(ContextCompat.getColor(this,
-                ok ? R.color.status_ok : R.color.md_error));
+                ok ? R.color.status_ok : R.color.md_on_error_container));
     }
 
     private String describeError(String error) {
         if (error == null) return getString(R.string.processing_error_network);
-        // The client prefixes HTTP failures with the status, so match the
-        // status rather than the whole string.
         if (error.equals("timeout")) {
             return getString(R.string.processing_error_timeout,
                     PostProcessingSettings.getTimeoutMs(this) / 1000);

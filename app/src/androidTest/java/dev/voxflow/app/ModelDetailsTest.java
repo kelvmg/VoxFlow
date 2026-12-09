@@ -22,7 +22,7 @@ public class ModelDetailsTest {
             onView(withId(R.id.detail_name)).check(matches(withText("GigaAM v4 RNN-T")));
             onView(withId(R.id.detail_mode)).check(matches(withText(R.string.model_detail_streaming)));
             onView(withId(R.id.detail_action)).check(matches(isDisplayed()));
-            onView(withId(R.id.btn_back)).perform(click());
+            onView(withId(R.id.detail_close)).perform(click());
             onView(withId(R.id.models_scroll)).check(matches(isDisplayed()));
         }
     }

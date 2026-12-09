@@ -5,19 +5,27 @@
     android:minHeight="72dp"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:paddingStart="14dp"
+    android:paddingStart="6dp"
     android:paddingTop="10dp"
-    android:paddingEnd="14dp"
+    android:paddingEnd="12dp"
     android:paddingBottom="10dp"
     android:background="?attr/selectableItemBackground"
     android:clickable="true"
     android:focusable="true"
     android:baselineAligned="false">
 
+    <com.google.android.material.radiobutton.MaterialRadioButton
+        android:id="@+id/row_radio"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:gravity="center"
+        android:minWidth="48dp"
+        android:minHeight="48dp" />
+
     <TextView
         android:id="@+id/row_badge"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
         android:gravity="center"
         android:background="@drawable/bg_icon_box"
         android:textAppearance="?attr/textAppearanceTitleMedium"
@@ -30,12 +38,34 @@
         android:layout_marginStart="12dp"
         android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/row_name"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textAppearance="?attr/textAppearanceTitleSmall"
-            android:textColor="?attr/colorOnSurface" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/row_name"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:textAppearance="?attr/textAppearanceTitleSmall"
+                android:textColor="?attr/colorOnSurface" />
+
+            <TextView
+                android:id="@+id/row_custom_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="1dp"
+                android:background="@drawable/bg_model_capability"
+                android:text="@string/variants_custom_badge"
+                android:textAppearance="?attr/textAppearanceLabelSmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/row_preview"
@@ -49,26 +79,13 @@
     </LinearLayout>
 
     <ImageView
-        android:id="@+id/row_check"
-        android:layout_width="22dp"
-        android:layout_height="22dp"
-        android:layout_marginStart="8dp"
-        android:src="@drawable/ic_check_circle"
-        android:visibility="gone"
-        android:importantForAccessibility="no" />
-
-    <ImageView
         android:id="@+id/row_edit"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:layout_marginStart="2dp"
-        android:background="@drawable/bg_ime_icon_button"
-        android:clickable="true"
-        android:focusable="true"
-        android:contentDescription="@string/variants_row_edit"
-        android:padding="10dp"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_marginStart="8dp"
         android:src="@drawable/ic_chevron_down"
         android:rotation="270"
-        android:scaleType="fitCenter"
-        android:tint="?attr/colorOnSurfaceVariant" />
+        android:scaleType="centerInside"
+        android:tint="?attr/colorOnSurfaceVariant"
+        android:importantForAccessibility="no" />
 </LinearLayout>

@@ -1,11 +1,11 @@
 package dev.voxflow.app;
 
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.widget.EditText;
 import android.widget.TextView;
-import android.text.Editable;
-import android.text.TextWatcher;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
@@ -13,7 +13,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 /**
- * Editor for one processing variant: name, icon and processing instruction.
+ * Editor for one processing style: name, icon, instruction and live draft test.
  */
 public class VariantEditActivity extends AppCompatActivity {
 
@@ -22,6 +22,7 @@ public class VariantEditActivity extends AppCompatActivity {
     private int index;
     private boolean legacy;
     private boolean startedLegacy;
+    private TextView titleView;
     private EditText nameInput;
     private TextView iconButton;
     private String defaultTask;
@@ -41,13 +42,11 @@ public class VariantEditActivity extends AppCompatActivity {
         index = Math.max(0, Math.min(VariantStore.COUNT - 1,
                 getIntent().getIntExtra(EXTRA_INDEX, 0)));
 
+        titleView = findViewById(R.id.text_title);
         nameInput = findViewById(R.id.input_name);
         iconButton = findViewById(R.id.pick_style_icon);
         defaultTask = VariantStore.defaultTask(this, index);
         promptInput = findViewById(R.id.input_prompt);
-
-        ((android.widget.TextView) findViewById(R.id.text_title))
-                .setText(getString(R.string.variant_title, index + 1));
 
         startName = VariantStore.getName(this, index);
         startIcon = VariantStore.getIcon(this, index);
@@ -61,6 +60,7 @@ public class VariantEditActivity extends AppCompatActivity {
         updateLabels();
 
         nameInput.setText(startName);
+        updateTitle();
         renderIcon();
         promptInput.setText(startPrompt);
 
@@ -69,12 +69,35 @@ public class VariantEditActivity extends AppCompatActivity {
             renderIcon();
             updateButtons();
         });
+        getSupportFragmentManager().setFragmentResultListener(StyleAssistantSheet.RESULT, this, (key, result) -> {
+            String newName = result.getString(StyleAssistantSheet.NAME, "");
+            String newIcon = result.getString(StyleAssistantSheet.ICON, "");
+            String newTask = result.getString(StyleAssistantSheet.TASK, "");
+            if (!newName.isEmpty()) nameInput.setText(newName);
+            StyleIcon parsed = StyleIcon.fromKey(newIcon);
+            if (parsed != null) {
+                icon = parsed;
+                renderIcon();
+            }
+            if (!newTask.isEmpty()) {
+                legacy = false;
+                updateLabels();
+                promptInput.setText(newTask);
+            }
+            updateTitle();
+            updateButtons();
+        });
         iconButton.setOnClickListener(v -> StyleIconSheet.create(icon)
                 .show(getSupportFragmentManager(), StyleIconSheet.RESULT));
+        findViewById(R.id.btn_style_templates).setOnClickListener(v ->
+                StyleAssistantSheet.create().show(getSupportFragmentManager(), StyleAssistantSheet.RESULT));
         TextWatcher watcher = new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override public void afterTextChanged(Editable text) { updateButtons(); }
+            @Override public void afterTextChanged(Editable text) {
+                updateTitle();
+                updateButtons();
+            }
         };
         nameInput.addTextChangedListener(watcher);
         promptInput.addTextChangedListener(watcher);
@@ -85,6 +108,7 @@ public class VariantEditActivity extends AppCompatActivity {
         findViewById(R.id.btn_back).setOnClickListener(v -> confirmExit());
         findViewById(R.id.btn_save).setOnClickListener(v -> save());
         findViewById(R.id.btn_restore_instruction).setOnClickListener(v -> restoreInstruction());
+        findViewById(R.id.btn_test_style).setOnClickListener(v -> testStyleDraft());
     }
 
     @Override
@@ -94,6 +118,13 @@ public class VariantEditActivity extends AppCompatActivity {
         if (icon != null) out.putString(StyleIconSheet.ICON, icon.name());
     }
 
+    private void updateTitle() {
+        String currentName = nameInput.getText() == null ? "" : nameInput.getText().toString().trim();
+        titleView.setText(currentName.isEmpty()
+                ? getString(R.string.variant_title, index + 1)
+                : currentName);
+    }
+
     private void renderIcon() {
         CharSequence symbol = icon == null ? legacyEmoji : icon.symbol(this);
         iconButton.setText(symbol);
@@ -101,10 +132,13 @@ public class VariantEditActivity extends AppCompatActivity {
     }
 
     private void updateButtons() {
-        findViewById(R.id.btn_restore_instruction).setEnabled(legacy
-                || !TextUtils.equals(defaultTask, promptInput.getText()));
-        boolean valid = !nameInput.getText().toString().trim().isEmpty()
-                && !promptInput.getText().toString().trim().isEmpty();
+        boolean promptChanged = legacy || !TextUtils.equals(defaultTask, promptInput.getText());
+        android.view.View resetBtn = findViewById(R.id.btn_restore_instruction);
+        resetBtn.setEnabled(promptChanged);
+        resetBtn.setAlpha(promptChanged ? 1f : 0.45f);
+        String draftPrompt = promptInput.getText() == null ? "" : promptInput.getText().toString().trim();
+        findViewById(R.id.btn_test_style).setEnabled(!draftPrompt.isEmpty());
+        boolean valid = !nameInput.getText().toString().trim().isEmpty() && !draftPrompt.isEmpty();
         findViewById(R.id.btn_save).setEnabled(valid && isDirty());
     }
 
@@ -119,6 +153,16 @@ public class VariantEditActivity extends AppCompatActivity {
         return legacy != startedLegacy || !TextUtils.equals(startName, nameInput.getText().toString().trim())
                 || icon != startIcon
                 || !TextUtils.equals(startPrompt, promptInput.getText().toString());
+    }
+
+    private void testStyleDraft() {
+        String draft = promptInput.getText() == null ? "" : promptInput.getText().toString();
+        if (draft.trim().isEmpty()) return;
+        String currentName = nameInput.getText() == null ? "" : nameInput.getText().toString().trim();
+        if (currentName.isEmpty()) currentName = getString(R.string.variant_title, index + 1);
+        String fullPrompt = VariantStore.buildPromptForTask(this, index, draft, legacy);
+        ProcessingTestSheet.forStyleDraft(currentName, fullPrompt)
+                .show(getSupportFragmentManager(), "style_draft_test");
     }
 
     private void confirmExit() {
