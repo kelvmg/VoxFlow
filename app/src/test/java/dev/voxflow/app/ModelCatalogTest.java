@@ -316,4 +316,36 @@ public class ModelCatalogTest {
     public void hexPadsEachByte() {
         assertEquals("000f10ff", ModelDownloader.hex(new byte[]{0, 15, 16, (byte) 255}));
     }
+
+    @Test
+    public void matchesFilterGroupsBundledModels() throws Exception {
+        File asset = new File("src/main/assets/models.json");
+        if (!asset.exists()) asset = new File("app/src/main/assets/models.json");
+        List<ModelCatalog.Entry> entries = ModelCatalog.parse(
+                new String(Files.readAllBytes(asset.toPath()), StandardCharsets.UTF_8));
+        Set<String> ru = new HashSet<>();
+        Set<String> en = new HashSet<>();
+        Set<String> asia = new HashSet<>();
+        Set<String> multi = new HashSet<>();
+        for (ModelCatalog.Entry e : entries) {
+            if (!e.offerDownload) continue;
+            assertTrue(ModelCatalog.matchesFilter(e, ModelCatalog.FILTER_ALL));
+            if (ModelCatalog.matchesFilter(e, ModelCatalog.FILTER_RU)) ru.add(e.id);
+            if (ModelCatalog.matchesFilter(e, ModelCatalog.FILTER_EN)) en.add(e.id);
+            if (ModelCatalog.matchesFilter(e, ModelCatalog.FILTER_ASIA)) asia.add(e.id);
+            if (ModelCatalog.matchesFilter(e, ModelCatalog.FILTER_MULTI)) multi.add(e.id);
+        }
+        assertTrue(ru.contains("gigaam-v4-stream-320-int8"));
+        assertTrue(ru.contains("gigaam-v4-ctc-e2e-int8"));
+        assertTrue(ru.contains("qwen3-asr-0.6b"));
+        assertFalse(ru.contains("parakeet-tdt-110m"));
+
+        assertTrue(en.contains("parakeet-tdt-110m"));
+        assertTrue(en.contains("sensevoice-small"));
+        assertTrue(en.contains("qwen3-asr-0.6b"));
+        assertFalse(en.contains("gigaam-v4-stream-320-int8"));
+
+        assertEquals(new HashSet<>(Arrays.asList("sensevoice-small", "qwen3-asr-0.6b")), asia);
+        assertEquals(new HashSet<>(Arrays.asList("gigaam-multilingual-v2-rnnt", "qwen3-asr-0.6b")), multi);
+    }
 }

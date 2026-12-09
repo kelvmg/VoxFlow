@@ -142,6 +142,24 @@
 
     <string name="action_back">Назад</string>
     <string name="home_tagline">Локальный голосовой ввод</string>
+    <string name="home_hero_ready">Готово к диктовке</string>
+    <string name="home_hero_setup">Завершите настройку</string>
+    <string name="home_hero_offline">Локально на устройстве</string>
+    <string name="home_hero_test">Проверить голос</string>
+    <string name="home_hero_enable_keyboard">Включить клавиатуру</string>
+    <string name="home_hero_choose_keyboard">Выбрать клавиатуру</string>
+    <string name="home_hero_allow_mic">Разрешить микрофон</string>
+    <string name="home_hero_choose_model">Выбрать модель</string>
+    <string name="home_hero_step_keyboard_off">Включите VoxFlow в настройках клавиатур Android</string>
+    <string name="home_hero_step_keyboard_choose">Выберите VoxFlow активной клавиатурой</string>
+    <string name="home_hero_step_mic">Нужен доступ к микрофону для записи голоса</string>
+    <string name="home_hero_step_model">Скачайте речевую модель, чтобы начать диктовку</string>
+    <string name="models_filter_all">Все</string>
+    <string name="models_filter_ru">Русский</string>
+    <string name="models_filter_en">Английский</string>
+    <string name="models_filter_asia">Азия · ZH</string>
+    <string name="models_filter_multi">Мульти</string>
+    <string name="models_filter_empty">Все модели этой группы уже установлены</string>
     <string name="home_section_dictation">Диктовка</string>
     <string name="home_section_text_app">Текст и приложение</string>
     <string name="home_keyboard">Клавиатура</string>

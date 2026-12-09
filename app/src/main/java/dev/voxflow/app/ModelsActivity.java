@@ -2,6 +2,7 @@ package dev.voxflow.app;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
@@ -23,6 +24,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.ViewCompat;
 
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 
@@ -51,6 +53,7 @@ import java.util.Locale;
  */
 public class ModelsActivity extends AppCompatActivity {
     private static final String TAG = "ModelsActivity";
+    private static final String STATE_CATALOG_FILTER = "catalog_filter";
     /** Keep this much free space beyond the model file itself. */
     private static final long FREE_SPACE_MARGIN = 64L * 1024 * 1024;
 
@@ -72,7 +75,14 @@ public class ModelsActivity extends AppCompatActivity {
     private TextView importText;
     private Button importButton;
     private LinearLayout catalogList;
+    private TextView catalogEmptyText;
     private TextView catalogErrorText;
+    private TextView chipFilterAll;
+    private TextView chipFilterRu;
+    private TextView chipFilterEn;
+    private TextView chipFilterAsia;
+    private TextView chipFilterMulti;
+    private String activeFilter = ModelCatalog.FILTER_ALL;
     private List<ModelCatalog.Entry> catalog = new ArrayList<>();
     private String catalogError;
     private final java.util.Map<String, String> downloadErrors = new java.util.HashMap<>();
@@ -108,7 +118,18 @@ public class ModelsActivity extends AppCompatActivity {
         importText = findViewById(R.id.txt_import);
         importButton = findViewById(R.id.btn_import);
         catalogList = findViewById(R.id.catalog_list);
+        catalogEmptyText = findViewById(R.id.txt_catalog_empty);
         catalogErrorText = findViewById(R.id.txt_catalog_error);
+        chipFilterAll = findViewById(R.id.chip_filter_all);
+        chipFilterRu = findViewById(R.id.chip_filter_ru);
+        chipFilterEn = findViewById(R.id.chip_filter_en);
+        chipFilterAsia = findViewById(R.id.chip_filter_asia);
+        chipFilterMulti = findViewById(R.id.chip_filter_multi);
+        if (savedInstanceState != null) {
+            String restored = savedInstanceState.getString(STATE_CATALOG_FILTER);
+            if (restored != null) activeFilter = restored;
+        }
+        setupFilterChips();
 
         try {
             catalog = ModelCatalog.load(this);
@@ -125,6 +146,52 @@ public class ModelsActivity extends AppCompatActivity {
         setupThreadsChoice();
 
         refreshList();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString(STATE_CATALOG_FILTER, activeFilter);
+    }
+
+    private void setupFilterChips() {
+        bindFilterChip(chipFilterAll, ModelCatalog.FILTER_ALL);
+        bindFilterChip(chipFilterRu, ModelCatalog.FILTER_RU);
+        bindFilterChip(chipFilterEn, ModelCatalog.FILTER_EN);
+        bindFilterChip(chipFilterAsia, ModelCatalog.FILTER_ASIA);
+        bindFilterChip(chipFilterMulti, ModelCatalog.FILTER_MULTI);
+        refreshFilterChips();
+    }
+
+    private void bindFilterChip(TextView chip, String filterKey) {
+        if (chip == null) return;
+        chip.setOnClickListener(v -> {
+            if (filterKey.equals(activeFilter)) return;
+            activeFilter = filterKey;
+            refreshFilterChips();
+            refreshCatalog();
+        });
+    }
+
+    private void refreshFilterChips() {
+        styleFilterChip(chipFilterAll, ModelCatalog.FILTER_ALL.equals(activeFilter));
+        styleFilterChip(chipFilterRu, ModelCatalog.FILTER_RU.equals(activeFilter));
+        styleFilterChip(chipFilterEn, ModelCatalog.FILTER_EN.equals(activeFilter));
+        styleFilterChip(chipFilterAsia, ModelCatalog.FILTER_ASIA.equals(activeFilter));
+        styleFilterChip(chipFilterMulti, ModelCatalog.FILTER_MULTI.equals(activeFilter));
+    }
+
+    private void styleFilterChip(TextView chip, boolean selected) {
+        if (chip == null) return;
+        chip.setSelected(selected);
+        if (selected) {
+            chip.setBackgroundResource(R.drawable.bg_pill_lime);
+            chip.setTextColor(getColor(R.color.md_on_primary_container));
+        } else {
+            chip.setBackgroundResource(R.drawable.bg_filter_chip);
+            chip.setTextColor(MaterialColors.getColor(chip,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158));
+        }
     }
 
     // --- Language selection -------------------------------------------------
@@ -280,7 +347,24 @@ public class ModelsActivity extends AppCompatActivity {
         } else {
             action.setText(R.string.models_catalog_use);
             action.setContentDescription(getString(R.string.models_select_named, catalogName(fileName)));
+            styleActionPill(action, true);
             action.setOnClickListener(v -> selectModel(fileName, streaming));
+        }
+    }
+
+    private void styleActionPill(Button button, boolean primaryAccent) {
+        if (!(button instanceof MaterialButton)) return;
+        MaterialButton pill = (MaterialButton) button;
+        if (primaryAccent) {
+            pill.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.md_primary_container)));
+            pill.setTextColor(getColor(R.color.md_on_primary_container));
+        } else {
+            int bg = MaterialColors.getColor(pill,
+                    com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFFEFEFE9);
+            int ink = MaterialColors.getColor(pill,
+                    com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
+            pill.setBackgroundTintList(ColorStateList.valueOf(bg));
+            pill.setTextColor(ink);
         }
     }
 
@@ -376,6 +460,10 @@ public class ModelsActivity extends AppCompatActivity {
                     && !hasRuntime) continue;
             boolean installed = ModelStore.isInstalled(this, entry);
             if (!installed && !entry.offerDownload) continue;
+            if (!installed && !entry.id.equals(downloadingId)
+                    && !ModelCatalog.matchesFilter(entry, activeFilter)) {
+                continue;
+            }
             boolean selected = installed && isSelected(entry, useStreaming, active);
             addCatalogRow(entry, installed, selected);
         }
@@ -387,6 +475,10 @@ public class ModelsActivity extends AppCompatActivity {
         boolean hasInstalled = modelList.getChildCount() > 0;
         findViewById(R.id.no_model_area).setVisibility(hasInstalled ? View.GONE : View.VISIBLE);
         testDictationButton.setVisibility(hasInstalled ? View.VISIBLE : View.GONE);
+        if (catalogEmptyText != null) {
+            boolean showEmpty = catalogError == null && catalogList.getChildCount() == 0;
+            catalogEmptyText.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
+        }
         refreshLanguageHint(useStreaming, active);
         androidx.fragment.app.Fragment existingDetail =
                 getSupportFragmentManager().findFragmentByTag(ModelDetailSheet.TAG);
@@ -456,6 +548,7 @@ public class ModelsActivity extends AppCompatActivity {
                             formattedSize(downloadingReceived),
                             formattedSize(Math.max(0, downloadingTotal))));
             action.setText(R.string.models_catalog_cancel);
+            styleActionPill(action, false);
             action.setOnClickListener(v -> cancelDownload());
             progress.setVisibility(View.VISIBLE);
             progress.setIndeterminate(installingArchive);
@@ -472,11 +565,13 @@ public class ModelsActivity extends AppCompatActivity {
             sub.setText(getString(R.string.models_catalog_sub_error,
                     downloadErrors.get(entry.id), size));
             action.setText(R.string.models_catalog_retry);
+            styleActionPill(action, false);
             action.setOnClickListener(v -> startDownload(entry));
         } else {
             sub.setText(metadata);
             showMode(row, streaming);
             action.setText(R.string.models_catalog_download);
+            styleActionPill(action, false);
             action.setOnClickListener(v -> startDownload(entry));
         }
         addModelRow(list, row);
@@ -487,6 +582,14 @@ public class ModelsActivity extends AppCompatActivity {
         badge.setText(streaming ? R.string.models_badge_streaming : R.string.models_badge_ordinary);
         badge.setContentDescription(getString(streaming
                 ? R.string.models_mode_streaming : R.string.models_mode_ordinary));
+        if (streaming) {
+            badge.setBackgroundResource(R.drawable.bg_pill_streaming);
+            badge.setTextColor(getColor(R.color.md_primary));
+        } else {
+            badge.setBackgroundResource(R.drawable.bg_model_capability);
+            badge.setTextColor(MaterialColors.getColor(badge,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158));
+        }
         badge.setVisibility(View.VISIBLE);
     }
 

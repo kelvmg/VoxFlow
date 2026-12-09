@@ -32,6 +32,11 @@ import java.util.Set;
  */
 public final class ModelCatalog {
     static final String ASSET = "models.json";
+    static final String FILTER_ALL = "all";
+    static final String FILTER_RU = "ru";
+    static final String FILTER_EN = "en";
+    static final String FILTER_ASIA = "asia";
+    static final String FILTER_MULTI = "multi";
     static final String ORDINARY_GIGAAM_V4 = "gigaam-v4-ctc-e2e-int8.onnx";
     static final String MULTILINGUAL_V2 = "gigaam-multilingual-v2-rnnt";
     private static final String MULTILINGUAL_ENCODER = "multilingual_v2_rnnt_encoder.int8.onnx";
@@ -120,6 +125,32 @@ public final class ModelCatalog {
             if (entry.file.equals(fileName)) return entry.name;
         }
         return fileName;
+    }
+
+    /** Returns true when a catalog entry belongs to the selected language filter tab. */
+    static boolean matchesFilter(Entry entry, String filter) {
+        if (entry == null || filter == null || FILTER_ALL.equals(filter)) return true;
+        String lang = entry.languages == null ? "" : entry.languages;
+        switch (filter) {
+            case FILTER_RU:
+                return "ru".equals(lang) || "ru-en".equals(lang)
+                        || "gigaam21".equals(lang) || "qwen30".equals(lang)
+                        || "whisper".equals(lang) || "whisper100".equals(lang);
+            case FILTER_EN:
+                return "en".equals(lang) || "ru-en".equals(lang)
+                        || "asia".equals(lang) || "qwen30".equals(lang)
+                        || "euro".equals(lang) || "nemotron".equals(lang)
+                        || "whisper".equals(lang) || "whisper100".equals(lang);
+            case FILTER_ASIA:
+                return "asia".equals(lang) || "qwen30".equals(lang)
+                        || "whisper".equals(lang) || "whisper100".equals(lang);
+            case FILTER_MULTI:
+                return "gigaam21".equals(lang) || "qwen30".equals(lang)
+                        || "euro".equals(lang) || "whisper".equals(lang)
+                        || "whisper100".equals(lang);
+            default:
+                return true;
+        }
     }
 
     static List<Entry> parse(String json) throws JSONException {

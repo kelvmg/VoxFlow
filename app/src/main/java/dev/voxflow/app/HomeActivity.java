@@ -17,6 +17,7 @@ import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 
 import java.util.ArrayList;
@@ -32,6 +33,11 @@ public class HomeActivity extends AppCompatActivity {
     public static final String EXTRA_REQUEST_MIC = "request_mic";
     private static final int REQUEST_MIC = 41;
 
+    private View heroStatusDot;
+    private TextView heroTitle;
+    private TextView heroModePill;
+    private TextView heroSubtitle;
+    private MaterialButton heroActionButton;
     private TextView keyboardStatus;
     private TextView modelStatus;
     private TextView recordingStatus;
@@ -46,7 +52,7 @@ public class HomeActivity extends AppCompatActivity {
     private final ContentObserver selectedKeyboardObserver = new ContentObserver(
             new Handler(Looper.getMainLooper())) {
         @Override public void onChange(boolean selfChange) {
-            refreshKeyboard();
+            refresh();
         }
     };
 
@@ -55,6 +61,11 @@ public class HomeActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_home);
 
+        heroStatusDot = findViewById(R.id.hero_status_dot);
+        heroTitle = findViewById(R.id.hero_title);
+        heroModePill = findViewById(R.id.hero_mode_pill);
+        heroSubtitle = findViewById(R.id.hero_subtitle);
+        heroActionButton = findViewById(R.id.btn_home_hero_action);
         keyboardStatus = findViewById(R.id.text_keyboard_status);
         modelStatus = findViewById(R.id.text_model_status);
         recordingStatus = findViewById(R.id.text_recording_status);
@@ -166,9 +177,93 @@ public class HomeActivity extends AppCompatActivity {
                 processingStatus.setText(android.text.TextUtils.expandTemplate(
                         getText(R.string.home_processing_on), variantName));
             }
-            setDot(processingDot, getColor(R.color.status_ok));
+            setDot(processingDot, getColor(R.color.wave_ai_start));
         }
+        refreshHero(streaming, model);
         refreshThemeSegments();
+    }
+
+    private void refreshHero(boolean streaming, String activeModelName) {
+        if (heroTitle == null || heroSubtitle == null || heroActionButton == null) return;
+        boolean keyboardEnabled = isKeyboardEnabled();
+        boolean keyboardSelected = keyboardEnabled && isKeyboardSelected();
+        boolean micGranted = hasMicPermission();
+        boolean hasModel = activeModelName != null;
+
+        if (hasModel) {
+            heroModePill.setVisibility(View.VISIBLE);
+            heroModePill.setText(streaming ? R.string.models_badge_streaming : R.string.models_badge_ordinary);
+            if (streaming) {
+                heroModePill.setBackgroundResource(R.drawable.bg_pill_streaming);
+                heroModePill.setTextColor(getColor(R.color.md_primary));
+            } else {
+                heroModePill.setBackgroundResource(R.drawable.bg_model_capability);
+                heroModePill.setTextColor(MaterialColors.getColor(heroModePill,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158));
+            }
+        } else {
+            heroModePill.setVisibility(View.GONE);
+        }
+
+        int limeBg = getColor(R.color.md_primary_container);
+        int limeInk = getColor(R.color.md_on_primary_container);
+        int tonalBg = MaterialColors.getColor(heroActionButton,
+                com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFFEFEFE9);
+        int tonalInk = MaterialColors.getColor(heroActionButton,
+                com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
+
+        if (keyboardSelected && micGranted && hasModel) {
+            setDot(heroStatusDot, getColor(R.color.status_ok));
+            heroTitle.setText(R.string.home_hero_ready);
+            int glossaryCount = VariantStore.glossaryCount(this);
+            String detail = glossaryCount > 0
+                    ? getResources().getQuantityString(R.plurals.processing_glossary_count, glossaryCount, glossaryCount)
+                    : getString(R.string.home_hero_offline);
+            heroSubtitle.setText(activeModelName + " · " + detail);
+            heroActionButton.setText(R.string.home_hero_test);
+            heroActionButton.setIconResource(R.drawable.ic_mic);
+            heroActionButton.setBackgroundTintList(ColorStateList.valueOf(tonalBg));
+            heroActionButton.setTextColor(tonalInk);
+            heroActionButton.setIconTint(ColorStateList.valueOf(tonalInk));
+            String modeLabel = getString(streaming
+                    ? R.string.models_badge_streaming : R.string.models_badge_ordinary);
+            heroActionButton.setOnClickListener(v ->
+                    DictationTestSheet.create(activeModelName, modeLabel)
+                            .show(getSupportFragmentManager(), "dictation_test"));
+            return;
+        }
+
+        setDot(heroStatusDot, getColor(R.color.status_warn));
+        heroTitle.setText(R.string.home_hero_setup);
+        heroActionButton.setBackgroundTintList(ColorStateList.valueOf(limeBg));
+        heroActionButton.setTextColor(limeInk);
+        heroActionButton.setIconTint(ColorStateList.valueOf(limeInk));
+        if (!hasModel) {
+            heroSubtitle.setText(R.string.home_hero_step_model);
+            heroActionButton.setText(R.string.home_hero_choose_model);
+            heroActionButton.setIconResource(R.drawable.ic_model);
+            heroActionButton.setOnClickListener(v ->
+                    startActivity(new Intent(this, ModelsActivity.class)));
+        } else if (!keyboardEnabled) {
+            heroSubtitle.setText(R.string.home_hero_step_keyboard_off);
+            heroActionButton.setText(R.string.home_hero_enable_keyboard);
+            heroActionButton.setIconResource(R.drawable.ic_keyboard_switch);
+            heroActionButton.setOnClickListener(v ->
+                    startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
+        } else if (!keyboardSelected) {
+            heroSubtitle.setText(R.string.home_hero_step_keyboard_choose);
+            heroActionButton.setText(R.string.home_hero_choose_keyboard);
+            heroActionButton.setIconResource(R.drawable.ic_keyboard_switch);
+            heroActionButton.setOnClickListener(v -> {
+                InputMethodManager imm = getSystemService(InputMethodManager.class);
+                if (imm != null) imm.showInputMethodPicker();
+            });
+        } else {
+            heroSubtitle.setText(R.string.home_hero_step_mic);
+            heroActionButton.setText(R.string.home_hero_allow_mic);
+            heroActionButton.setIconResource(R.drawable.ic_mic);
+            heroActionButton.setOnClickListener(v -> requestMic());
+        }
     }
 
     private String recordingSummary() {

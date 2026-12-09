@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingTop="4dp"
-    android:paddingBottom="4dp">
+    android:paddingTop="5dp"
+    android:paddingBottom="5dp">
 
     <View
         android:id="@+id/catalog_divider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
+        android:layout_marginBottom="6dp"
         android:background="?attr/colorOutlineVariant"
         android:visibility="gone" />
 
@@ -25,7 +27,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="vertical"
-            android:minHeight="52dp"
+            android:minHeight="54dp"
             android:gravity="center_vertical"
             android:paddingStart="4dp"
             android:paddingEnd="8dp"
@@ -44,7 +46,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -53,7 +55,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
-                    android:paddingHorizontal="6dp"
+                    android:paddingHorizontal="7dp"
                     android:paddingVertical="2dp"
                     android:background="@drawable/bg_model_capability"
                     android:textAppearance="?attr/textAppearanceLabelSmall"
@@ -70,32 +72,38 @@
             </LinearLayout>
         </LinearLayout>
 
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_catalog_action"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="36dp"
             android:minWidth="0dp"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp" />
+            android:minHeight="36dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:textAppearance="?attr/textAppearanceLabelLarge"
+            app:cornerRadius="999dp" />
 
         <TextView
             android:id="@+id/catalog_active"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="4dp"
-            android:background="@drawable/bg_model_capability"
+            android:paddingHorizontal="11dp"
+            android:paddingVertical="5dp"
+            android:background="@drawable/bg_pill_lime"
             android:text="@string/models_catalog_active"
             android:textAppearance="?attr/textAppearanceLabelMedium"
-            android:textColor="?attr/colorOnSurface"
+            android:textColor="@color/md_on_primary_container"
             android:visibility="gone" />
 
         <ImageButton
             android:id="@+id/btn_catalog_delete"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="2dp"
             android:src="@drawable/ic_delete"
             android:background="@drawable/bg_ime_icon_button"
             android:contentDescription="@string/models_delete"
@@ -107,5 +115,6 @@
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
         android:visibility="gone" />
 </LinearLayout>

@@ -147,6 +147,24 @@
 
     <string name="action_back">Back</string>
     <string name="home_tagline">Local voice input</string>
+    <string name="home_hero_ready">Ready for voice input</string>
+    <string name="home_hero_setup">Finish setup</string>
+    <string name="home_hero_offline">Offline on device</string>
+    <string name="home_hero_test">Test voice</string>
+    <string name="home_hero_enable_keyboard">Enable keyboard</string>
+    <string name="home_hero_choose_keyboard">Choose keyboard</string>
+    <string name="home_hero_allow_mic">Allow microphone</string>
+    <string name="home_hero_choose_model">Choose model</string>
+    <string name="home_hero_step_keyboard_off">Enable VoxFlow in Android keyboard settings</string>
+    <string name="home_hero_step_keyboard_choose">Switch the active keyboard to VoxFlow</string>
+    <string name="home_hero_step_mic">Microphone access is needed for dictation</string>
+    <string name="home_hero_step_model">Download a local speech model to start</string>
+    <string name="models_filter_all">All</string>
+    <string name="models_filter_ru">Russian</string>
+    <string name="models_filter_en">English</string>
+    <string name="models_filter_asia">Asia · ZH</string>
+    <string name="models_filter_multi">Multilingual</string>
+    <string name="models_filter_empty">All models in this group are already installed</string>
     <string name="home_section_dictation">Dictation</string>
     <string name="home_section_text_app">Text and app</string>
     <string name="home_keyboard">Keyboard</string>
