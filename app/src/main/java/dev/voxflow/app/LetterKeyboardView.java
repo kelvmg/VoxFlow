@@ -3,13 +3,19 @@ package dev.voxflow.app;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
 import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.SystemClock;
 import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -97,9 +103,9 @@ public final class LetterKeyboardView extends LinearLayout {
         prefs = context.getSharedPreferences("letter_keyboard", Context.MODE_PRIVATE);
         preferSplit = prefs.getBoolean("split", true);
         english = prefs.getBoolean("english", false);
-        keyFill = color(com.google.android.material.R.attr.colorSurfaceContainerLowest);
-        quickFill = color(com.google.android.material.R.attr.colorSurfaceContainerHigh);
-        actionFill = color(com.google.android.material.R.attr.colorSurfaceContainerHighest);
+        keyFill = context.getColor(R.color.ime_key_letter_fill);
+        quickFill = context.getColor(R.color.ime_key_quick_fill);
+        actionFill = context.getColor(R.color.ime_key_action_fill);
         accentFill = color(com.google.android.material.R.attr.colorPrimaryContainer);
         ink = color(com.google.android.material.R.attr.colorOnSurface);
         mutedInk = color(com.google.android.material.R.attr.colorOnSurfaceVariant);
@@ -537,6 +543,7 @@ public final class LetterKeyboardView extends LinearLayout {
             String alternate = uppercase ? "Ё" : "ё";
             String label = getResources().getString(R.string.letter_type_alternate, alternate);
             key.setTooltipText(label);
+            key.setForeground(new CornerHintDrawable(alternate, mutedInk, getResources().getDisplayMetrics()));
             key.setOnLongClickListener(v -> {
                 Haptics.cursorTick(v);
                 typeCharacter(alternate);
@@ -666,7 +673,7 @@ public final class LetterKeyboardView extends LinearLayout {
     private Button spaceKey(boolean gapAfter) {
         Button key = textKey(getResources().getString(R.string.ime_space), 14, true, () -> listener.type(" "));
         fitOnResize(key, 14);
-        paintKey(key, actionFill, ink, BOTTOM_KEY_RADIUS_DP);
+        paintKey(key, keyFill, ink, BOTTOM_KEY_RADIUS_DP);
         LayoutParams lp = new LayoutParams(0, FILL, 1f);
         lp.setMargins(0, 0, gapAfter ? dp(3) : 0, 0);
         key.setLayoutParams(lp);
@@ -680,5 +687,36 @@ public final class LetterKeyboardView extends LinearLayout {
 
     private int dp(float value) {
         return Math.round(getResources().getDisplayMetrics().density * value);
+    }
+
+    /** Subtle top-right long-press hint (e.g. "ё" on the "е" key) without altering the key label. */
+    private static final class CornerHintDrawable extends Drawable {
+        private final String hint;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float insetX;
+        private final float insetY;
+
+        CornerHintDrawable(String hint, int mutedInk, DisplayMetrics metrics) {
+            this.hint = hint;
+            int alpha = Math.round(255 * 0.65f);
+            paint.setColor((alpha << 24) | (mutedInk & 0x00FFFFFF));
+            paint.setTypeface(Typeface.SANS_SERIF);
+            paint.setTextAlign(Paint.Align.RIGHT);
+            paint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 9f, metrics));
+            insetX = 3.5f * metrics.density;
+            insetY = 3f * metrics.density;
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect bounds = getBounds();
+            if (bounds.width() <= 0 || bounds.height() <= 0) return;
+            Paint.FontMetrics fm = paint.getFontMetrics();
+            canvas.drawText(hint, bounds.right - insetX, bounds.top + insetY - fm.ascent, paint);
+        }
+
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(ColorFilter colorFilter) { paint.setColorFilter(colorFilter); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 }

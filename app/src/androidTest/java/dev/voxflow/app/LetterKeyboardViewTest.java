@@ -294,6 +294,34 @@ public class LetterKeyboardViewTest {
         });
     }
 
+    @Test public void letterKeysStayLighterThanActionKeysInBothThemesAndExposeHints() throws Throwable {
+        onMain(() -> {
+            for (int nightMode : new int[]{Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES}) {
+                Configuration config = new Configuration(context.getResources().getConfiguration());
+                config.uiMode = (config.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | nightMode;
+                Context themed = new ContextThemeWrapper(context.createConfigurationContext(config), R.style.AppTheme);
+                int letterFill = themed.getColor(R.color.ime_key_letter_fill);
+                int actionFill = themed.getColor(R.color.ime_key_action_fill);
+                int surface = themed.getColor(R.color.md_surface);
+                double letterLum = androidx.core.graphics.ColorUtils.calculateLuminance(letterFill);
+                double actionLum = androidx.core.graphics.ColorUtils.calculateLuminance(actionFill);
+                double surfaceLum = androidx.core.graphics.ColorUtils.calculateLuminance(surface);
+                assertTrue("letter keys must be brighter than action keys (nightMode=" + nightMode + ")",
+                        letterLum > actionLum);
+                assertTrue("letter keys must be brighter than keyboard tray (nightMode=" + nightMode + ")",
+                        letterLum > surfaceLum);
+
+                LetterKeyboardView keyboard = new LetterKeyboardView(themed, actions);
+                measure(keyboard, 411);
+                assertTrue("spacebar must carry trackpad chevron ripple layer",
+                        label(keyboard, themed.getString(R.string.ime_space)).getBackground()
+                                instanceof android.graphics.drawable.RippleDrawable);
+                assertNotNull("e key must carry yo long-press hint",
+                        label(keyboard, "е").getForeground());
+            }
+        });
+    }
+
     private static Rect boundsIn(ViewGroup keyboard, View key) {
         Rect bounds = new Rect();
         key.getDrawingRect(bounds);

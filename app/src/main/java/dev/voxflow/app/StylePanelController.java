@@ -149,8 +149,7 @@ final class StylePanelController {
                 com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF2A3600);
         int onSurface = MaterialColors.getColor(processingSwitch,
                 com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
-        int tileFill = MaterialColors.getColor(processingSwitch,
-                com.google.android.material.R.attr.colorSurfaceContainerLowest, 0xFFFFFFFF);
+        int tileFill = processingSwitch.getContext().getColor(R.color.ime_capsule_bg);
         for (int i = 0; i < tiles.length; i++) {
             boolean selected = enabled && i == current;
             GradientDrawable background = new GradientDrawable();

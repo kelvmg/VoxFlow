@@ -8,7 +8,7 @@
     <item>
         <shape>
             <corners android:radius="14dp" />
-            <solid android:color="?attr/colorSurfaceContainerLowest" />
+            <solid android:color="@color/ime_capsule_bg" />
         </shape>
     </item>
 </selector>

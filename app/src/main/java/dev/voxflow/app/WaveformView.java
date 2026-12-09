@@ -33,6 +33,7 @@ public class WaveformView extends View {
     private float smoothed;
     private boolean keyboardBars;
     private int trackColor = Color.TRANSPARENT;
+    private int baseBarColor = 0xFF8A8C96;
 
     public WaveformView(Context context) {
         super(context);
@@ -53,15 +54,16 @@ public class WaveformView extends View {
         radius = dp(2f);
         minHeight = dp(MIN_BAR_DP);
         maxHeight = dp(MAX_BAR_DP);
-        paint.setColor(MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96));
+        baseBarColor = MaterialColors.getColor(this,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+        paint.setColor(baseBarColor);
         trackPaint.setColor(trackColor);
     }
 
     void useKeyboardBars() {
         keyboardBars = true;
-        minHeight = dp(6f);
-        maxHeight = dp(112f);
+        minHeight = dp(4f);
+        maxHeight = dp(104f);
         radius = minHeight / 2f;
         if (getWidth() > 0) recomputeBars(getWidth());
     }
@@ -85,6 +87,7 @@ public class WaveformView extends View {
     }
 
     public void setBarColor(int color) {
+        baseBarColor = color;
         paint.setColor(color);
         invalidate();
     }
@@ -102,8 +105,8 @@ public class WaveformView extends View {
     }
 
     private void recomputeBars(int width) {
-        float bw = dp(keyboardBars ? 6f : BAR_WIDTH_DP);
-        float wantedGap = dp(keyboardBars ? 6f : GAP_DP);
+        float bw = dp(keyboardBars ? 4f : BAR_WIDTH_DP);
+        float wantedGap = dp(keyboardBars ? 5f : GAP_DP);
         int count = Math.max(8, (int) Math.floor((width + wantedGap) / (bw + wantedGap)));
         count = Math.min(count, MAX_LEVELS);
         // A very narrow view still needs a positive gap.
@@ -129,6 +132,7 @@ public class WaveformView extends View {
         float centerY = fullH / 2f;
         float peakH = keyboardBars ? fullH : Math.min(fullH, maxHeight);
         boolean drawTracks = Color.alpha(trackColor) > 0;
+        paint.setColor(baseBarColor);
         for (int i = 0; i < bars; i++) {
             if (drawTracks) {
                 canvas.drawRoundRect(x, 0f, x + barWidth, fullH, radius, radius, trackPaint);

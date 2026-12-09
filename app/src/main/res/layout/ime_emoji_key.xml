@@ -12,7 +12,7 @@
     android:autoSizeMinTextSize="12sp"
     android:autoSizeMaxTextSize="31sp"
     android:autoSizeStepGranularity="1sp"
-    android:backgroundTint="?attr/colorSurfaceContainerLowest"
+    android:backgroundTint="@color/ime_key_letter_fill"
     android:background="@drawable/bg_ime_key"
     android:clickable="true"
     android:focusable="true" />

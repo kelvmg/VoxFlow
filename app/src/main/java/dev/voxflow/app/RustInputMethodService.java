@@ -1023,8 +1023,7 @@ public class RustInputMethodService extends InputMethodService {
                     com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF14161A);
             showProgress = true;
         } else if (!hasMicPermission()) {
-            circle = MaterialColors.getColor(recordContainer,
-                    com.google.android.material.R.attr.colorSurfaceContainerHighest, 0xFFE4E4DC);
+            circle = uiColor(R.color.ime_key_action_fill);
             iconTint = MaterialColors.getColor(recordContainer,
                     com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5C5F66);
             icon = R.drawable.ic_mic_off;
@@ -1049,23 +1048,17 @@ public class RustInputMethodService extends InputMethodService {
             }
         }
         if (waveform != null) {
-            int capsuleBase = MaterialColors.getColor(waveform,
-                    com.google.android.material.R.attr.colorSurfaceContainerLowest, 0xFF0D0F12);
-            int trackBase = MaterialColors.getColor(waveform,
-                    com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFF262A31);
-            int trackIdle = blendColor(capsuleBase, trackBase, viewIsNight ? 0.55f : 0.70f);
-            int trackRec = blendColor(capsuleBase, uiColor(R.color.record_red), viewIsNight ? 0.20f : 0.14f);
-            waveform.setTrackColor(isRecording ? trackRec : trackIdle);
+            waveform.setTrackColor(Color.TRANSPARENT);
             waveform.setBarColor(isRecording
                     ? uiColor(R.color.ime_wave_recording)
                     : withAlpha(MaterialColors.getColor(waveform,
-                            com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96), 0.55f));
+                            com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96),
+                            viewIsNight ? 0.65f : 0.55f));
         }
         if (voiceCapsule != null) {
-            int capsuleBase = MaterialColors.getColor(voiceCapsule,
-                    com.google.android.material.R.attr.colorSurfaceContainerLowest, 0xFF0D0F12);
+            int capsuleBase = uiColor(R.color.ime_capsule_bg);
             int capsuleFill = isRecording
-                    ? blendColor(capsuleBase, uiColor(R.color.record_red), viewIsNight ? 0.10f : 0.06f)
+                    ? blendColor(capsuleBase, uiColor(R.color.record_red), viewIsNight ? 0.12f : 0.06f)
                     : capsuleBase;
             GradientDrawable capsuleBg = new GradientDrawable();
             capsuleBg.setCornerRadius(dp(14));
@@ -1347,10 +1340,19 @@ public class RustInputMethodService extends InputMethodService {
             pillColor = withAlpha(iconColor, 0.16f);
             chevron = true;
             stateDescription = text;
+        } else if (!hasMicPermission()) {
+            text = getString(R.string.ime_need_mic);
+            icon = R.drawable.ic_error;
+            iconColor = uiColor(R.color.status_warn);
+            textColor = iconColor;
+            pillColor = withAlpha(iconColor, 0.16f);
+            chevron = true;
+            stateDescription = text;
         } else {
             chevron = true;
         }
 
+        boolean stateVisible = icon != 0 || !text.isEmpty();
         styleChipView.setText(chip);
         statusView.setText(text);
         statusView.setTextColor(textColor);
@@ -1369,10 +1371,9 @@ public class RustInputMethodService extends InputMethodService {
             }
         }
         if (stateGroup != null) {
-            boolean visible = icon != 0 || !text.isEmpty();
-            stateGroup.setVisibility(visible ? View.VISIBLE : View.GONE);
+            stateGroup.setVisibility(stateVisible ? View.VISIBLE : View.GONE);
             stateGroup.setContentDescription(stateDescription);
-            if (visible && pillColor != Color.TRANSPARENT) {
+            if (stateVisible && pillColor != Color.TRANSPARENT) {
                 GradientDrawable pill = new GradientDrawable();
                 pill.setCornerRadius(dp(99));
                 pill.setColor(pillColor);

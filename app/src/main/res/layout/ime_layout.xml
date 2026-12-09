@@ -295,7 +295,7 @@
                 android:stateListAnimator="@null"
                 android:textColor="?attr/colorOnSurface"
                 android:background="@drawable/bg_ime_key"
-                android:backgroundTint="?attr/colorSurfaceContainerHighest"
+                android:backgroundTint="@color/ime_key_letter_fill"
                 android:clickable="true"
                 android:focusable="true"
                 android:layout_marginEnd="3dp"

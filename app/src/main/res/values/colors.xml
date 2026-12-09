@@ -42,6 +42,10 @@
 
     <!-- Surfaces used through drawables that cannot read theme attributes. -->
     <color name="card_bg">@color/md_surface_container_lowest</color>
+    <color name="ime_capsule_bg">@color/card_bg</color>
+    <color name="ime_key_letter_fill">@color/md_surface_container_lowest</color>
+    <color name="ime_key_action_fill">@color/md_surface_container_highest</color>
+    <color name="ime_key_quick_fill">@color/md_surface_container_high</color>
     <color name="privacy_line_bg">#E7EBDD</color>
     <color name="ime_wave_recording">#C74338</color>
 </resources>

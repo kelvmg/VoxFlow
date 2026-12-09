@@ -28,6 +28,10 @@
     <color name="status_warn">#FFB95C</color>
     <color name="status_busy">@color/md_primary</color>
     <color name="card_bg">@color/md_surface_container_low</color>
+    <color name="ime_capsule_bg">@color/card_bg</color>
+    <color name="ime_key_letter_fill">@color/md_surface_container_highest</color>
+    <color name="ime_key_action_fill">@color/md_surface_container</color>
+    <color name="ime_key_quick_fill">@color/md_surface_container</color>
     <color name="privacy_line_bg">#242A1E</color>
     <color name="ime_wave_recording">#FF827A</color>
 </resources>
