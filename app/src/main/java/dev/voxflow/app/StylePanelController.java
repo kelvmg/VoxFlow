@@ -72,11 +72,15 @@ final class StylePanelController {
 
         for (int i = 0; i < tiles.length; i++) {
             final int index = i;
+            Haptics.attachKeyTap(tiles[i]);
             tiles[i].setOnClickListener(v -> applyVariant(index));
         }
-        panel.findViewById(R.id.ime_style_back).setOnClickListener(v -> close());
-        panel.findViewById(R.id.ime_style_edit)
-                .setOnClickListener(v -> listener.onEditRequested());
+        View back = panel.findViewById(R.id.ime_style_back);
+        Haptics.attachKeyTap(back);
+        back.setOnClickListener(v -> close());
+        View edit = panel.findViewById(R.id.ime_style_edit);
+        Haptics.attachKeyTap(edit);
+        edit.setOnClickListener(v -> listener.onEditRequested());
 
         // Paint the stored state before the switch listener is attached: the
         // first setChecked would otherwise report a change the host did not ask

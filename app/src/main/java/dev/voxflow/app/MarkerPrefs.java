@@ -19,6 +19,7 @@ final class MarkerPrefs {
     static final String SELECT_TRANSCRIPTION = "select_transcription";
     static final String PAUSE_AUDIO = "pause_audio";
     static final String STOP_ON_HIDE = "stop_on_hide";
+    static final String HAPTICS_OFF = "haptics_off";
     static final String STREAMING_MODE = "streaming_mode";
 
     private static final String TAG = "VoxFlow";

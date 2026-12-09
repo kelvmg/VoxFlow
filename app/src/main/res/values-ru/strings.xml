@@ -164,9 +164,13 @@
     <string name="home_recording_bg">Запись в фоне</string>
     <string name="home_recording_pause">Пауза аудио</string>
     <string name="home_recording_select">Выделение текста</string>
+    <string name="home_recording_haptics">Виброотклик</string>
     <string name="recording_title">Запись и поведение</string>
     <string name="recording_section_record">Запись</string>
     <string name="recording_section_insert">Вставка текста</string>
+    <string name="recording_section_keyboard">Клавиатура</string>
+    <string name="setting_haptics">Тактильный отклик</string>
+    <string name="setting_haptics_desc">Вибрация при старте и остановке записи, нажатии клавиш и свайпе курсора</string>
     <string name="recording_mic_missing_title">Нет доступа к микрофону</string>
     <string name="recording_mic_missing_desc">Разрешите микрофон, чтобы диктовать текст голосом.</string>
     <string name="recording_mic_allow">Разрешить</string>

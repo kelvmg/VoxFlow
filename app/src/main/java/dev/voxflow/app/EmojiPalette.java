@@ -29,6 +29,7 @@ final class EmojiPalette {
             for (String emoji : emojis) {
                 TextView key = (TextView) inflater.inflate(R.layout.ime_emoji_key, row, false);
                 key.setText(emoji);
+                Haptics.attachKeyTap(key);
                 key.setOnClickListener(v -> {
                     if (key.isShown()) onPick.accept(emoji);
                 });

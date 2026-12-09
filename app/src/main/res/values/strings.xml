@@ -170,9 +170,13 @@
     <string name="home_recording_bg">Background</string>
     <string name="home_recording_pause">Pause audio</string>
     <string name="home_recording_select">Select text</string>
+    <string name="home_recording_haptics">Haptics</string>
     <string name="recording_title">Recording &amp; behavior</string>
     <string name="recording_section_record">Recording</string>
     <string name="recording_section_insert">Text insertion</string>
+    <string name="recording_section_keyboard">Keyboard</string>
+    <string name="setting_haptics">Haptic feedback</string>
+    <string name="setting_haptics_desc">Vibration on record start and stop, key presses and cursor swipe</string>
     <string name="recording_mic_missing_title">Microphone access required</string>
     <string name="recording_mic_missing_desc">VoxFlow needs the microphone to dictate text.</string>
     <string name="recording_mic_allow">Allow</string>

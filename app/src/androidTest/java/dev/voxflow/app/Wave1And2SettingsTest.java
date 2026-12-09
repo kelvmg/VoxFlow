@@ -46,12 +46,15 @@ public class Wave1And2SettingsTest {
     private Map<String, ?> backupVariants;
     private Map<String, ?> backupPostProcessing;
     private int backupThemeMode;
+    private boolean backupHaptics;
 
     @Before
     public void savePreferences() {
         backupVariants = new HashMap<>(context.getSharedPreferences("processing_variants", 0).getAll());
         backupPostProcessing = new HashMap<>(context.getSharedPreferences("post_processing", 0).getAll());
         backupThemeMode = ThemePrefs.getMode(context);
+        Haptics.refresh(context);
+        backupHaptics = Haptics.isEnabled(context);
     }
 
     @After
@@ -59,6 +62,7 @@ public class Wave1And2SettingsTest {
         restoreMap(context.getSharedPreferences("processing_variants", 0), backupVariants);
         VariantStore.syncNativeGlossary(context);
         restoreMap(context.getSharedPreferences("post_processing", 0), backupPostProcessing);
+        Haptics.setEnabled(context, backupHaptics);
         InstrumentationRegistry.getInstrumentation().runOnMainSync(
                 () -> ThemePrefs.setMode(context, backupThemeMode));
     }
@@ -92,6 +96,19 @@ public class Wave1And2SettingsTest {
             assertEquals(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM, ThemePrefs.getMode(context));
         } finally {
             if (home != null) home.finish();
+        }
+    }
+
+    @Test
+    public void recordingSettingsHapticsTogglePersists() {
+        Haptics.setEnabled(context, true);
+        try (ActivityScenario<RecordingSettingsActivity> ignored =
+                     ActivityScenario.launch(RecordingSettingsActivity.class)) {
+            onView(withId(R.id.row_haptics)).perform(scrollTo(), click());
+            assertFalse(Haptics.isEnabled(context));
+
+            onView(withId(R.id.row_haptics)).perform(scrollTo(), click());
+            assertTrue(Haptics.isEnabled(context));
         }
     }
 

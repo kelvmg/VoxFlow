@@ -37,11 +37,13 @@ final class SpaceSwipeController implements View.OnTouchListener {
         spaceView.setOnTouchListener(new SpaceSwipeController(context, onMoveCursor));
         ViewCompat.addAccessibilityAction(spaceView, context.getString(R.string.letter_move_left),
                 (view, args) -> {
+                    Haptics.cursorTick(view);
                     onMoveCursor.accept(-1);
                     return true;
                 });
         ViewCompat.addAccessibilityAction(spaceView, context.getString(R.string.letter_move_right),
                 (view, args) -> {
+                    Haptics.cursorTick(view);
                     onMoveCursor.accept(1);
                     return true;
                 });
@@ -56,12 +58,13 @@ final class SpaceSwipeController implements View.OnTouchListener {
                 dragged = false;
                 cancelled = false;
                 key.setPressed(true);
+                Haptics.keyTap(key);
                 return true;
             case MotionEvent.ACTION_MOVE:
-                move(event);
+                move(key, event);
                 return true;
             case MotionEvent.ACTION_UP:
-                move(event);
+                move(key, event);
                 key.setPressed(false);
                 if (!dragged && !cancelled) key.performClick();
                 return true;
@@ -75,7 +78,7 @@ final class SpaceSwipeController implements View.OnTouchListener {
         }
     }
 
-    private void move(MotionEvent event) {
+    private void move(View key, MotionEvent event) {
         float dx = event.getX() - startX;
         float dy = event.getY() - startY;
         if (!dragged && Math.abs(dy) > touchSlop && Math.abs(dy) > Math.abs(dx)) {
@@ -85,6 +88,7 @@ final class SpaceSwipeController implements View.OnTouchListener {
         dragged = true;
         int steps = (int) ((event.getX() - anchorX) / Math.max(1, stepPx));
         if (steps != 0) {
+            Haptics.cursorTick(key);
             onMoveCursor.accept(steps);
             anchorX += steps * stepPx;
         }

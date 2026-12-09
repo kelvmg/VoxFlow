@@ -38,6 +38,14 @@ public class RecordingSettingsActivity extends AppCompatActivity {
         bind(R.id.row_pause_audio, R.id.switch_pause_audio, MarkerPrefs.PAUSE_AUDIO, false);
         bind(R.id.row_select_transcription, R.id.switch_select_transcription,
                 MarkerPrefs.SELECT_TRANSCRIPTION, false);
+
+        CompoundButton hapticsSwitch = findViewById(R.id.switch_haptics);
+        hapticsSwitch.setChecked(Haptics.isEnabled(this));
+        hapticsSwitch.setOnCheckedChangeListener((button, checked) -> {
+            Haptics.setEnabled(this, checked);
+            if (checked) Haptics.keyTap(button);
+        });
+        findViewById(R.id.row_haptics).setOnClickListener(v -> hapticsSwitch.toggle());
     }
 
     @Override

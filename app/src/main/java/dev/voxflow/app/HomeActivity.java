@@ -185,6 +185,9 @@ public class HomeActivity extends AppCompatActivity {
         if (MarkerPrefs.isEnabled(this, MarkerPrefs.SELECT_TRANSCRIPTION, false)) {
             enabled.add(getString(R.string.home_recording_select));
         }
+        if (Haptics.isEnabled(this)) {
+            enabled.add(getString(R.string.home_recording_haptics));
+        }
         if (enabled.isEmpty()) return getString(R.string.home_recording_default);
         return String.join(" · ", enabled);
     }

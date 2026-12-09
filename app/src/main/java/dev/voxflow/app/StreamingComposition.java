@@ -9,7 +9,9 @@ import android.view.inputmethod.SurroundingText;
 /** Text owned by one capture and its original editor connection. */
 final class StreamingComposition {
     InputConnection connection;
+    private final boolean autoSpace;
     private String replacedSelection = "";
+    private String beforeAnchor = "";
     private String prefix = "";
     private String composing = "";
     private String lastRequest = "";
@@ -25,7 +27,12 @@ final class StreamingComposition {
     }
 
     StreamingComposition(InputConnection connection) {
+        this(connection, true);
+    }
+
+    StreamingComposition(InputConnection connection, boolean autoSpace) {
         this.connection = connection;
+        this.autoSpace = autoSpace;
     }
 
     /** Android may replace the connection when a previously empty editor receives its first word. */
@@ -102,12 +109,22 @@ final class StreamingComposition {
             CharSequence selected = connection.getSelectedText(0);
             replacedSelection = selected == null ? "" : selected.toString();
             CharSequence before = connection.getTextBeforeCursor(1, 0);
-            prefix = before != null && before.length() > 0
-                    && !Character.isWhitespace(before.charAt(before.length() - 1)) ? " " : "";
+            beforeAnchor = before != null ? before.toString() : "";
+            prefix = autoSpace ? DictationSpacing.leadingSpace(beforeAnchor, text) : "";
         } else if (!hasComposingText()) {
             return null;
+        } else {
+            prefix = autoSpace ? DictationSpacing.leadingSpace(beforeAnchor, text) : "";
         }
         return prefix + text;
+    }
+
+    String prepareFinal(String text) {
+        String base = prepare(text);
+        if (base == null) return null;
+        CharSequence after = connection.getTextAfterCursor(1, 0);
+        String suffix = autoSpace ? DictationSpacing.trailingSpace(text, after) : "";
+        return base + suffix;
     }
 
     void restore() {
@@ -181,7 +198,8 @@ final class StreamingComposition {
 
     CommittedText trackCommit(String original) {
         if (composingStart < 0) return null;
-        CommittedText committed = new CommittedText(connection, composingStart, original, prefix);
+        CommittedText committed = new CommittedText(
+                connection, composingStart, original, beforeAnchor, autoSpace);
         return committed.matches(connection) ? committed : null;
     }
 
@@ -190,13 +208,16 @@ final class StreamingComposition {
         private final InputConnection connection;
         private final int start;
         private final String original;
-        private final String prefix;
+        private final String beforeAnchor;
+        private final boolean autoSpace;
 
-        private CommittedText(InputConnection connection, int start, String original, String prefix) {
+        private CommittedText(InputConnection connection, int start, String original,
+                              String beforeAnchor, boolean autoSpace) {
             this.connection = connection;
             this.start = start;
             this.original = original;
-            this.prefix = prefix;
+            this.beforeAnchor = beforeAnchor;
+            this.autoSpace = autoSpace;
         }
 
         boolean matches(InputConnection current) {
@@ -222,12 +243,16 @@ final class StreamingComposition {
             if (current != connection) return null;
             int[] previous = selection(current);
             if (!matchesSelection(previous)) return null;
-            String replacement = prefix + cleaned + " ";
             current.beginBatchEdit();
             try {
                 if (!current.setSelection(start, start + original.length())) return null;
-                if (sameText(current.getSelectedText(0)) && current.commitText(replacement, 1)) {
-                    return replacement;
+                if (sameText(current.getSelectedText(0))) {
+                    CharSequence after = current.getTextAfterCursor(1, 0);
+                    String replacement = DictationSpacing.format(
+                            beforeAnchor, cleaned, after, autoSpace);
+                    if (current.commitText(replacement, 1)) {
+                        return replacement;
+                    }
                 }
                 current.setSelection(previous[0], previous[1]);
                 return null;

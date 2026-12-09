@@ -51,6 +51,7 @@ final class TranslationPanelController {
         addChoice(TranslationSettings.ENGLISH, R.string.translation_english, R.string.translation_english, R.drawable.ic_flag_gb);
 
         View back = panel.findViewById(R.id.translation_back);
+        Haptics.attachKeyTap(back);
         back.setOnClickListener(v -> close());
         TouchDelegateGroup touchGroup = new TouchDelegateGroup(panel);
         touchGroup.add((ViewGroup) panel, back, 44);
@@ -58,6 +59,7 @@ final class TranslationPanelController {
 
         trigger.setOnClickListener(v -> {
             if (sessionLanguage != null || !TranslationSettings.available(context)) return;
+            Haptics.keyTap(v);
             if (!open) {
                 beforeOpen.run();
                 setOpen(true);
@@ -105,6 +107,7 @@ final class TranslationPanelController {
             flagView.setVisibility(View.VISIBLE);
         }
 
+        Haptics.attachKeyTap(tile);
         tile.setOnClickListener(v -> {
             if (!open) return;
             TranslationSettings.select(context, language);

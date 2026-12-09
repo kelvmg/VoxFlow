@@ -254,8 +254,13 @@ public class RustInputMethodService extends InputMethodService {
                 if (styleController.isOpen()) styleController.close();
                 showEmojiRow(false);
             });
-            statusGroup.setOnClickListener(v -> openStylePanel());
+            statusGroup.setOnClickListener(v -> {
+                if (!isRecording && !awaitingTranscript && !postProcessingActive) Haptics.keyTap(v);
+                openStylePanel();
+            });
+            Haptics.attachKeyTap(actionButton);
             actionButton.setOnClickListener(v -> onActionClicked());
+            Haptics.attachKeyTap(settingsButton);
             settingsButton.setOnClickListener(v -> openAppSettings());
 
             installTouchTargets(view);
@@ -290,12 +295,14 @@ public class RustInputMethodService extends InputMethodService {
             ((LinearLayout) view).addView(letterKeyboard, LinearLayout.LayoutParams.MATCH_PARENT,
                     themed.getResources().getDimensionPixelSize(R.dimen.ime_panel_height));
             applyKeyboardMode();
+            Haptics.attachKeyTap(switchKeyboardButton);
             switchKeyboardButton.setOnClickListener(v -> setLettersOpen(true));
 
             // Key repeat runnable for backspace
             backspaceRepeatRunnable = new Runnable() {
                 @Override
                 public void run() {
+                    Haptics.cursorTick(backspaceButton);
                     deleteBackward();
                     mainHandler.postDelayed(this, REPEAT_INTERVAL);
                 }
@@ -307,6 +314,7 @@ public class RustInputMethodService extends InputMethodService {
             backspaceButton.setOnTouchListener((v, event) -> {
                 switch (event.getAction()) {
                     case MotionEvent.ACTION_DOWN:
+                        Haptics.keyTap(v);
                         deleteBackward();
                         mainHandler.postDelayed(backspaceRepeatRunnable, REPEAT_INITIAL_DELAY);
                         return true;
@@ -321,6 +329,7 @@ public class RustInputMethodService extends InputMethodService {
 
             SpaceSwipeController.attach(spaceButton, this::insertSpace, this::moveCursorBy);
 
+            Haptics.attachKeyTap(enterButton);
             enterButton.setOnClickListener(v -> pressEnter());
 
             recordContainer.setOnClickListener(v -> {
@@ -366,6 +375,7 @@ public class RustInputMethodService extends InputMethodService {
     private void bindEmojiKeys(View root) {
         emojiRow = root.findViewById(R.id.ime_emoji_row);
         emojiToggle = root.findViewById(R.id.ime_emoji_toggle);
+        Haptics.attachKeyTap(emojiToggle);
         emojiToggle.setOnClickListener(v -> {
             translationPanel.close();
             if (styleController.isOpen()) styleController.close();
@@ -618,7 +628,8 @@ public class RustInputMethodService extends InputMethodService {
             EditorInfo info = getCurrentInputEditorInfo();
             streamingFieldId = android.os.Build.VERSION.SDK_INT >= 36 && info != null
                     ? info.getAutofillId() : null;
-            streaming = new StreamingComposition(connection);
+            boolean autoSpace = info == null || DictationSpacing.supportsAutoSpacing(info.inputType);
+            streaming = new StreamingComposition(connection, autoSpace);
         } else if (!ModelStore.hasAnyModel(this)) {
             updateUiState();
             return;
@@ -636,6 +647,7 @@ public class RustInputMethodService extends InputMethodService {
             startRecording(dictationSeq);
         }
         updateRecordButtonUI(true);
+        Haptics.recordStart(recordContainer);
     }
 
     private void cancelStreaming(boolean restoreSelection) {
@@ -655,6 +667,7 @@ public class RustInputMethodService extends InputMethodService {
      */
     private void finishCapture() {
         if (!isRecording) return;
+        Haptics.recordStop(recordContainer);
         // The text callback may arrive after the user has already moved on.
         // Remember which dictation it belongs to.
         pendingTranscriptSeq = dictationSeq;
@@ -881,6 +894,7 @@ public class RustInputMethodService extends InputMethodService {
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
         inputActive = true;
+        Haptics.refresh(this);
         // Rebuild the keyboard if the theme preference changed while this
         // (long-lived) keyboard service stayed alive, so it matches the app
         // setting.
@@ -1130,7 +1144,7 @@ public class RustInputMethodService extends InputMethodService {
             return;
         }
         InputConnection connection = streaming.connection;
-        String committed = streaming.prepare(text + " ");
+        String committed = streaming.prepareFinal(text);
         if (committed == null || !connection.commitText(committed, 1)) {
             cancelStreaming(true);
             showNotice(getString(R.string.streaming_editor_unavailable));
@@ -1615,7 +1629,7 @@ public class RustInputMethodService extends InputMethodService {
         boolean editorActive = inputActive && ic != null && isTextEditor(info);
         if (editorActive && isSameField(target, info, targetInputSession)) {
             if (streamingText == null && removeInserted(ic, inserted) != null) {
-                commitTranscribedText(ic, text + " ");
+                commitTranscribedText(ic, info, text);
                 finishDictationUi();
                 return true;
             }
@@ -1672,7 +1686,7 @@ public class RustInputMethodService extends InputMethodService {
         boolean editorActive = inputActive && ic != null && isTextEditor(info);
 
         if (editorActive && isSameField(target, info, targetInputSession)) {
-            commitTranscribedText(ic, text + " ");
+            commitTranscribedText(ic, info, text);
             finishDictationUi();
             return true;
         }
@@ -1686,8 +1700,8 @@ public class RustInputMethodService extends InputMethodService {
         // No editor is focused right now (common on long transcribes where a
         // web field in Firefox/Gemini dropped focus while we processed audio).
         // Hold the text for the same field instead of losing it.
-        pendingCommitText = text + " ";
-        pendingCommitRaw = rawFallback == null ? null : rawFallback + " ";
+        pendingCommitText = text;
+        pendingCommitRaw = rawFallback;
         pendingCommitEpoch = PostProcessingSettings.getConsentEpoch(this);
         pendingCommitTarget = target;
         pendingCommitSession = targetInputSession;
@@ -1793,16 +1807,14 @@ public class RustInputMethodService extends InputMethodService {
         postProcessingInPlace = false;
     }
 
-    // Commits transcribed text into the active input connection, optionally
-    // selecting it afterwards (select_transcription setting).
-    private void commitTranscribedText(InputConnection ic, String committed) {
-        // Keep the dictation apart from a word right before the cursor
-        // ("hello wor" + "Weather" must not become "hello worWeather").
+    // Commits transcribed text into the active input connection with context-aware
+    // boundary spacing, optionally selecting it afterwards (select_transcription).
+    private void commitTranscribedText(InputConnection ic, EditorInfo info, String rawText) {
+        String trimmed = rawText == null ? "" : rawText.trim();
         CharSequence before = ic.getTextBeforeCursor(1, 0);
-        if (before != null && before.length() > 0
-                && !Character.isWhitespace(before.charAt(before.length() - 1))) {
-            committed = " " + committed;
-        }
+        CharSequence after = ic.getTextAfterCursor(1, 0);
+        boolean autoSpace = info == null || DictationSpacing.supportsAutoSpacing(info.inputType);
+        String committed = DictationSpacing.format(before, trimmed, after, autoSpace);
         ic.commitText(committed, 1);
         committedText = committed;
         selectCommittedText(ic, committed);
@@ -1846,7 +1858,7 @@ public class RustInputMethodService extends InputMethodService {
         String text = pendingCommitRaw != null
                 && !PostProcessingSettings.isConsentCurrent(this, pendingCommitEpoch)
                 ? pendingCommitRaw : pendingCommitText;
-        commitTranscribedText(ic, text);
+        commitTranscribedText(ic, info, text);
         pendingCommitText = null;
         pendingCommitRaw = null;
         pendingCommitEpoch = -1L;

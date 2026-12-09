@@ -144,11 +144,34 @@ public class StreamingCompositionTest {
         TestConnection editor = new TestConnection("До после");
         Selection.setSelection(editor.getEditable(), "До".length());
         StreamingComposition.CommittedText fragment = commitStreaming(editor);
-        assertEquals("До семь встреч.  после", editor.getEditable().toString());
+        assertEquals("До семь встреч. после", editor.getEditable().toString());
 
-        assertEquals(" 7 встреч. ", fragment.replace(editor, "7 встреч."));
-        assertEquals("До 7 встреч.  после", editor.getEditable().toString());
+        assertEquals(" 7 встреч.", fragment.replace(editor, "7 встреч."));
+        assertEquals("До 7 встреч. после", editor.getEditable().toString());
         assertNull(fragment.replace(editor, "другой ответ"));
+    }
+
+    @Test
+    public void midSentenceStreamingAvoidsExtraSpaceBeforeCommaAndInsideQuotes() {
+        TestConnection commaEditor = new TestConnection("Привет, мир");
+        Selection.setSelection(commaEditor.getEditable(), "Привет".length());
+        StreamingComposition commaComp = new StreamingComposition(commaEditor);
+        assertTrue(commaComp.update("всем"));
+        String committed = commaComp.prepareFinal("всем");
+        assertTrue(commaEditor.commitText(committed, 1));
+        assertEquals("Привет всем, мир", commaEditor.getEditable().toString());
+
+        TestConnection quoteEditor = new TestConnection("Открой «»");
+        Selection.setSelection(quoteEditor.getEditable(), "Открой «".length());
+        StreamingComposition quoteComp = new StreamingComposition(quoteEditor);
+        assertTrue(quoteComp.update("словарь"));
+        String quoteCommitted = quoteComp.prepareFinal("словарь");
+        assertTrue(quoteEditor.commitText(quoteCommitted, 1));
+        StreamingComposition.CommittedText tracked = quoteComp.trackCommit(quoteCommitted);
+        assertNotNull(tracked);
+        assertEquals("Открой «словарь»", quoteEditor.getEditable().toString());
+        assertEquals("Словарь", tracked.replace(quoteEditor, "Словарь"));
+        assertEquals("Открой «Словарь»", quoteEditor.getEditable().toString());
     }
 
     @Test
@@ -286,7 +309,7 @@ public class StreamingCompositionTest {
     private static StreamingComposition.CommittedText commitStreaming(TestConnection editor) {
         StreamingComposition composition = new StreamingComposition(editor);
         assertTrue(composition.update("семь встреч"));
-        String original = composition.prepare("семь встреч. ");
+        String original = composition.prepareFinal("семь встреч.");
         assertTrue(editor.commitText(original, 1));
         StreamingComposition.CommittedText fragment = composition.trackCommit(original);
         assertNotNull(fragment);

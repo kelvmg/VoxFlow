@@ -285,6 +285,7 @@ public final class LetterKeyboardView extends LinearLayout {
         overlayActionView.setBackground(getContext().getDrawable(R.drawable.bg_ime_chip));
         overlayActionView.setClickable(true);
         overlayActionView.setFocusable(true);
+        Haptics.attachKeyTap(overlayActionView);
         overlayActionView.setOnClickListener(v -> {
             if (overlayActionHandler != null) overlayActionHandler.run();
         });
@@ -318,6 +319,7 @@ public final class LetterKeyboardView extends LinearLayout {
         settings.setClickable(true);
         settings.setFocusable(true);
         settings.setContentDescription(getResources().getString(R.string.ime_settings));
+        Haptics.attachKeyTap(settings);
         settings.setOnClickListener(v -> listener.openSettings());
         bar.addView(settings, new LayoutParams(dp(38), dp(32)));
 
@@ -536,6 +538,7 @@ public final class LetterKeyboardView extends LinearLayout {
             String label = getResources().getString(R.string.letter_type_alternate, alternate);
             key.setTooltipText(label);
             key.setOnLongClickListener(v -> {
+                Haptics.cursorTick(v);
                 typeCharacter(alternate);
                 return true;
             });
@@ -603,6 +606,7 @@ public final class LetterKeyboardView extends LinearLayout {
         key.setMinimumWidth(0);
         key.setMinimumHeight(0);
         key.setFocusable(true);
+        Haptics.attachKeyTap(key);
         key.setOnClickListener(v -> click.run());
         key.setLayoutParams(weighted(1));
         paintKey(key, action ? actionFill : keyFill, ink, KEY_RADIUS_DP);
@@ -635,18 +639,25 @@ public final class LetterKeyboardView extends LinearLayout {
         Runnable repeat = new Runnable() {
             @Override public void run() {
                 if (key.isShown() && key.isPressed()) {
+                    Haptics.cursorTick(key);
                     listener.backspace();
                     key.postDelayed(this, 50);
                 }
             }
         };
         key.setOnLongClickListener(v -> {
+            Haptics.cursorTick(v);
             listener.backspace();
             if (key.isPressed()) key.postDelayed(repeat, 50);
             return true;
         });
         key.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() != MotionEvent.ACTION_MOVE) key.removeCallbacks(repeat);
+            int act = e.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN && v.isEnabled()) {
+                Haptics.keyTap(v);
+            } else if (act != MotionEvent.ACTION_MOVE) {
+                key.removeCallbacks(repeat);
+            }
             return false;
         });
         return key;
