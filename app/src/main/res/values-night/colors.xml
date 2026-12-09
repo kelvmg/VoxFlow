@@ -33,5 +33,15 @@
     <color name="ime_key_action_fill">@color/md_surface_container</color>
     <color name="ime_key_quick_fill">@color/md_surface_container</color>
     <color name="privacy_line_bg">#242A1E</color>
-    <color name="ime_wave_recording">#FF827A</color>
+
+    <!-- Mirrored Bar Waveform state tokens (Dark theme, brand lime #D7FF4F). -->
+    <color name="wave_idle">@color/md_primary_container</color>
+    <color name="wave_loading_bg">#6E7787</color>
+    <color name="wave_loading_pulse">@color/md_primary_container</color>
+    <color name="wave_rec_start">#FF4D3D</color>
+    <color name="wave_rec_end">#FF9E7A</color>
+    <color name="wave_asr_start">#FF9A5A</color>
+    <color name="wave_asr_end">#FFC27A</color>
+    <color name="wave_ai_start">#8B7CFF</color>
+    <color name="wave_ai_end">#C084FC</color>
 </resources>

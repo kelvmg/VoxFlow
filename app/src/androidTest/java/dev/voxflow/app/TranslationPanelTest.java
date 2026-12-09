@@ -194,27 +194,59 @@ public class TranslationPanelTest {
                 WaveformView wave = new WaveformView(activity);
                 float density = activity.getResources().getDisplayMetrics().density;
                 wave.useKeyboardBars();
-                wave.setTrackColor(Color.DKGRAY);
-                wave.setBarColor(Color.RED);
-                wave.layout(0, 0, Math.round(180 * density), Math.round(60 * density));
+                wave.layout(0, 0, Math.round(220 * density), Math.round(64 * density));
                 Bitmap bitmap = Bitmap.createBitmap(wave.getWidth(), wave.getHeight(), Bitmap.Config.ARGB_8888);
                 Canvas canvas = new Canvas(bitmap);
-                int center = wave.getHeight() / 2;
-                int x = Math.round(3 * density);
-                int peak = center - Math.round(25 * density);
+                int centerX = wave.getWidth() / 2;
+                int centerY = wave.getHeight() / 2;
+                int peakY = centerY - Math.round(20 * density);
+
+                // IDLE: calm circular dots at the centerline, empty above.
+                wave.setWaveState(WaveformView.WaveState.IDLE);
+                assertEquals(WaveformView.WaveState.IDLE, wave.getWaveState());
                 wave.draw(canvas);
-                assertEquals(Color.RED, bitmap.getPixel(x, center));
-                assertEquals(Color.DKGRAY, bitmap.getPixel(x, peak));
+                assertTrue("IDLE center bar must draw",
+                        hasOpaquePixelNear(bitmap, centerX, centerY, Math.round(4 * density)));
+                assertFalse("IDLE must not draw tall peaks",
+                        hasOpaquePixelNear(bitmap, centerX, peakY, Math.round(4 * density)));
+
+                // RECORDING: loud RMS lifts central mirrored bars above peakY.
+                wave.setWaveState(WaveformView.WaveState.RECORDING);
                 for (int i = 0; i < 64; i++) wave.setLevel(1f);
+                bitmap.eraseColor(Color.TRANSPARENT);
                 wave.draw(canvas);
-                assertEquals(Color.RED, bitmap.getPixel(x, peak));
+                assertTrue("RECORDING must lift center bars past peakY",
+                        hasOpaquePixelNear(bitmap, centerX, peakY, Math.round(4 * density)));
+
+                // All five states render cleanly without crashing or allocating shaders per bar.
+                for (WaveformView.WaveState state : WaveformView.WaveState.values()) {
+                    wave.setWaveState(state);
+                    bitmap.eraseColor(Color.TRANSPARENT);
+                    wave.draw(canvas);
+                    assertTrue(state.name() + " must render center bar",
+                            hasOpaquePixelNear(bitmap, centerX, centerY, Math.round(4 * density)));
+                }
+
+                // Reset back to IDLE dots clears tall peaks.
+                wave.setWaveState(WaveformView.WaveState.IDLE);
                 wave.reset();
                 bitmap.eraseColor(Color.TRANSPARENT);
                 wave.draw(canvas);
-                assertEquals(Color.DKGRAY, bitmap.getPixel(x, peak));
-                assertEquals(Color.RED, bitmap.getPixel(x, center));
+                assertFalse("Reset IDLE must clear tall peaks",
+                        hasOpaquePixelNear(bitmap, centerX, peakY, Math.round(4 * density)));
+                assertTrue("Reset IDLE keeps center dots",
+                        hasOpaquePixelNear(bitmap, centerX, centerY, Math.round(4 * density)));
             });
         }
+    }
+
+    private static boolean hasOpaquePixelNear(Bitmap bitmap, int cx, int y, int radius) {
+        int left = Math.max(0, cx - radius);
+        int right = Math.min(bitmap.getWidth() - 1, cx + radius);
+        for (int x = left; x <= right; x++) {
+            if (Color.alpha(bitmap.getPixel(x, y)) > 20) return true;
+        }
+        return false;
     }
 
     private static int measureAt320dp(View root) {

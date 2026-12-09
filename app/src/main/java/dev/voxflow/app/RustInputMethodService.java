@@ -1048,12 +1048,22 @@ public class RustInputMethodService extends InputMethodService {
             }
         }
         if (waveform != null) {
-            waveform.setTrackColor(Color.TRANSPARENT);
-            waveform.setBarColor(isRecording
-                    ? uiColor(R.color.ime_wave_recording)
-                    : withAlpha(MaterialColors.getColor(waveform,
-                            com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96),
-                            viewIsNight ? 0.65f : 0.55f));
+            boolean modelLoading = !StreamingSettings.enabled(this)
+                    && lastStatus != null
+                    && lastStatus.startsWith("Loading");
+            WaveformView.WaveState waveState;
+            if (isRecording) {
+                waveState = WaveformView.WaveState.RECORDING;
+            } else if (postProcessingActive) {
+                waveState = WaveformView.WaveState.POST_PROCESSING;
+            } else if (awaitingTranscript) {
+                waveState = WaveformView.WaveState.TRANSCRIBING;
+            } else if (modelLoading) {
+                waveState = WaveformView.WaveState.LOADING;
+            } else {
+                waveState = WaveformView.WaveState.IDLE;
+            }
+            waveform.setWaveState(waveState);
         }
         if (voiceCapsule != null) {
             int capsuleBase = uiColor(R.color.ime_capsule_bg);
