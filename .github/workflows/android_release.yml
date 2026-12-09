@@ -6,12 +6,22 @@ on:
       - 'v*'
     branches:
       - '**'
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
-  build:
+  verify:
+    name: Verify & Build (CI)
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
 
     steps:
     - uses: actions/checkout@v4
@@ -32,31 +42,37 @@ jobs:
     - name: Install Android NDK
       run: |
         sdkmanager --install "ndk;28.0.13004108" "platforms;android-36"
-        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> $GITHUB_ENV
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
 
     - name: Setup Rust
       uses: dtolnay/rust-toolchain@stable
       with:
         targets: aarch64-linux-android
 
-    # transcribe-cpp-sys compiles its C++ core (whisper.cpp/ggml) via CMake.
-    # ubuntu-latest ships cmake/ninja, but install explicitly to be safe.
-    - name: Install CMake & Ninja
-      run: sudo apt-get update && sudo apt-get install -y cmake ninja-build
-
-    - name: Install cargo-ndk
-      run: cargo install cargo-ndk
+    # transcribe-cpp-sys compiles C++ via CMake/Ninja; cpal links against ALSA
+    # headers when running host `cargo test --lib` on Linux.
+    - name: Install Native Build Dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y cmake ninja-build pkg-config libasound2-dev
 
     - name: Cache Rust dependencies
       uses: actions/cache@v4
       with:
         path: |
+          ~/.cargo/bin/cargo-ndk
           ~/.cargo/registry
           ~/.cargo/git
           target
         key: ${{ runner.os }}-cargo-ndk28.0.13004108-${{ hashFiles('**/Cargo.lock', 'app/build.gradle.kts') }}
         restore-keys: |
           ${{ runner.os }}-cargo-ndk28.0.13004108-
+
+    - name: Install cargo-ndk
+      run: |
+        if ! command -v cargo-ndk >/dev/null 2>&1; then
+          cargo install cargo-ndk --locked
+        fi
 
     - name: Cache Gradle
       uses: actions/cache@v4
@@ -68,16 +84,120 @@ jobs:
         restore-keys: |
           ${{ runner.os }}-gradle-
 
-    - name: Run Unit Tests
-      run: ./gradlew :app:testDebugUnitTest
+    - name: Run Rust Unit Tests
+      run: cargo test --lib
 
-    - name: Decode Keystore
+    - name: Run Android Lint and JVM Unit Tests
+      run: ./gradlew :app:lintDebug :app:testDebugUnitTest
+
+    - name: Build Minified Release APK and AAB (Debug-Signed for CI)
+      run: ./gradlew :app:assembleRelease :app:bundleRelease -PreleaseWithDebugKey=true
+
+    - name: Extract Version Name
+      run: |
+        VERSION_NAME=$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+        echo "Detected Version: $VERSION_NAME"
+        echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+
+    - name: Upload CI APK Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: app-ci-apk-v${{ env.VERSION_NAME }}
+        path: app/build/outputs/apk/release/app-release.apk
+
+  release:
+    name: Build & Publish Release
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Validate Tag Against App Version
+      env:
+        TAG_NAME: ${{ github.ref_name }}
+      run: |
+        VERSION_NAME=$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+        if [ "$TAG_NAME" != "v$VERSION_NAME" ]; then
+          echo "::error::Tag '$TAG_NAME' does not match versionName '$VERSION_NAME' in app/build.gradle.kts"
+          exit 1
+        fi
+        echo "Detected Version: $VERSION_NAME"
+        echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+
+    - name: Setup Android SDK
+      uses: android-actions/setup-android@v3
+      with:
+        packages: 'platform-tools'
+
+    - name: Install Android NDK
+      run: |
+        sdkmanager --install "ndk;28.0.13004108" "platforms;android-36"
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
+
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: aarch64-linux-android
+
+    - name: Install Native Build Dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y cmake ninja-build pkg-config libasound2-dev
+
+    - name: Cache Rust dependencies
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/bin/cargo-ndk
+          ~/.cargo/registry
+          ~/.cargo/git
+          target
+        key: ${{ runner.os }}-cargo-ndk28.0.13004108-${{ hashFiles('**/Cargo.lock', 'app/build.gradle.kts') }}
+        restore-keys: |
+          ${{ runner.os }}-cargo-ndk28.0.13004108-
+
+    - name: Install cargo-ndk
+      run: |
+        if ! command -v cargo-ndk >/dev/null 2>&1; then
+          cargo install cargo-ndk --locked
+        fi
+
+    - name: Cache Gradle
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+        restore-keys: |
+          ${{ runner.os }}-gradle-
+
+    - name: Run Rust Unit Tests
+      run: cargo test --lib
+
+    - name: Run Android Lint and JVM Unit Tests
+      run: ./gradlew :app:lintDebug :app:testDebugUnitTest
+
+    - name: Decode Release Keystore
       env:
         KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       run: |
-        echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
+        if [ -z "$KEYSTORE_BASE64" ]; then
+          echo "::error::KEYSTORE_BASE64 secret is missing for release tag build"
+          exit 1
+        fi
+        printf '%s' "$KEYSTORE_BASE64" | base64 --decode > release.keystore
 
-    - name: Build Release APK and AAB
+    - name: Build Signed Release APK and AAB
       env:
         KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         KEY_PASS: ${{ secrets.KEY_PASS }}
@@ -85,17 +205,35 @@ jobs:
       run: |
         ./gradlew :app:assembleRelease :app:bundleRelease
 
-    - name: Extract Version Name
-      id: extract_version
-      run: |
-        VERSION_NAME=$(grep 'versionName' app/build.gradle.kts | head -1 | grep -oP '"[^"]*"' | tr -d '"')
-        echo "Detected Version: $VERSION_NAME"
-        echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_ENV
+    - name: Remove Decoded Keystore
+      if: always()
+      run: rm -f release.keystore
 
     - name: Rename Artifacts
       run: |
-        cp app/build/outputs/apk/release/app-release.apk VoxFlow_v${{ env.VERSION_NAME }}.apk
-        cp app/build/outputs/bundle/release/app-release.aab VoxFlow_v${{ env.VERSION_NAME }}.aab
+        cp app/build/outputs/apk/release/app-release.apk "VoxFlow_v${VERSION_NAME}.apk"
+        cp app/build/outputs/bundle/release/app-release.aab "VoxFlow_v${VERSION_NAME}.aab"
+
+    - name: Extract Release Notes from CHANGELOG.md
+      env:
+        COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+      run: |
+        python3 - <<'PY'
+        import os, pathlib, re
+
+        version = os.environ["VERSION_NAME"]
+        fallback = os.environ.get("COMMIT_MESSAGE", f"VoxFlow v{version}")
+        text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+        pattern = re.compile(
+            rf"^##\s+\[?v?{re.escape(version)}\]?(?:\s+\([^\n]*\))?\s*$\n(.*?)(?=^##\s+|\Z)",
+            re.MULTILINE | re.DOTALL,
+        )
+        match = pattern.search(text)
+        notes = match.group(1).strip() if match else ""
+        if not notes:
+            notes = fallback.strip() or f"VoxFlow v{version}"
+        pathlib.Path("release-notes.md").write_text(notes + "\n", encoding="utf-8")
+        PY
 
     - name: Upload APK Artifact
       uses: actions/upload-artifact@v4
@@ -109,13 +247,11 @@ jobs:
         name: app-release-aab-v${{ env.VERSION_NAME }}
         path: VoxFlow_v${{ env.VERSION_NAME }}.aab
 
-    - name: Create Release
-      if: startsWith(github.ref, 'refs/tags/')
-      uses: softprops/action-gh-release@v1
+    - name: Create GitHub Release
+      uses: softprops/action-gh-release@v2
       with:
         name: Release v${{ env.VERSION_NAME }}
-        # Use the tagged commit's message as the release notes.
-        body: ${{ github.event.head_commit.message }}
+        body_path: release-notes.md
         files: |
           VoxFlow_v${{ env.VERSION_NAME }}.apk
           VoxFlow_v${{ env.VERSION_NAME }}.aab
