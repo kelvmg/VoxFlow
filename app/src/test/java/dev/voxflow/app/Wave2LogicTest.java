@@ -2,6 +2,8 @@ package dev.voxflow.app;
 
 import org.junit.Test;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 
@@ -87,5 +89,52 @@ public class Wave2LogicTest {
         assertFalse(HttpsTextFetcher.isValidHttpsUrl("file:///etc/passwd"));
         assertFalse(HttpsTextFetcher.isValidHttpsUrl("https://"));
         assertFalse(HttpsTextFetcher.isValidHttpsUrl(""));
+    }
+
+    @Test
+    public void readUtf8StreamEnforcesMaxBytesAndHandlesNull() throws Exception {
+        HttpsTextFetcher.Result nullRes = HttpsTextFetcher.readUtf8Stream(null);
+        assertEquals("io", nullRes.errorCode);
+
+        String sample = "VoxFlow\nКириллица\nClickHouse";
+        HttpsTextFetcher.Result ok = HttpsTextFetcher.readUtf8Stream(
+                new ByteArrayInputStream(sample.getBytes(StandardCharsets.UTF_8)));
+        assertNull(ok.errorCode);
+        assertEquals(sample, ok.text);
+
+        byte[] exact = new byte[HttpsTextFetcher.MAX_BYTES];
+        Arrays.fill(exact, (byte) 'a');
+        HttpsTextFetcher.Result atLimit = HttpsTextFetcher.readUtf8Stream(new ByteArrayInputStream(exact));
+        assertNull(atLimit.errorCode);
+        assertEquals(HttpsTextFetcher.MAX_BYTES, atLimit.text.length());
+
+        byte[] oversized = new byte[HttpsTextFetcher.MAX_BYTES + 1];
+        Arrays.fill(oversized, (byte) 'a');
+        HttpsTextFetcher.Result tooLarge = HttpsTextFetcher.readUtf8Stream(new ByteArrayInputStream(oversized));
+        assertEquals("too_large", tooLarge.errorCode);
+        assertNull(tooLarge.text);
+    }
+
+    @Test
+    public void profilePartialExportAndStyleTemplatesCatalogIntegrity() throws Exception {
+        VoxFlowProfile full = new VoxFlowProfile(
+                Arrays.asList(new VoxFlowProfile.StyleEntry("Custom", "UNKNOWN_ICON", "Keep short.")),
+                "Rules only.",
+                Arrays.asList("TermA")
+        );
+        String rulesOnlyJson = full.toJson(false, true, false);
+        VoxFlowProfile parsed = VoxFlowProfile.parse(rulesOnlyJson);
+        assertNotNull(parsed);
+        assertNull(parsed.styles);
+        assertEquals("Rules only.", parsed.commonRules);
+        assertNull(parsed.glossary);
+
+        assertEquals(6, StyleTemplates.ALL.length);
+        for (StyleTemplates.Template tpl : StyleTemplates.ALL) {
+            assertNotNull(tpl.icon);
+            assertTrue(tpl.nameRes != 0);
+            assertTrue(tpl.subtitleRes != 0);
+            assertTrue(tpl.taskRes != 0);
+        }
     }
 }

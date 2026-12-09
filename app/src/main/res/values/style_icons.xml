@@ -1,7 +1,5 @@
 <resources>
-    <string name="style_icon_label">Icon</string>
     <string name="style_icon_title">Style icon</string>
-    <string name="restore_instruction">Restore instruction</string>
     <string name="style_icon_close">Close</string>
     <string name="style_icon_text">Text</string>
     <string name="style_icon_briefcase">Briefcase</string>

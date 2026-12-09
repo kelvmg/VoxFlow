@@ -361,75 +361,69 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
+                android:padding="16dp"
+                android:background="@drawable/bg_group"
                 android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:text="@string/common_hint"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/rules_instruction">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/rules_input"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="top|start"
+                        android:minLines="10"
+                        android:inputType="textMultiLine|textCapSentences"
+                        android:textAppearance="?attr/textAppearanceBodyMedium" />
+                </com.google.android.material.textfield.TextInputLayout>
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp"
-                    android:background="@drawable/bg_group">
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal"
+                    android:baselineAligned="false">
 
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="10dp"
-                        android:text="@string/common_hint"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_rules_ai_raw"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:text="@string/rules_ai_short"
+                        android:textColor="?attr/colorOnSurface"
+                        app:backgroundTint="?attr/colorSurfaceContainerHigh"
+                        app:cornerRadius="12dp"
+                        app:icon="@drawable/ic_sparkles"
+                        app:iconGravity="textStart"
+                        app:iconTint="?attr/colorOnSurface" />
 
-                    <com.google.android.material.textfield.TextInputLayout
-                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:hint="@string/rules_instruction">
-
-                        <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/rules_input"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="top|start"
-                            android:minLines="10"
-                            android:inputType="textMultiLine|textCapSentences"
-                            android:textAppearance="?attr/textAppearanceBodyMedium" />
-                    </com.google.android.material.textfield.TextInputLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:orientation="horizontal"
-                        android:baselineAligned="false">
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btn_rules_ai_raw"
-                            style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="0dp"
-                            android:layout_height="48dp"
-                            android:layout_weight="1"
-                            android:text="@string/rules_ai_short"
-                            android:textColor="?attr/colorOnSurface"
-                            app:backgroundTint="?attr/colorSurfaceContainerHigh"
-                            app:cornerRadius="12dp"
-                            app:icon="@drawable/ic_sparkles"
-                            app:iconGravity="textStart"
-                            app:iconTint="?attr/colorOnSurface" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btn_rules_test_raw"
-                            style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="0dp"
-                            android:layout_height="48dp"
-                            android:layout_weight="1"
-                            android:layout_marginStart="8dp"
-                            android:text="@string/rules_test_short"
-                            android:textColor="?attr/colorOnSurface"
-                            app:backgroundTint="?attr/colorSurfaceContainerHigh"
-                            app:cornerRadius="12dp"
-                            app:icon="@drawable/ic_play"
-                            app:iconGravity="textStart"
-                            app:iconTint="?attr/colorOnSurface" />
-                    </LinearLayout>
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_rules_test_raw"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/rules_test_short"
+                        android:textColor="?attr/colorOnSurface"
+                        app:backgroundTint="?attr/colorSurfaceContainerHigh"
+                        app:cornerRadius="12dp"
+                        app:icon="@drawable/ic_play"
+                        app:iconGravity="textStart"
+                        app:iconTint="?attr/colorOnSurface" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>

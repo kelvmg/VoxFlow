@@ -43,7 +43,8 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_initNa
     });
 }
 
-/// Only clears the session if it belongs to `service` (see recognize.rs).
+/// Only clears the session if it still belongs to `service`, so a destroyed
+/// older `InputMethodService` instance never drops a newly created session.
 #[no_mangle]
 pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_cleanupNative(
     env: JNIEnv,

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Material 3 DayNight theme with the brand scheme from the launcher icon.
          Every value is a color role, so text and icons always use their paired
          "on" color and contrast does not depend on the wallpaper. Dynamic color
@@ -46,6 +46,6 @@
         <!-- Dark status-bar icons on the light background; the night variant
              (values-night/styles.xml) switches them back to light. -->
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
     </style>
 </resources>

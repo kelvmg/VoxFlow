@@ -20,11 +20,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
-import com.google.android.material.textfield.TextInputEditText;
-import com.google.android.material.textfield.TextInputLayout;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.Collator;
@@ -195,34 +191,8 @@ public class GlossaryActivity extends AppCompatActivity {
     }
 
     private void promptImportUrl() {
-        TextInputLayout til = new TextInputLayout(this);
-        float d = getResources().getDisplayMetrics().density;
-        int pad = Math.round(20 * d);
-        til.setPadding(pad, Math.round(12 * d), pad, 0);
-        til.setHint(getString(R.string.glossary_url_hint));
-        TextInputEditText input = new TextInputEditText(til.getContext());
-        input.setInputType(android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        input.setSingleLine(true);
-        til.addView(input);
-
-        androidx.appcompat.app.AlertDialog dlg = new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.glossary_import_url)
-                .setView(til)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.glossary_url_load, null)
-                .create();
-        dlg.setOnShowListener(s -> dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
-                .setOnClickListener(v -> {
-                    String url = input.getText() == null ? "" : input.getText().toString().trim();
-                    if (!HttpsTextFetcher.isValidHttpsUrl(url)) {
-                        til.setError(getString(R.string.glossary_url_invalid));
-                        return;
-                    }
-                    til.setError(null);
-                    dlg.dismiss();
-                    fetchGlossaryUrl(url);
-                }));
-        dlg.show();
+        ImportUrlDialog.show(this, R.string.glossary_import_url,
+                R.string.glossary_url_hint, this::fetchGlossaryUrl);
     }
 
     private void fetchGlossaryUrl(String url) {
@@ -242,28 +212,13 @@ public class GlossaryActivity extends AppCompatActivity {
     }
 
     private void importFromUri(Uri uri) {
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
-            if (in == null) {
-                snack(getString(R.string.glossary_io_failed));
-                return;
-            }
-            ByteArrayOutputStream buf = new ByteArrayOutputStream();
-            byte[] chunk = new byte[4096];
-            int n;
-            int total = 0;
-            while ((n = in.read(chunk)) != -1) {
-                total += n;
-                if (total > HttpsTextFetcher.MAX_BYTES) {
-                    snack(getString(R.string.glossary_url_too_large));
-                    return;
-                }
-                buf.write(chunk, 0, n);
-            }
-            String text = new String(buf.toByteArray(), StandardCharsets.UTF_8);
-            confirmImportTerms(GlossaryPacks.parseTerms(text));
-        } catch (Exception e) {
-            snack(getString(R.string.glossary_io_failed));
+        HttpsTextFetcher.Result res = ImportUrlDialog.readUri(this, uri);
+        if (res.errorCode != null) {
+            snack(getString("too_large".equals(res.errorCode)
+                    ? R.string.glossary_url_too_large : R.string.glossary_io_failed));
+            return;
         }
+        confirmImportTerms(GlossaryPacks.parseTerms(res.text));
     }
 
     private void confirmImportTerms(List<String> candidates) {

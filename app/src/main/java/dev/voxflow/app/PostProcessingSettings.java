@@ -272,14 +272,6 @@ final class PostProcessingSettings {
         return hasUnsettledKeyRemoval(context) ? "" : prefs(context).getString(KEY_KEY_HOST, "");
     }
 
-    /** The host the stored key belongs to, or an empty string. */
-    static String getKeyHost(Context context) {
-        if (hasUnsettledKeyRemoval(context)) return "";
-        String[] bound = SecretStore.getBound(context);
-        if (bound != null && !bound[0].isEmpty()) return bound[0];
-        return prefs(context).getString(KEY_KEY_HOST, "");
-    }
-
     /** Host part of an endpoint, lower case, without port, or empty. */
     static String hostOf(String endpoint) {
         if (endpoint == null) return "";
@@ -425,21 +417,13 @@ final class PostProcessingSettings {
     static final int KEY_UNSETTLED = 4;
 
     /**
-     * Stores the key for the host of the current endpoint as one encrypted
-     * value. The raw value is validated before trimming: a key with a control
+     * Stores the key for the host of {@code endpoint}, which may be the address
+     * still being edited rather than the one already saved.
+     *
+     * <p>The raw value is validated before trimming: a key with a control
      * character anywhere (also at the edges, which {@link String#trim()} would
      * silently remove) is rejected instead of being quietly altered.
      * An empty or blank value clears the stored key.
-     */
-    static int setApiKey(Context context, String apiKey) {
-        return setApiKeyForEndpoint(context, getEndpoint(context), apiKey);
-    }
-
-    /**
-     * Stores the key for the host of {@code endpoint}, which may be the address
-     * still being edited rather than the one already saved. The old screen
-     * needs this: it writes the address only on leave, so using the stored
-     * address here would bind a key typed for a new server to the old one.
      */
     static int setApiKeyForEndpoint(Context context, String endpoint, String apiKey) {
         String raw = apiKey == null ? "" : apiKey;
@@ -462,11 +446,6 @@ final class PostProcessingSettings {
             prefs(context).edit().putString(KEY_KEY_HOST, host).apply();
         }
         return KEY_SAVED;
-    }
-
-    static boolean hasApiKey(Context context) {
-        String key = getApiKey(context);
-        return key != null && !key.isEmpty();
     }
 
     /** The instruction of the selected variant, sent with the request. */

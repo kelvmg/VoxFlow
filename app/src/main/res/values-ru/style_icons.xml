@@ -1,7 +1,5 @@
 <resources>
-    <string name="style_icon_label">Значок</string>
     <string name="style_icon_title">Значок стиля</string>
-    <string name="restore_instruction">Восстановить инструкцию</string>
     <string name="style_icon_close">Закрыть</string>
     <string name="style_icon_text">Текст</string>
     <string name="style_icon_briefcase">Портфель</string>

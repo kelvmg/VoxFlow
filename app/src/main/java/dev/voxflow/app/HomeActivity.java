@@ -160,9 +160,8 @@ public class HomeActivity extends AppCompatActivity {
             String lang = TranslationSettings.available(this) ? TranslationSettings.selected(this) : "";
             String variantName = VariantStore.getName(this, variant);
             if (!lang.isEmpty()) {
-                processingStatus.setText(variantName + " · "
-                        + getString(R.string.translation_language) + " "
-                        + lang.toUpperCase(Locale.ROOT));
+                processingStatus.setText(getString(R.string.home_processing_on_translated,
+                        variantName, lang.toUpperCase(Locale.ROOT)));
             } else {
                 processingStatus.setText(android.text.TextUtils.expandTemplate(
                         getText(R.string.home_processing_on), variantName));

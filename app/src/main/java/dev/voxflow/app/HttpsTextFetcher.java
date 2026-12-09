@@ -53,6 +53,24 @@ final class HttpsTextFetcher {
         }
     }
 
+    static Result readUtf8Stream(InputStream in) throws IOException {
+        if (in == null) {
+            return Result.error("io");
+        }
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        byte[] chunk = new byte[4096];
+        int read;
+        int total = 0;
+        while ((read = in.read(chunk)) != -1) {
+            total += read;
+            if (total > MAX_BYTES) {
+                return Result.error("too_large");
+            }
+            buf.write(chunk, 0, read);
+        }
+        return Result.ok(new String(buf.toByteArray(), StandardCharsets.UTF_8));
+    }
+
     static Result fetch(String rawUrl) {
         if (!isValidHttpsUrl(rawUrl)) {
             return Result.error("invalid_url");
@@ -84,18 +102,7 @@ final class HttpsTextFetcher {
                     return Result.error("http");
                 }
                 try (InputStream in = conn.getInputStream()) {
-                    ByteArrayOutputStream buf = new ByteArrayOutputStream();
-                    byte[] chunk = new byte[4096];
-                    int read;
-                    int total = 0;
-                    while ((read = in.read(chunk)) != -1) {
-                        total += read;
-                        if (total > MAX_BYTES) {
-                            return Result.error("too_large");
-                        }
-                        buf.write(chunk, 0, read);
-                    }
-                    return Result.ok(new String(buf.toByteArray(), StandardCharsets.UTF_8));
+                    return readUtf8Stream(in);
                 }
             } catch (IOException e) {
                 return Result.error("network");

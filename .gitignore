@@ -51,5 +51,6 @@ app/src/main/jniLibs/
 /.screenshots/instruction/
 /.screenshots/mockups-current/
 
-# Raw build logs from local acceptance checks
+# Raw build logs and local design drafts from local acceptance checks
 /.agentic-kit/evidence/**/*.log
+/.agentic-kit/evidence/design-drafts/

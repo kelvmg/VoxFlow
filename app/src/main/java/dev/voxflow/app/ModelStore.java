@@ -315,9 +315,4 @@ public final class ModelStore {
         if (!fallback.equals(active)) setActiveModel(ctx, fallback);
         return fallback;
     }
-
-    /** An engine status for display, with the no-model error translated. */
-    public static String displayStatus(Context ctx, String status) {
-        return NO_MODEL_STATUS.equals(status) ? ctx.getString(R.string.no_model_short) : status;
-    }
 }

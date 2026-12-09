@@ -107,9 +107,10 @@ public class GlossaryBulkSheet extends BottomSheetDialogFragment {
         float d = getResources().getDisplayMetrics().density;
         for (GlossaryPacks.Pack pack : GlossaryPacks.PACKS) {
             MaterialCheckBox cb = new MaterialCheckBox(requireContext());
-            cb.setText(getString(pack.titleRes) + " · "
-                    + getResources().getQuantityString(R.plurals.processing_glossary_count,
-                    pack.terms.length, pack.terms.length));
+            cb.setText(getString(R.string.glossary_pack_label,
+                    getString(pack.titleRes),
+                    getResources().getQuantityString(R.plurals.processing_glossary_count,
+                            pack.terms.length, pack.terms.length)));
             cb.setMinimumHeight(Math.round(48 * d));
             cb.setChecked(selectedPackIds.contains(pack.id));
             cb.setOnCheckedChangeListener((btn, checked) -> {

@@ -20,3 +20,25 @@ pub fn find_quietest_split(samples: &[f32], from: usize, to: usize) -> usize {
     }
     best_pos
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn returns_end_when_slice_shorter_than_window() {
+        let samples = vec![0.1_f32; 3_000];
+        assert_eq!(find_quietest_split(&samples, 500, 1_500), 1_500);
+    }
+
+    #[test]
+    fn picks_center_of_quietest_window_between_louder_segments() {
+        let mut samples = vec![0.5_f32; 8_000];
+        // Insert a silent 100 ms gap at [3200..4800], center = 4000.
+        for s in &mut samples[3_200..4_800] {
+            *s = 0.0;
+        }
+        let split = find_quietest_split(&samples, 800, 7_200);
+        assert_eq!(split, 4_000);
+    }
+}

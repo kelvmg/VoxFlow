@@ -17,6 +17,8 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.ViewCompat;
 
@@ -49,7 +51,6 @@ import java.util.Locale;
  */
 public class ModelsActivity extends AppCompatActivity {
     private static final String TAG = "ModelsActivity";
-    private static final int REQ_PICK_MODEL = 301;
     /** Keep this much free space beyond the model file itself. */
     private static final long FREE_SPACE_MARGIN = 64L * 1024 * 1024;
 
@@ -86,6 +87,9 @@ public class ModelsActivity extends AppCompatActivity {
     private int downloadingPermille;
     private boolean installingArchive;
 
+    private final ActivityResultLauncher<String[]> modelFilePicker = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(), this::handlePickedModelUri);
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -114,12 +118,7 @@ public class ModelsActivity extends AppCompatActivity {
         }
         ModelStore.cleanupPartialDownloads(this);
 
-        importButton.setOnClickListener(v -> {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("*/*");
-            startActivityForResult(intent, REQ_PICK_MODEL);
-        });
+        importButton.setOnClickListener(v -> modelFilePicker.launch(new String[]{"*/*"}));
         testDictationButton.setOnClickListener(v -> openDictationTest());
 
         setupLanguageChoice();
@@ -794,11 +793,7 @@ public class ModelsActivity extends AppCompatActivity {
 
     // --- Import ------------------------------------------------------------
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_PICK_MODEL || resultCode != RESULT_OK || data == null) return;
-        Uri uri = data.getData();
+    private void handlePickedModelUri(Uri uri) {
         if (uri == null) return;
 
         String name = queryDisplayName(uri);

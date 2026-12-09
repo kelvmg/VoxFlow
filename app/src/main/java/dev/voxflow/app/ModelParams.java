@@ -82,11 +82,6 @@ final class ModelParams {
         }
     }
 
-    /** True when any field beyond the reasoning level is set. */
-    boolean hasOptionalValues() {
-        return !temperature.isEmpty() || !maxTokens.isEmpty() || !extra.trim().isEmpty();
-    }
-
     /** A copy, so a running request keeps the settings it started with. */
     ModelParams copy() {
         ModelParams copy = new ModelParams();

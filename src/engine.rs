@@ -617,7 +617,7 @@ fn performance_core_count() -> i32 {
 /// the gradle build): dot-product and half-precision SIMD, present on arm64
 /// cores since ~2018. Without this check, an older CPU would crash with an
 /// illegal instruction mid-inference instead of showing an error.
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", any(target_os = "android", target_os = "linux")))]
 fn check_cpu_features() -> Result<(), String> {
     const HWCAP_ASIMHP: libc::c_ulong = 1 << 10; // FEAT_FP16 (asimdhp)
     const HWCAP_ASIMDDP: libc::c_ulong = 1 << 20; // FEAT_DotProd (asimddp)
@@ -632,7 +632,7 @@ fn check_cpu_features() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(all(target_arch = "aarch64", any(target_os = "android", target_os = "linux"))))]
 fn check_cpu_features() -> Result<(), String> {
     Ok(())
 }

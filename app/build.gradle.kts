@@ -63,6 +63,18 @@ android {
         targetCompatibility = JavaVersion.VERSION_1_8
     }
 
+    androidResources {
+        localeFilters += listOf("en", "ru")
+    }
+
+    lint {
+        abortOnError = true
+        // RustInputMethodService inflates shared layouts inside a non-AppCompat
+        // Service where framework ImageView/ImageButton ignore app:tint, while
+        // android:tint works natively across both Activity and IME on minSdk 26+.
+        disable += "UseAppTint"
+    }
+
     // Source sets — the Rust-built .so files land in jniLibs via cargo-ndk
     sourceSets {
         getByName("main") {

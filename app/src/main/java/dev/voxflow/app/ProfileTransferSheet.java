@@ -14,11 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.textfield.TextInputEditText;
-import com.google.android.material.textfield.TextInputLayout;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -109,73 +105,31 @@ public class ProfileTransferSheet extends BottomSheetDialogFragment {
     }
 
     private void importFromUri(Uri uri) {
-        Context ctx = requireContext();
-        try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
-            if (in == null) {
-                finishWithMessage(getString(R.string.glossary_io_failed));
-                return;
-            }
-            ByteArrayOutputStream buf = new ByteArrayOutputStream();
-            byte[] chunk = new byte[4096];
-            int n;
-            int total = 0;
-            while ((n = in.read(chunk)) != -1) {
-                total += n;
-                if (total > HttpsTextFetcher.MAX_BYTES) {
-                    finishWithMessage(getString(R.string.glossary_url_too_large));
-                    return;
-                }
-                buf.write(chunk, 0, n);
-            }
-            handleImportedJson(new String(buf.toByteArray(), StandardCharsets.UTF_8));
-        } catch (Exception e) {
-            finishWithMessage(getString(R.string.glossary_io_failed));
+        HttpsTextFetcher.Result res = ImportUrlDialog.readUri(requireContext(), uri);
+        if (res.errorCode != null) {
+            finishWithMessage(getString("too_large".equals(res.errorCode)
+                    ? R.string.glossary_url_too_large : R.string.glossary_io_failed));
+            return;
         }
+        handleImportedJson(res.text);
     }
 
     private void promptImportUrl() {
-        Context ctx = requireContext();
-        TextInputLayout til = new TextInputLayout(ctx);
-        float d = getResources().getDisplayMetrics().density;
-        int pad = Math.round(20 * d);
-        til.setPadding(pad, Math.round(12 * d), pad, 0);
-        til.setHint("https://example.com/voxflow-profile.json");
-        TextInputEditText input = new TextInputEditText(til.getContext());
-        input.setInputType(android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        input.setSingleLine(true);
-        til.addView(input);
-
-        androidx.appcompat.app.AlertDialog dlg = new MaterialAlertDialogBuilder(ctx)
-                .setTitle(R.string.profile_import_url)
-                .setView(til)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.glossary_url_load, null)
-                .create();
-        dlg.setOnShowListener(s -> dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
-                .setOnClickListener(v -> {
-                    String url = input.getText() == null ? "" : input.getText().toString().trim();
-                    if (!HttpsTextFetcher.isValidHttpsUrl(url)) {
-                        til.setError(getString(R.string.glossary_url_invalid));
-                        return;
-                    }
-                    til.setError(null);
-                    dlg.dismiss();
-                    new Thread(() -> {
-                        HttpsTextFetcher.Result res = HttpsTextFetcher.fetch(url);
+        ImportUrlDialog.show(requireContext(), R.string.profile_import_url,
+                R.string.profile_url_hint, url -> new Thread(() -> {
+                    HttpsTextFetcher.Result res = HttpsTextFetcher.fetch(url);
+                    if (!isAdded()) return;
+                    requireActivity().runOnUiThread(() -> {
                         if (!isAdded()) return;
-                        requireActivity().runOnUiThread(() -> {
-                            if (!isAdded()) return;
-                            if (res.errorCode != null) {
-                                int msg = "too_large".equals(res.errorCode)
-                                        ? R.string.glossary_url_too_large : R.string.glossary_url_failed;
-                                finishWithMessage(getString(msg));
-                            } else {
-                                handleImportedJson(res.text);
-                            }
-                        });
-                    }, "profile-url-import").start();
-                }));
-        dlg.show();
+                        if (res.errorCode != null) {
+                            int msg = "too_large".equals(res.errorCode)
+                                    ? R.string.glossary_url_too_large : R.string.glossary_url_failed;
+                            finishWithMessage(getString(msg));
+                        } else {
+                            handleImportedJson(res.text);
+                        }
+                    });
+                }, "profile-url-import").start());
     }
 
     private void handleImportedJson(String raw) {
