@@ -61,6 +61,7 @@
     <string name="models_catalog_broken">Каталог моделей повреждён: %1$s</string>
     <string name="models_catalog_source">Страница модели</string>
     <string name="models_lang_gigaam21">%1$d язык</string>
+    <string name="models_lang_qwen30">30 языков: русский, китайский, английский и др.</string>
     <string name="models_lang_ru">Русский</string>
     <string name="models_lang_ru_en">Русский, английский</string>
     <string name="models_lang_en">Английский</string>

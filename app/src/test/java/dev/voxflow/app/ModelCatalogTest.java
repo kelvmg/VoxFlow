@@ -248,7 +248,7 @@ public class ModelCatalogTest {
 
         String text = new String(Files.readAllBytes(asset.toPath()), StandardCharsets.UTF_8);
         List<ModelCatalog.Entry> entries = ModelCatalog.parse(text);
-        assertEquals(10, entries.size());
+        assertEquals(11, entries.size());
 
         Set<String> ids = new HashSet<>();
         Set<String> files = new HashSet<>();
@@ -287,8 +287,13 @@ public class ModelCatalogTest {
             }
         }
         assertEquals(1, streaming);
-        assertEquals(new HashSet<>(Arrays.asList("gigaam-v4-ctc-e2e-int8",
-                "gigaam-v4-stream-320-int8", "gigaam-multilingual-v2-rnnt")), offered);
+        assertEquals(new HashSet<>(Arrays.asList(
+                "gigaam-v4-ctc-e2e-int8",
+                "gigaam-v4-stream-320-int8",
+                "gigaam-multilingual-v2-rnnt",
+                "parakeet-tdt-110m",
+                "sensevoice-small",
+                "qwen3-asr-0.6b")), offered);
         assertEquals(1, ordinaryV4);
         assertEquals(1, multilingual);
 

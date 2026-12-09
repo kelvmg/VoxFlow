@@ -74,6 +74,7 @@
     <string name="models_catalog_broken">The model catalog is damaged: %1$s</string>
     <string name="models_catalog_source">Model page</string>
     <string name="models_lang_gigaam21">%1$d languages</string>
+    <string name="models_lang_qwen30">30 languages: Russian, Chinese, English, and more</string>
     <string name="models_lang_ru">Russian</string>
     <string name="models_lang_ru_en">Russian, English</string>
     <string name="models_lang_en">English</string>

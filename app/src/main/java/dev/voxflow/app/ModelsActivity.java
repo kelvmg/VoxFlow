@@ -140,7 +140,7 @@ public class ModelsActivity extends AppCompatActivity {
             "et-EE", "fi-FI", "fr-FR", "de-DE", "el-GR", "hu-HU", "it-IT",
             "lv-LV", "lt-LT", "mt-MT", "pl-PL", "pt-PT", "pt-BR", "ro-RO",
             "ru-RU", "sk-SK", "sl-SI", "es-ES", "sv-SE", "uk-UA",
-            "ar-SA", "zh-CN", "hi-IN", "ja-JP", "ko-KR", "tr-TR",
+            "ar-SA", "zh-CN", "yue-HK", "hi-IN", "ja-JP", "ko-KR", "tr-TR",
     };
 
     private void setupLanguageChoice() {
@@ -498,6 +498,7 @@ public class ModelsActivity extends AppCompatActivity {
     private String languagesLabel(String key) {
         switch (key) {
             case "gigaam21": return getString(R.string.models_lang_gigaam21, 21);
+            case "qwen30": return getString(R.string.models_lang_qwen30);
             case "ru": return getString(R.string.models_lang_ru);
             case "ru-en": return getString(R.string.models_lang_ru_en);
             case "en": return getString(R.string.models_lang_en);

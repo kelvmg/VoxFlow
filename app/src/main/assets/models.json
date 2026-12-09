@@ -69,12 +69,11 @@
     },
     {
       "id": "parakeet-tdt-110m",
-      "offer_download": false,
       "name": "Parakeet TDT 110M",
       "file": "parakeet-tdt_ctc-110m-Q8_0.gguf",
       "bytes": 135373280,
       "sha256": "7dd44c74a331d788a4e5f8b16913b3feb29ced22cf5613aad0e0f6cd30516296",
-      "url": "https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/main/parakeet-tdt_ctc-110m-Q8_0.gguf",
+      "url": "https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/1c3f0d5378fdd358905cc410a93ed9e64f52d170/parakeet-tdt_ctc-110m-Q8_0.gguf",
       "source": "https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf",
       "license": "CC BY 4.0",
       "license_url": "https://creativecommons.org/licenses/by/4.0/",
@@ -82,16 +81,27 @@
     },
     {
       "id": "sensevoice-small",
-      "offer_download": false,
       "name": "SenseVoice Small",
       "file": "SenseVoiceSmall-Q8_0.gguf",
       "bytes": 252684608,
       "sha256": "6c759ee4c9748c9b3f7a5a60ca74f0f7e685fb9d45d1378fce7cfd62f59adf29",
-      "url": "https://huggingface.co/handy-computer/SenseVoiceSmall-gguf/resolve/main/SenseVoiceSmall-Q8_0.gguf",
+      "url": "https://huggingface.co/handy-computer/SenseVoiceSmall-gguf/resolve/ff8f085a8fa2e5ccae0e849ef19ebc6dc18e608b/SenseVoiceSmall-Q8_0.gguf",
       "source": "https://huggingface.co/handy-computer/SenseVoiceSmall-gguf",
       "license": "FunAudioLLM",
       "license_url": "https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE",
       "languages": "asia"
+    },
+    {
+      "id": "qwen3-asr-0.6b",
+      "name": "Qwen3-ASR 0.6B",
+      "file": "Qwen3-ASR-0.6B-Q5_K_M.gguf",
+      "bytes": 645356192,
+      "sha256": "062a7bcb18675c2fe5ffd0e8b354eac6a1ceada9b2af9ef7168746ae16b54358",
+      "url": "https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/resolve/7e7c69a577fa2725dfedbe34b5e999336e30a19b/Qwen3-ASR-0.6B-Q5_K_M.gguf",
+      "source": "https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf",
+      "license": "Apache 2.0",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+      "languages": "qwen30"
     },
     {
       "id": "whisper-small",
