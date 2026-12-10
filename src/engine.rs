@@ -248,6 +248,17 @@ impl Engine {
         backend.map(Self).map_err(|error| error.to_string())
     }
 
+    fn set_language_in_place(&mut self, language: Option<String>) -> bool {
+        match &mut self.0 {
+            Backend::Gguf(model) => {
+                model.language = language;
+                true
+            }
+            Backend::GigaamV4(_) => true,
+            Backend::MultilingualV2(_) => false,
+        }
+    }
+
     fn run(&mut self, samples: &[f32]) -> Result<String, String> {
         match &mut self.0 {
             Backend::Gguf(model) => model.run(samples),
@@ -335,6 +346,29 @@ impl EngineConfig {
             // A tag the model doesn't know is degraded per run (Engine::run).
             language: read_config(&files_dir.join(MODEL_LANGUAGE_FILE))
                 .filter(|l| !l.eq_ignore_ascii_case("auto")),
+            threads: read_config(&files_dir.join(MODEL_THREADS_FILE))
+                .and_then(|s| s.parse::<i32>().ok())
+                .filter(|&n| n > 0),
+        }
+    }
+
+    fn for_override(files_dir: &Path, model_file: &str, language: Option<String>) -> EngineConfig {
+        let active_model = if model_file.trim().is_empty() {
+            None
+        } else {
+            Some(model_file.trim().to_string())
+        };
+        let model_stamp = active_model.as_ref().and_then(|name| {
+            let meta = std::fs::metadata(files_dir.join("models").join(name)).ok()?;
+            Some((meta.len(), meta.modified().ok()))
+        });
+        let normalized_lang = language
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty() && !l.eq_ignore_ascii_case("auto"));
+        EngineConfig {
+            active_model,
+            model_stamp,
+            language: normalized_lang,
             threads: read_config(&files_dir.join(MODEL_THREADS_FILE))
                 .and_then(|s| s.parse::<i32>().ok())
                 .filter(|&n| n > 0),
@@ -504,6 +538,118 @@ impl Drop for LoadResetGuard {
             cvar.notify_all();
         }
     }
+}
+
+/// Ensures the requested override model and language are loaded in
+/// `GLOBAL_ENGINE` without modifying the keyboard's marker files on disk.
+///
+/// When the same GGUF model is already loaded and only the language tag
+/// changes (for example switching `Qwen3-ASR 0.6B` between `ru-RU` and
+/// `zh-CN`), the language is updated in place in 0 ms without reloading weights.
+pub fn ensure_loaded_for(
+    env: &mut JNIEnv,
+    context: &JObject,
+    model_file: &str,
+    language: Option<String>,
+) -> Result<(), String> {
+    let jvm = Arc::new(env.get_java_vm().map_err(|e| e.to_string())?);
+    let context_ref = env.new_global_ref(context).map_err(|e| e.to_string())?;
+    ensure_loaded_for_from_thread(&jvm, &context_ref, model_file, language)
+}
+
+pub fn ensure_loaded_for_from_thread(
+    jvm: &Arc<jni::JavaVM>,
+    target_ref: &GlobalRef,
+    model_file: &str,
+    language: Option<String>,
+) -> Result<(), String> {
+    let notify = |msg: &str| {
+        if let Ok(mut env) = jvm.attach_current_thread() {
+            notify_status(&mut env, target_ref.as_obj(), msg);
+        }
+    };
+
+    let files_dir_path = {
+        let mut env = jvm
+            .attach_current_thread()
+            .map_err(|e| format!("Failed to attach JNI thread: {e}"))?;
+        files_dir(&mut env, target_ref.as_obj()).map_err(|e| {
+            let msg = format!("Failed to resolve filesDir: {}", e);
+            notify_status(&mut env, target_ref.as_obj(), &format!("Error: {}", msg));
+            msg
+        })?
+    };
+    let desired = EngineConfig::for_override(&files_dir_path, model_file, language);
+
+    // Serialize override switches through LOAD_STATE so two turns cannot race.
+    let (lock, cvar) = &*LOAD_STATE;
+    let mut state = lock_unpoisoned(lock);
+    while *state == LoadState::Loading {
+        state = wait_unpoisoned(cvar, state);
+    }
+
+    // Fast path 1: exact same model, stamp, threads and language already loaded.
+    let mut in_place_switched = false;
+    {
+        let mut loaded_cfg = lock_unpoisoned(&LOADED_CONFIG);
+        if let (Some((dir, loaded)), Some(eng_arc)) = (loaded_cfg.as_ref(), get_engine()) {
+            if *dir == files_dir_path && *loaded == desired {
+                drop(loaded_cfg);
+                drop(state);
+                notify("Ready");
+                return Ok(());
+            }
+            if *dir == files_dir_path
+                && loaded.active_model == desired.active_model
+                && loaded.model_stamp == desired.model_stamp
+                && loaded.threads == desired.threads
+            {
+                let mut eng = eng_arc
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if eng.set_language_in_place(desired.language.clone()) {
+                    *loaded_cfg = Some((files_dir_path.clone(), desired.clone()));
+                    in_place_switched = true;
+                }
+            }
+        }
+    }
+    if in_place_switched {
+        drop(state);
+        notify("Ready");
+        return Ok(());
+    }
+
+    // Different model (or MultilingualV2 language change): drop and reload.
+    *lock_unpoisoned(&GLOBAL_ENGINE) = None;
+    *lock_unpoisoned(&LOADED_CONFIG) = None;
+    *state = LoadState::Loading;
+    drop(state);
+
+    let mut guard = LoadResetGuard { finished: false };
+    let desired_for_load = desired.clone();
+    let files_dir_for_load = files_dir_path.clone();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Ok(mut env) = jvm.attach_current_thread() {
+            do_load_config(&mut env, target_ref.as_obj(), files_dir_for_load, desired_for_load)
+        } else {
+            Err("Failed to attach JNI thread".to_string())
+        }
+    }))
+    .unwrap_or_else(|_| {
+        log::error!("model loading panicked; reporting as error");
+        notify("Error: model loading failed unexpectedly");
+        Err("model loading failed unexpectedly".to_string())
+    });
+
+    let mut state = lock_unpoisoned(lock);
+    match &result {
+        Ok(()) => *state = LoadState::Done,
+        Err(msg) => *state = LoadState::Failed(msg.clone()),
+    }
+    guard.finished = true;
+    cvar.notify_all();
+    result
 }
 
 /// Ensures the engine is loaded. Safe to call from multiple threads
@@ -778,6 +924,15 @@ fn do_load(env: &mut JNIEnv, context: &JObject) -> Result<(), String> {
         msg
     })?;
     let config = EngineConfig::read(&files_dir);
+    do_load_config(env, context, files_dir, config)
+}
+
+fn do_load_config(
+    env: &mut JNIEnv,
+    context: &JObject,
+    files_dir: PathBuf,
+    config: EngineConfig,
+) -> Result<(), String> {
     let Some(name) = config.active_model.as_deref() else {
         notify_status(env, context, NO_MODEL_STATUS);
         return Err(NO_MODEL_STATUS.trim_start_matches("Error: ").to_string());

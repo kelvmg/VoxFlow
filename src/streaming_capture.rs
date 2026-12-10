@@ -34,6 +34,7 @@ impl Capture {
         cache: ModelCache,
         directory: PathBuf,
         library: PathBuf,
+        drop_offline: bool,
     ) -> Result<Self> {
         let device = cpal::default_host()
             .default_input_device()
@@ -99,7 +100,9 @@ impl Capture {
             .name("voxflow-stream".into())
             .spawn(move || {
                 let mut env = worker.vm.attach_current_thread().ok();
-                if let Err(error) = worker.run(cache, directory, library, env.as_deref_mut()) {
+                if let Err(error) =
+                    worker.run(cache, directory, library, drop_offline, env.as_deref_mut())
+                {
                     log::error!("Streaming recognition: {error:#}");
                     worker.notify(env.as_deref_mut(), "", true, true);
                 }
@@ -139,6 +142,7 @@ impl Worker {
         cache: ModelCache,
         directory: PathBuf,
         library: PathBuf,
+        drop_offline: bool,
         mut env: Option<&mut JNIEnv>,
     ) -> Result<()> {
         let mut cache = cache
@@ -148,7 +152,9 @@ impl Worker {
             return Ok(());
         }
         if cache.is_none() {
-            engine::reset();
+            if drop_offline {
+                engine::reset();
+            }
             let started = Instant::now();
             *cache = Some(Model::load(&directory, &library)?);
             log::info!(

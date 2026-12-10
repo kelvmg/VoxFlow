@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod dialogue;
 pub mod endpoint;
 pub mod engine;
 mod gigaam_ctc;

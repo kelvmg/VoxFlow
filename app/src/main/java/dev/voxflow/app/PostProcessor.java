@@ -495,6 +495,27 @@ final class PostProcessor {
                     0L, 0L, language, VariantStore.glossaryPrefix(app));
         }
 
+        /**
+         * Explicit user-initiated translation inside DialogueActivity. Uses the
+         * configured OpenAI-compatible server even when background keyboard
+         * post-processing is turned off.
+         */
+        static Config forDialogue(Context context, String promptTemplate) {
+            Context app = context.getApplicationContext();
+            String endpoint = PostProcessingSettings.getEndpoint(app);
+            String model = PostProcessingSettings.getModel(app);
+            return new Config(
+                    null,
+                    true,
+                    endpoint,
+                    model,
+                    PostProcessingSettings.getApiKeyFor(app, endpoint),
+                    promptTemplate,
+                    PostProcessingSettings.getTimeoutMs(app),
+                    ModelParams.load(app, endpoint, model),
+                    0L, 0L, TranslationSettings.ORIGINAL, "");
+        }
+
         static Config freeze(Context context) {
             return freeze(context, PostProcessingSettings.getTimeoutMs(context));
         }

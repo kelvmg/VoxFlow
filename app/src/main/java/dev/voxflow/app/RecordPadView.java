@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.TextView;
 
 import com.google.android.material.color.MaterialColors;
 
@@ -52,6 +53,9 @@ public class RecordPadView extends FrameLayout {
     // Theme tokens resolved once from this view's themed context.
     private int idleFillColor;
     private int idleIconColor;
+    private int secondaryIdleFillColor;
+    private int secondaryIdleIconColor;
+    private boolean secondaryIdleStyle = false;
     private int noMicFillColor;
     private int noMicIconColor;
     private int loadingStartColor;
@@ -145,6 +149,9 @@ public class RecordPadView extends FrameLayout {
                 com.google.android.material.R.attr.colorPrimaryContainer, 0xFFD7FF4F);
         idleIconColor = MaterialColors.getColor(this,
                 com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF14161A);
+        secondaryIdleFillColor = context.getColor(R.color.ime_key_letter_fill);
+        secondaryIdleIconColor = MaterialColors.getColor(this,
+                com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
         noMicFillColor = context.getColor(R.color.ime_key_action_fill);
         noMicIconColor = MaterialColors.getColor(this,
                 com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5C5F66);
@@ -195,11 +202,33 @@ public class RecordPadView extends FrameLayout {
         return currentArcAlpha > 0.05f || toArcAlpha > 0.05f;
     }
 
+    /** Uses a calm studio surface fill in IDLE (for the secondary speaker pad in Dialogue). */
+    public void setSecondaryIdleStyle(boolean secondary) {
+        if (this.secondaryIdleStyle == secondary) return;
+        this.secondaryIdleStyle = secondary;
+        if (!stateInitialized) {
+            currentStartColor = secondary ? secondaryIdleFillColor : idleFillColor;
+            currentEndColor = currentStartColor;
+            currentIconColor = secondary ? secondaryIdleIconColor : idleIconColor;
+            shaderHeight = -1;
+            invalidate();
+        }
+    }
+
     /**
      * Synchronizes this pad's gradient, semantic icon, and perimeter progress
      * arc with the current keyboard state.
      */
     public void setPadState(WaveformView.WaveState nextState, boolean micPermissionGranted, ImageView iconView) {
+        setPadState(nextState, micPermissionGranted, iconView, null);
+    }
+
+    public void setPadState(
+            WaveformView.WaveState nextState,
+            boolean micPermissionGranted,
+            ImageView iconView,
+            TextView labelView
+    ) {
         if (nextState == null) nextState = WaveformView.WaveState.IDLE;
         boolean changed = !stateInitialized || nextState != state || micPermissionGranted != hasMicPermission;
         state = nextState;
@@ -252,6 +281,11 @@ public class RecordPadView extends FrameLayout {
                     targetEnd = noMicFillColor;
                     targetIconTint = noMicIconColor;
                     targetIconRes = R.drawable.ic_mic_off;
+                } else if (secondaryIdleStyle) {
+                    targetStart = secondaryIdleFillColor;
+                    targetEnd = secondaryIdleFillColor;
+                    targetIconTint = secondaryIdleIconColor;
+                    targetIconRes = R.drawable.ic_mic;
                 } else {
                     targetStart = idleFillColor;
                     targetEnd = idleFillColor;
@@ -273,6 +307,7 @@ public class RecordPadView extends FrameLayout {
 
         if (!changed && currentStartColor == targetStart && currentEndColor == targetEnd) {
             if (iconView != null) iconView.setColorFilter(currentIconColor);
+            if (labelView != null) labelView.setTextColor(currentIconColor);
             updateAnimationLoop();
             return;
         }
@@ -296,6 +331,7 @@ public class RecordPadView extends FrameLayout {
             currentArcAlpha = targetArcVis;
             rebuildFillShaderIfNeeded();
             if (iconView != null) iconView.setColorFilter(currentIconColor);
+            if (labelView != null) labelView.setTextColor(currentIconColor);
             updateAnimationLoop();
             invalidate();
             return;
@@ -319,6 +355,7 @@ public class RecordPadView extends FrameLayout {
             currentArcAlpha = fromArcAlpha + (toArcAlpha - fromArcAlpha) * f;
             rebuildFillShaderIfNeeded();
             if (iconView != null) iconView.setColorFilter(currentIconColor);
+            if (labelView != null) labelView.setTextColor(currentIconColor);
             updateAnimationLoop();
             invalidate();
         });

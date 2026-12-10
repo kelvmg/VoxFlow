@@ -38,6 +38,7 @@ public class HomeActivity extends AppCompatActivity {
     private TextView heroModePill;
     private TextView heroSubtitle;
     private MaterialButton heroActionButton;
+    private TextView dialogueStatus;
     private TextView keyboardStatus;
     private TextView modelStatus;
     private TextView recordingStatus;
@@ -66,6 +67,7 @@ public class HomeActivity extends AppCompatActivity {
         heroModePill = findViewById(R.id.hero_mode_pill);
         heroSubtitle = findViewById(R.id.hero_subtitle);
         heroActionButton = findViewById(R.id.btn_home_hero_action);
+        dialogueStatus = findViewById(R.id.text_dialogue_status);
         keyboardStatus = findViewById(R.id.text_keyboard_status);
         modelStatus = findViewById(R.id.text_model_status);
         recordingStatus = findViewById(R.id.text_recording_status);
@@ -77,6 +79,8 @@ public class HomeActivity extends AppCompatActivity {
         modelDot = findViewById(R.id.dot_model);
         processingDot = findViewById(R.id.dot_processing);
 
+        findViewById(R.id.row_dialogue).setOnClickListener(v ->
+                startActivity(new Intent(this, DialogueActivity.class)));
         findViewById(R.id.row_keyboard).setOnClickListener(v -> onKeyboardRowClicked());
         findViewById(R.id.row_model).setOnClickListener(v ->
                 startActivity(new Intent(this, ModelsActivity.class)));
@@ -180,6 +184,11 @@ public class HomeActivity extends AppCompatActivity {
             setDot(processingDot, getColor(R.color.wave_ai_start));
         }
         refreshHero(streaming, model);
+        if (dialogueStatus != null) {
+            dialogueStatus.setText(getString(R.string.home_dialogue_sub,
+                    DialogueSettings.shortCode(DialogueSettings.getLangA(this)),
+                    DialogueSettings.shortCode(DialogueSettings.getLangB(this))));
+        }
         refreshThemeSegments();
     }
 

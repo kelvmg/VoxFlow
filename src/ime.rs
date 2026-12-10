@@ -101,6 +101,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_startS
                 state.streaming_model.clone(),
                 directory,
                 library,
+                true,
             )
         })();
         match started {

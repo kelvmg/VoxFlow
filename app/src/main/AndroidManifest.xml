@@ -84,6 +84,12 @@
             android:configChanges="orientation|keyboardHidden|screenSize"
             android:exported="false" />
 
+        <!-- Two-way conversational translator -->
+        <activity
+            android:name=".DialogueActivity"
+            android:label="@string/dialogue_title"
+            android:exported="false" />
+
         <!-- IME Service. Runs in the app process so the keyboard shares the one
              loaded speech model with the settings screens. -->
         <service

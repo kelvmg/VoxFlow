@@ -1,0 +1,97 @@
+package dev.voxflow.app;
+
+import static androidx.test.espresso.Espresso.onView;
+import static androidx.test.espresso.action.ViewActions.click;
+import static androidx.test.espresso.assertion.ViewAssertions.matches;
+import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
+import static androidx.test.espresso.matcher.ViewMatchers.withId;
+import static androidx.test.espresso.matcher.ViewMatchers.withText;
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.Assert.assertEquals;
+
+import android.content.Context;
+
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.core.app.ApplicationProvider;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+@RunWith(AndroidJUnit4.class)
+public class DialogueActivityTest {
+
+    @Before
+    public void resetDialoguePrefs() {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        DialogueSettings.setLangA(ctx, DialogueSettings.DEFAULT_LANG_A);
+        DialogueSettings.setLangB(ctx, DialogueSettings.DEFAULT_LANG_B);
+        DialogueSettings.setPreferredModelA(ctx, DialogueSettings.MODEL_AUTO);
+        DialogueSettings.setPreferredModelB(ctx, DialogueSettings.MODEL_AUTO);
+        DialogueSettings.setFaceToFace(ctx, false);
+    }
+
+    @Test
+    public void togglesFaceToFaceOpensFullscreenAndModelsSheetAndSurvivesRecreation() {
+        try (ActivityScenario<DialogueActivity> scenario = ActivityScenario.launch(DialogueActivity.class)) {
+            onView(withId(R.id.pad_side_a)).check(matches(isDisplayed()));
+            onView(withId(R.id.pad_side_b)).check(matches(isDisplayed()));
+            onView(withId(R.id.dialogue_empty_state)).check(matches(isDisplayed()));
+
+            // Populate synthetic bilingual turns (no mic or network required).
+            scenario.onActivity(activity -> {
+                activity.addSyntheticTurnForTest(true,
+                        "Без кинзы, пожалуйста!", "请不要放香菜，谢谢！");
+                activity.addSyntheticTurnForTest(false,
+                        "好的，没问题。", "Хорошо, без проблем.");
+            });
+
+            onView(allOf(withId(R.id.turn_translated), withText("请不要放香菜，谢谢！")))
+                    .check(matches(isDisplayed()));
+            onView(allOf(withId(R.id.turn_translated), withText("Хорошо, без проблем.")))
+                    .check(matches(isDisplayed()));
+
+            // Tap bubble -> opens fullscreen high-contrast card with 180-degree flip.
+            onView(allOf(withId(R.id.turn_translated), withText("请不要放香菜，谢谢！")))
+                    .perform(click());
+            onView(withId(R.id.fullscreen_translated)).check(matches(withText("请不要放香菜，谢谢！")));
+            onView(withId(R.id.btn_fullscreen_flip)).perform(click());
+            onView(withId(R.id.btn_fullscreen_close)).perform(click());
+
+            // Switch to 180-degree Face-to-Face mode and verify both sides display latest translations.
+            onView(withId(R.id.btn_face_to_face)).perform(click());
+            onView(withId(R.id.dialogue_split_root)).check(matches(isDisplayed()));
+            onView(withId(R.id.split_text_b_primary)).check(matches(withText("请不要放香菜，谢谢！")));
+            onView(withId(R.id.split_text_a_primary)).check(matches(withText("Хорошо, без проблем.")));
+
+            // Survives activity recreation (e.g. rotation) without losing turns or mode.
+            scenario.recreate();
+            onView(withId(R.id.dialogue_split_root)).check(matches(isDisplayed()));
+            onView(withId(R.id.split_text_a_primary)).check(matches(withText("Хорошо, без проблем.")));
+
+            // Exit back to chat feed and open the Dialogue Models BottomSheet.
+            onView(withId(R.id.btn_exit_split)).perform(click());
+            onView(withId(R.id.dialogue_chat_root)).check(matches(isDisplayed()));
+            onView(withId(R.id.btn_dialogue_models)).perform(click());
+            onView(withId(R.id.row_dialogue_lang_a)).check(matches(isDisplayed()));
+            onView(withId(R.id.row_dialogue_lang_b)).check(matches(isDisplayed()));
+            onView(withId(R.id.txt_sheet_lang_b)).check(matches(withText(containsString("中文"))));
+        }
+    }
+
+    @Test
+    public void clearButtonEmptiesInMemorySession() {
+        try (ActivityScenario<DialogueActivity> scenario = ActivityScenario.launch(DialogueActivity.class)) {
+            scenario.onActivity(activity ->
+                    activity.addSyntheticTurnForTest(true, "Привет", "你好"));
+            onView(allOf(withId(R.id.turn_translated), withText("你好")))
+                    .check(matches(isDisplayed()));
+            onView(withId(R.id.btn_dialogue_clear)).perform(click());
+            onView(withId(R.id.dialogue_empty_state)).check(matches(isDisplayed()));
+            assertEquals(DialogueSettings.DEFAULT_LANG_A,
+                    DialogueSettings.getLangA(ApplicationProvider.getApplicationContext()));
+        }
+    }
+}

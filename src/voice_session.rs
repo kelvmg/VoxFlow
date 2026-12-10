@@ -243,9 +243,22 @@ pub fn init_session(
 
 /// Begin manual microphone capture for the keyboard service.
 pub fn start_recording(
+    env: JNIEnv,
+    state: &mut VoiceSessionState,
+    capture_id: i32,
+) {
+    start_recording_with_override(env, state, capture_id, None, None);
+}
+
+/// Begin manual microphone capture with an optional per-session model and
+/// language override (used by the two-way Dialogue Translator without altering
+/// the keyboard's marker files on disk).
+pub fn start_recording_with_override(
     mut env: JNIEnv,
     state: &mut VoiceSessionState,
     capture_id: i32,
+    model_override: Option<String>,
+    language_override: Option<String>,
 ) {
     state.capture_id = capture_id;
     state.transcribe_cancel.store(true, Ordering::SeqCst);
@@ -330,7 +343,20 @@ pub fn start_recording(
 
             // Settings changed in the app since this process loaded the
             // model: reload while the user speaks rather than after.
-            if engine::is_engine_loaded() && !engine::is_current() {
+            if let Some(model_file) = model_override {
+                let jvm = state.jvm.clone();
+                let target_ref = state.target_ref.clone();
+                let _ = std::thread::Builder::new()
+                    .name("voxflow-dialogue-load".into())
+                    .spawn(move || {
+                        let _ = engine::ensure_loaded_for_from_thread(
+                            &jvm,
+                            &target_ref,
+                            &model_file,
+                            language_override,
+                        );
+                    });
+            } else if engine::is_engine_loaded() && !engine::is_current() {
                 let jvm = state.jvm.clone();
                 let target_ref = state.target_ref.clone();
                 let _ = std::thread::Builder::new()
@@ -348,7 +374,16 @@ pub fn start_recording(
     }
 }
 
-pub fn stop_recording(mut env: JNIEnv, state: &mut VoiceSessionState) {
+pub fn stop_recording(env: JNIEnv, state: &mut VoiceSessionState) {
+    stop_recording_with_override(env, state, None, None);
+}
+
+pub fn stop_recording_with_override(
+    mut env: JNIEnv,
+    state: &mut VoiceSessionState,
+    model_override: Option<String>,
+    language_override: Option<String>,
+) {
     // Drop the stream to stop recording; end the auto-stop monitor if running.
     state.session_active.store(false, Ordering::SeqCst);
     state.stream = None;
@@ -387,15 +422,20 @@ pub fn stop_recording(mut env: JNIEnv, state: &mut VoiceSessionState) {
             };
             let obj = target_ref.as_obj();
 
-            // Wait for the engine if it is still loading, or reload it if the
-            // model settings changed since it was loaded.
-            if !engine::is_current() {
-                if let Err(_) = engine::ensure_loaded(&mut env, obj) {
-                    if !cancel_flag.load(Ordering::Acquire) {
-                        notify_no_text(&mut env, obj, capture_id);
-                    }
-                    return;
+            // Wait for the engine if it is still loading, or switch to the
+            // requested override model/language.
+            let load_res = if let Some(ref model_file) = model_override {
+                engine::ensure_loaded_for(&mut env, obj, model_file, language_override)
+            } else if !engine::is_current() {
+                engine::ensure_loaded(&mut env, obj)
+            } else {
+                Ok(())
+            };
+            if load_res.is_err() {
+                if !cancel_flag.load(Ordering::Acquire) {
+                    notify_no_text(&mut env, obj, capture_id);
                 }
+                return;
             }
 
             if cancel_flag.load(Ordering::Acquire) {
