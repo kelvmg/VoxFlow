@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -256,20 +257,114 @@ final class DialogueSettings {
     }
 
     /**
-     * Picks the explicitly preferred installed model when available, otherwise
-     * picks the strongest installed match for {@code langTag}. Pure logic for
-     * fast JVM unit testing.
+     * True when a model with catalog language key {@code languagesKey} actually
+     * supports recognizing {@code langTag}. Manually imported GGUF files with an
+     * unknown (empty) key are treated as compatible so user imports stay usable.
+     */
+    static boolean supportsLanguage(String languagesKey, boolean streaming, String langTag) {
+        String key = languagesKey == null ? "" : languagesKey;
+        if (key.isEmpty() && !streaming) return true; // Custom imported GGUF
+        if ("ru-RU".equals(langTag)) {
+            return streaming || "ru".equals(key) || "ru-en".equals(key)
+                    || "qwen30".equals(key) || "gigaam21".equals(key)
+                    || "whisper".equals(key) || "whisper100".equals(key);
+        }
+        if ("zh-CN".equals(langTag) || "yue-HK".equals(langTag)
+                || "ja-JP".equals(langTag) || "ko-KR".equals(langTag)) {
+            return "asia".equals(key) || "qwen30".equals(key)
+                    || "whisper".equals(key) || "whisper100".equals(key);
+        }
+        if ("en-US".equals(langTag)) {
+            return "en".equals(key) || "ru-en".equals(key) || "asia".equals(key)
+                    || "qwen30".equals(key) || "gigaam21".equals(key)
+                    || "euro".equals(key) || "nemotron".equals(key)
+                    || "whisper".equals(key) || "whisper100".equals(key);
+        }
+        if ("tr-TR".equals(langTag)) {
+            return "qwen30".equals(key) || "gigaam21".equals(key)
+                    || "whisper".equals(key) || "whisper100".equals(key);
+        }
+        // European languages (es-ES, de-DE, fr-FR, etc.)
+        return "qwen30".equals(key) || "gigaam21".equals(key) || "euro".equals(key)
+                || "whisper".equals(key) || "whisper100".equals(key);
+    }
+
+    static boolean hasCompatibleInstalledModel(List<InstalledModel> installed, String langTag) {
+        return resolveModel(installed, langTag, MODEL_AUTO) != null;
+    }
+
+    /** Installed models that support {@code langTag}, ordered best-first. */
+    static List<InstalledModel> compatibleInstalledModels(List<InstalledModel> installed, String langTag) {
+        List<InstalledModel> out = new ArrayList<>();
+        if (installed == null) return out;
+        for (InstalledModel m : installed) {
+            if (supportsLanguage(m.languages, m.streaming, langTag)) {
+                out.add(m);
+            }
+        }
+        Collections.sort(out, (a, b) -> Integer.compare(
+                scoreModelForLanguage(b, langTag), scoreModelForLanguage(a, langTag)));
+        return out;
+    }
+
+    /** Downloadable catalog models that support {@code langTag} and are not installed yet, best-first. */
+    static List<ModelCatalog.Entry> compatibleDownloadableModels(
+            List<ModelCatalog.Entry> catalog,
+            List<InstalledModel> installed,
+            String langTag,
+            boolean hasRuntime
+    ) {
+        List<ModelCatalog.Entry> out = new ArrayList<>();
+        if (catalog == null) return out;
+        for (ModelCatalog.Entry entry : catalog) {
+            if (!entry.offerDownload) continue;
+            boolean streaming = entry.isStreaming();
+            if ((streaming || entry.isBundle() || ModelCatalog.ORDINARY_GIGAAM_V4.equals(entry.file))
+                    && !hasRuntime) {
+                continue;
+            }
+            if (!supportsLanguage(entry.languages, streaming, langTag)) continue;
+            boolean already = false;
+            if (installed != null) {
+                for (InstalledModel m : installed) {
+                    if (streaming ? m.streaming : entry.file.equals(m.fileName)) {
+                        already = true;
+                        break;
+                    }
+                }
+            }
+            if (!already) out.add(entry);
+        }
+        Collections.sort(out, (a, b) -> Integer.compare(
+                scoreEntryForLanguage(b, langTag), scoreEntryForLanguage(a, langTag)));
+        return out;
+    }
+
+    private static int scoreEntryForLanguage(ModelCatalog.Entry entry, String langTag) {
+        InstalledModel stub = new InstalledModel(
+                entry.isStreaming() ? MODEL_STREAMING : entry.file,
+                entry.name, entry.file, entry.isStreaming(), entry.languages);
+        return scoreModelForLanguage(stub, langTag);
+    }
+
+    /**
+     * Picks the explicitly preferred installed model when available and compatible,
+     * otherwise picks the strongest compatible installed match for {@code langTag}.
+     * Returns {@code null} when no installed model supports {@code langTag}.
      */
     static InstalledModel resolveModel(List<InstalledModel> installed, String langTag, String preferredKey) {
         if (installed == null || installed.isEmpty()) return null;
         if (preferredKey != null && !preferredKey.isEmpty()) {
             for (InstalledModel m : installed) {
-                if (preferredKey.equals(m.key)) return m;
+                if (preferredKey.equals(m.key) && supportsLanguage(m.languages, m.streaming, langTag)) {
+                    return m;
+                }
             }
         }
         InstalledModel best = null;
         int bestScore = Integer.MIN_VALUE;
         for (InstalledModel m : installed) {
+            if (!supportsLanguage(m.languages, m.streaming, langTag)) continue;
             int score = scoreModelForLanguage(m, langTag);
             if (score > bestScore) {
                 bestScore = score;

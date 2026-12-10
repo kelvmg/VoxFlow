@@ -357,6 +357,16 @@ public class DialogueActivity extends AppCompatActivity
             warningAction.setOnClickListener(v -> startActivity(new Intent(this, ModelsActivity.class)));
             return;
         }
+        if (modelA == null || modelB == null) {
+            String missingLang = modelA == null ? langA : langB;
+            warningCard.setVisibility(View.VISIBLE);
+            warningTitle.setText(getString(R.string.dialogue_missing_lang_banner_title,
+                    DialogueSettings.buttonLabel(this, missingLang)));
+            warningBody.setText(R.string.dialogue_missing_lang_banner_body);
+            warningAction.setText(R.string.dialogue_open_models);
+            warningAction.setOnClickListener(v -> openModelsCatalogForLanguage(missingLang));
+            return;
+        }
         if (!hasMicPermission()) {
             warningCard.setVisibility(View.VISIBLE);
             warningTitle.setText(R.string.recording_mic_missing_title);
@@ -427,10 +437,16 @@ public class DialogueActivity extends AppCompatActivity
         }
         DialogueSettings.InstalledModel targetModel = sideA ? modelA : modelB;
         if (targetModel == null) {
-            startActivity(new Intent(this, ModelsActivity.class));
+            openModelsCatalogForLanguage(sideA ? langA : langB);
             return;
         }
         startSpeakerRecording(sideA, targetModel);
+    }
+
+    private void openModelsCatalogForLanguage(String langTag) {
+        Intent intent = new Intent(this, ModelsActivity.class);
+        intent.putExtra(ModelsActivity.EXTRA_FILTER, DialogueSettings.catalogFilterForLanguage(langTag));
+        startActivity(intent);
     }
 
     private void startSpeakerRecording(boolean sideA, DialogueSettings.InstalledModel model) {

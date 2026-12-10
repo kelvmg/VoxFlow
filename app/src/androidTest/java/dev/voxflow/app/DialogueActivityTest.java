@@ -101,15 +101,21 @@ public class DialogueActivityTest {
             onView(withId(R.id.dialogue_split_root)).check(matches(isDisplayed()));
             onView(withId(R.id.split_text_a_primary)).check(matches(withText("Хорошо, без проблем.")));
 
-            // Exit back to chat feed and open the Dialogue Models BottomSheet from the quick strip chip.
+            // Exit back to chat feed and open the unified Dialogue Models BottomSheet from the quick strip chip.
             onView(withId(R.id.btn_exit_split)).perform(click());
             onView(withId(R.id.dialogue_chat_root)).check(matches(isDisplayed()));
             onView(withId(R.id.chip_dialogue_auto_speak)).check(matches(not(isSelected())));
             onView(withId(R.id.btn_dialogue_models)).perform(click());
-            onView(withId(R.id.row_dialogue_lang_a)).check(matches(isDisplayed()));
-            onView(withId(R.id.row_dialogue_lang_b)).check(matches(isDisplayed()));
-            onView(withId(R.id.txt_sheet_lang_b)).check(matches(withText(containsString("中文"))));
-            onView(withId(R.id.switch_dialogue_auto_speak)).check(matches(isDisplayed())).perform(click());
+            onView(withId(R.id.tab_dialogue_side_a)).check(matches(isDisplayed()));
+            onView(withId(R.id.tab_dialogue_side_b))
+                    .check(matches(isDisplayed()))
+                    .check(matches(withText(containsString("ZH"))))
+                    .perform(click());
+            onView(withId(R.id.sheet_lang_chips)).check(matches(isDisplayed()));
+            onView(withId(R.id.sheet_models_list)).check(matches(isDisplayed()));
+            onView(withId(R.id.txt_sheet_models_heading)).check(matches(withText(containsString("中文"))));
+            onView(withText("SenseVoice Small")).check(matches(isDisplayed()));
+            onView(withId(R.id.switch_dialogue_auto_speak)).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click());
             assertTrue(DialogueSettings.isAutoSpeak(ctx));
         }
     }

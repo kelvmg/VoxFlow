@@ -158,5 +158,34 @@ public class DialogueLogicTest {
         assertEquals("Russian", DialogueSettings.translatedName("ru-RU", "en-US"));
         assertEquals("Английский", DialogueSettings.translatedName("en-US", "ru-RU"));
         assertEquals("", DialogueSettings.translatedName("ru-RU", "ru-RU"));
+
+        // Honest language-model compatibility: incompatible models are NOT auto-selected.
+        DialogueSettings.InstalledModel gigaStream = new DialogueSettings.InstalledModel(
+                DialogueSettings.MODEL_STREAMING, "GigaAM v4 RNN-T",
+                "VoxFlow_GigaAM-v4_stream-320-int8.zip", true, "ru");
+        List<DialogueSettings.InstalledModel> ruAndAsia = Arrays.asList(gigaStream, senseInstalled);
+        assertTrue(DialogueSettings.hasCompatibleInstalledModel(ruAndAsia, "ru-RU"));
+        assertTrue(DialogueSettings.hasCompatibleInstalledModel(ruAndAsia, "zh-CN"));
+        assertTrue(DialogueSettings.hasCompatibleInstalledModel(ruAndAsia, "en-US"));
+        assertFalse(DialogueSettings.hasCompatibleInstalledModel(ruAndAsia, "es-ES"));
+        assertNull(DialogueSettings.resolveModel(ruAndAsia, "es-ES", DialogueSettings.MODEL_AUTO));
+
+        // Downloadable list surfaces compatible un-installed models ordered best-first.
+        ModelCatalog.Entry qwenEntry = new ModelCatalog.Entry(
+                "qwen3-asr-0.6b", "Qwen3-ASR 0.6B", "Qwen3-ASR-0.6B-Q5_K_M.gguf",
+                645_000_000L, "0", "https://example.invalid/qwen.gguf",
+                "Qwen", "Apache 2.0", "https://example.invalid/license",
+                "qwen30", true, Collections.emptyMap(), Collections.emptyList());
+        List<ModelCatalog.Entry> fullCatalog = Arrays.asList(senseEntry, parakeetEntry, qwenEntry);
+        List<ModelCatalog.Entry> forZh = DialogueSettings.compatibleDownloadableModels(
+                fullCatalog, Collections.singletonList(gigaStream), "zh-CN", true);
+        assertEquals(2, forZh.size());
+        assertEquals("sensevoice-small", forZh.get(0).id);
+        assertEquals("qwen3-asr-0.6b", forZh.get(1).id);
+
+        List<ModelCatalog.Entry> forEs = DialogueSettings.compatibleDownloadableModels(
+                fullCatalog, ruAndAsia, "es-ES", true);
+        assertEquals(1, forEs.size());
+        assertEquals("qwen3-asr-0.6b", forEs.get(0).id);
     }
 }
