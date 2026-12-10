@@ -53,6 +53,7 @@ import java.util.Locale;
  */
 public class ModelsActivity extends AppCompatActivity {
     private static final String TAG = "ModelsActivity";
+    static final String EXTRA_FILTER = "catalog_filter";
     private static final String STATE_CATALOG_FILTER = "catalog_filter";
     /** Keep this much free space beyond the model file itself. */
     private static final long FREE_SPACE_MARGIN = 64L * 1024 * 1024;
@@ -128,6 +129,11 @@ public class ModelsActivity extends AppCompatActivity {
         if (savedInstanceState != null) {
             String restored = savedInstanceState.getString(STATE_CATALOG_FILTER);
             if (restored != null) activeFilter = restored;
+        } else if (getIntent() != null) {
+            String requested = getIntent().getStringExtra(EXTRA_FILTER);
+            if (requested != null && !requested.isEmpty()) {
+                activeFilter = requested;
+            }
         }
         setupFilterChips();
 

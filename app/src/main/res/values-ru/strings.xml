@@ -176,6 +176,14 @@
     <string name="dialogue_fullscreen_hint">Показать крупно на весь экран</string>
     <string name="dialogue_fullscreen_flip">Повернуть 180°</string>
     <string name="dialogue_fullscreen_copy">Копировать</string>
+    <string name="dialogue_speak">Озвучить</string>
+    <string name="dialogue_stop_speaking">Остановить озвучку</string>
+    <string name="dialogue_auto_speak">Автоозвучка перевода</string>
+    <string name="dialogue_auto_speak_desc">Озвучивать готовый перевод через системный Android TTS</string>
+    <string name="dialogue_tts_unavailable">Системный синтез речи Android недоступен</string>
+    <string name="dialogue_tts_missing_voice">Голосовой пакет для «%1$s» не установлен в Android TTS</string>
+    <string name="dialogue_tts_install">Установить</string>
+    <string name="dialogue_download_recommended">Скачать %1$s (%2$s)…</string>
     <string name="dialogue_copied">Перевод скопирован</string>
     <string name="dialogue_no_model_title">Нет речевой модели</string>
     <string name="dialogue_no_model_body">Скачайте хотя бы одну локальную модель (например, Qwen3-ASR 0.6B или связку GigaAM + SenseVoice), чтобы запустить переводчик.</string>

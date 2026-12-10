@@ -24,6 +24,7 @@ final class DialogueSettings {
     private static final String KEY_MODEL_A = "model_a";
     private static final String KEY_MODEL_B = "model_b";
     private static final String KEY_FACE_TO_FACE = "face_to_face";
+    private static final String KEY_AUTO_SPEAK = "auto_speak";
 
     static final class LangOption {
         final String tag;
@@ -113,6 +114,59 @@ final class DialogueSettings {
 
     static void setFaceToFace(Context context, boolean enabled) {
         prefs(context).edit().putBoolean(KEY_FACE_TO_FACE, enabled).apply();
+    }
+
+    static boolean isAutoSpeak(Context context) {
+        return prefs(context).getBoolean(KEY_AUTO_SPEAK, false);
+    }
+
+    static void setAutoSpeak(Context context, boolean enabled) {
+        prefs(context).edit().putBoolean(KEY_AUTO_SPEAK, enabled).apply();
+    }
+
+    /** Catalog filter tab matching a dialogue language (used for direct 1-tap download jump). */
+    static String catalogFilterForLanguage(String langTag) {
+        if ("ru-RU".equals(langTag)) return ModelCatalog.FILTER_RU;
+        if ("en-US".equals(langTag)) return ModelCatalog.FILTER_EN;
+        if ("zh-CN".equals(langTag) || "yue-HK".equals(langTag)
+                || "ja-JP".equals(langTag) || "ko-KR".equals(langTag)) {
+            return ModelCatalog.FILTER_ASIA;
+        }
+        return ModelCatalog.FILTER_MULTI;
+    }
+
+    /** Recommends the lightest high-value downloadable model when not installed yet. */
+    static ModelCatalog.Entry recommendedDownload(
+            List<ModelCatalog.Entry> catalog,
+            List<InstalledModel> installed,
+            String langTag
+    ) {
+        if (catalog == null) return null;
+        String wantedId;
+        if ("zh-CN".equals(langTag) || "yue-HK".equals(langTag)
+                || "ja-JP".equals(langTag) || "ko-KR".equals(langTag)) {
+            wantedId = "sensevoice-small";
+        } else if ("en-US".equals(langTag)) {
+            wantedId = "parakeet-tdt-110m";
+        } else if ("ru-RU".equals(langTag)) {
+            wantedId = "gigaam-v4-stream-320-int8";
+        } else {
+            wantedId = "qwen3-asr-0.6b";
+        }
+        for (ModelCatalog.Entry entry : catalog) {
+            if (!entry.offerDownload || !wantedId.equals(entry.id)) continue;
+            boolean already = false;
+            if (installed != null) {
+                for (InstalledModel m : installed) {
+                    if (entry.isStreaming() ? m.streaming : entry.file.equals(m.fileName)) {
+                        already = true;
+                        break;
+                    }
+                }
+            }
+            if (!already) return entry;
+        }
+        return null;
     }
 
     static LangOption languageFor(String tag) {

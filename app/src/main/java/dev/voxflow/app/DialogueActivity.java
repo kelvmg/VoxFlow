@@ -1,8 +1,10 @@
 package dev.voxflow.app;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioAttributes;
@@ -12,6 +14,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.speech.tts.TextToSpeech;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
@@ -24,6 +27,7 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.snackbar.Snackbar;
 
 import java.io.File;
@@ -40,7 +44,10 @@ import java.util.Locale;
  * 1-tap fullscreen large-text display. Conversation turns stay strictly in
  * memory for the active session and are never persisted to disk.
  */
-public class DialogueActivity extends AppCompatActivity implements DialogueModelsSheet.Listener {
+public class DialogueActivity extends AppCompatActivity
+        implements DialogueModelsSheet.Listener,
+                   DialogueTts.Listener,
+                   DialogueFullscreenDialog.SpeakHost {
     private static final String TAG = "VoxFlowDialogue";
     private static final int REQUEST_MIC = 52;
     private static final String STATE_TURNS = "dialogue_turns";
@@ -95,6 +102,7 @@ public class DialogueActivity extends AppCompatActivity implements DialogueModel
     private RecordPadView splitPadB;
     private ImageView splitIconB;
     private TextView splitLabelB;
+    private ImageView splitBtnSpeakB;
     private WaveformView splitWaveform;
     private TextView splitStatusPill;
     private View splitCancelBtn;
@@ -103,6 +111,13 @@ public class DialogueActivity extends AppCompatActivity implements DialogueModel
     private RecordPadView splitPadA;
     private ImageView splitIconA;
     private TextView splitLabelA;
+    private ImageView splitBtnSpeakA;
+
+    // Android system TTS
+    private DialogueTts tts;
+    private int speakingTurnId = DialogueTts.TURN_NONE;
+    private int splitTurnBId = DialogueTts.TURN_NONE;
+    private int splitTurnAId = DialogueTts.TURN_NONE;
 
     // Active capture & translation state
     private int nextTurnId = 1;
@@ -152,6 +167,7 @@ public class DialogueActivity extends AppCompatActivity implements DialogueModel
             faceToFace = DialogueSettings.isFaceToFace(this);
         }
 
+        tts = new DialogueTts(this, this);
         initNative(this);
         reloadPreferencesAndModels();
         applyModeVisibility();
@@ -169,6 +185,7 @@ public class DialogueActivity extends AppCompatActivity implements DialogueModel
     @Override
     protected void onPause() {
         super.onPause();
+        if (tts != null) tts.stop();
         if (recording) {
             cancelActiveSession();
         }
@@ -185,6 +202,10 @@ public class DialogueActivity extends AppCompatActivity implements DialogueModel
     @Override
     protected void onDestroy() {
         mainHandler.removeCallbacksAndMessages(null);
+        if (tts != null) {
+            tts.shutdown();
+            tts = null;
+        }
         if (activeTranslationTask != null) {
             activeTranslationTask.cancel();
             activeTranslationTask = null;
@@ -222,6 +243,7 @@ public class DialogueActivity extends AppCompatActivity implements DialogueModel
         splitPadB = findViewById(R.id.split_pad_b);
         splitIconB = findViewById(R.id.split_icon_b);
         splitLabelB = findViewById(R.id.split_label_b);
+        splitBtnSpeakB = findViewById(R.id.split_btn_speak_b);
         splitPadB.setSecondaryIdleStyle(true);
         splitWaveform = findViewById(R.id.split_waveform);
         splitStatusPill = findViewById(R.id.split_status_pill);
@@ -231,6 +253,7 @@ public class DialogueActivity extends AppCompatActivity implements DialogueModel
         splitPadA = findViewById(R.id.split_pad_a);
         splitIconA = findViewById(R.id.split_icon_a);
         splitLabelA = findViewById(R.id.split_label_a);
+        splitBtnSpeakA = findViewById(R.id.split_btn_speak_a);
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         findViewById(R.id.btn_face_to_face).setOnClickListener(v -> toggleFaceToFace());
@@ -352,6 +375,7 @@ public class DialogueActivity extends AppCompatActivity implements DialogueModel
     }
 
     private void startSpeakerRecording(boolean sideA, DialogueSettings.InstalledModel model) {
+        if (tts != null) tts.stop();
         if (activeTranslationTask != null) {
             activeTranslationTask.cancel();
             activeTranslationTask = null;
@@ -403,6 +427,7 @@ public class DialogueActivity extends AppCompatActivity implements DialogueModel
     }
 
     private void cancelActiveSession() {
+        if (tts != null) tts.stop();
         captureSeq++;
         activeCaptureId = -1;
         recording = false;
@@ -596,6 +621,9 @@ public class DialogueActivity extends AppCompatActivity implements DialogueModel
             if (error == null && !cleaned.isEmpty()) {
                 target.translatedText = cleaned;
                 target.translationError = null;
+                if (tts != null && !recording && DialogueSettings.isAutoSpeak(this)) {
+                    tts.speak(target.translatedText, target.targetLang, target.id);
+                }
             } else {
                 String friendly = PostProcessingFailure.describe(
                         this, error, PostProcessingSettings.getTimeoutMs(this));
@@ -635,6 +663,7 @@ public class DialogueActivity extends AppCompatActivity implements DialogueModel
             TextView translated = row.findViewById(R.id.turn_translated);
             TextView errorView = row.findViewById(R.id.turn_error);
             View retryBtn = row.findViewById(R.id.btn_turn_retry);
+            ImageView speakBtn = row.findViewById(R.id.btn_turn_speak);
             View expandIcon = row.findViewById(R.id.icon_turn_expand);
 
             original.setMaxWidth(maxBubbleWidth);
@@ -644,13 +673,20 @@ public class DialogueActivity extends AppCompatActivity implements DialogueModel
             if (turn.hasTranslation()) {
                 translated.setVisibility(View.VISIBLE);
                 translated.setText(turn.translatedText);
+                speakBtn.setVisibility(View.VISIBLE);
+                speakBtn.setTag(turn.id);
+                applySpeakTint(speakBtn, speakingTurnId == turn.id, false);
+                speakBtn.setOnClickListener(v -> onToggleSpeakTurn(
+                        turn.translatedText, turn.targetLang, turn.id));
                 expandIcon.setVisibility(View.VISIBLE);
             } else if (turn.translating) {
                 translated.setVisibility(View.VISIBLE);
                 translated.setText(R.string.dialogue_translating);
+                speakBtn.setVisibility(View.GONE);
                 expandIcon.setVisibility(View.GONE);
             } else {
                 translated.setVisibility(View.GONE);
+                speakBtn.setVisibility(View.GONE);
                 expandIcon.setVisibility(View.VISIBLE);
             }
 
@@ -685,7 +721,20 @@ public class DialogueActivity extends AppCompatActivity implements DialogueModel
                     ? lastFromA.translatedText
                     : (lastFromA.translating ? getString(R.string.dialogue_translating) : lastFromA.originalText));
             splitTextBSecondary.setText(lastFromA.originalText);
+            if (lastFromA.hasTranslation()) {
+                DialogueTurn speakTurn = lastFromA;
+                splitTurnBId = speakTurn.id;
+                splitBtnSpeakB.setVisibility(View.VISIBLE);
+                applySpeakTint(splitBtnSpeakB, speakingTurnId == speakTurn.id, true);
+                splitBtnSpeakB.setOnClickListener(v -> onToggleSpeakTurn(
+                        speakTurn.translatedText, speakTurn.targetLang, speakTurn.id));
+            } else {
+                splitTurnBId = DialogueTts.TURN_NONE;
+                splitBtnSpeakB.setVisibility(View.GONE);
+            }
         } else {
+            splitTurnBId = DialogueTts.TURN_NONE;
+            splitBtnSpeakB.setVisibility(View.GONE);
             splitTextBPrimary.setText(getString(R.string.dialogue_split_waiting_b,
                     DialogueSettings.buttonLabel(this, langA)));
             splitTextBSecondary.setText("");
@@ -696,7 +745,20 @@ public class DialogueActivity extends AppCompatActivity implements DialogueModel
                     ? lastFromB.translatedText
                     : (lastFromB.translating ? getString(R.string.dialogue_translating) : lastFromB.originalText));
             splitTextASecondary.setText(lastFromB.originalText);
+            if (lastFromB.hasTranslation()) {
+                DialogueTurn speakTurn = lastFromB;
+                splitTurnAId = speakTurn.id;
+                splitBtnSpeakA.setVisibility(View.VISIBLE);
+                applySpeakTint(splitBtnSpeakA, speakingTurnId == speakTurn.id, true);
+                splitBtnSpeakA.setOnClickListener(v -> onToggleSpeakTurn(
+                        speakTurn.translatedText, speakTurn.targetLang, speakTurn.id));
+            } else {
+                splitTurnAId = DialogueTts.TURN_NONE;
+                splitBtnSpeakA.setVisibility(View.GONE);
+            }
         } else {
+            splitTurnAId = DialogueTts.TURN_NONE;
+            splitBtnSpeakA.setVisibility(View.GONE);
             splitTextAPrimary.setText(R.string.dialogue_split_waiting_a);
             splitTextASecondary.setText("");
         }
@@ -715,9 +777,83 @@ public class DialogueActivity extends AppCompatActivity implements DialogueModel
     void openFullscreen(DialogueTurn turn) {
         if (turn == null) return;
         if (getSupportFragmentManager().findFragmentByTag(DialogueFullscreenDialog.TAG) == null) {
-            DialogueFullscreenDialog.create(turn.originalText, turn.translatedText)
+            String speakLang = turn.hasTranslation() ? turn.targetLang : turn.sourceLang;
+            DialogueFullscreenDialog.create(turn.originalText, turn.translatedText, speakLang, turn.id)
                     .show(getSupportFragmentManager(), DialogueFullscreenDialog.TAG);
         }
+    }
+
+    // --- Android TTS playback callbacks -------------------------------------
+
+    @Override
+    public void onToggleSpeakTurn(String text, String langTag, int turnId) {
+        if (tts == null || recording) return;
+        tts.toggleSpeak(text, langTag, turnId);
+    }
+
+    @Override
+    public void onSpeakingTurnChanged(int turnId) {
+        speakingTurnId = turnId;
+        refreshSpeakingIndicators();
+    }
+
+    @Override
+    public void onTtsLanguageMissing(String langTag) {
+        String langName = DialogueSettings.buttonLabel(this, langTag);
+        Snackbar.make(faceToFace ? splitRoot : chatRoot,
+                        getString(R.string.dialogue_tts_missing_voice, langName),
+                        Snackbar.LENGTH_LONG)
+                .setAction(R.string.dialogue_tts_install, v -> openTtsVoiceInstaller())
+                .show();
+    }
+
+    @Override
+    public void onTtsUnavailable() {
+        Snackbar.make(faceToFace ? splitRoot : chatRoot,
+                R.string.dialogue_tts_unavailable, Snackbar.LENGTH_SHORT).show();
+    }
+
+    private void openTtsVoiceInstaller() {
+        try {
+            startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA));
+        } catch (ActivityNotFoundException e) {
+            try {
+                startActivity(new Intent("com.android.settings.TTS_SETTINGS"));
+            } catch (ActivityNotFoundException ignored) {
+                Snackbar.make(faceToFace ? splitRoot : chatRoot,
+                        R.string.dialogue_tts_unavailable, Snackbar.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private void refreshSpeakingIndicators() {
+        for (int i = 0; i < turnsContainer.getChildCount(); i++) {
+            ImageView btn = turnsContainer.getChildAt(i).findViewById(R.id.btn_turn_speak);
+            if (btn != null && btn.getTag() instanceof Integer) {
+                int id = (Integer) btn.getTag();
+                applySpeakTint(btn, speakingTurnId == id, false);
+            }
+        }
+        applySpeakTint(splitBtnSpeakB,
+                splitTurnBId != DialogueTts.TURN_NONE && speakingTurnId == splitTurnBId, true);
+        applySpeakTint(splitBtnSpeakA,
+                splitTurnAId != DialogueTts.TURN_NONE && speakingTurnId == splitTurnAId, true);
+    }
+
+    private void applySpeakTint(ImageView icon, boolean active, boolean primaryIdle) {
+        if (icon == null) return;
+        int color;
+        if (active) {
+            color = getColor(R.color.md_primary);
+        } else {
+            int attr = primaryIdle
+                    ? com.google.android.material.R.attr.colorOnSurface
+                    : com.google.android.material.R.attr.colorOnSurfaceVariant;
+            color = MaterialColors.getColor(icon, attr, 0xFF5E6158);
+        }
+        icon.setImageTintList(ColorStateList.valueOf(color));
+        icon.setContentDescription(getString(
+                active ? R.string.dialogue_stop_speaking : R.string.dialogue_speak));
     }
 
     /** Test hook to populate synthetic turns cleanly without touching the microphone. */

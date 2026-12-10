@@ -2,6 +2,7 @@ package dev.voxflow.app;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.text.format.Formatter;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -12,16 +13,19 @@ import androidx.annotation.Nullable;
 
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Material 3 bottom sheet for picking Side A / Side B languages and local ASR
- * models (either one shared multilingual model or two separate models).
+ * Material 3 bottom sheet for picking Side A / Side B languages, local ASR
+ * models (either one shared multilingual model or two separate models), and
+ * Android TTS auto-speak behavior.
  */
 public class DialogueModelsSheet extends BottomSheetDialogFragment {
     static final String TAG = "dialogue_models_sheet";
+    private static final String KEY_DOWNLOAD_RECOMMENDED = "__download_recommended__";
 
     interface Listener {
         void onDialogueModelsChanged();
@@ -32,6 +36,8 @@ public class DialogueModelsSheet extends BottomSheetDialogFragment {
     private TextView langBView;
     private TextView modelBView;
     private TextView switchHintView;
+    private MaterialSwitch autoSpeakSwitch;
+    private List<ModelCatalog.Entry> catalog = new ArrayList<>();
     private List<DialogueSettings.InstalledModel> installed = new ArrayList<>();
 
     @Nullable
@@ -44,11 +50,18 @@ public class DialogueModelsSheet extends BottomSheetDialogFragment {
         langBView = view.findViewById(R.id.txt_sheet_lang_b);
         modelBView = view.findViewById(R.id.txt_sheet_model_b);
         switchHintView = view.findViewById(R.id.txt_sheet_switch_hint);
+        autoSpeakSwitch = view.findViewById(R.id.switch_dialogue_auto_speak);
 
         view.findViewById(R.id.row_dialogue_lang_a).setOnClickListener(v -> pickLanguage(true));
         view.findViewById(R.id.row_dialogue_model_a).setOnClickListener(v -> pickModel(true));
         view.findViewById(R.id.row_dialogue_lang_b).setOnClickListener(v -> pickLanguage(false));
         view.findViewById(R.id.row_dialogue_model_b).setOnClickListener(v -> pickModel(false));
+
+        autoSpeakSwitch.setChecked(DialogueSettings.isAutoSpeak(requireContext()));
+        autoSpeakSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
+                DialogueSettings.setAutoSpeak(requireContext(), isChecked));
+        view.findViewById(R.id.row_dialogue_auto_speak).setOnClickListener(v -> autoSpeakSwitch.toggle());
+
         view.findViewById(R.id.btn_sheet_open_models).setOnClickListener(v -> {
             dismissAllowingStateLoss();
             startActivity(new Intent(requireContext(), ModelsActivity.class));
@@ -59,7 +72,7 @@ public class DialogueModelsSheet extends BottomSheetDialogFragment {
     }
 
     private void refresh() {
-        List<ModelCatalog.Entry> catalog = new ArrayList<>();
+        catalog = new ArrayList<>();
         try {
             catalog = ModelCatalog.load(requireContext());
         } catch (Exception ignored) {
@@ -150,11 +163,27 @@ public class DialogueModelsSheet extends BottomSheetDialogFragment {
                 checked = keys.size() - 1;
             }
         }
+
+        ModelCatalog.Entry recommended = DialogueSettings.recommendedDownload(catalog, installed, lang);
+        if (recommended != null) {
+            String size = Formatter.formatShortFileSize(requireContext(), recommended.downloadBytes());
+            keys.add(KEY_DOWNLOAD_RECOMMENDED);
+            labels.add(getString(R.string.dialogue_download_recommended, recommended.name, size));
+        }
+
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.dialogue_pick_model)
                 .setSingleChoiceItems(labels.toArray(new CharSequence[0]), checked, (dialog, which) -> {
                     dialog.dismiss();
                     String chosenKey = keys.get(which);
+                    if (KEY_DOWNLOAD_RECOMMENDED.equals(chosenKey)) {
+                        Intent intent = new Intent(requireContext(), ModelsActivity.class);
+                        intent.putExtra(ModelsActivity.EXTRA_FILTER,
+                                DialogueSettings.catalogFilterForLanguage(lang));
+                        dismissAllowingStateLoss();
+                        startActivity(intent);
+                        return;
+                    }
                     if (sideA) {
                         DialogueSettings.setPreferredModelA(requireContext(), chosenKey);
                     } else {

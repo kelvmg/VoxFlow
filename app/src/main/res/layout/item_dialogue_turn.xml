@@ -15,7 +15,7 @@
         android:paddingStart="14dp"
         android:paddingTop="12dp"
         android:paddingEnd="14dp"
-        android:paddingBottom="12dp"
+        android:paddingBottom="10dp"
         android:orientation="vertical"
         android:background="@drawable/bg_dialogue_bubble_a"
         android:clickable="true"
@@ -44,7 +44,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:orientation="horizontal"
-            android:gravity="center_vertical"
+            android:gravity="end|center_vertical"
             android:baselineAligned="false">
 
             <TextView
@@ -71,11 +71,27 @@
                 android:visibility="gone" />
 
             <ImageView
+                android:id="@+id/btn_turn_speak"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:padding="6dp"
+                android:src="@drawable/ic_volume_up"
+                android:scaleType="fitCenter"
+                android:tint="?attr/colorOnSurfaceVariant"
+                android:background="@drawable/bg_ime_icon_button"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/dialogue_speak"
+                android:visibility="gone" />
+
+            <ImageView
                 android:id="@+id/icon_turn_expand"
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:layout_marginStart="8dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="2dp"
+                android:padding="7dp"
                 android:src="@drawable/ic_fullscreen"
+                android:scaleType="fitCenter"
                 android:tint="?attr/colorOnSurfaceVariant"
                 android:contentDescription="@string/dialogue_fullscreen_hint" />
         </LinearLayout>

@@ -9,6 +9,7 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class DialogueLogicTest {
@@ -104,5 +105,47 @@ public class DialogueLogicTest {
                 Collections.singletonList(qwen), "zh-CN", "deleted.gguf");
         assertNotNull(fallback);
         assertEquals(qwen.key, fallback.key);
+    }
+
+    @Test
+    public void recommendsCompactDownloadAndMapsCatalogFilterAndTtsLocale() {
+        ModelCatalog.Entry senseEntry = new ModelCatalog.Entry(
+                "sensevoice-small", "SenseVoice Small", "SenseVoiceSmall-Q8_0.gguf",
+                253_000_000L, "0", "https://example.invalid/sense.gguf",
+                "FunAudioLLM", "MIT", "https://example.invalid/license",
+                "asia", true, Collections.emptyMap(), Collections.emptyList());
+        ModelCatalog.Entry parakeetEntry = new ModelCatalog.Entry(
+                "parakeet-tdt-110m", "Parakeet TDT 110M", "parakeet-tdt_ctc-110m-Q8_0.gguf",
+                122_000_000L, "0", "https://example.invalid/parakeet.gguf",
+                "NVIDIA", "CC-BY-4.0", "https://example.invalid/license",
+                "en", true, Collections.emptyMap(), Collections.emptyList());
+        List<ModelCatalog.Entry> catalog = Arrays.asList(senseEntry, parakeetEntry);
+
+        DialogueSettings.InstalledModel qwenInstalled = new DialogueSettings.InstalledModel(
+                "Qwen3-ASR-0.6B-Q5_K_M.gguf", "Qwen3-ASR 0.6B",
+                "Qwen3-ASR-0.6B-Q5_K_M.gguf", false, "qwen30");
+        DialogueSettings.InstalledModel senseInstalled = new DialogueSettings.InstalledModel(
+                "SenseVoiceSmall-Q8_0.gguf", "SenseVoice Small",
+                "SenseVoiceSmall-Q8_0.gguf", false, "asia");
+
+        // When only Qwen is installed, SenseVoice Small is recommended for Chinese.
+        ModelCatalog.Entry recZh = DialogueSettings.recommendedDownload(
+                catalog, Collections.singletonList(qwenInstalled), "zh-CN");
+        assertNotNull(recZh);
+        assertEquals("sensevoice-small", recZh.id);
+
+        // Once SenseVoice Small is installed, no redundant download prompt is shown.
+        assertNull(DialogueSettings.recommendedDownload(
+                catalog, Arrays.asList(qwenInstalled, senseInstalled), "zh-CN"));
+
+        // Catalog filter mapping routes straight to the right chip.
+        assertEquals(ModelCatalog.FILTER_ASIA, DialogueSettings.catalogFilterForLanguage("zh-CN"));
+        assertEquals(ModelCatalog.FILTER_EN, DialogueSettings.catalogFilterForLanguage("en-US"));
+        assertEquals(ModelCatalog.FILTER_RU, DialogueSettings.catalogFilterForLanguage("ru-RU"));
+        assertEquals(ModelCatalog.FILTER_MULTI, DialogueSettings.catalogFilterForLanguage("es-ES"));
+
+        // TTS locale resolution maps Chinese and Russian cleanly.
+        assertEquals(java.util.Locale.SIMPLIFIED_CHINESE, DialogueTts.resolveLocale("zh-CN"));
+        assertEquals("ru", DialogueTts.resolveLocale("ru-RU").getLanguage());
     }
 }

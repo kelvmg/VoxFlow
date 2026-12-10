@@ -55,14 +55,30 @@
                     android:maxLines="1"
                     android:ellipsize="end" />
 
-                <TextView
-                    android:id="@+id/txt_dialogue_models"
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textAppearance="?attr/textAppearanceLabelSmall"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:id="@+id/txt_dialogue_models"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="?attr/textAppearanceLabelSmall"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+
+                    <ImageView
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginStart="2dp"
+                        android:src="@drawable/ic_chevron_down"
+                        android:scaleType="centerInside"
+                        android:tint="?attr/colorOnSurfaceVariant"
+                        android:importantForAccessibility="no" />
+                </LinearLayout>
             </LinearLayout>
 
             <ImageView
@@ -411,40 +427,64 @@
                 </LinearLayout>
             </ScrollView>
 
-            <dev.voxflow.app.RecordPadView
-                android:id="@+id/split_pad_b"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="64dp"
                 android:layout_marginTop="8dp"
-                android:foreground="@drawable/bg_ime_record_pad"
-                android:clickable="true"
-                android:focusable="true">
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:baselineAligned="false">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <dev.voxflow.app.RecordPadView
+                    android:id="@+id/split_pad_b"
+                    android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="16dp">
+                    android:layout_weight="1"
+                    android:foreground="@drawable/bg_ime_record_pad"
+                    android:clickable="true"
+                    android:focusable="true">
 
-                    <ImageView
-                        android:id="@+id/split_icon_b"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_mic"
-                        android:scaleType="fitCenter"
-                        android:importantForAccessibility="no" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="16dp">
 
-                    <TextView
-                        android:id="@+id/split_label_b"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:textAppearance="?attr/textAppearanceTitleMedium"
-                        android:maxLines="1"
-                        android:ellipsize="end" />
-                </LinearLayout>
-            </dev.voxflow.app.RecordPadView>
+                        <ImageView
+                            android:id="@+id/split_icon_b"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:src="@drawable/ic_mic"
+                            android:scaleType="fitCenter"
+                            android:importantForAccessibility="no" />
+
+                        <TextView
+                            android:id="@+id/split_label_b"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:textAppearance="?attr/textAppearanceTitleMedium"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+                    </LinearLayout>
+                </dev.voxflow.app.RecordPadView>
+
+                <ImageView
+                    android:id="@+id/split_btn_speak_b"
+                    android:layout_width="56dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="8dp"
+                    android:padding="15dp"
+                    android:src="@drawable/ic_volume_up"
+                    android:scaleType="fitCenter"
+                    android:tint="?attr/colorOnSurface"
+                    android:background="@drawable/bg_ime_chip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/dialogue_speak"
+                    android:visibility="gone" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Center waveform divider + exit 180° button -->
@@ -550,40 +590,64 @@
                 </LinearLayout>
             </ScrollView>
 
-            <dev.voxflow.app.RecordPadView
-                android:id="@+id/split_pad_a"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="64dp"
                 android:layout_marginTop="8dp"
-                android:foreground="@drawable/bg_ime_record_pad"
-                android:clickable="true"
-                android:focusable="true">
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:baselineAligned="false">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <dev.voxflow.app.RecordPadView
+                    android:id="@+id/split_pad_a"
+                    android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="16dp">
+                    android:layout_weight="1"
+                    android:foreground="@drawable/bg_ime_record_pad"
+                    android:clickable="true"
+                    android:focusable="true">
 
-                    <ImageView
-                        android:id="@+id/split_icon_a"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@drawable/ic_mic"
-                        android:scaleType="fitCenter"
-                        android:importantForAccessibility="no" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="16dp">
 
-                    <TextView
-                        android:id="@+id/split_label_a"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:textAppearance="?attr/textAppearanceTitleMedium"
-                        android:maxLines="1"
-                        android:ellipsize="end" />
-                </LinearLayout>
-            </dev.voxflow.app.RecordPadView>
+                        <ImageView
+                            android:id="@+id/split_icon_a"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:src="@drawable/ic_mic"
+                            android:scaleType="fitCenter"
+                            android:importantForAccessibility="no" />
+
+                        <TextView
+                            android:id="@+id/split_label_a"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:textAppearance="?attr/textAppearanceTitleMedium"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+                    </LinearLayout>
+                </dev.voxflow.app.RecordPadView>
+
+                <ImageView
+                    android:id="@+id/split_btn_speak_a"
+                    android:layout_width="56dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="8dp"
+                    android:padding="15dp"
+                    android:src="@drawable/ic_volume_up"
+                    android:scaleType="fitCenter"
+                    android:tint="?attr/colorOnSurface"
+                    android:background="@drawable/bg_ime_chip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/dialogue_speak"
+                    android:visibility="gone" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

@@ -4,13 +4,16 @@ import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.action.ViewActions.click;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
+import static androidx.test.espresso.matcher.ViewMatchers.isSelected;
 import static androidx.test.espresso.matcher.ViewMatchers.withId;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.content.Intent;
 
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
@@ -31,10 +34,12 @@ public class DialogueActivityTest {
         DialogueSettings.setPreferredModelA(ctx, DialogueSettings.MODEL_AUTO);
         DialogueSettings.setPreferredModelB(ctx, DialogueSettings.MODEL_AUTO);
         DialogueSettings.setFaceToFace(ctx, false);
+        DialogueSettings.setAutoSpeak(ctx, false);
     }
 
     @Test
     public void togglesFaceToFaceOpensFullscreenAndModelsSheetAndSurvivesRecreation() {
+        Context ctx = ApplicationProvider.getApplicationContext();
         try (ActivityScenario<DialogueActivity> scenario = ActivityScenario.launch(DialogueActivity.class)) {
             onView(withId(R.id.pad_side_a)).check(matches(isDisplayed()));
             onView(withId(R.id.pad_side_b)).check(matches(isDisplayed()));
@@ -53,18 +58,21 @@ public class DialogueActivityTest {
             onView(allOf(withId(R.id.turn_translated), withText("Хорошо, без проблем.")))
                     .check(matches(isDisplayed()));
 
-            // Tap bubble -> opens fullscreen high-contrast card with 180-degree flip.
+            // Tap bubble -> opens fullscreen high-contrast card with TTS speak & 180-degree flip.
             onView(allOf(withId(R.id.turn_translated), withText("请不要放香菜，谢谢！")))
                     .perform(click());
             onView(withId(R.id.fullscreen_translated)).check(matches(withText("请不要放香菜，谢谢！")));
+            onView(withId(R.id.btn_fullscreen_speak)).check(matches(isDisplayed()));
             onView(withId(R.id.btn_fullscreen_flip)).perform(click());
             onView(withId(R.id.btn_fullscreen_close)).perform(click());
 
-            // Switch to 180-degree Face-to-Face mode and verify both sides display latest translations.
+            // Switch to 180-degree Face-to-Face mode and verify both sides display translations + TTS buttons.
             onView(withId(R.id.btn_face_to_face)).perform(click());
             onView(withId(R.id.dialogue_split_root)).check(matches(isDisplayed()));
             onView(withId(R.id.split_text_b_primary)).check(matches(withText("请不要放香菜，谢谢！")));
             onView(withId(R.id.split_text_a_primary)).check(matches(withText("Хорошо, без проблем.")));
+            onView(withId(R.id.split_btn_speak_b)).check(matches(isDisplayed()));
+            onView(withId(R.id.split_btn_speak_a)).check(matches(isDisplayed()));
 
             // Survives activity recreation (e.g. rotation) without losing turns or mode.
             scenario.recreate();
@@ -78,6 +86,18 @@ public class DialogueActivityTest {
             onView(withId(R.id.row_dialogue_lang_a)).check(matches(isDisplayed()));
             onView(withId(R.id.row_dialogue_lang_b)).check(matches(isDisplayed()));
             onView(withId(R.id.txt_sheet_lang_b)).check(matches(withText(containsString("中文"))));
+            onView(withId(R.id.switch_dialogue_auto_speak)).check(matches(isDisplayed())).perform(click());
+            assertTrue(DialogueSettings.isAutoSpeak(ctx));
+        }
+    }
+
+    @Test
+    public void modelsActivityHonorsCatalogFilterExtra() {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        Intent intent = new Intent(ctx, ModelsActivity.class);
+        intent.putExtra(ModelsActivity.EXTRA_FILTER, ModelCatalog.FILTER_ASIA);
+        try (ActivityScenario<ModelsActivity> scenario = ActivityScenario.launch(intent)) {
+            onView(withId(R.id.chip_filter_asia)).check(matches(isSelected()));
         }
     }
 

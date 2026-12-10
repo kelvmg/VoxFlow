@@ -181,6 +181,14 @@
     <string name="dialogue_fullscreen_hint">Show fullscreen</string>
     <string name="dialogue_fullscreen_flip">Flip 180°</string>
     <string name="dialogue_fullscreen_copy">Copy</string>
+    <string name="dialogue_speak">Speak</string>
+    <string name="dialogue_stop_speaking">Stop speaking</string>
+    <string name="dialogue_auto_speak">Auto-speak translations</string>
+    <string name="dialogue_auto_speak_desc">Read translated replies aloud via Android TTS</string>
+    <string name="dialogue_tts_unavailable">Android TTS is unavailable on this device</string>
+    <string name="dialogue_tts_missing_voice">Voice pack for %1$s is not installed in Android TTS</string>
+    <string name="dialogue_tts_install">Install voice</string>
+    <string name="dialogue_download_recommended">Download %1$s (%2$s)…</string>
     <string name="dialogue_copied">Translation copied</string>
     <string name="dialogue_no_model_title">No speech model installed</string>
     <string name="dialogue_no_model_body">Download at least one local speech model (for example Qwen3-ASR 0.6B or GigaAM + SenseVoice) to use the translator.</string>
