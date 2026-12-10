@@ -147,5 +147,16 @@ public class DialogueLogicTest {
         // TTS locale resolution maps Chinese and Russian cleanly.
         assertEquals(java.util.Locale.SIMPLIFIED_CHINESE, DialogueTts.resolveLocale("zh-CN"));
         assertEquals("ru", DialogueTts.resolveLocale("ru-RU").getLanguage());
+
+        // Symmetric bilingual button labels (native + partner's translation).
+        assertEquals("Русский", DialogueSettings.nativeName("ru-RU"));
+        assertEquals("中文", DialogueSettings.nativeName("zh-CN"));
+        assertEquals("Китайский", DialogueSettings.translatedName("zh-CN", "ru-RU"));
+        String ruInZh = DialogueSettings.translatedName("ru-RU", "zh-CN");
+        assertTrue("Expected Chinese name for Russian, got: " + ruInZh,
+                "俄语".equals(ruInZh) || "俄文".equals(ruInZh));
+        assertEquals("Russian", DialogueSettings.translatedName("ru-RU", "en-US"));
+        assertEquals("Английский", DialogueSettings.translatedName("en-US", "ru-RU"));
+        assertEquals("", DialogueSettings.translatedName("ru-RU", "ru-RU"));
     }
 }

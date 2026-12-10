@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Preferences and smart local-ASR model resolution for the two-way Dialogue
@@ -174,6 +175,39 @@ final class DialogueSettings {
             if (opt.tag.equals(tag)) return opt;
         }
         return LANGUAGES.get(0);
+    }
+
+    static String nativeName(String tag) {
+        return languageFor(tag).nativeLabel;
+    }
+
+    /**
+     * Returns the display name of {@code selfTag} written in {@code targetLangTag}'s
+     * language (e.g. "俄语" for Russian when paired with Chinese, or "Китайский"
+     * for Chinese when paired with Russian), so both speakers immediately recognize
+     * both buttons.
+     */
+    static String translatedName(String selfTag, String targetLangTag) {
+        if (selfTag == null || targetLangTag == null || selfTag.equals(targetLangTag)) {
+            return "";
+        }
+        Locale selfLocale = DialogueTts.resolveLocale(selfTag);
+        Locale targetLocale = DialogueTts.resolveLocale(targetLangTag);
+        String name = selfLocale.getDisplayLanguage(targetLocale);
+        if (name == null) return "";
+        name = name.trim();
+        if (name.isEmpty() || name.equalsIgnoreCase(nativeName(selfTag))) {
+            return "";
+        }
+        return capitalizeFirst(name, targetLocale);
+    }
+
+    private static String capitalizeFirst(String text, Locale locale) {
+        if (text == null || text.isEmpty()) return "";
+        int firstCp = text.codePointAt(0);
+        int charCount = Character.charCount(firstCp);
+        String head = text.substring(0, charCount).toUpperCase(locale);
+        return head + text.substring(charCount);
     }
 
     static String buttonLabel(Context context, String tag) {

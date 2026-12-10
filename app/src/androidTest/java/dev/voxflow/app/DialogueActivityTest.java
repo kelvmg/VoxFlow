@@ -45,6 +45,10 @@ public class DialogueActivityTest {
         try (ActivityScenario<DialogueActivity> scenario = ActivityScenario.launch(DialogueActivity.class)) {
             onView(withId(R.id.pad_side_a)).check(matches(isDisplayed()));
             onView(withId(R.id.pad_side_b)).check(matches(isDisplayed()));
+            onView(withId(R.id.label_side_a)).check(matches(withText("Русский")));
+            onView(withId(R.id.sublabel_side_a)).check(matches(isDisplayed()));
+            onView(withId(R.id.label_side_b)).check(matches(withText("中文")));
+            onView(withId(R.id.sublabel_side_b)).check(matches(withText("Китайский")));
             onView(withId(R.id.dialogue_empty_state)).check(matches(isDisplayed()));
 
             // Quick control strip auto-speak toggle starts off ("On tap" / "По кнопке") and toggles cleanly.

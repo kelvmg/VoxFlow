@@ -330,7 +330,7 @@
         <!-- Dual speaker action pads -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="84dp"
+            android:layout_height="90dp"
             android:layout_marginStart="16dp"
             android:layout_marginEnd="16dp"
             android:layout_marginBottom="14dp"
@@ -356,8 +356,8 @@
 
                     <ImageView
                         android:id="@+id/icon_side_a"
-                        android:layout_width="26dp"
-                        android:layout_height="26dp"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
                         android:src="@drawable/ic_mic"
                         android:scaleType="fitCenter"
                         android:importantForAccessibility="no" />
@@ -368,6 +368,17 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:textAppearance="?attr/textAppearanceTitleSmall"
+                        android:textStyle="bold"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+
+                    <TextView
+                        android:id="@+id/sublabel_side_a"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
+                        android:alpha="0.72"
+                        android:textAppearance="?attr/textAppearanceLabelMedium"
                         android:maxLines="1"
                         android:ellipsize="end" />
                 </LinearLayout>
@@ -392,8 +403,8 @@
 
                     <ImageView
                         android:id="@+id/icon_side_b"
-                        android:layout_width="26dp"
-                        android:layout_height="26dp"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
                         android:src="@drawable/ic_mic"
                         android:scaleType="fitCenter"
                         android:importantForAccessibility="no" />
@@ -404,6 +415,17 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:textAppearance="?attr/textAppearanceTitleSmall"
+                        android:textStyle="bold"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+
+                    <TextView
+                        android:id="@+id/sublabel_side_b"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
+                        android:alpha="0.72"
+                        android:textAppearance="?attr/textAppearanceLabelMedium"
                         android:maxLines="1"
                         android:ellipsize="end" />
                 </LinearLayout>
@@ -497,14 +519,30 @@
                             android:scaleType="fitCenter"
                             android:importantForAccessibility="no" />
 
-                        <TextView
-                            android:id="@+id/split_label_b"
+                        <LinearLayout
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="10dp"
-                            android:textAppearance="?attr/textAppearanceTitleMedium"
-                            android:maxLines="1"
-                            android:ellipsize="end" />
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/split_label_b"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textAppearance="?attr/textAppearanceTitleMedium"
+                                android:textStyle="bold"
+                                android:maxLines="1"
+                                android:ellipsize="end" />
+
+                            <TextView
+                                android:id="@+id/split_sublabel_b"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:alpha="0.72"
+                                android:textAppearance="?attr/textAppearanceLabelMedium"
+                                android:maxLines="1"
+                                android:ellipsize="end" />
+                        </LinearLayout>
                     </LinearLayout>
                 </dev.voxflow.app.RecordPadView>
 
@@ -694,14 +732,30 @@
                             android:scaleType="fitCenter"
                             android:importantForAccessibility="no" />
 
-                        <TextView
-                            android:id="@+id/split_label_a"
+                        <LinearLayout
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="10dp"
-                            android:textAppearance="?attr/textAppearanceTitleMedium"
-                            android:maxLines="1"
-                            android:ellipsize="end" />
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/split_label_a"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textAppearance="?attr/textAppearanceTitleMedium"
+                                android:textStyle="bold"
+                                android:maxLines="1"
+                                android:ellipsize="end" />
+
+                            <TextView
+                                android:id="@+id/split_sublabel_a"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:alpha="0.72"
+                                android:textAppearance="?attr/textAppearanceLabelMedium"
+                                android:maxLines="1"
+                                android:ellipsize="end" />
+                        </LinearLayout>
                     </LinearLayout>
                 </dev.voxflow.app.RecordPadView>
 

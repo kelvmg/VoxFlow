@@ -94,9 +94,11 @@ public class DialogueActivity extends AppCompatActivity
     private RecordPadView padSideA;
     private ImageView iconSideA;
     private TextView labelSideA;
+    private TextView sublabelSideA;
     private RecordPadView padSideB;
     private ImageView iconSideB;
     private TextView labelSideB;
+    private TextView sublabelSideB;
 
     // Views (180-degree Face-to-Face mode)
     private View splitRoot;
@@ -105,6 +107,7 @@ public class DialogueActivity extends AppCompatActivity
     private RecordPadView splitPadB;
     private ImageView splitIconB;
     private TextView splitLabelB;
+    private TextView splitSublabelB;
     private ImageView splitBtnSpeakB;
     private WaveformView splitWaveform;
     private TextView splitStatusPill;
@@ -117,6 +120,7 @@ public class DialogueActivity extends AppCompatActivity
     private RecordPadView splitPadA;
     private ImageView splitIconA;
     private TextView splitLabelA;
+    private TextView splitSublabelA;
     private ImageView splitBtnSpeakA;
 
     // Android system TTS
@@ -241,9 +245,11 @@ public class DialogueActivity extends AppCompatActivity
         padSideA = findViewById(R.id.pad_side_a);
         iconSideA = findViewById(R.id.icon_side_a);
         labelSideA = findViewById(R.id.label_side_a);
+        sublabelSideA = findViewById(R.id.sublabel_side_a);
         padSideB = findViewById(R.id.pad_side_b);
         iconSideB = findViewById(R.id.icon_side_b);
         labelSideB = findViewById(R.id.label_side_b);
+        sublabelSideB = findViewById(R.id.sublabel_side_b);
         padSideB.setSecondaryIdleStyle(true);
 
         splitRoot = findViewById(R.id.dialogue_split_root);
@@ -252,6 +258,7 @@ public class DialogueActivity extends AppCompatActivity
         splitPadB = findViewById(R.id.split_pad_b);
         splitIconB = findViewById(R.id.split_icon_b);
         splitLabelB = findViewById(R.id.split_label_b);
+        splitSublabelB = findViewById(R.id.split_sublabel_b);
         splitBtnSpeakB = findViewById(R.id.split_btn_speak_b);
         splitPadB.setSecondaryIdleStyle(true);
         splitWaveform = findViewById(R.id.split_waveform);
@@ -265,6 +272,7 @@ public class DialogueActivity extends AppCompatActivity
         splitPadA = findViewById(R.id.split_pad_a);
         splitIconA = findViewById(R.id.split_icon_a);
         splitLabelA = findViewById(R.id.split_label_a);
+        splitSublabelA = findViewById(R.id.split_sublabel_a);
         splitBtnSpeakA = findViewById(R.id.split_btn_speak_a);
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
@@ -937,19 +945,28 @@ public class DialogueActivity extends AppCompatActivity
         WaveformView.WaveState stateA = activeSideA ? waveState : WaveformView.WaveState.IDLE;
         WaveformView.WaveState stateB = !activeSideA ? waveState : WaveformView.WaveState.IDLE;
 
-        String nameA = DialogueSettings.buttonLabel(this, langA);
-        String nameB = DialogueSettings.buttonLabel(this, langB);
+        String nameA = DialogueSettings.nativeName(langA);
+        String subA = DialogueSettings.translatedName(langA, langB);
+        String nameB = DialogueSettings.nativeName(langB);
+        String subB = DialogueSettings.translatedName(langB, langA);
         String elapsedText = formatElapsed();
+        boolean recA = recording && activeSideA;
+        boolean recB = recording && !activeSideA;
 
-        labelSideA.setText(recording && activeSideA ? getString(R.string.dialogue_stop_timer, elapsedText) : nameA);
-        labelSideB.setText(recording && !activeSideA ? getString(R.string.dialogue_stop_timer, elapsedText) : nameB);
-        splitLabelA.setText(recording && activeSideA ? getString(R.string.dialogue_stop_timer, elapsedText) : nameA);
-        splitLabelB.setText(recording && !activeSideA ? getString(R.string.dialogue_stop_timer, elapsedText) : nameB);
+        labelSideA.setText(recA ? getString(R.string.dialogue_stop_timer, elapsedText) : nameA);
+        labelSideB.setText(recB ? getString(R.string.dialogue_stop_timer, elapsedText) : nameB);
+        splitLabelA.setText(recA ? getString(R.string.dialogue_stop_timer, elapsedText) : nameA);
+        splitLabelB.setText(recB ? getString(R.string.dialogue_stop_timer, elapsedText) : nameB);
 
-        padSideA.setPadState(stateA, micGranted, iconSideA, labelSideA);
-        padSideB.setPadState(stateB, micGranted, iconSideB, labelSideB);
-        splitPadA.setPadState(stateA, micGranted, splitIconA, splitLabelA);
-        splitPadB.setPadState(stateB, micGranted, splitIconB, splitLabelB);
+        bindSublabel(sublabelSideA, recA ? "" : subA);
+        bindSublabel(sublabelSideB, recB ? "" : subB);
+        bindSublabel(splitSublabelA, recA ? "" : subA);
+        bindSublabel(splitSublabelB, recB ? "" : subB);
+
+        padSideA.setPadState(stateA, micGranted, iconSideA, labelSideA, sublabelSideA);
+        padSideB.setPadState(stateB, micGranted, iconSideB, labelSideB, sublabelSideB);
+        splitPadA.setPadState(stateA, micGranted, splitIconA, splitLabelA, splitSublabelA);
+        splitPadB.setPadState(stateB, micGranted, splitIconB, splitLabelB, splitSublabelB);
 
         chatWaveform.setWaveState(waveState);
         splitWaveform.setWaveState(waveState);
@@ -963,6 +980,16 @@ public class DialogueActivity extends AppCompatActivity
 
         updateStatusPill(chatStatusPill, waveState, elapsedText);
         updateStatusPill(splitStatusPill, waveState, elapsedText);
+    }
+
+    private static void bindSublabel(TextView view, String text) {
+        if (view == null) return;
+        if (text == null || text.isEmpty()) {
+            view.setVisibility(View.GONE);
+        } else {
+            view.setText(text);
+            view.setVisibility(View.VISIBLE);
+        }
     }
 
     private void updateStatusPill(TextView pill, WaveformView.WaveState state, String elapsed) {

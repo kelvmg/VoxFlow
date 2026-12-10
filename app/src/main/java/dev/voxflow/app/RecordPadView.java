@@ -229,6 +229,16 @@ public class RecordPadView extends FrameLayout {
             ImageView iconView,
             TextView labelView
     ) {
+        setPadState(nextState, micPermissionGranted, iconView, labelView, null);
+    }
+
+    public void setPadState(
+            WaveformView.WaveState nextState,
+            boolean micPermissionGranted,
+            ImageView iconView,
+            TextView labelView,
+            TextView subtitleView
+    ) {
         if (nextState == null) nextState = WaveformView.WaveState.IDLE;
         boolean changed = !stateInitialized || nextState != state || micPermissionGranted != hasMicPermission;
         state = nextState;
@@ -308,6 +318,7 @@ public class RecordPadView extends FrameLayout {
         if (!changed && currentStartColor == targetStart && currentEndColor == targetEnd) {
             if (iconView != null) iconView.setColorFilter(currentIconColor);
             if (labelView != null) labelView.setTextColor(currentIconColor);
+            if (subtitleView != null) subtitleView.setTextColor(currentIconColor);
             updateAnimationLoop();
             return;
         }
@@ -332,6 +343,7 @@ public class RecordPadView extends FrameLayout {
             rebuildFillShaderIfNeeded();
             if (iconView != null) iconView.setColorFilter(currentIconColor);
             if (labelView != null) labelView.setTextColor(currentIconColor);
+            if (subtitleView != null) subtitleView.setTextColor(currentIconColor);
             updateAnimationLoop();
             invalidate();
             return;
@@ -356,6 +368,7 @@ public class RecordPadView extends FrameLayout {
             rebuildFillShaderIfNeeded();
             if (iconView != null) iconView.setColorFilter(currentIconColor);
             if (labelView != null) labelView.setTextColor(currentIconColor);
+            if (subtitleView != null) subtitleView.setTextColor(currentIconColor);
             updateAnimationLoop();
             invalidate();
         });
