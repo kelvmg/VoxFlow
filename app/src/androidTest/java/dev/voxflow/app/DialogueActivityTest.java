@@ -9,7 +9,9 @@ import static androidx.test.espresso.matcher.ViewMatchers.withId;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -45,6 +47,16 @@ public class DialogueActivityTest {
             onView(withId(R.id.pad_side_b)).check(matches(isDisplayed()));
             onView(withId(R.id.dialogue_empty_state)).check(matches(isDisplayed()));
 
+            // Quick control strip auto-speak toggle starts off ("On tap" / "По кнопке") and toggles cleanly.
+            onView(withId(R.id.chip_dialogue_auto_speak))
+                    .check(matches(isDisplayed()))
+                    .check(matches(not(isSelected())))
+                    .perform(click())
+                    .check(matches(isSelected()));
+            assertTrue(DialogueSettings.isAutoSpeak(ctx));
+            onView(withId(R.id.txt_dialogue_auto_speak))
+                    .check(matches(withText(R.string.dialogue_speak_mode_auto)));
+
             // Populate synthetic bilingual turns (no mic or network required).
             scenario.onActivity(activity -> {
                 activity.addSyntheticTurnForTest(true,
@@ -66,22 +78,29 @@ public class DialogueActivityTest {
             onView(withId(R.id.btn_fullscreen_flip)).perform(click());
             onView(withId(R.id.btn_fullscreen_close)).perform(click());
 
-            // Switch to 180-degree Face-to-Face mode and verify both sides display translations + TTS buttons.
+            // Switch to 180-degree Face-to-Face mode and verify both sides display translations + synced TTS toggle.
             onView(withId(R.id.btn_face_to_face)).perform(click());
             onView(withId(R.id.dialogue_split_root)).check(matches(isDisplayed()));
             onView(withId(R.id.split_text_b_primary)).check(matches(withText("请不要放香菜，谢谢！")));
             onView(withId(R.id.split_text_a_primary)).check(matches(withText("Хорошо, без проблем.")));
             onView(withId(R.id.split_btn_speak_b)).check(matches(isDisplayed()));
             onView(withId(R.id.split_btn_speak_a)).check(matches(isDisplayed()));
+            onView(withId(R.id.split_chip_auto_speak))
+                    .check(matches(isDisplayed()))
+                    .check(matches(isSelected()))
+                    .perform(click())
+                    .check(matches(not(isSelected())));
+            assertFalse(DialogueSettings.isAutoSpeak(ctx));
 
             // Survives activity recreation (e.g. rotation) without losing turns or mode.
             scenario.recreate();
             onView(withId(R.id.dialogue_split_root)).check(matches(isDisplayed()));
             onView(withId(R.id.split_text_a_primary)).check(matches(withText("Хорошо, без проблем.")));
 
-            // Exit back to chat feed and open the Dialogue Models BottomSheet.
+            // Exit back to chat feed and open the Dialogue Models BottomSheet from the quick strip chip.
             onView(withId(R.id.btn_exit_split)).perform(click());
             onView(withId(R.id.dialogue_chat_root)).check(matches(isDisplayed()));
+            onView(withId(R.id.chip_dialogue_auto_speak)).check(matches(not(isSelected())));
             onView(withId(R.id.btn_dialogue_models)).perform(click());
             onView(withId(R.id.row_dialogue_lang_a)).check(matches(isDisplayed()));
             onView(withId(R.id.row_dialogue_lang_b)).check(matches(isDisplayed()));

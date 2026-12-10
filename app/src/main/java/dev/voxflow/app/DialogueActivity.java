@@ -78,6 +78,9 @@ public class DialogueActivity extends AppCompatActivity
     // Views (Chat mode)
     private View chatRoot;
     private TextView modelsSummaryText;
+    private View chipAutoSpeak;
+    private ImageView iconAutoSpeak;
+    private TextView txtAutoSpeak;
     private View warningCard;
     private TextView warningTitle;
     private TextView warningBody;
@@ -106,6 +109,9 @@ public class DialogueActivity extends AppCompatActivity
     private WaveformView splitWaveform;
     private TextView splitStatusPill;
     private View splitCancelBtn;
+    private View splitChipAutoSpeak;
+    private ImageView splitIconAutoSpeak;
+    private TextView splitTxtAutoSpeak;
     private TextView splitTextAPrimary;
     private TextView splitTextASecondary;
     private RecordPadView splitPadA;
@@ -219,6 +225,9 @@ public class DialogueActivity extends AppCompatActivity
     private void bindViews() {
         chatRoot = findViewById(R.id.dialogue_chat_root);
         modelsSummaryText = findViewById(R.id.txt_dialogue_models);
+        chipAutoSpeak = findViewById(R.id.chip_dialogue_auto_speak);
+        iconAutoSpeak = findViewById(R.id.icon_dialogue_auto_speak);
+        txtAutoSpeak = findViewById(R.id.txt_dialogue_auto_speak);
         warningCard = findViewById(R.id.dialogue_warning_card);
         warningTitle = findViewById(R.id.txt_warning_title);
         warningBody = findViewById(R.id.txt_warning_body);
@@ -248,6 +257,9 @@ public class DialogueActivity extends AppCompatActivity
         splitWaveform = findViewById(R.id.split_waveform);
         splitStatusPill = findViewById(R.id.split_status_pill);
         splitCancelBtn = findViewById(R.id.split_btn_cancel);
+        splitChipAutoSpeak = findViewById(R.id.split_chip_auto_speak);
+        splitIconAutoSpeak = findViewById(R.id.split_icon_auto_speak);
+        splitTxtAutoSpeak = findViewById(R.id.split_txt_auto_speak);
         splitTextAPrimary = findViewById(R.id.split_text_a_primary);
         splitTextASecondary = findViewById(R.id.split_text_a_secondary);
         splitPadA = findViewById(R.id.split_pad_a);
@@ -259,7 +271,8 @@ public class DialogueActivity extends AppCompatActivity
         findViewById(R.id.btn_face_to_face).setOnClickListener(v -> toggleFaceToFace());
         findViewById(R.id.btn_exit_split).setOnClickListener(v -> toggleFaceToFace());
         findViewById(R.id.btn_dialogue_models).setOnClickListener(v -> openModelsSheet());
-        findViewById(R.id.dialogue_header_info).setOnClickListener(v -> openModelsSheet());
+        chipAutoSpeak.setOnClickListener(this::toggleAutoSpeakMode);
+        splitChipAutoSpeak.setOnClickListener(this::toggleAutoSpeakMode);
         findViewById(R.id.btn_dialogue_clear).setOnClickListener(v -> clearDialogue());
         chatCancelBtn.setOnClickListener(v -> cancelActiveSession());
         splitCancelBtn.setOnClickListener(v -> cancelActiveSession());
@@ -285,8 +298,46 @@ public class DialogueActivity extends AppCompatActivity
         String pair = DialogueSettings.shortCode(langA) + " \u21C4 " + DialogueSettings.shortCode(langB);
         String summary = DialogueSettings.pairSummary(modelA, modelB);
         modelsSummaryText.setText(summary.isEmpty() ? pair : pair + " · " + summary);
+        updateAutoSpeakChips();
         updateWarningBanner();
         updateSplitTexts();
+    }
+
+    private void toggleAutoSpeakMode(View anchor) {
+        boolean next = !DialogueSettings.isAutoSpeak(this);
+        DialogueSettings.setAutoSpeak(this, next);
+        Haptics.keyTap(anchor);
+        updateAutoSpeakChips();
+    }
+
+    private void updateAutoSpeakChips() {
+        boolean auto = DialogueSettings.isAutoSpeak(this);
+        styleAutoSpeakChip(chipAutoSpeak, iconAutoSpeak, txtAutoSpeak, auto,
+                R.string.dialogue_speak_mode_auto, R.string.dialogue_speak_mode_manual);
+        styleAutoSpeakChip(splitChipAutoSpeak, splitIconAutoSpeak, splitTxtAutoSpeak, auto,
+                R.string.dialogue_speak_mode_auto_short, R.string.dialogue_speak_mode_manual_short);
+    }
+
+    private void styleAutoSpeakChip(View chip, ImageView icon, TextView label,
+                                    boolean auto, int autoRes, int manualRes) {
+        if (chip == null || icon == null || label == null) return;
+        chip.setSelected(auto);
+        if (auto) {
+            chip.setBackgroundResource(R.drawable.bg_pill_lime);
+            int ink = getColor(R.color.md_on_primary_container);
+            icon.setImageResource(R.drawable.ic_volume_up);
+            icon.setImageTintList(ColorStateList.valueOf(ink));
+            label.setText(autoRes);
+            label.setTextColor(ink);
+        } else {
+            chip.setBackgroundResource(R.drawable.bg_filter_chip);
+            int ink = MaterialColors.getColor(chip,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158);
+            icon.setImageResource(R.drawable.ic_volume_off);
+            icon.setImageTintList(ColorStateList.valueOf(ink));
+            label.setText(manualRes);
+            label.setTextColor(ink);
+        }
     }
 
     private void updateWarningBanner() {
@@ -906,6 +957,9 @@ public class DialogueActivity extends AppCompatActivity
         boolean busyOrRecording = waveState != WaveformView.WaveState.IDLE;
         chatCancelBtn.setVisibility(busyOrRecording ? View.VISIBLE : View.GONE);
         splitCancelBtn.setVisibility(busyOrRecording ? View.VISIBLE : View.GONE);
+        if (splitChipAutoSpeak != null) {
+            splitChipAutoSpeak.setVisibility(busyOrRecording ? View.GONE : View.VISIBLE);
+        }
 
         updateStatusPill(chatStatusPill, waveState, elapsedText);
         updateStatusPill(splitStatusPill, waveState, elapsedText);

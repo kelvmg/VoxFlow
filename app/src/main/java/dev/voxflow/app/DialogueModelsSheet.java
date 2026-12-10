@@ -58,8 +58,12 @@ public class DialogueModelsSheet extends BottomSheetDialogFragment {
         view.findViewById(R.id.row_dialogue_model_b).setOnClickListener(v -> pickModel(false));
 
         autoSpeakSwitch.setChecked(DialogueSettings.isAutoSpeak(requireContext()));
-        autoSpeakSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
-                DialogueSettings.setAutoSpeak(requireContext(), isChecked));
+        autoSpeakSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            DialogueSettings.setAutoSpeak(requireContext(), isChecked);
+            if (getActivity() instanceof Listener) {
+                ((Listener) getActivity()).onDialogueModelsChanged();
+            }
+        });
         view.findViewById(R.id.row_dialogue_auto_speak).setOnClickListener(v -> autoSpeakSwitch.toggle());
 
         view.findViewById(R.id.btn_sheet_open_models).setOnClickListener(v -> {

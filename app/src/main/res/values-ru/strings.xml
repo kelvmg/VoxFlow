@@ -180,6 +180,11 @@
     <string name="dialogue_stop_speaking">Остановить озвучку</string>
     <string name="dialogue_auto_speak">Автоозвучка перевода</string>
     <string name="dialogue_auto_speak_desc">Озвучивать готовый перевод через системный Android TTS</string>
+    <string name="dialogue_speak_mode_manual">По кнопке</string>
+    <string name="dialogue_speak_mode_auto">Автоозвучка</string>
+    <string name="dialogue_speak_mode_manual_short">Вручную</string>
+    <string name="dialogue_speak_mode_auto_short">Авто</string>
+    <string name="dialogue_speak_mode_cd">Переключить автоозвучку</string>
     <string name="dialogue_tts_unavailable">Системный синтез речи Android недоступен</string>
     <string name="dialogue_tts_missing_voice">Голосовой пакет для «%1$s» не установлен в Android TTS</string>
     <string name="dialogue_tts_install">Установить</string>

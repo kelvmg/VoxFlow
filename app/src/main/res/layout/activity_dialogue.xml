@@ -16,7 +16,7 @@
         <!-- Studio top bar -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="60dp"
+            android:layout_height="56dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingStart="4dp"
@@ -36,50 +36,16 @@
                 android:focusable="true"
                 android:contentDescription="@string/action_back" />
 
-            <LinearLayout
-                android:id="@+id/dialogue_header_info"
+            <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginStart="4dp"
-                android:orientation="vertical"
-                android:clickable="true"
-                android:focusable="true">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/dialogue_title"
-                    android:textAppearance="?attr/textAppearanceTitleLarge"
-                    android:textColor="?attr/colorOnSurface"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
-
-                    <TextView
-                        android:id="@+id/txt_dialogue_models"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="?attr/textAppearanceLabelSmall"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:maxLines="1"
-                        android:ellipsize="end" />
-
-                    <ImageView
-                        android:layout_width="14dp"
-                        android:layout_height="14dp"
-                        android:layout_marginStart="2dp"
-                        android:src="@drawable/ic_chevron_down"
-                        android:scaleType="centerInside"
-                        android:tint="?attr/colorOnSurfaceVariant"
-                        android:importantForAccessibility="no" />
-                </LinearLayout>
-            </LinearLayout>
+                android:text="@string/dialogue_title"
+                android:textAppearance="?attr/textAppearanceTitleLarge"
+                android:textColor="?attr/colorOnSurface"
+                android:maxLines="1"
+                android:ellipsize="end" />
 
             <ImageView
                 android:id="@+id/btn_face_to_face"
@@ -95,19 +61,6 @@
                 android:contentDescription="@string/dialogue_face_to_face" />
 
             <ImageView
-                android:id="@+id/btn_dialogue_models"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:padding="10dp"
-                android:src="@drawable/ic_model"
-                android:scaleType="fitCenter"
-                android:tint="?attr/colorOnSurface"
-                android:background="@drawable/bg_ime_icon_button"
-                android:clickable="true"
-                android:focusable="true"
-                android:contentDescription="@string/dialogue_models_settings" />
-
-            <ImageView
                 android:id="@+id/btn_dialogue_clear"
                 android:layout_width="44dp"
                 android:layout_height="44dp"
@@ -119,6 +72,91 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:contentDescription="@string/dialogue_clear" />
+        </LinearLayout>
+
+        <!-- Quick control strip: language/model picker chip + TTS mode chip -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="10dp"
+            android:baselineAligned="false">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="start|center_vertical">
+
+                <LinearLayout
+                    android:id="@+id/btn_dialogue_models"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="8dp"
+                    android:background="@drawable/bg_filter_chip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/dialogue_models_settings">
+
+                    <TextView
+                        android:id="@+id/txt_dialogue_models"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="?attr/textAppearanceLabelMedium"
+                        android:textColor="?attr/colorOnSurface"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+
+                    <ImageView
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_marginStart="3dp"
+                        android:src="@drawable/ic_chevron_down"
+                        android:scaleType="centerInside"
+                        android:tint="?attr/colorOnSurfaceVariant"
+                        android:importantForAccessibility="no" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/chip_dialogue_auto_speak"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginStart="8dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="10dp"
+                android:paddingEnd="12dp"
+                android:background="@drawable/bg_filter_chip"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/dialogue_speak_mode_cd">
+
+                <ImageView
+                    android:id="@+id/icon_dialogue_auto_speak"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_volume_off"
+                    android:scaleType="fitCenter"
+                    android:tint="?attr/colorOnSurfaceVariant"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/txt_dialogue_auto_speak"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="5dp"
+                    android:text="@string/dialogue_speak_mode_manual"
+                    android:textAppearance="?attr/textAppearanceLabelMedium"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:singleLine="true" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Actionable setup / permission banner when something is missing -->
@@ -530,6 +568,40 @@
                 android:focusable="true"
                 android:contentDescription="@string/ime_cancel"
                 android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/split_chip_auto_speak"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginStart="6dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="9dp"
+                android:paddingEnd="10dp"
+                android:background="@drawable/bg_filter_chip"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/dialogue_speak_mode_cd">
+
+                <ImageView
+                    android:id="@+id/split_icon_auto_speak"
+                    android:layout_width="15dp"
+                    android:layout_height="15dp"
+                    android:src="@drawable/ic_volume_off"
+                    android:scaleType="fitCenter"
+                    android:tint="?attr/colorOnSurfaceVariant"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/split_txt_auto_speak"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:text="@string/dialogue_speak_mode_manual_short"
+                    android:textAppearance="?attr/textAppearanceLabelMedium"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:singleLine="true" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/btn_exit_split"

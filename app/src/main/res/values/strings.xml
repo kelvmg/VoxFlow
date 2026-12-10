@@ -185,6 +185,11 @@
     <string name="dialogue_stop_speaking">Stop speaking</string>
     <string name="dialogue_auto_speak">Auto-speak translations</string>
     <string name="dialogue_auto_speak_desc">Read translated replies aloud via Android TTS</string>
+    <string name="dialogue_speak_mode_manual">On tap</string>
+    <string name="dialogue_speak_mode_auto">Auto-speak</string>
+    <string name="dialogue_speak_mode_manual_short">Manual</string>
+    <string name="dialogue_speak_mode_auto_short">Auto</string>
+    <string name="dialogue_speak_mode_cd">Toggle auto-speak</string>
     <string name="dialogue_tts_unavailable">Android TTS is unavailable on this device</string>
     <string name="dialogue_tts_missing_voice">Voice pack for %1$s is not installed in Android TTS</string>
     <string name="dialogue_tts_install">Install voice</string>
