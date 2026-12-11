@@ -32,6 +32,7 @@ public class JournalActivity extends AppCompatActivity {
     private EditText searchInput;
     private View searchClearButton;
     private TextView chipAll;
+    private TextView chipRecordings;
     private TextView chipNotes;
     private TextView chipDialogues;
     private LinearLayout listContainer;
@@ -53,6 +54,7 @@ public class JournalActivity extends AppCompatActivity {
         searchInput = findViewById(R.id.input_journal_search);
         searchClearButton = findViewById(R.id.btn_journal_search_clear);
         chipAll = findViewById(R.id.chip_filter_all);
+        chipRecordings = findViewById(R.id.chip_filter_recordings);
         chipNotes = findViewById(R.id.chip_filter_notes);
         chipDialogues = findViewById(R.id.chip_filter_dialogues);
         listContainer = findViewById(R.id.journal_list_container);
@@ -62,12 +64,17 @@ public class JournalActivity extends AppCompatActivity {
         emptyBody = findViewById(R.id.txt_journal_empty_body);
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
+        findViewById(R.id.btn_journal_record).setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            startActivity(new Intent(this, RecorderActivity.class));
+        });
         findViewById(R.id.btn_journal_new_note).setOnClickListener(v -> {
             Haptics.keyTap(v);
             startActivity(new Intent(this, NoteEditorActivity.class));
         });
 
         chipAll.setOnClickListener(v -> selectFilter(FILTER_ALL));
+        chipRecordings.setOnClickListener(v -> selectFilter(JournalEntry.KIND_RECORDING));
         chipNotes.setOnClickListener(v -> selectFilter(JournalEntry.KIND_NOTE));
         chipDialogues.setOnClickListener(v -> selectFilter(JournalEntry.KIND_DIALOGUE));
 
@@ -101,12 +108,16 @@ public class JournalActivity extends AppCompatActivity {
 
     private void updateChips() {
         int allCount = store.countAll();
+        int recordingsCount = store.countByKind(JournalEntry.KIND_RECORDING);
         int notesCount = store.countByKind(JournalEntry.KIND_NOTE);
         int dialoguesCount = store.countByKind(JournalEntry.KIND_DIALOGUE);
 
         chipAll.setText(allCount > 0
                 ? getString(R.string.journal_filter_all) + " (" + allCount + ")"
                 : getString(R.string.journal_filter_all));
+        chipRecordings.setText(recordingsCount > 0
+                ? getString(R.string.journal_filter_recordings) + " (" + recordingsCount + ")"
+                : getString(R.string.journal_filter_recordings));
         chipNotes.setText(notesCount > 0
                 ? getString(R.string.journal_filter_notes) + " (" + notesCount + ")"
                 : getString(R.string.journal_filter_notes));
@@ -114,11 +125,19 @@ public class JournalActivity extends AppCompatActivity {
                 ? getString(R.string.journal_filter_dialogues) + " (" + dialoguesCount + ")"
                 : getString(R.string.journal_filter_dialogues));
 
-        countText.setText(allCount > 0
-                ? getResources().getQuantityString(R.plurals.home_journal_count, allCount, allCount)
-                : "");
+        long audioBytes = store.totalAudioBytes();
+        if (allCount > 0) {
+            String countLabel = getResources().getQuantityString(
+                    R.plurals.home_journal_count, allCount, allCount);
+            countText.setText(audioBytes > 0L
+                    ? countLabel + " · " + RecorderMark.formatBytes(audioBytes)
+                    : countLabel);
+        } else {
+            countText.setText("");
+        }
 
         styleChip(chipAll, FILTER_ALL.equals(activeFilter));
+        styleChip(chipRecordings, JournalEntry.KIND_RECORDING.equals(activeFilter));
         styleChip(chipNotes, JournalEntry.KIND_NOTE.equals(activeFilter));
         styleChip(chipDialogues, JournalEntry.KIND_DIALOGUE.equals(activeFilter));
     }
@@ -158,7 +177,30 @@ public class JournalActivity extends AppCompatActivity {
             TextView metaLeftView = card.findViewById(R.id.txt_entry_meta_left);
             TextView metaDateView = card.findViewById(R.id.txt_entry_meta_date);
 
-            if (entry.isDialogue()) {
+            if (entry.isRecording()) {
+                String fallbackTitle = getString(R.string.recorder_default_title,
+                        RecorderMark.formatTime(entry.durationMs));
+                titleView.setText(entry.title.isEmpty() ? fallbackTitle : entry.title);
+                badgeView.setText(RecorderMark.formatTime(entry.durationMs));
+                badgeView.setBackgroundResource(R.drawable.bg_error_banner);
+                badgeView.setTextColor(getColor(R.color.wave_rec_start));
+                boolean hasSummary = !entry.summary.trim().isEmpty();
+                String snippet = JournalEntry.buildSnippet(entry.title, hasSummary ? entry.summary : entry.body);
+                snippetView.setText(snippet);
+                snippetView.setVisibility(snippet.isEmpty() ? View.GONE : View.VISIBLE);
+                String audioMeta;
+                if (entry.hasAudio()) {
+                    String size = RecorderMark.formatBytes(entry.audioSizeBytes);
+                    audioMeta = entry.modelName.isEmpty()
+                            ? getString(R.string.journal_audio_meta, size)
+                            : getString(R.string.journal_audio_meta_model, size, entry.modelName);
+                } else {
+                    audioMeta = getString(R.string.journal_audio_deleted_meta);
+                }
+                metaLeftView.setText(hasSummary
+                        ? "\u2726 " + getString(R.string.journal_ai_summary_tag) + " · " + audioMeta
+                        : audioMeta);
+            } else if (entry.isDialogue()) {
                 String fallbackTitle = getString(R.string.dialogue_default_title,
                         DialogueSettings.shortCode(entry.langA),
                         DialogueSettings.shortCode(entry.langB));
@@ -193,7 +235,11 @@ public class JournalActivity extends AppCompatActivity {
     }
 
     private void openEntry(JournalEntry entry) {
-        if (entry.isDialogue()) {
+        if (entry.isRecording()) {
+            Intent intent = new Intent(this, RecordingDetailActivity.class);
+            intent.putExtra(RecordingDetailActivity.EXTRA_ENTRY_ID, entry.id);
+            startActivity(intent);
+        } else if (entry.isDialogue()) {
             Intent intent = new Intent(this, DialogueDetailActivity.class);
             intent.putExtra(DialogueDetailActivity.EXTRA_ENTRY_ID, entry.id);
             startActivity(intent);

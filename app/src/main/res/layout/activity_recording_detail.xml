@@ -1,0 +1,523 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="?attr/colorSurface"
+    android:fitsSystemWindows="true">
+
+    <!-- Top bar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="4dp"
+        android:paddingEnd="8dp"
+        android:baselineAligned="false">
+
+        <ImageView
+            android:id="@+id/btn_back"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="12dp"
+            android:src="@drawable/ic_arrow_back"
+            android:scaleType="fitCenter"
+            android:tint="?attr/colorOnSurface"
+            android:background="@drawable/bg_ime_icon_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/action_back" />
+
+        <TextView
+            android:id="@+id/txt_recording_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="4dp"
+            android:text="@string/recording_detail_title"
+            android:textAppearance="?attr/textAppearanceTitleMedium"
+            android:textColor="?attr/colorOnSurface"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:clickable="true"
+            android:focusable="true" />
+
+        <ImageView
+            android:id="@+id/btn_recording_rename"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:padding="9dp"
+            android:src="@drawable/ic_edit"
+            android:scaleType="fitCenter"
+            android:tint="?attr/colorOnSurfaceVariant"
+            android:background="@drawable/bg_ime_icon_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/recording_detail_rename" />
+
+        <ImageView
+            android:id="@+id/btn_recording_copy"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:padding="9dp"
+            android:src="@drawable/ic_copy"
+            android:scaleType="fitCenter"
+            android:tint="?attr/colorOnSurfaceVariant"
+            android:background="@drawable/bg_ime_icon_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/dialogue_fullscreen_copy" />
+
+        <ImageView
+            android:id="@+id/btn_recording_share"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:padding="9dp"
+            android:src="@drawable/ic_share"
+            android:scaleType="fitCenter"
+            android:tint="?attr/colorOnSurfaceVariant"
+            android:background="@drawable/bg_ime_icon_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/note_share" />
+
+        <ImageView
+            android:id="@+id/btn_recording_delete"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:padding="9dp"
+            android:src="@drawable/ic_delete"
+            android:scaleType="fitCenter"
+            android:tint="?attr/colorOnSurfaceVariant"
+            android:background="@drawable/bg_ime_icon_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/journal_delete" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="16dp">
+
+            <!-- Embedded Audio Player Card -->
+            <LinearLayout
+                android:id="@+id/card_recording_player"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="14dp"
+                android:orientation="vertical"
+                android:background="@drawable/bg_group">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:baselineAligned="false">
+
+                    <ImageView
+                        android:id="@+id/btn_player_toggle"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_play"
+                        android:tint="@color/md_on_primary_container"
+                        android:background="@drawable/bg_pill_lime"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:contentDescription="@string/recording_detail_play" />
+
+                    <SeekBar
+                        android:id="@+id/seek_recording"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="6dp"
+                        android:layout_marginEnd="6dp"
+                        android:progressTint="@color/md_primary"
+                        android:thumbTint="@color/md_primary" />
+
+                    <TextView
+                        android:id="@+id/txt_player_time"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="00:00 / 00:00"
+                        android:fontFeatureSettings="tnum"
+                        android:textAppearance="?attr/textAppearanceLabelSmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:baselineAligned="false">
+
+                    <TextView
+                        android:id="@+id/txt_player_meta"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:textAppearance="?attr/textAppearanceLabelSmall"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+
+                    <TextView
+                        android:id="@+id/btn_delete_audio_only"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="4dp"
+                        android:text="@string/recording_detail_delete_audio"
+                        android:textAppearance="?attr/textAppearanceLabelMedium"
+                        android:textColor="@color/wave_rec_start"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Shown when audio file was deleted to save space -->
+            <TextView
+                android:id="@+id/txt_audio_removed_banner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="14dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="10dp"
+                android:background="@drawable/bg_group"
+                android:text="@string/recording_detail_audio_removed_banner"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+
+            <!-- Active local transcription progress banner -->
+            <LinearLayout
+                android:id="@+id/card_transcribe_progress"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:padding="12dp"
+                android:orientation="vertical"
+                android:background="@drawable/bg_warn_banner"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:baselineAligned="false">
+
+                    <TextView
+                        android:id="@+id/txt_transcribe_status"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/recording_detail_transcribing_init"
+                        android:textAppearance="?attr/textAppearanceTitleSmall"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <TextView
+                        android:id="@+id/btn_transcribe_cancel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="4dp"
+                        android:text="@string/ime_cancel"
+                        android:textAppearance="?attr/textAppearanceLabelLarge"
+                        android:textColor="@color/wave_rec_start"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true" />
+                </LinearLayout>
+
+                <dev.voxflow.app.WaveformView
+                    android:id="@+id/transcribe_waveform"
+                    android:layout_width="match_parent"
+                    android:layout_height="34dp"
+                    android:layout_marginTop="6dp" />
+            </LinearLayout>
+
+            <!-- Bookmark chips (tap seeks player directly to timestamp) -->
+            <HorizontalScrollView
+                android:id="@+id/recording_marks_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:scrollbars="none"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/recording_marks_chips"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
+            <!-- Segmented Tabs: AI Summary / Transcript -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginTop="12dp"
+                android:padding="3dp"
+                android:orientation="horizontal"
+                android:background="@drawable/bg_segment_track"
+                android:baselineAligned="false">
+
+                <TextView
+                    android:id="@+id/tab_recording_summary"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="@string/ai_tab_summary"
+                    android:textAppearance="?attr/textAppearanceLabelLarge"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/tab_recording_transcript"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="@string/ai_tab_transcript"
+                    android:textAppearance="?attr/textAppearanceLabelLarge"
+                    android:clickable="true"
+                    android:focusable="true" />
+            </LinearLayout>
+
+            <!-- AI Summary Pane -->
+            <LinearLayout
+                android:id="@+id/pane_recording_summary"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <!-- Template chips -->
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/ai_template_chips"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+
+                <!-- AI Server setup banner (when server is not configured) -->
+                <LinearLayout
+                    android:id="@+id/card_ai_setup_needed"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:padding="14dp"
+                    android:orientation="vertical"
+                    android:background="@drawable/bg_group"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/ai_setup_needed_title"
+                        android:textAppearance="?attr/textAppearanceTitleSmall"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/ai_setup_needed_body"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_ai_open_connection"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="10dp"
+                        android:minHeight="38dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:paddingHorizontal="16dp"
+                        android:text="@string/ai_setup_open"
+                        android:textColor="#FFFFFFFF"
+                        app:backgroundTint="@color/wave_ai_start"
+                        app:cornerRadius="999dp" />
+                </LinearLayout>
+
+                <!-- Active AI generation progress -->
+                <LinearLayout
+                    android:id="@+id/card_ai_progress"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:padding="12dp"
+                    android:orientation="vertical"
+                    android:background="@drawable/bg_group"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:baselineAligned="false">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/ai_generating"
+                            android:textAppearance="?attr/textAppearanceTitleSmall"
+                            android:textColor="@color/wave_ai_start" />
+
+                        <TextView
+                            android:id="@+id/btn_ai_cancel"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="4dp"
+                            android:text="@string/ime_cancel"
+                            android:textAppearance="?attr/textAppearanceLabelLarge"
+                            android:textColor="@color/wave_rec_start"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true" />
+                    </LinearLayout>
+
+                    <dev.voxflow.app.WaveformView
+                        android:id="@+id/ai_waveform"
+                        android:layout_width="match_parent"
+                        android:layout_height="34dp"
+                        android:layout_marginTop="6dp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/txt_summary_template_meta"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:layout_marginStart="4dp"
+                    android:textAppearance="?attr/textAppearanceLabelMedium"
+                    android:textColor="@color/wave_ai_start"
+                    android:visibility="gone" />
+
+                <EditText
+                    android:id="@+id/input_recording_summary"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="220dp"
+                    android:padding="14dp"
+                    android:gravity="top|start"
+                    android:background="@drawable/bg_group"
+                    android:hint="@string/ai_summary_hint"
+                    android:textAppearance="?attr/textAppearanceBodyLarge"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textColorHint="?attr/colorOnSurfaceVariant"
+                    android:inputType="textMultiLine|textCapSentences"
+                    android:autofillHints="" />
+            </LinearLayout>
+
+            <!-- Editable Transcript Pane -->
+            <EditText
+                android:id="@+id/input_recording_transcript"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginTop="10dp"
+                android:minHeight="240dp"
+                android:padding="14dp"
+                android:gravity="top|start"
+                android:background="@drawable/bg_group"
+                android:hint="@string/recording_detail_transcript_hint"
+                android:textAppearance="?attr/textAppearanceBodyLarge"
+                android:textColor="?attr/colorOnSurface"
+                android:textColorHint="?attr/colorOnSurfaceVariant"
+                android:inputType="textMultiLine|textCapSentences"
+                android:autofillHints="" />
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- Bottom actions: contextual primary (Rebuild AI or Re-transcribe) + Copy -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="14dp"
+        android:baselineAligned="false">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_recording_ai_run"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1.2"
+            android:text="@string/ai_btn_generate"
+            android:textColor="#FFFFFFFF"
+            app:backgroundTint="@color/wave_ai_start"
+            app:cornerRadius="14dp"
+            app:icon="@drawable/ic_sparkles"
+            app:iconGravity="textStart"
+            app:iconTint="#FFFFFFFF"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_recording_retranscribe"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1.2"
+            android:text="@string/recording_detail_retranscribe"
+            android:textColor="@color/md_on_primary_container"
+            app:backgroundTint="@color/md_primary_container"
+            app:cornerRadius="14dp"
+            app:icon="@drawable/ic_refresh"
+            app:iconGravity="textStart"
+            app:iconTint="@color/md_on_primary_container" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_recording_copy_bottom"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:text="@string/dialogue_fullscreen_copy"
+            android:textColor="?attr/colorOnSurface"
+            app:backgroundTint="?attr/colorSurfaceContainerHigh"
+            app:cornerRadius="14dp"
+            app:icon="@drawable/ic_copy"
+            app:iconGravity="textStart"
+            app:iconTint="?attr/colorOnSurface" />
+    </LinearLayout>
+</LinearLayout>

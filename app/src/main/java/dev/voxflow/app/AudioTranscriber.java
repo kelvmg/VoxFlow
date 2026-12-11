@@ -1,0 +1,303 @@
+package dev.voxflow.app;
+
+import android.content.Context;
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Decodes locally recorded audio (M4A/AAC/WAV) to 16 kHz mono float PCM via
+ * Android's built-in {@link MediaExtractor} and {@link MediaCodec}, splits long
+ * audio on quiet pause boundaries via {@link AudioChunker}, and transcribes
+ * each chunk on-device through VoxFlow's Rust JNI engines.
+ */
+final class AudioTranscriber {
+    private static final String TAG = "VoxFlowAudioTranscriber";
+    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "voxflow-recorder-asr");
+        t.setDaemon(true);
+        return t;
+    });
+
+    static {
+        try {
+            System.loadLibrary("c++_shared");
+        } catch (UnsatisfiedLinkError e) {
+            Log.w(TAG, "Failed to load c++_shared", e);
+        }
+        System.loadLibrary("voxflow");
+    }
+
+    interface Callback {
+        void onProgress(int doneChunks, int totalChunks, String partialTranscript);
+        void onCompleted(String transcript, String modelName);
+        void onCancelled();
+        void onError(String message);
+    }
+
+    static final class Handle {
+        private final AtomicBoolean cancelled = new AtomicBoolean(false);
+
+        void cancel() {
+            cancelled.set(true);
+            cancelNative();
+        }
+
+        boolean isCancelled() {
+            return cancelled.get();
+        }
+    }
+
+    private AudioTranscriber() {}
+
+    static Handle transcribeFile(Context context, File audioFile,
+                                 DialogueSettings.InstalledModel model,
+                                 String languageTag, Callback callback) {
+        Handle handle = new Handle();
+        Context appContext = context.getApplicationContext();
+        Handler main = new Handler(Looper.getMainLooper());
+
+        WORKER.execute(() -> {
+            resetCancelNative();
+            if (handle.isCancelled()) {
+                main.post(callback::onCancelled);
+                return;
+            }
+            if (audioFile == null || !audioFile.exists() || audioFile.length() == 0L) {
+                main.post(() -> callback.onError(appContext.getString(R.string.recorder_error_no_audio)));
+                return;
+            }
+            if (model == null) {
+                main.post(() -> callback.onError(appContext.getString(R.string.recorder_error_no_model)));
+                return;
+            }
+
+            float[] pcm;
+            try {
+                pcm = decodeTo16kMono(audioFile);
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to decode audio file", e);
+                main.post(() -> callback.onError(appContext.getString(R.string.recorder_error_decode)));
+                return;
+            }
+
+            if (handle.isCancelled()) {
+                main.post(callback::onCancelled);
+                return;
+            }
+            if (pcm.length == 0) {
+                main.post(() -> callback.onCompleted("", model.name));
+                return;
+            }
+
+            List<AudioChunker.Chunk> chunks = AudioChunker.split(pcm);
+            int total = chunks.size();
+            boolean forceTimestamps = total > 1;
+            List<AudioChunker.Segment> segments = new ArrayList<>(total);
+
+            main.post(() -> callback.onProgress(0, total, ""));
+
+            String runtimePath = StreamingSettings.runtimePath(appContext);
+            for (int i = 0; i < total; i++) {
+                if (handle.isCancelled()) {
+                    main.post(callback::onCancelled);
+                    return;
+                }
+                AudioChunker.Chunk chunk = chunks.get(i);
+                float[] slice = Arrays.copyOfRange(pcm, chunk.startSample, chunk.endSample);
+
+                String raw;
+                if (model.streaming) {
+                    File dir = StreamingSettings.modelDirectory(appContext);
+                    if (runtimePath == null || dir == null || !dir.isDirectory()) {
+                        main.post(() -> callback.onError(appContext.getString(R.string.recorder_error_no_model)));
+                        return;
+                    }
+                    raw = transcribeStreamingChunkNative(
+                            appContext, slice, dir.getAbsolutePath(), runtimePath);
+                } else {
+                    raw = transcribeOfflineChunkNative(
+                            appContext, slice, model.fileName, languageTag == null ? "" : languageTag);
+                }
+
+                if (handle.isCancelled() || "CANCELLED".equals(raw)) {
+                    main.post(callback::onCancelled);
+                    return;
+                }
+                if (raw == null || raw.startsWith("ERR:")) {
+                    String err = (raw != null && raw.length() > 4)
+                            ? raw.substring(4)
+                            : appContext.getString(R.string.recorder_error_transcribe);
+                    main.post(() -> callback.onError(err));
+                    return;
+                }
+                String chunkText = raw.startsWith("OK:") ? raw.substring(3).trim() : raw.trim();
+                if (!chunkText.isEmpty()) {
+                    segments.add(new AudioChunker.Segment(chunk.startMs(), chunkText));
+                }
+                int done = i + 1;
+                String partial = AudioChunker.formatSegments(segments, forceTimestamps);
+                main.post(() -> callback.onProgress(done, total, partial));
+            }
+
+            String finalText = AudioChunker.formatSegments(segments, forceTimestamps);
+            main.post(() -> callback.onCompleted(finalText, model.name));
+        });
+
+        return handle;
+    }
+
+    /**
+     * Decodes any Android-supported audio container (M4A/AAC, WAV, OGG, MP3) to
+     * 16 kHz mono float samples in [-1.0, 1.0].
+     */
+    static float[] decodeTo16kMono(File file) throws IOException {
+        MediaExtractor extractor = new MediaExtractor();
+        MediaCodec codec = null;
+        try {
+            extractor.setDataSource(file.getAbsolutePath());
+            int trackIndex = -1;
+            MediaFormat format = null;
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat f = extractor.getTrackFormat(i);
+                String mime = f.getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("audio/")) {
+                    trackIndex = i;
+                    format = f;
+                    break;
+                }
+            }
+            if (trackIndex < 0 || format == null) {
+                throw new IOException("No audio track found in " + file.getName());
+            }
+            extractor.selectTrack(trackIndex);
+            String mime = format.getString(MediaFormat.KEY_MIME);
+            int sampleRate = format.containsKey(MediaFormat.KEY_SAMPLE_RATE)
+                    ? format.getInteger(MediaFormat.KEY_SAMPLE_RATE) : AudioChunker.SAMPLE_RATE;
+            int channels = format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
+                    ? format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 1;
+
+            codec = MediaCodec.createDecoderByType(mime);
+            codec.configure(format, null, null, 0);
+            codec.start();
+
+            FloatBufferList mono = new FloatBufferList();
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            boolean inputDone = false;
+            boolean outputDone = false;
+
+            while (!outputDone) {
+                if (!inputDone) {
+                    int inIndex = codec.dequeueInputBuffer(10_000L);
+                    if (inIndex >= 0) {
+                        ByteBuffer inBuf = codec.getInputBuffer(inIndex);
+                        if (inBuf != null) {
+                            int sampleSize = extractor.readSampleData(inBuf, 0);
+                            if (sampleSize < 0) {
+                                codec.queueInputBuffer(inIndex, 0, 0, 0L,
+                                        MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                                inputDone = true;
+                            } else {
+                                codec.queueInputBuffer(inIndex, 0, sampleSize,
+                                        extractor.getSampleTime(), 0);
+                                extractor.advance();
+                            }
+                        }
+                    }
+                }
+
+                int outIndex = codec.dequeueOutputBuffer(info, 10_000L);
+                if (outIndex >= 0) {
+                    ByteBuffer outBuf = codec.getOutputBuffer(outIndex);
+                    if (outBuf != null && info.size > 0) {
+                        outBuf.position(info.offset);
+                        outBuf.limit(info.offset + info.size);
+                        ByteBuffer le = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN);
+                        int shorts = info.size / 2;
+                        if (channels <= 1) {
+                            for (int i = 0; i < shorts; i++) {
+                                mono.add(le.getShort() / 32768f);
+                            }
+                        } else {
+                            int frames = shorts / channels;
+                            for (int f = 0; f < frames; f++) {
+                                float sum = 0f;
+                                for (int c = 0; c < channels; c++) {
+                                    sum += le.getShort() / 32768f;
+                                }
+                                mono.add(sum / channels);
+                            }
+                        }
+                    }
+                    codec.releaseOutputBuffer(outIndex, false);
+                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        outputDone = true;
+                    }
+                } else if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    MediaFormat outFmt = codec.getOutputFormat();
+                    if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                        sampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                    }
+                    if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                        channels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                    }
+                }
+            }
+
+            float[] raw = mono.toArray();
+            if (sampleRate == AudioChunker.SAMPLE_RATE || raw.length == 0) {
+                return raw;
+            }
+            return AudioChunker.resampleLinear(raw, sampleRate, AudioChunker.SAMPLE_RATE);
+        } finally {
+            if (codec != null) {
+                try {
+                    codec.stop();
+                } catch (RuntimeException ignored) {
+                }
+                try {
+                    codec.release();
+                } catch (RuntimeException ignored) {
+                }
+            }
+            extractor.release();
+        }
+    }
+
+    private static final class FloatBufferList {
+        private float[] data = new float[16_384];
+        private int size = 0;
+
+        void add(float v) {
+            if (size == data.length) {
+                data = Arrays.copyOf(data, data.length * 2);
+            }
+            data[size++] = v;
+        }
+
+        float[] toArray() {
+            return Arrays.copyOf(data, size);
+        }
+    }
+
+    private static native void resetCancelNative();
+    private static native void cancelNative();
+    private static native String transcribeOfflineChunkNative(
+            Context context, float[] samples16k, String modelFile, String language);
+    private static native String transcribeStreamingChunkNative(
+            Context context, float[] samples16k, String directory, String library);
+}

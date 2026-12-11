@@ -516,6 +516,29 @@ final class PostProcessor {
                     0L, 0L, TranslationSettings.ORIGINAL, "");
         }
 
+        /**
+         * Explicit user-initiated AI summary / note cleanup inside the local
+         * journal (recordings and notes). Uses the configured OpenAI-compatible
+         * server even when background keyboard post-processing is turned off,
+         * and allows a longer timeout for long meeting transcripts.
+         */
+        static Config forJournalAnalysis(Context context, String promptTemplate) {
+            Context app = context.getApplicationContext();
+            String endpoint = PostProcessingSettings.getEndpoint(app);
+            String model = PostProcessingSettings.getModel(app);
+            int timeoutMs = Math.max(PostProcessingSettings.getTimeoutMs(app), 90_000);
+            return new Config(
+                    null,
+                    true,
+                    endpoint,
+                    model,
+                    PostProcessingSettings.getApiKeyFor(app, endpoint),
+                    promptTemplate,
+                    timeoutMs,
+                    ModelParams.load(app, endpoint, model),
+                    0L, 0L, TranslationSettings.ORIGINAL, VariantStore.glossaryPrefix(app));
+        }
+
         static Config freeze(Context context) {
             return freeze(context, PostProcessingSettings.getTimeoutMs(context));
         }

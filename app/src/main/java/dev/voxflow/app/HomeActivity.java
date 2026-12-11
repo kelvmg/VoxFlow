@@ -27,12 +27,14 @@ import java.util.Locale;
 /**
  * Dashboard: what is ready, what is not, and one tap to each section.
  */
-public class HomeActivity extends AppCompatActivity {
+public class HomeActivity extends AppCompatActivity implements RecorderService.Listener {
 
     /** Set by the keyboard when the microphone permission is missing. */
     public static final String EXTRA_REQUEST_MIC = "request_mic";
     private static final int REQUEST_MIC = 41;
 
+    private View recordingBanner;
+    private TextView recordingBannerText;
     private View heroStatusDot;
     private TextView heroTitle;
     private TextView heroModePill;
@@ -63,6 +65,8 @@ public class HomeActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_home);
 
+        recordingBanner = findViewById(R.id.banner_home_recording);
+        recordingBannerText = findViewById(R.id.txt_home_recording_banner);
         heroStatusDot = findViewById(R.id.hero_status_dot);
         heroTitle = findViewById(R.id.hero_title);
         heroModePill = findViewById(R.id.hero_mode_pill);
@@ -81,8 +85,14 @@ public class HomeActivity extends AppCompatActivity {
         modelDot = findViewById(R.id.dot_model);
         processingDot = findViewById(R.id.dot_processing);
 
+        recordingBanner.setOnClickListener(v ->
+                startActivity(new Intent(this, RecorderActivity.class)));
         findViewById(R.id.row_journal).setOnClickListener(v ->
                 startActivity(new Intent(this, JournalActivity.class)));
+        findViewById(R.id.btn_home_quick_record).setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            startActivity(new Intent(this, RecorderActivity.class));
+        });
         findViewById(R.id.row_dialogue).setOnClickListener(v ->
                 startActivity(new Intent(this, DialogueActivity.class)));
         findViewById(R.id.row_keyboard).setOnClickListener(v -> onKeyboardRowClicked());
@@ -140,6 +150,7 @@ public class HomeActivity extends AppCompatActivity {
     @Override
     protected void onStart() {
         super.onStart();
+        RecorderService.addListener(this);
         getContentResolver().registerContentObserver(
                 Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD),
                 false, selectedKeyboardObserver);
@@ -147,11 +158,36 @@ public class HomeActivity extends AppCompatActivity {
 
     @Override
     protected void onStop() {
+        RecorderService.removeListener(this);
         getContentResolver().unregisterContentObserver(selectedKeyboardObserver);
         super.onStop();
     }
 
+    private void updateRecordingBanner(boolean active, boolean paused, long elapsedMs) {
+        if (recordingBanner == null || recordingBannerText == null) return;
+        if (!active) {
+            recordingBanner.setVisibility(View.GONE);
+            return;
+        }
+        recordingBanner.setVisibility(View.VISIBLE);
+        String time = RecorderMark.formatTime(elapsedMs);
+        recordingBannerText.setText(getString(
+                paused ? R.string.home_recording_live_paused : R.string.home_recording_live_banner,
+                time));
+    }
+
+    @Override
+    public void onRecorderStateChanged(boolean active, boolean paused, long elapsedMs) {
+        updateRecordingBanner(active, paused, elapsedMs);
+    }
+
+    @Override public void onRecorderLevel(float normalizedLevel) {}
+    @Override public void onRecorderMarksChanged(List<RecorderMark> marks) {}
+    @Override public void onRecorderSaved(long entryId, boolean autoTranscribe) { refresh(); }
+    @Override public void onRecorderError(String message) {}
+
     private void refresh() {
+        updateRecordingBanner(RecorderService.isActive(), RecorderService.isPaused(), RecorderService.getElapsedMs());
         refreshKeyboard();
         boolean streaming = StreamingSettings.enabled(this);
         String ordinaryModel = ModelStore.ordinaryModelName(this);

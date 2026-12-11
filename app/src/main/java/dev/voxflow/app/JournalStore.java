@@ -106,6 +106,63 @@ final class JournalStore extends SQLiteOpenHelper {
         return getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
     }
 
+    long insertRecording(String title, String body, String audioFileName,
+                         long audioSizeBytes, long durationMs,
+                         String modelName, String marksJson) {
+        long now = System.currentTimeMillis();
+        ContentValues cv = new ContentValues();
+        cv.put("kind", JournalEntry.KIND_RECORDING);
+        cv.put("title", title == null ? "" : title.trim());
+        cv.put("body", body == null ? "" : body);
+        if (audioFileName != null && !audioFileName.trim().isEmpty()) {
+            cv.put("audio_path", new File(audioFileName).getName());
+            cv.put("audio_size_bytes", Math.max(0L, audioSizeBytes));
+        } else {
+            cv.putNull("audio_path");
+            cv.put("audio_size_bytes", 0L);
+        }
+        cv.put("duration_ms", Math.max(0L, durationMs));
+        cv.put("model_name", modelName == null ? "" : modelName.trim());
+        cv.put("marks_json", marksJson == null ? "" : marksJson);
+        cv.put("created_at", now);
+        cv.put("updated_at", now);
+        return getWritableDatabase().insert(TABLE, null, cv);
+    }
+
+    boolean updateRecordingTranscript(long id, String title, String body, String modelName) {
+        if (id <= 0) return false;
+        ContentValues cv = new ContentValues();
+        if (title != null) cv.put("title", title.trim());
+        cv.put("body", body == null ? "" : body);
+        if (modelName != null) cv.put("model_name", modelName.trim());
+        cv.put("updated_at", System.currentTimeMillis());
+        return getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+    }
+
+    boolean updateRecordingMarks(long id, String marksJson) {
+        if (id <= 0) return false;
+        ContentValues cv = new ContentValues();
+        cv.put("marks_json", marksJson == null ? "" : marksJson);
+        cv.put("updated_at", System.currentTimeMillis());
+        return getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+    }
+
+    boolean updateSummary(long id, String summary, String templateLabel) {
+        if (id <= 0) return false;
+        ContentValues cv = new ContentValues();
+        cv.put("summary", summary == null ? "" : summary);
+        if (templateLabel != null) {
+            cv.put("summary_template", templateLabel.trim());
+        }
+        cv.put("updated_at", System.currentTimeMillis());
+        return getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+    }
+
+    File audioFileFor(JournalEntry entry) {
+        if (entry == null || !entry.hasAudio()) return null;
+        return new File(recordingsDir(), new File(entry.audioPath).getName());
+    }
+
     /**
      * Saves a new dialogue session or updates an existing saved entry when the
      * user saves again or continues a previously saved dialogue.

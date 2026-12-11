@@ -543,8 +543,12 @@
     <string name="profile_url_hint" translatable="false">https://example.com/voxflow-profile.json</string>
 
     <!-- Journal, Notes, and Saved Dialogues -->
-    <string name="home_journal">Notes &amp; records</string>
-    <string name="home_journal_sub">Notes and saved dialogues</string>
+    <string name="home_journal">Recorder &amp; notes</string>
+    <string name="home_journal_sub">Meetings, notes, and dialogues</string>
+    <string name="home_tile_record">Record</string>
+    <string name="home_recording_live_banner">Recording in progress · %1$s</string>
+    <string name="home_recording_live_paused">Recording paused · %1$s</string>
+    <string name="home_recording_live_return">Return</string>
     <string name="home_tile_open">Open</string>
     <string name="home_dialogue_tile_badge">180°</string>
     <string name="home_journal_empty_badge">Empty</string>
@@ -557,9 +561,14 @@
     <string name="journal_search_hint">Search titles, notes, and dialogues…</string>
     <string name="journal_search_clear">Clear search</string>
     <string name="journal_filter_all">All</string>
+    <string name="journal_filter_recordings">Recorder</string>
     <string name="journal_filter_notes">Notes</string>
     <string name="journal_filter_dialogues">Dialogues</string>
-    <string name="journal_new_note">New note</string>
+    <string name="journal_record_voice">Record voice</string>
+    <string name="journal_new_note">Note</string>
+    <string name="journal_audio_deleted_meta">Audio deleted · Text only</string>
+    <string name="journal_audio_meta">Audio %1$s</string>
+    <string name="journal_audio_meta_model">Audio %1$s · %2$s</string>
     <string name="journal_empty_title">No records yet</string>
     <string name="journal_empty_body">Create a quick note or save a live dialogue from the translator. Everything stays locally on this phone.</string>
     <string name="journal_empty_search_title">Nothing found</string>
@@ -608,4 +617,92 @@
         <item quantity="one">%1$d turn</item>
         <item quantity="other">%1$d turns</item>
     </plurals>
+
+    <!-- Voice Recorder & Audio Entry Detail (Stage 2) -->
+    <string name="recorder_title">Voice recorder</string>
+    <string name="recorder_bg_badge_active">Background on</string>
+    <string name="recorder_bg_badge_paused">Paused</string>
+    <string name="recorder_bg_badge_idle">Ready</string>
+    <string name="recorder_format_hint">M4A 48 kbps · keeps recording with screen off</string>
+    <string name="recorder_add_mark">Add mark (%1$s)</string>
+    <string name="recorder_marks_header">Marks (%1$d)</string>
+    <string name="recorder_mark_default">Important moment</string>
+    <string name="recorder_mark_rename">Mark label</string>
+    <string name="recorder_mark_hint">Short note for this moment</string>
+    <string name="recorder_model_row_label">Transcribe with:</string>
+    <string name="recorder_model_none">No speech model (save audio only)</string>
+    <string name="recorder_model_picker_title">Choose transcription model</string>
+    <string name="recorder_start">Start recording</string>
+    <string name="recorder_stop_transcribe">Stop &amp; transcribe</string>
+    <string name="recorder_stop_save">Stop &amp; save audio</string>
+    <string name="recorder_pause">Pause</string>
+    <string name="recorder_resume">Resume</string>
+    <string name="recorder_stop">Stop</string>
+    <string name="recorder_cancel_confirm_title">Discard recording?</string>
+    <string name="recorder_cancel_confirm_body">The current audio recording will be deleted without saving.</string>
+    <string name="recorder_discard">Discard</string>
+    <string name="recorder_default_title">Recording · %1$s</string>
+    <string name="recorder_notif_channel">Voice recorder</string>
+    <string name="recorder_notif_recording">Recording · %1$s</string>
+    <string name="recorder_notif_paused">Recording paused · %1$s</string>
+    <string name="recorder_notif_tap_return">Tap to return to VoxFlow</string>
+    <string name="recorder_mic_needed">Allow microphone access to record</string>
+    <string name="recorder_error_start">Could not start microphone recording</string>
+    <string name="recorder_error_too_short">Recording is too short to save</string>
+    <string name="recorder_error_no_audio">Audio file is missing or was deleted</string>
+    <string name="recorder_error_no_model">Install a speech model to transcribe</string>
+    <string name="recorder_error_decode">Could not decode the audio file</string>
+    <string name="recorder_error_transcribe">Transcription failed</string>
+
+    <string name="recording_detail_title">Recording</string>
+    <string name="recording_detail_rename">Rename recording</string>
+    <string name="recording_detail_rename_hint">Recording title</string>
+    <string name="recording_detail_play">Play</string>
+    <string name="recording_detail_pause">Pause</string>
+    <string name="recording_detail_delete_audio">Delete audio</string>
+    <string name="recording_detail_delete_audio_title">Delete audio file?</string>
+    <string name="recording_detail_delete_audio_body">This frees %1$s on your phone. Your transcript and marks will stay saved.</string>
+    <string name="recording_detail_audio_deleted">Audio file deleted; transcript kept</string>
+    <string name="recording_detail_audio_removed_banner">Audio removed · Transcript kept on device</string>
+    <string name="recording_detail_transcribing_init">Preparing audio…</string>
+    <string name="recording_detail_transcribing_progress">Transcribing chunk %1$d of %2$d…</string>
+    <string name="recording_detail_transcribed">Transcription complete</string>
+    <string name="recording_detail_transcribe_cancelled">Transcription cancelled</string>
+    <string name="recording_detail_retranscribe">Re-transcribe</string>
+    <string name="recording_detail_transcribe_now">Transcribe</string>
+    <string name="recording_detail_transcript_hint">Transcript will appear here. You can also edit it manually…</string>
+    <string name="recording_detail_delete_title">Delete recording?</string>
+    <string name="recording_detail_delete_body">Both the audio file (if kept) and transcript will be deleted from this phone.</string>
+    <string name="recording_detail_copied">Transcript copied</string>
+
+    <!-- Stage 3: Plaud-style AI Analysis & Summaries -->
+    <string name="ai_tab_summary">AI Summary</string>
+    <string name="ai_tab_transcript">Transcript</string>
+    <string name="ai_tpl_meeting">Meeting notes</string>
+    <string name="ai_tpl_tasks">Action items</string>
+    <string name="ai_tpl_brief">Brief</string>
+    <string name="ai_tpl_clean">Clean text</string>
+    <string name="ai_tpl_custom">+ Custom</string>
+    <string name="ai_custom_title">Custom AI instruction</string>
+    <string name="ai_custom_hint">For example: format as an email to a client…</string>
+    <string name="ai_run_action">Run</string>
+    <string name="ai_generating">AI is building summary…</string>
+    <string name="ai_summary_ready">AI summary ready</string>
+    <string name="ai_summary_copied">Summary copied</string>
+    <string name="ai_summary_hint">Pick a template above to build a structured summary from the transcript…</string>
+    <string name="ai_summary_template_label">Template: %1$s</string>
+    <string name="ai_btn_generate">Build AI summary</string>
+    <string name="ai_btn_regenerate">Rebuild with AI</string>
+    <string name="ai_setup_needed_title">Connect an AI server</string>
+    <string name="ai_setup_needed_body">AI summaries send only the transcript text to your configured OpenAI-compatible server.</string>
+    <string name="ai_setup_open">Set up connection</string>
+    <string name="ai_need_transcript">Transcribe the recording first to build an AI summary</string>
+    <string name="ai_error_prefix">AI error: %1$s</string>
+    <string name="journal_ai_summary_tag">AI summary</string>
+
+    <string name="note_ai_button">Process with AI</string>
+    <string name="note_ai_picker_title">Process note with AI</string>
+    <string name="note_ai_result_title">AI result (%1$s)</string>
+    <string name="note_ai_replace">Replace text</string>
+    <string name="note_ai_prepend">Prepend above</string>
 </resources>

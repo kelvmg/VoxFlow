@@ -540,8 +540,12 @@
     <string name="glossary_pack_label">%1$s · %2$s</string>
 
     <!-- Журнал записей, заметки и сохранённые диалоги -->
-    <string name="home_journal">Записи и заметки</string>
-    <string name="home_journal_sub">Заметки и сохранённые диалоги</string>
+    <string name="home_journal">Диктофон и заметки</string>
+    <string name="home_journal_sub">Встречи, мысли и диалоги</string>
+    <string name="home_tile_record">Записать</string>
+    <string name="home_recording_live_banner">Идёт запись · %1$s</string>
+    <string name="home_recording_live_paused">Запись на паузе · %1$s</string>
+    <string name="home_recording_live_return">Вернуться</string>
     <string name="home_tile_open">Открыть</string>
     <string name="home_dialogue_tile_badge">180°</string>
     <string name="home_journal_empty_badge">Пусто</string>
@@ -556,9 +560,14 @@
     <string name="journal_search_hint">Поиск по заголовкам, заметкам и диалогам…</string>
     <string name="journal_search_clear">Очистить поиск</string>
     <string name="journal_filter_all">Все</string>
+    <string name="journal_filter_recordings">Диктофон</string>
     <string name="journal_filter_notes">Заметки</string>
     <string name="journal_filter_dialogues">Диалоги</string>
-    <string name="journal_new_note">Новая заметка</string>
+    <string name="journal_record_voice">Записать голос</string>
+    <string name="journal_new_note">Заметка</string>
+    <string name="journal_audio_deleted_meta">Аудио удалено · Только текст</string>
+    <string name="journal_audio_meta">Аудио %1$s</string>
+    <string name="journal_audio_meta_model">Аудио %1$s · %2$s</string>
     <string name="journal_empty_title">Записей пока нет</string>
     <string name="journal_empty_body">Создайте заметку или сохраните разговор из «Переводчика диалога». Все записи хранятся только на этом телефоне.</string>
     <string name="journal_empty_search_title">Ничего не найдено</string>
@@ -611,4 +620,92 @@
         <item quantity="many">%1$d реплик</item>
         <item quantity="other">%1$d реплик</item>
     </plurals>
+
+    <!-- Диктофон и карточка аудиозаписи (Этап 2) -->
+    <string name="recorder_title">Диктофон</string>
+    <string name="recorder_bg_badge_active">Фон активен</string>
+    <string name="recorder_bg_badge_paused">Пауза</string>
+    <string name="recorder_bg_badge_idle">Готов</string>
+    <string name="recorder_format_hint">M4A 48 kbps · пишет при выключенном экране</string>
+    <string name="recorder_add_mark">Поставить метку (%1$s)</string>
+    <string name="recorder_marks_header">Метки (%1$d)</string>
+    <string name="recorder_mark_default">Важный момент</string>
+    <string name="recorder_mark_rename">Подпись метки</string>
+    <string name="recorder_mark_hint">Короткая пометка для этого момента</string>
+    <string name="recorder_model_row_label">Расшифровка:</string>
+    <string name="recorder_model_none">Нет модели (сохранится только аудио)</string>
+    <string name="recorder_model_picker_title">Модель для расшифровки</string>
+    <string name="recorder_start">Начать запись</string>
+    <string name="recorder_stop_transcribe">Стоп и расшифровать</string>
+    <string name="recorder_stop_save">Стоп и сохранить аудио</string>
+    <string name="recorder_pause">Пауза</string>
+    <string name="recorder_resume">Продолжить</string>
+    <string name="recorder_stop">Стоп</string>
+    <string name="recorder_cancel_confirm_title">Отменить запись?</string>
+    <string name="recorder_cancel_confirm_body">Текущая аудиозапись будет удалена без сохранения.</string>
+    <string name="recorder_discard">Удалить</string>
+    <string name="recorder_default_title">Запись · %1$s</string>
+    <string name="recorder_notif_channel">Диктофон</string>
+    <string name="recorder_notif_recording">Идёт запись · %1$s</string>
+    <string name="recorder_notif_paused">Запись на паузе · %1$s</string>
+    <string name="recorder_notif_tap_return">Нажмите, чтобы вернуться в VoxFlow</string>
+    <string name="recorder_mic_needed">Разрешите доступ к микрофону для записи</string>
+    <string name="recorder_error_start">Не удалось запустить запись с микрофона</string>
+    <string name="recorder_error_too_short">Запись слишком короткая для сохранения</string>
+    <string name="recorder_error_no_audio">Аудиофайл не найден или уже удалён</string>
+    <string name="recorder_error_no_model">Скачайте речевую модель для расшифровки</string>
+    <string name="recorder_error_decode">Не удалось декодировать аудиофайл</string>
+    <string name="recorder_error_transcribe">Не удалось расшифровать запись</string>
+
+    <string name="recording_detail_title">Аудиозапись</string>
+    <string name="recording_detail_rename">Переименовать запись</string>
+    <string name="recording_detail_rename_hint">Название записи</string>
+    <string name="recording_detail_play">Воспроизвести</string>
+    <string name="recording_detail_pause">Пауза</string>
+    <string name="recording_detail_delete_audio">Удалить аудио</string>
+    <string name="recording_detail_delete_audio_title">Удалить аудиофайл?</string>
+    <string name="recording_detail_delete_audio_body">Освободится %1$s памяти телефона. Текст расшифровки и метки останутся сохранёнными.</string>
+    <string name="recording_detail_audio_deleted">Аудиофайл удалён, текст сохранён</string>
+    <string name="recording_detail_audio_removed_banner">Аудио удалено · На телефоне сохранён только текст</string>
+    <string name="recording_detail_transcribing_init">Подготовка аудио…</string>
+    <string name="recording_detail_transcribing_progress">Расшифровка: фрагмент %1$d из %2$d…</string>
+    <string name="recording_detail_transcribed">Расшифровка готова</string>
+    <string name="recording_detail_transcribe_cancelled">Расшифровка отменена</string>
+    <string name="recording_detail_retranscribe">Перераспознать</string>
+    <string name="recording_detail_transcribe_now">Расшифровать</string>
+    <string name="recording_detail_transcript_hint">Здесь появится расшифровка записи. Текст можно править вручную…</string>
+    <string name="recording_detail_delete_title">Удалить запись?</string>
+    <string name="recording_detail_delete_body">Аудиофайл (если он остался) и текст расшифровки будут удалены с этого телефона.</string>
+    <string name="recording_detail_copied">Расшифровка скопирована</string>
+
+    <!-- Этап 3: ИИ-конспекты и разбор записей -->
+    <string name="ai_tab_summary">Конспект ИИ</string>
+    <string name="ai_tab_transcript">Расшифровка</string>
+    <string name="ai_tpl_meeting">Итоги встречи</string>
+    <string name="ai_tpl_tasks">Задачи</string>
+    <string name="ai_tpl_brief">Кратко</string>
+    <string name="ai_tpl_clean">Чистый текст</string>
+    <string name="ai_tpl_custom">+ Свой</string>
+    <string name="ai_custom_title">Своя инструкция для ИИ</string>
+    <string name="ai_custom_hint">Например: оформи как письмо клиенту по итогам разговора…</string>
+    <string name="ai_run_action">Запустить</string>
+    <string name="ai_generating">ИИ собирает конспект…</string>
+    <string name="ai_summary_ready">Конспект готов</string>
+    <string name="ai_summary_copied">Конспект скопирован</string>
+    <string name="ai_summary_hint">Выберите шаблон выше, чтобы ИИ собрал структурированный конспект по расшифровке…</string>
+    <string name="ai_summary_template_label">Шаблон: %1$s</string>
+    <string name="ai_btn_generate">Собрать конспект</string>
+    <string name="ai_btn_regenerate">Пересобрать ИИ</string>
+    <string name="ai_setup_needed_title">Подключите ИИ-сервер</string>
+    <string name="ai_setup_needed_body">Для конспектов отправляется только текст расшифровки на ваш настроенный OpenAI-совместимый сервер.</string>
+    <string name="ai_setup_open">Настроить подключение</string>
+    <string name="ai_need_transcript">Сначала расшифруйте аудиозапись, чтобы собрать конспект</string>
+    <string name="ai_error_prefix">Ошибка ИИ: %1$s</string>
+    <string name="journal_ai_summary_tag">Конспект ИИ</string>
+
+    <string name="note_ai_button">Разобрать с ИИ</string>
+    <string name="note_ai_picker_title">Разобрать заметку с ИИ</string>
+    <string name="note_ai_result_title">Результат ИИ (%1$s)</string>
+    <string name="note_ai_replace">Заменить текст</string>
+    <string name="note_ai_prepend">Добавить сверху</string>
 </resources>

@@ -129,6 +129,20 @@
                 android:focusable="true" />
 
             <TextView
+                android:id="@+id/chip_filter_recordings"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginStart="8dp"
+                android:gravity="center"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:background="@drawable/bg_filter_chip"
+                android:text="@string/journal_filter_recordings"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
                 android:id="@+id/chip_filter_notes"
                 android:layout_width="wrap_content"
                 android:layout_height="34dp"
@@ -227,22 +241,40 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:orientation="horizontal"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:paddingTop="8dp"
-        android:paddingBottom="14dp">
+        android:paddingBottom="14dp"
+        android:baselineAligned="false">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_journal_record"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1.35"
+            android:text="@string/journal_record_voice"
+            android:textColor="@color/md_on_primary_container"
+            app:backgroundTint="@color/md_primary_container"
+            app:cornerRadius="14dp"
+            app:icon="@drawable/ic_mic"
+            app:iconGravity="textStart"
+            app:iconTint="@color/md_on_primary_container" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_journal_new_note"
             style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="48dp"
+            android:layout_weight="1"
+            android:layout_marginStart="10dp"
             android:text="@string/journal_new_note"
-            android:textColor="@color/md_on_primary_container"
-            app:backgroundTint="@color/md_primary_container"
+            android:textColor="?attr/colorOnSurface"
+            app:backgroundTint="?attr/colorSurfaceContainerHigh"
             app:cornerRadius="14dp"
             app:icon="@drawable/ic_add"
             app:iconGravity="textStart"
-            app:iconTint="@color/md_on_primary_container" />
+            app:iconTint="?attr/colorOnSurface" />
     </LinearLayout>
 </LinearLayout>

@@ -8,6 +8,7 @@ pub mod ime;
 pub mod models;
 mod ort_runtime;
 mod phrase_boost;
+pub mod recorder;
 mod streaming;
 mod streaming_capture;
 mod streaming_mel;

@@ -1,0 +1,395 @@
+package dev.voxflow.app;
+
+import android.Manifest;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.snackbar.Snackbar;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Voice recorder screen connected to {@link RecorderService}. Supports both
+ * short voice thoughts and long background meetings with pause/resume, live
+ * waveform, timestamped bookmarks, and automatic local transcription on stop.
+ */
+public class RecorderActivity extends AppCompatActivity implements RecorderService.Listener {
+    private static final String TAG = "VoxFlowRecorderUI";
+    private static final int REQUEST_PERMISSIONS = 61;
+
+    private TextView badgeView;
+    private TextView timerView;
+    private WaveformView waveformView;
+    private MaterialButton addMarkButton;
+    private TextView modelText;
+    private TextView marksHeader;
+    private LinearLayout marksContainer;
+    private MaterialButton startButton;
+    private View activeControls;
+    private ImageView pauseButton;
+    private MaterialButton stopButton;
+
+    private List<DialogueSettings.InstalledModel> installedModels = new ArrayList<>();
+    private DialogueSettings.InstalledModel selectedModel;
+    private boolean pendingStartAfterPermission = false;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_recorder);
+
+        badgeView = findViewById(R.id.txt_recorder_badge);
+        timerView = findViewById(R.id.txt_recorder_timer);
+        waveformView = findViewById(R.id.recorder_waveform);
+        addMarkButton = findViewById(R.id.btn_recorder_add_mark);
+        modelText = findViewById(R.id.txt_recorder_model);
+        marksHeader = findViewById(R.id.txt_recorder_marks_header);
+        marksContainer = findViewById(R.id.recorder_marks_container);
+        startButton = findViewById(R.id.btn_recorder_start);
+        activeControls = findViewById(R.id.recorder_active_controls);
+        pauseButton = findViewById(R.id.btn_recorder_pause);
+        stopButton = findViewById(R.id.btn_recorder_stop);
+
+        findViewById(R.id.btn_back).setOnClickListener(v -> finish());
+        findViewById(R.id.row_recorder_model).setOnClickListener(v -> showModelPicker());
+        startButton.setOnClickListener(v -> requestAndStart());
+        addMarkButton.setOnClickListener(v -> onAddMark());
+        pauseButton.setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            RecorderService.togglePause(this);
+        });
+        stopButton.setOnClickListener(v -> {
+            Haptics.recordStop(v);
+            boolean canTranscribe = selectedModel != null;
+            RecorderService.stopAndSave(this, canTranscribe,
+                    selectedModel == null ? "" : selectedModel.name);
+        });
+        findViewById(R.id.btn_recorder_cancel).setOnClickListener(v -> confirmDiscard());
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        RecorderService.addListener(this);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshModels();
+        syncFromService();
+    }
+
+    @Override
+    protected void onStop() {
+        RecorderService.removeListener(this);
+        super.onStop();
+    }
+
+    private void refreshModels() {
+        List<ModelCatalog.Entry> catalog = new ArrayList<>();
+        try {
+            catalog = ModelCatalog.load(this);
+        } catch (Exception e) {
+            Log.w(TAG, "Cannot load catalog", e);
+        }
+        installedModels = DialogueSettings.listInstalledModels(this, catalog);
+
+        if (selectedModel != null) {
+            DialogueSettings.InstalledModel stillThere = null;
+            for (DialogueSettings.InstalledModel m : installedModels) {
+                if (m.key.equals(selectedModel.key)) {
+                    stillThere = m;
+                    break;
+                }
+            }
+            selectedModel = stillThere;
+        }
+        if (selectedModel == null && !installedModels.isEmpty()) {
+            selectedModel = defaultActiveModel(installedModels);
+        }
+
+        if (selectedModel != null) {
+            modelText.setText(selectedModel.name);
+            modelText.setTextColor(getColor(R.color.md_primary));
+            stopButton.setText(R.string.recorder_stop_transcribe);
+        } else {
+            modelText.setText(R.string.recorder_model_none);
+            modelText.setTextColor(MaterialColors.getColor(modelText,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96));
+            stopButton.setText(R.string.recorder_stop_save);
+        }
+    }
+
+    static DialogueSettings.InstalledModel defaultActiveModel(List<DialogueSettings.InstalledModel> models) {
+        if (models == null || models.isEmpty()) return null;
+        for (DialogueSettings.InstalledModel m : models) {
+            if (m.streaming) return m;
+        }
+        return models.get(0);
+    }
+
+    private void showModelPicker() {
+        if (installedModels.isEmpty()) {
+            startActivity(new Intent(this, ModelsActivity.class));
+            return;
+        }
+        String[] names = new String[installedModels.size()];
+        int checked = 0;
+        for (int i = 0; i < installedModels.size(); i++) {
+            DialogueSettings.InstalledModel m = installedModels.get(i);
+            names[i] = m.name;
+            if (selectedModel != null && m.key.equals(selectedModel.key)) {
+                checked = i;
+            }
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.recorder_model_picker_title)
+                .setSingleChoiceItems(names, checked, (dialog, which) -> {
+                    selectedModel = installedModels.get(which);
+                    refreshModels();
+                    dialog.dismiss();
+                })
+                .setNegativeButton(R.string.variant_cancel, null)
+                .show();
+    }
+
+    private void requestAndStart() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingStartAfterPermission = true;
+            List<String> perms = new ArrayList<>();
+            perms.add(Manifest.permission.RECORD_AUDIO);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                perms.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+            requestPermissions(perms.toArray(new String[0]), REQUEST_PERMISSIONS);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+                && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+            // Request notification permission politely alongside starting, never blocking mic.
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_PERMISSIONS);
+        }
+        startRecordingNow();
+    }
+
+    private void startRecordingNow() {
+        Haptics.recordStart(startButton);
+        RecorderService.startNewRecording(this, selectedModel == null ? "" : selectedModel.name);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions,
+                                           @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_PERMISSIONS && pendingStartAfterPermission) {
+            pendingStartAfterPermission = false;
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                startRecordingNow();
+            } else {
+                Snackbar.make(startButton, R.string.recorder_mic_needed, Snackbar.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private void onAddMark() {
+        Haptics.keyTap(addMarkButton);
+        RecorderService.addMark(getString(R.string.recorder_mark_default));
+    }
+
+    private void confirmDiscard() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.recorder_cancel_confirm_title)
+                .setMessage(R.string.recorder_cancel_confirm_body)
+                .setNegativeButton(R.string.variant_cancel, null)
+                .setPositiveButton(R.string.recorder_discard, (d, w) -> {
+                    RecorderService.cancelRecording(this);
+                })
+                .show();
+    }
+
+    private void syncFromService() {
+        boolean active = RecorderService.isActive();
+        boolean paused = RecorderService.isPaused();
+        long elapsed = RecorderService.getElapsedMs();
+        renderState(active, paused, elapsed);
+        renderMarks(RecorderService.getMarksSnapshot());
+    }
+
+    private void renderState(boolean active, boolean paused, long elapsedMs) {
+        String timeText = RecorderMark.formatTime(elapsedMs);
+        timerView.setText(timeText);
+        addMarkButton.setText(getString(R.string.recorder_add_mark, timeText));
+
+        int muted = MaterialColors.getColor(badgeView,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+        if (active && !paused) {
+            badgeView.setText(R.string.recorder_bg_badge_active);
+            badgeView.setBackgroundResource(R.drawable.bg_error_banner);
+            badgeView.setTextColor(getColor(R.color.wave_rec_start));
+            waveformView.setWaveState(WaveformView.WaveState.RECORDING);
+            addMarkButton.setVisibility(View.VISIBLE);
+            startButton.setVisibility(View.GONE);
+            activeControls.setVisibility(View.VISIBLE);
+            pauseButton.setImageResource(R.drawable.ic_pause);
+            pauseButton.setContentDescription(getString(R.string.recorder_pause));
+        } else if (active) {
+            badgeView.setText(R.string.recorder_bg_badge_paused);
+            badgeView.setBackgroundResource(R.drawable.bg_warn_banner);
+            badgeView.setTextColor(getColor(R.color.status_warn));
+            waveformView.setWaveState(WaveformView.WaveState.IDLE);
+            addMarkButton.setVisibility(View.VISIBLE);
+            startButton.setVisibility(View.GONE);
+            activeControls.setVisibility(View.VISIBLE);
+            pauseButton.setImageResource(R.drawable.ic_play);
+            pauseButton.setContentDescription(getString(R.string.recorder_resume));
+        } else {
+            badgeView.setText(R.string.recorder_bg_badge_idle);
+            badgeView.setBackgroundResource(R.drawable.bg_model_capability);
+            badgeView.setTextColor(muted);
+            waveformView.setWaveState(WaveformView.WaveState.IDLE);
+            waveformView.setLevel(0f);
+            addMarkButton.setVisibility(View.GONE);
+            startButton.setVisibility(View.VISIBLE);
+            activeControls.setVisibility(View.GONE);
+        }
+    }
+
+    private void renderMarks(List<RecorderMark> marks) {
+        marksContainer.removeAllViews();
+        if (marks == null || marks.isEmpty()) {
+            marksHeader.setVisibility(View.GONE);
+            return;
+        }
+        marksHeader.setVisibility(View.VISIBLE);
+        marksHeader.setText(getString(R.string.recorder_marks_header, marks.size()));
+
+        float d = getResources().getDisplayMetrics().density;
+        int padH = Math.round(12 * d);
+        int padV = Math.round(10 * d);
+        int gap = Math.round(8 * d);
+        int ink = MaterialColors.getColor(marksContainer,
+                com.google.android.material.R.attr.colorOnSurface, 0xFFF3F5F8);
+        int muted = MaterialColors.getColor(marksContainer,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+
+        for (int i = marks.size() - 1; i >= 0; i--) {
+            RecorderMark mark = marks.get(i);
+            int index = i;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(padH, padV, padH, padV);
+            row.setBackgroundResource(R.drawable.bg_group);
+            row.setClickable(true);
+            row.setFocusable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = gap;
+            row.setLayoutParams(lp);
+
+            TextView ts = new TextView(this);
+            ts.setText(RecorderMark.formatTime(mark.timeMs));
+            ts.setTextColor(getColor(R.color.md_primary));
+            ts.setTextSize(13f);
+            ts.setPadding(0, 0, Math.round(10 * d), 0);
+            row.addView(ts);
+
+            TextView label = new TextView(this);
+            label.setText(mark.label.isEmpty() ? getString(R.string.recorder_mark_default) : mark.label);
+            label.setTextColor(ink);
+            label.setTextSize(14f);
+            LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            row.addView(label, labelLp);
+
+            ImageView edit = new ImageView(this);
+            edit.setImageResource(R.drawable.ic_edit);
+            edit.setColorFilter(muted);
+            int iconSize = Math.round(18 * d);
+            row.addView(edit, new LinearLayout.LayoutParams(iconSize, iconSize));
+
+            row.setOnClickListener(v -> promptRenameMark(index, mark.label));
+            marksContainer.addView(row);
+        }
+    }
+
+    private void promptRenameMark(int index, String current) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint(R.string.recorder_mark_hint);
+        input.setText(current);
+        input.setSelection(input.getText().length());
+
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setPadding(pad, pad / 2, pad, 0);
+        wrap.addView(input);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.recorder_mark_rename)
+                .setView(wrap)
+                .setNegativeButton(R.string.variant_cancel, null)
+                .setPositiveButton(R.string.note_save, (d, w) -> {
+                    String next = input.getText() == null ? "" : input.getText().toString().trim();
+                    RecorderService.updateMarkLabel(index, next);
+                })
+                .show();
+    }
+
+    @Override
+    public void onRecorderStateChanged(boolean active, boolean paused, long elapsedMs) {
+        renderState(active, paused, elapsedMs);
+    }
+
+    @Override
+    public void onRecorderLevel(float normalizedLevel) {
+        waveformView.setLevel(normalizedLevel);
+    }
+
+    @Override
+    public void onRecorderMarksChanged(List<RecorderMark> marks) {
+        renderMarks(marks);
+    }
+
+    @Override
+    public void onRecorderSaved(long entryId, boolean autoTranscribe) {
+        Intent detail = new Intent(this, RecordingDetailActivity.class);
+        detail.putExtra(RecordingDetailActivity.EXTRA_ENTRY_ID, entryId);
+        detail.putExtra(RecordingDetailActivity.EXTRA_AUTO_TRANSCRIBE, autoTranscribe);
+        if (selectedModel != null) {
+            detail.putExtra(RecordingDetailActivity.EXTRA_MODEL_KEY, selectedModel.key);
+        }
+        startActivity(detail);
+        finish();
+    }
+
+    @Override
+    public void onRecorderError(String message) {
+        if (message != null && !message.isEmpty()) {
+            Snackbar.make(timerView, message, Snackbar.LENGTH_LONG).show();
+        }
+    }
+}

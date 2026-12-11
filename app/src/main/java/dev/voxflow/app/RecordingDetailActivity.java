@@ -1,0 +1,795 @@
+package dev.voxflow.app;
+
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.media.MediaPlayer;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.SeekBar;
+import android.widget.TextView;
+
+import androidx.activity.OnBackPressedCallback;
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.snackbar.Snackbar;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Detail screen for a voice recording saved in {@link JournalStore}: embedded
+ * audio playback with seeking, bookmark jump chips, chunked on-device
+ * transcription / re-transcription, Plaud-style AI Summary tab with templates,
+ * editable transcript and summary, and one-tap "Delete audio (keep transcript)".
+ */
+public class RecordingDetailActivity extends AppCompatActivity {
+    public static final String EXTRA_ENTRY_ID = "entry_id";
+    public static final String EXTRA_AUTO_TRANSCRIBE = "auto_transcribe";
+    public static final String EXTRA_MODEL_KEY = "model_key";
+    private static final String TAG = "VoxFlowRecordingDetail";
+
+    private JournalStore store;
+    private long entryId = -1L;
+    private JournalEntry entry;
+    private boolean deleted = false;
+    private String lastPersistedTranscript = "";
+    private String lastPersistedSummary = "";
+    private boolean showingSummaryTab = false;
+    private String selectedTemplateId = JournalAiTemplates.ID_MEETING;
+
+    private TextView titleView;
+    private View playerCard;
+    private ImageView playToggleButton;
+    private SeekBar seekBar;
+    private TextView playerTimeView;
+    private TextView playerMetaView;
+    private View audioRemovedBanner;
+    private View progressCard;
+    private TextView progressStatusView;
+    private WaveformView transcribeWaveform;
+    private View marksScroll;
+    private LinearLayout marksChips;
+
+    private TextView tabSummary;
+    private TextView tabTranscript;
+    private View summaryPane;
+    private LinearLayout templateChipsContainer;
+    private View aiSetupCard;
+    private View aiProgressCard;
+    private WaveformView aiWaveform;
+    private TextView summaryTemplateMeta;
+    private EditText summaryInput;
+    private EditText transcriptInput;
+
+    private MaterialButton aiRunButton;
+    private MaterialButton retranscribeButton;
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private MediaPlayer player;
+    private boolean playerPrepared = false;
+    private boolean userSeeking = false;
+    private AudioTranscriber.Handle transcribeHandle;
+    private PostProcessor.Task aiTask;
+
+    private final Runnable playerTick = new Runnable() {
+        @Override
+        public void run() {
+            if (player != null && playerPrepared && player.isPlaying()) {
+                int pos = player.getCurrentPosition();
+                int dur = Math.max(1, player.getDuration());
+                if (!userSeeking) {
+                    seekBar.setProgress(pos);
+                }
+                playerTimeView.setText(RecorderMark.formatTime(pos) + " / " + RecorderMark.formatTime(dur));
+                mainHandler.postDelayed(this, 200L);
+            }
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_recording_detail);
+        store = JournalStore.get(this);
+        entryId = getIntent().getLongExtra(EXTRA_ENTRY_ID, -1L);
+
+        titleView = findViewById(R.id.txt_recording_title);
+        playerCard = findViewById(R.id.card_recording_player);
+        playToggleButton = findViewById(R.id.btn_player_toggle);
+        seekBar = findViewById(R.id.seek_recording);
+        playerTimeView = findViewById(R.id.txt_player_time);
+        playerMetaView = findViewById(R.id.txt_player_meta);
+        audioRemovedBanner = findViewById(R.id.txt_audio_removed_banner);
+        progressCard = findViewById(R.id.card_transcribe_progress);
+        progressStatusView = findViewById(R.id.txt_transcribe_status);
+        transcribeWaveform = findViewById(R.id.transcribe_waveform);
+        marksScroll = findViewById(R.id.recording_marks_scroll);
+        marksChips = findViewById(R.id.recording_marks_chips);
+
+        tabSummary = findViewById(R.id.tab_recording_summary);
+        tabTranscript = findViewById(R.id.tab_recording_transcript);
+        summaryPane = findViewById(R.id.pane_recording_summary);
+        templateChipsContainer = findViewById(R.id.ai_template_chips);
+        aiSetupCard = findViewById(R.id.card_ai_setup_needed);
+        aiProgressCard = findViewById(R.id.card_ai_progress);
+        aiWaveform = findViewById(R.id.ai_waveform);
+        summaryTemplateMeta = findViewById(R.id.txt_summary_template_meta);
+        summaryInput = findViewById(R.id.input_recording_summary);
+        transcriptInput = findViewById(R.id.input_recording_transcript);
+
+        aiRunButton = findViewById(R.id.btn_recording_ai_run);
+        retranscribeButton = findViewById(R.id.btn_recording_retranscribe);
+
+        findViewById(R.id.btn_back).setOnClickListener(v -> finishWithAutoSave());
+        titleView.setOnClickListener(v -> promptRename());
+        findViewById(R.id.btn_recording_rename).setOnClickListener(v -> promptRename());
+        findViewById(R.id.btn_recording_copy).setOnClickListener(v -> copyActiveText());
+        findViewById(R.id.btn_recording_copy_bottom).setOnClickListener(v -> copyActiveText());
+        findViewById(R.id.btn_recording_share).setOnClickListener(v -> shareActiveText());
+        findViewById(R.id.btn_recording_delete).setOnClickListener(v -> confirmDeleteEntry());
+        findViewById(R.id.btn_delete_audio_only).setOnClickListener(v -> confirmDeleteAudioOnly());
+        findViewById(R.id.btn_transcribe_cancel).setOnClickListener(v -> cancelTranscription());
+        findViewById(R.id.btn_ai_cancel).setOnClickListener(v -> cancelAiAnalysis());
+        findViewById(R.id.btn_ai_open_connection).setOnClickListener(v ->
+                startActivity(new Intent(this, ConnectionActivity.class)));
+        playToggleButton.setOnClickListener(v -> togglePlayback());
+        retranscribeButton.setOnClickListener(v -> showModelPickerAndTranscribe());
+        aiRunButton.setOnClickListener(v -> runSelectedTemplate());
+
+        tabSummary.setOnClickListener(v -> switchTab(true));
+        tabTranscript.setOnClickListener(v -> switchTab(false));
+
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                if (fromUser && entry != null) {
+                    long total = playerPrepared && player != null ? player.getDuration() : entry.durationMs;
+                    playerTimeView.setText(RecorderMark.formatTime(progress) + " / " + RecorderMark.formatTime(total));
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) { userSeeking = true; }
+            @Override
+            public void onStopTrackingTouch(SeekBar sb) {
+                userSeeking = false;
+                if (player != null && playerPrepared) {
+                    player.seekTo(sb.getProgress());
+                }
+            }
+        });
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                finishWithAutoSave();
+            }
+        });
+
+        reloadEntry();
+
+        if (entry != null && getIntent().getBooleanExtra(EXTRA_AUTO_TRANSCRIBE, false)
+                && entry.body.trim().isEmpty()) {
+            switchTab(false);
+            String preferredKey = getIntent().getStringExtra(EXTRA_MODEL_KEY);
+            startTranscriptionWithModel(resolveModelByKey(preferredKey));
+        } else if (entry != null) {
+            switchTab(!entry.summary.trim().isEmpty());
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateAiSetupBanner();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        pausePlayback();
+        persistEditsIfChanged();
+    }
+
+    @Override
+    protected void onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null);
+        releasePlayer();
+        if (transcribeHandle != null) {
+            transcribeHandle.cancel();
+            transcribeHandle = null;
+        }
+        if (aiTask != null) {
+            aiTask.cancel();
+            aiTask = null;
+        }
+        super.onDestroy();
+    }
+
+    private void reloadEntry() {
+        entry = store.getById(entryId);
+        if (entry == null) {
+            finish();
+            return;
+        }
+        titleView.setText(entry.title.isEmpty() ? getString(R.string.recording_detail_title) : entry.title);
+        lastPersistedTranscript = entry.body;
+        lastPersistedSummary = entry.summary;
+        transcriptInput.setText(entry.body);
+        summaryInput.setText(entry.summary);
+        updateSummaryMeta();
+        bindAudioSection();
+        bindMarks();
+        renderTemplateChips();
+        updateAiSetupBanner();
+    }
+
+    private void switchTab(boolean summaryTab) {
+        showingSummaryTab = summaryTab;
+        int muted = MaterialColors.getColor(tabSummary,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+
+        if (summaryTab) {
+            tabSummary.setBackgroundResource(R.drawable.bg_pill_ai);
+            tabSummary.setTextColor(0xFFFFFFFF);
+            tabTranscript.setBackground(null);
+            tabTranscript.setTextColor(muted);
+            summaryPane.setVisibility(View.VISIBLE);
+            transcriptInput.setVisibility(View.GONE);
+        } else {
+            tabSummary.setBackground(null);
+            tabSummary.setTextColor(muted);
+            tabTranscript.setBackgroundResource(R.drawable.bg_segment_selected);
+            tabTranscript.setTextColor(getColor(R.color.md_on_primary_container));
+            summaryPane.setVisibility(View.GONE);
+            transcriptInput.setVisibility(View.VISIBLE);
+        }
+        updateBottomPrimaryButton();
+    }
+
+    private void updateBottomPrimaryButton() {
+        if (showingSummaryTab) {
+            retranscribeButton.setVisibility(View.GONE);
+            aiRunButton.setVisibility(View.VISIBLE);
+            String currentSummary = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
+            aiRunButton.setText(currentSummary.isEmpty() ? R.string.ai_btn_generate : R.string.ai_btn_regenerate);
+        } else {
+            aiRunButton.setVisibility(View.GONE);
+            File audioFile = entry == null ? null : store.audioFileFor(entry);
+            boolean hasAudio = audioFile != null && audioFile.exists() && audioFile.length() > 0L;
+            retranscribeButton.setVisibility(hasAudio ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void updateAiSetupBanner() {
+        if (aiSetupCard == null) return;
+        boolean configured = PostProcessingSettings.isConfigured(this);
+        aiSetupCard.setVisibility(configured ? View.GONE : View.VISIBLE);
+    }
+
+    private void updateSummaryMeta() {
+        if (entry != null && !entry.summaryTemplate.isEmpty() && !entry.summary.trim().isEmpty()) {
+            summaryTemplateMeta.setVisibility(View.VISIBLE);
+            summaryTemplateMeta.setText(getString(R.string.ai_summary_template_label, entry.summaryTemplate));
+        } else {
+            summaryTemplateMeta.setVisibility(View.GONE);
+        }
+    }
+
+    private void renderTemplateChips() {
+        templateChipsContainer.removeAllViews();
+        float d = getResources().getDisplayMetrics().density;
+        int padH = Math.round(12 * d);
+        int padV = Math.round(7 * d);
+        int gap = Math.round(8 * d);
+        int muted = MaterialColors.getColor(templateChipsContainer,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+
+        for (JournalAiTemplates.Template tpl : JournalAiTemplates.BUILTIN) {
+            TextView chip = new TextView(this);
+            boolean selected = tpl.id.equals(selectedTemplateId);
+            chip.setText(tpl.labelRes);
+            chip.setTextSize(12.5f);
+            chip.setPadding(padH, padV, padH, padV);
+            chip.setBackgroundResource(selected ? R.drawable.bg_pill_ai : R.drawable.bg_filter_chip);
+            chip.setTextColor(selected ? 0xFFFFFFFF : muted);
+            chip.setClickable(true);
+            chip.setFocusable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(gap);
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> {
+                selectedTemplateId = tpl.id;
+                renderTemplateChips();
+                if (PostProcessingSettings.isConfigured(this) && aiTask == null) {
+                    runAiSummary(getString(tpl.labelRes), tpl.instruction);
+                }
+            });
+            templateChipsContainer.addView(chip);
+        }
+
+        // "+ Custom" chip
+        TextView customChip = new TextView(this);
+        boolean customSelected = JournalAiTemplates.ID_CUSTOM.equals(selectedTemplateId);
+        customChip.setText(R.string.ai_tpl_custom);
+        customChip.setTextSize(12.5f);
+        customChip.setPadding(padH, padV, padH, padV);
+        customChip.setBackgroundResource(customSelected ? R.drawable.bg_pill_ai : R.drawable.bg_filter_chip);
+        customChip.setTextColor(customSelected ? 0xFFFFFFFF : muted);
+        customChip.setClickable(true);
+        customChip.setFocusable(true);
+        customChip.setOnClickListener(v -> promptCustomAiInstruction());
+        templateChipsContainer.addView(customChip);
+    }
+
+    private void runSelectedTemplate() {
+        if (JournalAiTemplates.ID_CUSTOM.equals(selectedTemplateId)) {
+            promptCustomAiInstruction();
+            return;
+        }
+        JournalAiTemplates.Template tpl = JournalAiTemplates.byId(selectedTemplateId);
+        runAiSummary(getString(tpl.labelRes), tpl.instruction);
+    }
+
+    private void promptCustomAiInstruction() {
+        EditText input = new EditText(this);
+        input.setHint(R.string.ai_custom_hint);
+        input.setMinLines(2);
+        input.setText(JournalAiTemplates.getLastCustomInstruction(this));
+        input.setSelection(input.getText().length());
+
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setPadding(pad, pad / 2, pad, 0);
+        wrap.addView(input);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.ai_custom_title)
+                .setView(wrap)
+                .setNegativeButton(R.string.variant_cancel, null)
+                .setPositiveButton(R.string.ai_run_action, (d, w) -> {
+                    String instr = input.getText() == null ? "" : input.getText().toString().trim();
+                    if (!instr.isEmpty()) {
+                        JournalAiTemplates.saveLastCustomInstruction(this, instr);
+                        selectedTemplateId = JournalAiTemplates.ID_CUSTOM;
+                        renderTemplateChips();
+                        runAiSummary(getString(R.string.ai_tpl_custom).replace("+ ", ""), instr);
+                    }
+                })
+                .show();
+    }
+
+    private void runAiSummary(String templateLabel, String instruction) {
+        if (aiTask != null) return;
+        if (!PostProcessingSettings.isConfigured(this)) {
+            updateAiSetupBanner();
+            Snackbar.make(summaryInput, R.string.ai_setup_needed_title, Snackbar.LENGTH_SHORT).show();
+            return;
+        }
+        String sourceText = transcriptInput.getText() == null
+                ? "" : transcriptInput.getText().toString().trim();
+        if (sourceText.isEmpty()) {
+            Snackbar.make(summaryInput, R.string.ai_need_transcript, Snackbar.LENGTH_SHORT).show();
+            return;
+        }
+        persistEditsIfChanged();
+
+        List<RecorderMark> marks = entry == null ? new ArrayList<>() : RecorderMark.decodeList(entry.marksJson);
+        String promptTemplate = JournalAiTemplates.buildPromptTemplate(instruction, marks);
+        PostProcessor.Config config = PostProcessor.Config.forJournalAnalysis(this, promptTemplate);
+
+        aiProgressCard.setVisibility(View.VISIBLE);
+        aiWaveform.setWaveState(WaveformView.WaveState.POST_PROCESSING);
+        aiRunButton.setEnabled(false);
+
+        aiTask = PostProcessor.run(sourceText, config, true, (resultText, error) -> {
+            aiTask = null;
+            if (isFinishing()) return;
+            aiProgressCard.setVisibility(View.GONE);
+            aiWaveform.setWaveState(WaveformView.WaveState.IDLE);
+            aiRunButton.setEnabled(true);
+
+            if (error != null) {
+                String friendly = PostProcessingFailure.describe(this, error, config.timeoutMs);
+                Snackbar.make(summaryInput,
+                        getString(R.string.ai_error_prefix, friendly),
+                        Snackbar.LENGTH_LONG).show();
+                return;
+            }
+            String cleaned = resultText == null ? "" : resultText.trim();
+            summaryInput.setText(cleaned);
+            lastPersistedSummary = cleaned;
+            store.updateSummary(entryId, cleaned, templateLabel);
+            entry = store.getById(entryId);
+            updateSummaryMeta();
+            updateBottomPrimaryButton();
+            Snackbar.make(summaryInput, R.string.ai_summary_ready, Snackbar.LENGTH_SHORT).show();
+        });
+    }
+
+    private void cancelAiAnalysis() {
+        if (aiTask != null) {
+            aiTask.cancel();
+            aiTask = null;
+            aiProgressCard.setVisibility(View.GONE);
+            aiWaveform.setWaveState(WaveformView.WaveState.IDLE);
+            aiRunButton.setEnabled(true);
+        }
+    }
+
+    private void bindAudioSection() {
+        File audioFile = store.audioFileFor(entry);
+        boolean available = audioFile != null && audioFile.exists() && audioFile.length() > 0L;
+        if (available) {
+            playerCard.setVisibility(View.VISIBLE);
+            audioRemovedBanner.setVisibility(View.GONE);
+            retranscribeButton.setText(entry.body.trim().isEmpty()
+                    ? R.string.recording_detail_transcribe_now
+                    : R.string.recording_detail_retranscribe);
+            String sizeText = RecorderMark.formatBytes(audioFile.length());
+            playerMetaView.setText(entry.modelName.isEmpty()
+                    ? getString(R.string.journal_audio_meta, sizeText)
+                    : getString(R.string.journal_audio_meta_model, sizeText, entry.modelName));
+            seekBar.setMax((int) Math.max(1L, entry.durationMs));
+            seekBar.setProgress(0);
+            playerTimeView.setText("00:00 / " + RecorderMark.formatTime(entry.durationMs));
+            preparePlayer(audioFile);
+        } else {
+            releasePlayer();
+            playerCard.setVisibility(View.GONE);
+            audioRemovedBanner.setVisibility(View.VISIBLE);
+        }
+        updateBottomPrimaryButton();
+    }
+
+    private void bindMarks() {
+        List<RecorderMark> marks = RecorderMark.decodeList(entry.marksJson);
+        marksChips.removeAllViews();
+        if (marks.isEmpty()) {
+            marksScroll.setVisibility(View.GONE);
+            return;
+        }
+        marksScroll.setVisibility(View.VISIBLE);
+        float d = getResources().getDisplayMetrics().density;
+        int padH = Math.round(11 * d);
+        int padV = Math.round(6 * d);
+        int gap = Math.round(8 * d);
+
+        for (RecorderMark mark : marks) {
+            TextView chip = new TextView(this);
+            String label = mark.label.isEmpty() ? getString(R.string.recorder_mark_default) : mark.label;
+            chip.setText("\u2605 " + RecorderMark.formatTime(mark.timeMs) + " · " + label);
+            chip.setTextSize(12f);
+            chip.setTextColor(getColor(R.color.md_primary));
+            chip.setBackgroundResource(R.drawable.bg_pill_streaming);
+            chip.setPadding(padH, padV, padH, padV);
+            chip.setClickable(true);
+            chip.setFocusable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(gap);
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> seekAndPlay(mark.timeMs));
+            marksChips.addView(chip);
+        }
+    }
+
+    private void preparePlayer(File audioFile) {
+        releasePlayer();
+        try {
+            player = new MediaPlayer();
+            player.setDataSource(audioFile.getAbsolutePath());
+            player.prepare();
+            playerPrepared = true;
+            int duration = Math.max(1, player.getDuration());
+            seekBar.setMax(duration);
+            playerTimeView.setText("00:00 / " + RecorderMark.formatTime(duration));
+            player.setOnCompletionListener(mp -> {
+                playToggleButton.setImageResource(R.drawable.ic_play);
+                playToggleButton.setContentDescription(getString(R.string.recording_detail_play));
+                seekBar.setProgress(0);
+                playerTimeView.setText("00:00 / " + RecorderMark.formatTime(duration));
+            });
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "Cannot prepare MediaPlayer", e);
+            releasePlayer();
+        }
+    }
+
+    private void togglePlayback() {
+        if (player == null || !playerPrepared) return;
+        Haptics.keyTap(playToggleButton);
+        if (player.isPlaying()) {
+            pausePlayback();
+        } else {
+            player.start();
+            playToggleButton.setImageResource(R.drawable.ic_pause);
+            playToggleButton.setContentDescription(getString(R.string.recording_detail_pause));
+            mainHandler.post(playerTick);
+        }
+    }
+
+    private void seekAndPlay(long timeMs) {
+        if (player == null || !playerPrepared) return;
+        int target = (int) Math.min(Math.max(0L, timeMs), player.getDuration());
+        player.seekTo(target);
+        seekBar.setProgress(target);
+        if (!player.isPlaying()) {
+            player.start();
+            playToggleButton.setImageResource(R.drawable.ic_pause);
+            playToggleButton.setContentDescription(getString(R.string.recording_detail_pause));
+        }
+        mainHandler.removeCallbacks(playerTick);
+        mainHandler.post(playerTick);
+    }
+
+    private void pausePlayback() {
+        mainHandler.removeCallbacks(playerTick);
+        if (player != null && playerPrepared && player.isPlaying()) {
+            try {
+                player.pause();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        if (playToggleButton != null) {
+            playToggleButton.setImageResource(R.drawable.ic_play);
+            playToggleButton.setContentDescription(getString(R.string.recording_detail_play));
+        }
+    }
+
+    private void releasePlayer() {
+        mainHandler.removeCallbacks(playerTick);
+        playerPrepared = false;
+        if (player != null) {
+            try {
+                player.release();
+            } catch (RuntimeException ignored) {
+            }
+            player = null;
+        }
+    }
+
+    private List<DialogueSettings.InstalledModel> loadInstalledModels() {
+        List<ModelCatalog.Entry> catalog = new ArrayList<>();
+        try {
+            catalog = ModelCatalog.load(this);
+        } catch (Exception e) {
+            Log.w(TAG, "Cannot load catalog", e);
+        }
+        return DialogueSettings.listInstalledModels(this, catalog);
+    }
+
+    private DialogueSettings.InstalledModel resolveModelByKey(String key) {
+        List<DialogueSettings.InstalledModel> models = loadInstalledModels();
+        if (models.isEmpty()) return null;
+        if (key != null && !key.isEmpty()) {
+            for (DialogueSettings.InstalledModel m : models) {
+                if (key.equals(m.key)) return m;
+            }
+        }
+        return RecorderActivity.defaultActiveModel(models);
+    }
+
+    private void showModelPickerAndTranscribe() {
+        if (transcribeHandle != null) return;
+        List<DialogueSettings.InstalledModel> models = loadInstalledModels();
+        if (models.isEmpty()) {
+            Snackbar.make(transcriptInput, R.string.recorder_error_no_model, Snackbar.LENGTH_LONG).show();
+            return;
+        }
+        if (models.size() == 1) {
+            startTranscriptionWithModel(models.get(0));
+            return;
+        }
+        String[] names = new String[models.size()];
+        for (int i = 0; i < models.size(); i++) {
+            names[i] = models.get(i).name;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.recorder_model_picker_title)
+                .setItems(names, (d, which) -> startTranscriptionWithModel(models.get(which)))
+                .setNegativeButton(R.string.variant_cancel, null)
+                .show();
+    }
+
+    private void startTranscriptionWithModel(DialogueSettings.InstalledModel model) {
+        if (entry == null || model == null) return;
+        File audioFile = store.audioFileFor(entry);
+        if (audioFile == null || !audioFile.exists()) {
+            Snackbar.make(transcriptInput, R.string.recorder_error_no_audio, Snackbar.LENGTH_SHORT).show();
+            return;
+        }
+        pausePlayback();
+        progressCard.setVisibility(View.VISIBLE);
+        progressStatusView.setText(R.string.recording_detail_transcribing_init);
+        transcribeWaveform.setWaveState(WaveformView.WaveState.TRANSCRIBING);
+        retranscribeButton.setEnabled(false);
+
+        String lang = "";
+        transcribeHandle = AudioTranscriber.transcribeFile(
+                this, audioFile, model, lang, new AudioTranscriber.Callback() {
+                    @Override
+                    public void onProgress(int doneChunks, int totalChunks, String partialTranscript) {
+                        if (isFinishing()) return;
+                        progressStatusView.setText(getString(
+                                R.string.recording_detail_transcribing_progress,
+                                Math.min(doneChunks + 1, totalChunks), totalChunks));
+                        if (!partialTranscript.isEmpty()) {
+                            transcriptInput.setText(partialTranscript);
+                        }
+                    }
+
+                    @Override
+                    public void onCompleted(String transcript, String modelName) {
+                        transcribeHandle = null;
+                        if (isFinishing()) return;
+                        progressCard.setVisibility(View.GONE);
+                        transcribeWaveform.setWaveState(WaveformView.WaveState.IDLE);
+                        retranscribeButton.setEnabled(true);
+                        transcriptInput.setText(transcript);
+                        lastPersistedTranscript = transcript;
+                        store.updateRecordingTranscript(entryId, null, transcript, modelName);
+                        entry = store.getById(entryId);
+                        bindAudioSection();
+                        Snackbar.make(transcriptInput, R.string.recording_detail_transcribed, Snackbar.LENGTH_SHORT).show();
+                    }
+
+                    @Override
+                    public void onCancelled() {
+                        transcribeHandle = null;
+                        if (isFinishing()) return;
+                        progressCard.setVisibility(View.GONE);
+                        transcribeWaveform.setWaveState(WaveformView.WaveState.IDLE);
+                        retranscribeButton.setEnabled(true);
+                        Snackbar.make(transcriptInput, R.string.recording_detail_transcribe_cancelled, Snackbar.LENGTH_SHORT).show();
+                    }
+
+                    @Override
+                    public void onError(String message) {
+                        transcribeHandle = null;
+                        if (isFinishing()) return;
+                        progressCard.setVisibility(View.GONE);
+                        transcribeWaveform.setWaveState(WaveformView.WaveState.IDLE);
+                        retranscribeButton.setEnabled(true);
+                        Snackbar.make(transcriptInput, message, Snackbar.LENGTH_LONG).show();
+                    }
+                });
+    }
+
+    private void cancelTranscription() {
+        if (transcribeHandle != null) {
+            transcribeHandle.cancel();
+        }
+    }
+
+    private void confirmDeleteAudioOnly() {
+        if (entry == null) return;
+        File audioFile = store.audioFileFor(entry);
+        String sizeText = RecorderMark.formatBytes(audioFile == null ? entry.audioSizeBytes : audioFile.length());
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.recording_detail_delete_audio_title)
+                .setMessage(getString(R.string.recording_detail_delete_audio_body, sizeText))
+                .setNegativeButton(R.string.variant_cancel, null)
+                .setPositiveButton(R.string.journal_delete, (d, w) -> {
+                    cancelTranscription();
+                    releasePlayer();
+                    persistEditsIfChanged();
+                    store.deleteAudioOnly(entryId);
+                    entry = store.getById(entryId);
+                    bindAudioSection();
+                    Snackbar.make(transcriptInput, R.string.recording_detail_audio_deleted, Snackbar.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
+    private void confirmDeleteEntry() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.recording_detail_delete_title)
+                .setMessage(R.string.recording_detail_delete_body)
+                .setNegativeButton(R.string.variant_cancel, null)
+                .setPositiveButton(R.string.journal_delete, (d, w) -> {
+                    cancelTranscription();
+                    cancelAiAnalysis();
+                    releasePlayer();
+                    store.deleteEntry(entryId);
+                    deleted = true;
+                    finish();
+                })
+                .show();
+    }
+
+    private void promptRename() {
+        if (entry == null) return;
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint(R.string.recording_detail_rename_hint);
+        input.setText(titleView.getText());
+        input.setSelection(input.getText().length());
+
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setPadding(pad, pad / 2, pad, 0);
+        wrap.addView(input);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.recording_detail_rename)
+                .setView(wrap)
+                .setNegativeButton(R.string.variant_cancel, null)
+                .setPositiveButton(R.string.note_save, (d, w) -> {
+                    String next = input.getText() == null ? "" : input.getText().toString().trim();
+                    if (!next.isEmpty()) {
+                        store.updateTitle(entryId, next);
+                        entry = store.getById(entryId);
+                        titleView.setText(next);
+                    }
+                })
+                .show();
+    }
+
+    private String composeActiveExportText() {
+        String title = titleView.getText() == null ? "" : titleView.getText().toString().trim();
+        EditText activeField = showingSummaryTab ? summaryInput : transcriptInput;
+        String body = activeField.getText() == null ? "" : activeField.getText().toString().trim();
+        if (body.isEmpty()) return title;
+        if (title.isEmpty()) return body;
+        return title + "\n\n" + body;
+    }
+
+    private void copyActiveText() {
+        String text = composeActiveExportText();
+        if (text.isEmpty()) return;
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText("VoxFlow recording", text));
+            Snackbar.make(titleView,
+                    showingSummaryTab ? R.string.ai_summary_copied : R.string.recording_detail_copied,
+                    Snackbar.LENGTH_SHORT).show();
+        }
+    }
+
+    private void shareActiveText() {
+        String text = composeActiveExportText();
+        if (text.isEmpty()) return;
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, text);
+        startActivity(Intent.createChooser(send, getString(R.string.note_share)));
+    }
+
+    private void persistEditsIfChanged() {
+        if (deleted || entryId <= 0) return;
+        if (transcribeHandle == null) {
+            String currentTranscript = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString();
+            if (!currentTranscript.equals(lastPersistedTranscript)) {
+                store.updateRecordingTranscript(entryId, null, currentTranscript, null);
+                lastPersistedTranscript = currentTranscript;
+            }
+        }
+        if (aiTask == null) {
+            String currentSummary = summaryInput.getText() == null ? "" : summaryInput.getText().toString();
+            if (!currentSummary.equals(lastPersistedSummary)) {
+                store.updateSummary(entryId, currentSummary, null);
+                lastPersistedSummary = currentSummary;
+            }
+        }
+    }
+
+    private void finishWithAutoSave() {
+        persistEditsIfChanged();
+        finish();
+    }
+}
