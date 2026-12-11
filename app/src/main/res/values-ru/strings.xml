@@ -738,4 +738,32 @@
     <string name="note_ai_result_title">Результат ИИ (%1$s)</string>
     <string name="note_ai_replace">Заменить текст</string>
     <string name="note_ai_prepend">Добавить сверху</string>
+
+    <!-- Markdown и папка .md на телефоне -->
+    <string name="md_mode_edit">Править</string>
+    <string name="md_mode_preview">Просмотр</string>
+    <string name="md_mode_done">Готово</string>
+    <string name="md_fmt_bullet">Список</string>
+    <string name="md_fmt_check">Чеклист</string>
+    <string name="md_fmt_quote">Цитата</string>
+    <string name="md_fmt_code">Код</string>
+    <string name="md_share_title">Поделиться</string>
+    <string name="md_share_text">Текстом</string>
+    <string name="md_share_file">Файлом .md (Markdown)</string>
+    <string name="md_share_failed">Не удалось создать файл .md</string>
+    <string name="md_mirror_title">Папка Markdown (.md)</string>
+    <string name="md_mirror_cd">Настройка папки Markdown</string>
+    <string name="md_mirror_sub_off">Выключено · только внутри VoxFlow</string>
+    <string name="md_mirror_sub_on">Зеркало · %1$s</string>
+    <string name="md_mirror_sub_error">Нет доступа к папке · нажмите для выбора</string>
+    <string name="md_mirror_desc_off">Выберите папку на телефоне (например, хранилище Obsidian или папку Syncthing). VoxFlow будет автоматически сохранять заметки, конспекты записей и диалоги как файлы .md с YAML-метаданными в подпапках Notes/, Recordings/ и Dialogues/.</string>
+    <string name="md_mirror_desc_on">Подключена папка: %1$s\n\nЗаметки, аудиозаписи и сохранённые диалоги автоматически зеркалируются в подпапки Notes/, Recordings/ и Dialogues/ как UTF-8 файлы .md с YAML-метаданными.</string>
+    <string name="md_mirror_desc_error">Доступ к папке %1$s был отозван или папка удалена. Выберите её снова, чтобы возобновить зеркалирование .md. Все данные внутри VoxFlow сохранены.</string>
+    <string name="md_mirror_pick">Выбрать папку</string>
+    <string name="md_mirror_change">Сменить папку</string>
+    <string name="md_mirror_sync_now">Выгрузить все сейчас</string>
+    <string name="md_mirror_disable">Отключить</string>
+    <string name="md_mirror_disabled_toast">Зеркало .md отключено (файлы в папке сохранены)</string>
+    <string name="md_mirror_sync_done">Выгружено %1$d файлов .md в %2$s</string>
+    <string name="md_mirror_sync_error">Ошибка выгрузки: %1$s</string>
 </resources>

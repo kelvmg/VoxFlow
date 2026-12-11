@@ -207,10 +207,27 @@ public class DialogueDetailActivity extends AppCompatActivity
         if (entry == null) return;
         String text = JournalEntry.formatDialoguePlainText(titleView.getText().toString(), turns);
         if (text.isEmpty()) return;
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_TEXT, text);
-        startActivity(Intent.createChooser(send, getString(R.string.note_share)));
+        CharSequence[] items = {
+                getString(R.string.md_share_text),
+                getString(R.string.md_share_file)
+        };
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.md_share_title)
+                .setItems(items, (d, which) -> {
+                    if (which == 0) {
+                        Intent send = new Intent(Intent.ACTION_SEND);
+                        send.setType("text/plain");
+                        send.putExtra(Intent.EXTRA_TEXT, text);
+                        startActivity(Intent.createChooser(send, getString(R.string.note_share)));
+                    } else {
+                        boolean ok = VoxFlowMarkdown.shareAsMarkdownFile(
+                                this, entry, getString(R.string.note_share));
+                        if (!ok) {
+                            Snackbar.make(turnsContainer, R.string.md_share_failed, Snackbar.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .show();
     }
 
     private void confirmDelete() {

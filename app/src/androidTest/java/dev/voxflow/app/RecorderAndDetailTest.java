@@ -129,14 +129,14 @@ public class RecorderAndDetailTest {
             onView(withId(R.id.txt_recording_title)).check(matches(withText("Рабочая встреча")));
             onView(withId(R.id.card_recording_player)).check(matches(isDisplayed()));
             onView(withText(containsString("Ключевое решение"))).check(matches(isDisplayed()));
-            onView(withId(R.id.input_recording_transcript))
+            onView(withId(R.id.txt_recording_transcript_preview))
                     .check(matches(withText(containsString("Приняли ключевое решение"))));
 
             onView(withId(R.id.btn_delete_audio_only)).perform(click());
             onView(withText(R.string.journal_delete)).perform(click());
 
             onView(withId(R.id.txt_audio_removed_banner)).check(matches(isDisplayed()));
-            onView(withId(R.id.input_recording_transcript))
+            onView(withId(R.id.txt_recording_transcript_preview))
                     .check(matches(withText(containsString("Приняли ключевое решение"))));
         }
         assertFalse(dummyAudio.exists());
@@ -150,19 +150,29 @@ public class RecorderAndDetailTest {
                 "[00:00] Обсудили отгрузку 18 декабря.",
                 null, 0L, 120_000L, "GigaAM v4", "");
         createdSharedIds.add(id);
-        assertTrue(store.updateSummary(id, "- Отгрузка 18 декабря\n- Проверить инвойс", "Итоги встречи"));
+        assertTrue(store.updateSummary(id, "## Итоги\n- [ ] Отгрузка 18 декабря\n- [x] Проверить инвойс", "Итоги встречи"));
 
         Intent intent = new Intent(context, RecordingDetailActivity.class);
         intent.putExtra(RecordingDetailActivity.EXTRA_ENTRY_ID, id);
         try (ActivityScenario<RecordingDetailActivity> scenario = ActivityScenario.launch(intent)) {
             onView(withId(R.id.pane_recording_summary)).check(matches(isDisplayed()));
-            onView(withId(R.id.input_recording_summary))
+            onView(withId(R.id.txt_recording_summary_preview))
+                    .check(matches(isDisplayed()))
                     .check(matches(withText(containsString("Отгрузка 18 декабря"))));
             onView(withId(R.id.txt_summary_template_meta))
                     .check(matches(withText(containsString("Итоги встречи"))));
 
+            // Toggle to raw Markdown editing and back to preview
+            onView(withId(R.id.btn_summary_mode_toggle)).perform(click());
+            onView(withId(R.id.input_recording_summary))
+                    .check(matches(isDisplayed()))
+                    .check(matches(withText(containsString("- [ ] Отгрузка 18 декабря"))));
+            onView(withId(R.id.btn_summary_mode_toggle)).perform(click());
+            onView(withId(R.id.txt_recording_summary_preview)).check(matches(isDisplayed()));
+
             onView(withId(R.id.tab_recording_transcript)).perform(click());
-            onView(withId(R.id.input_recording_transcript))
+            onView(withId(R.id.txt_recording_transcript_preview))
+                    .check(matches(isDisplayed()))
                     .check(matches(withText(containsString("Обсудили отгрузку"))));
         }
     }

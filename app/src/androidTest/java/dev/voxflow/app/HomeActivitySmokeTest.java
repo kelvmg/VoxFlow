@@ -74,6 +74,7 @@ public class HomeActivitySmokeTest {
         onView(withId(R.id.row_keyboard)).perform(scrollTo()).check(matches(isDisplayed()));
         onView(withId(R.id.row_model)).perform(scrollTo()).check(matches(isDisplayed()));
         onView(withId(R.id.row_processing)).perform(scrollTo()).check(matches(isDisplayed()));
+        onView(withId(R.id.row_markdown_mirror)).perform(scrollTo()).check(matches(isDisplayed()));
         onView(withId(R.id.row_recording)).perform(scrollTo()).check(matches(isDisplayed()));
         onView(withId(R.id.row_theme)).perform(scrollTo()).check(matches(isDisplayed()));
     }

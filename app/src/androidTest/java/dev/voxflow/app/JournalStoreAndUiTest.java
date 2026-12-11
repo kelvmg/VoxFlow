@@ -236,4 +236,34 @@ public class JournalStoreAndUiTest {
             onView(withId(R.id.btn_dialogue_history)).check(matches(isDisplayed()));
         }
     }
+
+    @Test
+    public void existingNoteOpensInMarkdownPreviewAndSwitchesToEditWithToolbar() {
+        JournalStore shared = JournalStore.get(context);
+        long noteId = shared.insertNote(
+                "Маркдаун заметка 27",
+                "## План\n\n- [ ] Первая задача\n- [x] Вторая задача\n\n**Важный** текст.");
+        sharedCreatedIds.add(noteId);
+
+        Intent intent = new Intent(context, NoteEditorActivity.class);
+        intent.putExtra(NoteEditorActivity.EXTRA_ENTRY_ID, noteId);
+        try (ActivityScenario<NoteEditorActivity> sc = ActivityScenario.launch(intent)) {
+            // Existing note opens in rendered Markdown preview by default
+            onView(withId(R.id.note_preview_container)).check(matches(isDisplayed()));
+            onView(withId(R.id.note_edit_container)).check(matches(not(isDisplayed())));
+            onView(withId(R.id.txt_note_body_preview))
+                    .check(matches(withText(containsString("Первая задача"))));
+
+            // Switch to edit mode and verify Markdown toolbar is shown
+            onView(withId(R.id.btn_note_mode_toggle)).perform(click());
+            onView(withId(R.id.note_edit_container)).check(matches(isDisplayed()));
+            onView(withId(R.id.note_md_toolbar)).check(matches(isDisplayed()));
+            onView(withId(R.id.input_note_body))
+                    .check(matches(withText(containsString("- [ ] Первая задача"))));
+
+            // Save returns to rendered Markdown preview
+            onView(withId(R.id.btn_note_save)).perform(click());
+            onView(withId(R.id.note_preview_container)).check(matches(isDisplayed()));
+        }
+    }
 }

@@ -731,4 +731,36 @@
     <string name="note_ai_result_title">AI result (%1$s)</string>
     <string name="note_ai_replace">Replace text</string>
     <string name="note_ai_prepend">Prepend above</string>
+
+    <!-- Markdown & On-Device .md Folder Mirror -->
+    <string name="md_mode_edit">Edit</string>
+    <string name="md_mode_preview">Preview</string>
+    <string name="md_mode_done">Done</string>
+    <string name="md_fmt_h2" translatable="false">H2</string>
+    <string name="md_fmt_bold" translatable="false">B</string>
+    <string name="md_fmt_italic" translatable="false">I</string>
+    <string name="md_fmt_strike" translatable="false">S</string>
+    <string name="md_fmt_bullet">List</string>
+    <string name="md_fmt_check">Tasks</string>
+    <string name="md_fmt_quote">Quote</string>
+    <string name="md_fmt_code">Code</string>
+    <string name="md_share_title">Share</string>
+    <string name="md_share_text">As plain text</string>
+    <string name="md_share_file">As .md file (Markdown)</string>
+    <string name="md_share_failed">Could not create .md file</string>
+    <string name="md_mirror_title">Markdown folder (.md)</string>
+    <string name="md_mirror_cd">Markdown folder settings</string>
+    <string name="md_mirror_sub_off">Off · SQLite only</string>
+    <string name="md_mirror_sub_on">Mirror · %1$s</string>
+    <string name="md_mirror_sub_error">No folder access · tap to reconnect</string>
+    <string name="md_mirror_desc_off">Pick a folder on this phone (for example, an Obsidian Vault or Syncthing folder). VoxFlow will automatically mirror notes, recordings, and saved dialogues as .md files with YAML frontmatter into Notes/, Recordings/, and Dialogues/.</string>
+    <string name="md_mirror_desc_on">Active folder: %1$s\n\nNotes, recordings, and saved dialogues are automatically mirrored into Notes/, Recordings/, and Dialogues/ as UTF-8 .md files with YAML frontmatter.</string>
+    <string name="md_mirror_desc_error">Access to %1$s was revoked or the folder was removed. Reconnect it to resume automatic .md mirroring. All data remains safe in VoxFlow.</string>
+    <string name="md_mirror_pick">Choose folder</string>
+    <string name="md_mirror_change">Change folder</string>
+    <string name="md_mirror_sync_now">Sync all now</string>
+    <string name="md_mirror_disable">Turn off</string>
+    <string name="md_mirror_disabled_toast">Markdown folder mirror turned off (existing files kept)</string>
+    <string name="md_mirror_sync_done">Synced %1$d .md files to %2$s</string>
+    <string name="md_mirror_sync_error">Sync failed: %1$s</string>
 </resources>

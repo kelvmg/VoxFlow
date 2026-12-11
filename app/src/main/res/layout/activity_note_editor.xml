@@ -43,6 +43,19 @@
             android:ellipsize="end" />
 
         <ImageView
+            android:id="@+id/btn_note_mode_toggle"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:padding="9dp"
+            android:src="@drawable/ic_visibility"
+            android:scaleType="fitCenter"
+            android:tint="@color/md_primary"
+            android:background="@drawable/bg_ime_icon_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/md_mode_preview" />
+
+        <ImageView
             android:id="@+id/btn_note_ai"
             android:layout_width="40dp"
             android:layout_height="40dp"
@@ -145,62 +158,111 @@
             android:layout_marginTop="6dp" />
     </LinearLayout>
 
-    <!-- Title + Body editor -->
+    <!-- Content: Preview (Markdown) or Edit mode -->
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:fillViewport="true">
 
-        <LinearLayout
+        <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:paddingTop="6dp"
-            android:paddingBottom="16dp">
+            android:layout_height="wrap_content">
 
-            <EditText
-                android:id="@+id/input_note_title"
+            <!-- Rendered Markdown preview (default for existing notes) -->
+            <LinearLayout
+                android:id="@+id/note_preview_container"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:background="@null"
-                android:hint="@string/note_title_hint"
-                android:textAppearance="?attr/textAppearanceTitleLarge"
-                android:textColor="?attr/colorOnSurface"
-                android:textColorHint="?attr/colorOnSurfaceVariant"
-                android:inputType="textCapSentences"
-                android:imeOptions="actionNext"
-                android:maxLines="2"
-                android:autofillHints="" />
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="24dp"
+                android:visibility="gone">
 
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginTop="4dp"
-                android:layout_marginBottom="10dp"
-                android:background="?attr/colorOutlineVariant" />
+                <TextView
+                    android:id="@+id/txt_note_title_preview"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textAppearance="?attr/textAppearanceHeadlineSmall"
+                    android:textColor="?attr/colorOnSurface" />
 
-            <EditText
-                android:id="@+id/input_note_body"
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="10dp"
+                    android:layout_marginBottom="12dp"
+                    android:background="?attr/colorOutlineVariant" />
+
+                <TextView
+                    android:id="@+id/txt_note_body_preview"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="240dp"
+                    android:lineSpacingMultiplier="1.25"
+                    android:textAppearance="?attr/textAppearanceBodyLarge"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textIsSelectable="true" />
+            </LinearLayout>
+
+            <!-- Raw Markdown editor -->
+            <LinearLayout
+                android:id="@+id/note_edit_container"
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:minHeight="240dp"
-                android:gravity="top|start"
-                android:background="@null"
-                android:hint="@string/note_body_hint"
-                android:textAppearance="?attr/textAppearanceBodyLarge"
-                android:textColor="?attr/colorOnSurface"
-                android:textColorHint="?attr/colorOnSurfaceVariant"
-                android:inputType="textMultiLine|textCapSentences"
-                android:autofillHints="" />
-        </LinearLayout>
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="16dp">
+
+                <EditText
+                    android:id="@+id/input_note_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:background="@null"
+                    android:hint="@string/note_title_hint"
+                    android:textAppearance="?attr/textAppearanceTitleLarge"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textColorHint="?attr/colorOnSurfaceVariant"
+                    android:inputType="textCapSentences"
+                    android:imeOptions="actionNext"
+                    android:maxLines="2"
+                    android:autofillHints="" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="10dp"
+                    android:background="?attr/colorOutlineVariant" />
+
+                <EditText
+                    android:id="@+id/input_note_body"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:minHeight="240dp"
+                    android:gravity="top|start"
+                    android:background="@null"
+                    android:hint="@string/note_body_hint"
+                    android:textAppearance="?attr/textAppearanceBodyLarge"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textColorHint="?attr/colorOnSurfaceVariant"
+                    android:inputType="textMultiLine|textCapSentences"
+                    android:autofillHints="" />
+            </LinearLayout>
+        </FrameLayout>
     </ScrollView>
 
-    <!-- Bottom meta & save bar -->
+    <!-- Markdown formatting toolbar (visible in Edit mode) -->
+    <include
+        android:id="@+id/note_md_toolbar"
+        layout="@layout/view_markdown_toolbar" />
+
+    <!-- Bottom meta & primary action bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -208,7 +270,7 @@
         android:gravity="center_vertical"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
-        android:paddingTop="8dp"
+        android:paddingTop="6dp"
         android:paddingBottom="14dp"
         android:baselineAligned="false">
 

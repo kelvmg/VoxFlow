@@ -48,6 +48,20 @@
             android:layout_height="wrap_content"
             android:textAppearance="?attr/textAppearanceLabelMedium"
             android:textColor="?attr/colorOnSurfaceVariant" />
+
+        <ImageView
+            android:id="@+id/btn_journal_md_folder"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
+            android:padding="8dp"
+            android:src="@drawable/ic_folder"
+            android:scaleType="fitCenter"
+            android:tint="?attr/colorOnSurfaceVariant"
+            android:background="@drawable/bg_ime_icon_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/md_mirror_cd" />
     </LinearLayout>
 
     <!-- Search box -->

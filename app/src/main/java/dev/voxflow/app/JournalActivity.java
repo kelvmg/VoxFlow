@@ -8,6 +8,7 @@ import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -31,9 +32,11 @@ public class JournalActivity extends AppCompatActivity {
     private static final String FILTER_ALL = "";
 
     private JournalStore store;
+    private MarkdownMirrorDialog mirrorDialog;
     private String fixedMode = FILTER_ALL;
     private TextView titleView;
     private TextView countText;
+    private ImageView mdFolderButton;
     private EditText searchInput;
     private View searchClearButton;
     private View filterScroll;
@@ -61,6 +64,12 @@ public class JournalActivity extends AppCompatActivity {
 
         titleView = findViewById(R.id.txt_journal_title);
         countText = findViewById(R.id.txt_journal_count);
+        mdFolderButton = findViewById(R.id.btn_journal_md_folder);
+        mirrorDialog = new MarkdownMirrorDialog(this, this::refreshMdFolderIcon);
+        mdFolderButton.setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            mirrorDialog.show();
+        });
         searchInput = findViewById(R.id.input_journal_search);
         searchClearButton = findViewById(R.id.btn_journal_search_clear);
         filterScroll = findViewById(R.id.journal_filter_scroll);
@@ -123,8 +132,21 @@ public class JournalActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        refreshMdFolderIcon();
         updateChips();
         reloadList();
+    }
+
+    private void refreshMdFolderIcon() {
+        if (mdFolderButton == null) return;
+        boolean active = MarkdownMirror.isEnabled(this)
+                && MarkdownMirror.hasPersistedWritePermission(this)
+                && MarkdownMirror.getLastError(this).isEmpty();
+        int muted = MaterialColors.getColor(mdFolderButton,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+        int tint = active ? getColor(R.color.md_primary)
+                : (MarkdownMirror.isEnabled(this) ? getColor(R.color.status_warn) : muted);
+        mdFolderButton.setImageTintList(ColorStateList.valueOf(tint));
     }
 
     private void applyModeChrome() {

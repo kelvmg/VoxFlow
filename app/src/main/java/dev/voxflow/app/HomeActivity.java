@@ -49,12 +49,15 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
     private TextView modelStatus;
     private TextView recordingStatus;
     private TextView processingStatus;
+    private TextView markdownMirrorStatus;
     private TextView segThemeSystem;
     private TextView segThemeLight;
     private TextView segThemeDark;
     private View keyboardDot;
     private View modelDot;
     private View processingDot;
+    private View markdownMirrorDot;
+    private MarkdownMirrorDialog mirrorDialog;
 
     private final ContentObserver selectedKeyboardObserver = new ContentObserver(
             new Handler(Looper.getMainLooper())) {
@@ -84,12 +87,19 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
         modelStatus = findViewById(R.id.text_model_status);
         recordingStatus = findViewById(R.id.text_recording_status);
         processingStatus = findViewById(R.id.text_processing_status);
+        markdownMirrorStatus = findViewById(R.id.text_markdown_mirror_status);
         segThemeSystem = findViewById(R.id.seg_theme_system);
         segThemeLight = findViewById(R.id.seg_theme_light);
         segThemeDark = findViewById(R.id.seg_theme_dark);
         keyboardDot = findViewById(R.id.dot_keyboard);
         modelDot = findViewById(R.id.dot_model);
         processingDot = findViewById(R.id.dot_processing);
+        markdownMirrorDot = findViewById(R.id.dot_markdown_mirror);
+        mirrorDialog = new MarkdownMirrorDialog(this, this::refresh);
+        findViewById(R.id.row_markdown_mirror).setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            mirrorDialog.show();
+        });
 
         recordingBanner.setOnClickListener(v ->
                 startActivity(new Intent(this, RecorderActivity.class)));
@@ -285,6 +295,14 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
             dialogueStatus.setText(getString(R.string.home_dialogue_sub,
                     DialogueSettings.shortCode(DialogueSettings.getLangA(this)),
                     DialogueSettings.shortCode(DialogueSettings.getLangB(this))));
+        }
+        if (markdownMirrorStatus != null && markdownMirrorDot != null) {
+            markdownMirrorStatus.setText(MarkdownMirrorDialog.statusSummary(this));
+            boolean mdOn = MarkdownMirror.isEnabled(this);
+            boolean mdOk = mdOn && MarkdownMirror.hasPersistedWritePermission(this)
+                    && MarkdownMirror.getLastError(this).isEmpty();
+            setDot(markdownMirrorDot, mdOk ? getColor(R.color.status_ok)
+                    : (mdOn ? getColor(R.color.status_warn) : muted));
         }
         refreshThemeSegments();
     }

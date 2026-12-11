@@ -137,6 +137,16 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- IME Service. Runs in the app process so the keyboard shares the one
              loaded speech model with the settings screens. -->
         <service

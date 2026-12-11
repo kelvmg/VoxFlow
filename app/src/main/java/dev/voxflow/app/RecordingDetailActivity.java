@@ -29,6 +29,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
+import io.noties.markwon.Markwon;
+
 /**
  * Detail screen for a voice recording saved in {@link JournalStore}: embedded
  * audio playback with seeking, bookmark jump chips, chunked on-device
@@ -42,12 +44,15 @@ public class RecordingDetailActivity extends AppCompatActivity {
     private static final String TAG = "VoxFlowRecordingDetail";
 
     private JournalStore store;
+    private Markwon markwon;
     private long entryId = -1L;
     private JournalEntry entry;
     private boolean deleted = false;
     private String lastPersistedTranscript = "";
     private String lastPersistedSummary = "";
     private boolean showingSummaryTab = false;
+    private boolean editingSummary = false;
+    private boolean editingTranscript = false;
     private String selectedTemplateId = JournalAiTemplates.ID_MEETING;
 
     private TextView titleView;
@@ -66,12 +71,18 @@ public class RecordingDetailActivity extends AppCompatActivity {
     private TextView tabSummary;
     private TextView tabTranscript;
     private View summaryPane;
+    private View transcriptPane;
     private LinearLayout templateChipsContainer;
     private View aiSetupCard;
     private View aiProgressCard;
     private WaveformView aiWaveform;
     private TextView summaryTemplateMeta;
+    private TextView summaryModeToggle;
+    private TextView summaryPreview;
+    private View summaryMdToolbar;
     private EditText summaryInput;
+    private TextView transcriptModeToggle;
+    private TextView transcriptPreview;
     private EditText transcriptInput;
 
     private MaterialButton aiRunButton;
@@ -104,6 +115,7 @@ public class RecordingDetailActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_recording_detail);
         store = JournalStore.get(this);
+        markwon = VoxFlowMarkdown.create(this);
         entryId = getIntent().getLongExtra(EXTRA_ENTRY_ID, -1L);
 
         titleView = findViewById(R.id.txt_recording_title);
@@ -122,13 +134,20 @@ public class RecordingDetailActivity extends AppCompatActivity {
         tabSummary = findViewById(R.id.tab_recording_summary);
         tabTranscript = findViewById(R.id.tab_recording_transcript);
         summaryPane = findViewById(R.id.pane_recording_summary);
+        transcriptPane = findViewById(R.id.pane_recording_transcript);
         templateChipsContainer = findViewById(R.id.ai_template_chips);
         aiSetupCard = findViewById(R.id.card_ai_setup_needed);
         aiProgressCard = findViewById(R.id.card_ai_progress);
         aiWaveform = findViewById(R.id.ai_waveform);
         summaryTemplateMeta = findViewById(R.id.txt_summary_template_meta);
+        summaryModeToggle = findViewById(R.id.btn_summary_mode_toggle);
+        summaryPreview = findViewById(R.id.txt_recording_summary_preview);
+        summaryMdToolbar = findViewById(R.id.summary_md_toolbar);
         summaryInput = findViewById(R.id.input_recording_summary);
+        transcriptModeToggle = findViewById(R.id.btn_transcript_mode_toggle);
+        transcriptPreview = findViewById(R.id.txt_recording_transcript_preview);
         transcriptInput = findViewById(R.id.input_recording_transcript);
+        MarkdownToolbarHelper.bind(summaryMdToolbar, summaryInput);
 
         aiRunButton = findViewById(R.id.btn_recording_ai_run);
         retranscribeButton = findViewById(R.id.btn_recording_retranscribe);
@@ -151,6 +170,8 @@ public class RecordingDetailActivity extends AppCompatActivity {
 
         tabSummary.setOnClickListener(v -> switchTab(true));
         tabTranscript.setOnClickListener(v -> switchTab(false));
+        summaryModeToggle.setOnClickListener(v -> toggleSummaryEditMode());
+        transcriptModeToggle.setOnClickListener(v -> toggleTranscriptEditMode());
 
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -228,11 +249,84 @@ public class RecordingDetailActivity extends AppCompatActivity {
         lastPersistedSummary = entry.summary;
         transcriptInput.setText(entry.body);
         summaryInput.setText(entry.summary);
+        editingSummary = entry.summary.trim().isEmpty();
+        editingTranscript = entry.body.trim().isEmpty();
+        updateSummaryDisplay();
+        updateTranscriptDisplay();
         updateSummaryMeta();
         bindAudioSection();
         bindMarks();
         renderTemplateChips();
         updateAiSetupBanner();
+    }
+
+    private void toggleSummaryEditMode() {
+        if (editingSummary) {
+            persistEditsIfChanged();
+            String current = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
+            editingSummary = current.isEmpty();
+        } else {
+            editingSummary = true;
+        }
+        updateSummaryDisplay();
+    }
+
+    private void updateSummaryDisplay() {
+        String text = summaryInput.getText() == null ? "" : summaryInput.getText().toString();
+        boolean hasText = !text.trim().isEmpty();
+        if (!hasText) {
+            editingSummary = true;
+        }
+        if (editingSummary) {
+            summaryPreview.setVisibility(View.GONE);
+            summaryInput.setVisibility(View.VISIBLE);
+            summaryMdToolbar.setVisibility(View.VISIBLE);
+            summaryModeToggle.setVisibility(hasText ? View.VISIBLE : View.GONE);
+            summaryModeToggle.setText(R.string.md_mode_done);
+        } else {
+            summaryInput.setVisibility(View.GONE);
+            summaryMdToolbar.setVisibility(View.GONE);
+            summaryPreview.setVisibility(View.VISIBLE);
+            summaryModeToggle.setVisibility(View.VISIBLE);
+            summaryModeToggle.setText(R.string.md_mode_edit);
+            VoxFlowMarkdown.render(markwon, summaryPreview, text, updated -> {
+                summaryInput.setText(updated);
+                lastPersistedSummary = updated;
+                store.updateSummary(entryId, updated, null);
+                entry = store.getById(entryId);
+            });
+        }
+    }
+
+    private void toggleTranscriptEditMode() {
+        if (editingTranscript) {
+            persistEditsIfChanged();
+            String current = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString().trim();
+            editingTranscript = current.isEmpty();
+        } else {
+            editingTranscript = true;
+        }
+        updateTranscriptDisplay();
+    }
+
+    private void updateTranscriptDisplay() {
+        String text = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString();
+        boolean hasText = !text.trim().isEmpty();
+        if (!hasText) {
+            editingTranscript = true;
+        }
+        if (editingTranscript) {
+            transcriptPreview.setVisibility(View.GONE);
+            transcriptInput.setVisibility(View.VISIBLE);
+            transcriptModeToggle.setVisibility(hasText ? View.VISIBLE : View.GONE);
+            transcriptModeToggle.setText(R.string.md_mode_done);
+        } else {
+            transcriptInput.setVisibility(View.GONE);
+            transcriptPreview.setVisibility(View.VISIBLE);
+            transcriptModeToggle.setVisibility(View.VISIBLE);
+            transcriptModeToggle.setText(R.string.md_mode_edit);
+            VoxFlowMarkdown.renderTranscriptWithTimestamps(transcriptPreview, text, this::seekAndPlay);
+        }
     }
 
     private void switchTab(boolean summaryTab) {
@@ -246,14 +340,14 @@ public class RecordingDetailActivity extends AppCompatActivity {
             tabTranscript.setBackground(null);
             tabTranscript.setTextColor(muted);
             summaryPane.setVisibility(View.VISIBLE);
-            transcriptInput.setVisibility(View.GONE);
+            transcriptPane.setVisibility(View.GONE);
         } else {
             tabSummary.setBackground(null);
             tabSummary.setTextColor(muted);
             tabTranscript.setBackgroundResource(R.drawable.bg_segment_selected);
             tabTranscript.setTextColor(getColor(R.color.md_on_primary_container));
             summaryPane.setVisibility(View.GONE);
-            transcriptInput.setVisibility(View.VISIBLE);
+            transcriptPane.setVisibility(View.VISIBLE);
         }
         updateBottomPrimaryButton();
     }
@@ -414,9 +508,11 @@ public class RecordingDetailActivity extends AppCompatActivity {
             lastPersistedSummary = cleaned;
             store.updateSummary(entryId, cleaned, templateLabel);
             entry = store.getById(entryId);
+            editingSummary = cleaned.isEmpty();
+            updateSummaryDisplay();
             updateSummaryMeta();
             updateBottomPrimaryButton();
-            Snackbar.make(summaryInput, R.string.ai_summary_ready, Snackbar.LENGTH_SHORT).show();
+            Snackbar.make(titleView, R.string.ai_summary_ready, Snackbar.LENGTH_SHORT).show();
         });
     }
 
@@ -644,8 +740,10 @@ public class RecordingDetailActivity extends AppCompatActivity {
                         lastPersistedTranscript = transcript;
                         store.updateRecordingTranscript(entryId, null, transcript, modelName);
                         entry = store.getById(entryId);
+                        editingTranscript = transcript.trim().isEmpty();
+                        updateTranscriptDisplay();
                         bindAudioSection();
-                        Snackbar.make(transcriptInput, R.string.recording_detail_transcribed, Snackbar.LENGTH_SHORT).show();
+                        Snackbar.make(titleView, R.string.recording_detail_transcribed, Snackbar.LENGTH_SHORT).show();
                     }
 
                     @Override
@@ -762,12 +860,32 @@ public class RecordingDetailActivity extends AppCompatActivity {
     }
 
     private void shareActiveText() {
+        persistEditsIfChanged();
         String text = composeActiveExportText();
-        if (text.isEmpty()) return;
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_TEXT, text);
-        startActivity(Intent.createChooser(send, getString(R.string.note_share)));
+        if (text.isEmpty() && entry == null) return;
+        CharSequence[] items = {
+                getString(R.string.md_share_text),
+                getString(R.string.md_share_file)
+        };
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.md_share_title)
+                .setItems(items, (d, which) -> {
+                    if (which == 0) {
+                        if (text.isEmpty()) return;
+                        Intent send = new Intent(Intent.ACTION_SEND);
+                        send.setType("text/plain");
+                        send.putExtra(Intent.EXTRA_TEXT, text);
+                        startActivity(Intent.createChooser(send, getString(R.string.note_share)));
+                    } else {
+                        JournalEntry latest = store.getById(entryId);
+                        boolean ok = VoxFlowMarkdown.shareAsMarkdownFile(
+                                this, latest != null ? latest : entry, getString(R.string.note_share));
+                        if (!ok) {
+                            Snackbar.make(titleView, R.string.md_share_failed, Snackbar.LENGTH_SHORT).show();
+                        }
+                    }
+                })
+                .show();
     }
 
     private void persistEditsIfChanged() {

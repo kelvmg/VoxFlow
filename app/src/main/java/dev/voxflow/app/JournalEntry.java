@@ -107,7 +107,8 @@ final class JournalEntry {
     static String buildSnippet(String title, String body) {
         String text = body == null ? "" : body.trim();
         if (text.isEmpty()) return "";
-        String normalized = text.replaceAll("\\s+", " ");
+        String normalized = JournalMarkdownFormatter.stripForPreview(text);
+        if (normalized.isEmpty()) return "";
         String trimmedTitle = title == null ? "" : title.trim();
         if (!trimmedTitle.isEmpty() && normalized.startsWith(trimmedTitle)) {
             String rest = normalized.substring(trimmedTitle.length()).trim();

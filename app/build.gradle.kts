@@ -15,8 +15,8 @@ android {
         applicationId = "dev.voxflow.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 74
-        versionName = "0.26.1"
+        versionCode = 75
+        versionName = "0.27.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += targetAbis
@@ -101,6 +101,16 @@ dependencies {
     // Material Components (Material 3 / Material You). Pulls in AppCompat.
     implementation("com.google.android.material:material:1.12.0")
 
+    // Native Markdown rendering (CommonMark + GFM tables, strikethrough, task lists)
+    // directly into Android TextView Spannables without WebView.
+    implementation("io.noties.markwon:core:4.6.2")
+    implementation("io.noties.markwon:ext-strikethrough:4.6.2")
+    implementation("io.noties.markwon:ext-tables:4.6.2")
+    implementation("io.noties.markwon:ext-tasklist:4.6.2")
+
+    // Storage Access Framework helper for mirroring .md files into a user-picked folder.
+    implementation("androidx.documentfile:documentfile:1.0.1")
+
     // Material/AppCompat transitively pull the legacy kotlin-stdlib-jdk7/jdk8:1.6.21
     // (via kotlinx-coroutines-android), whose classes were folded into
     // kotlin-stdlib in Kotlin 1.8 — causing duplicate-class build failures.
@@ -123,6 +133,12 @@ dependencies {
     androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
+}
+
+// Markwon transitively pulls legacy org.jetbrains:annotations-java5:15.0 which
+// duplicates classes already present in org.jetbrains:annotations.
+configurations.configureEach {
+    exclude(group = "org.jetbrains", module = "annotations-java5")
 }
 
 // ---------------------------------------------------------------------------

@@ -25,6 +25,7 @@ final class JournalStore extends SQLiteOpenHelper {
 
     private static volatile JournalStore instance;
     private final Context appContext;
+    private final boolean mirrorEnabled;
 
     static JournalStore get(Context context) {
         if (instance == null) {
@@ -41,6 +42,7 @@ final class JournalStore extends SQLiteOpenHelper {
     JournalStore(Context context, String dbName) {
         super(context.getApplicationContext(), dbName, null, DB_VERSION);
         this.appContext = context.getApplicationContext();
+        this.mirrorEnabled = DB_NAME.equals(dbName);
     }
 
     private JournalStore(Context context) {
@@ -86,6 +88,16 @@ final class JournalStore extends SQLiteOpenHelper {
         return dir;
     }
 
+    private void notifyMirrorUpdated(long id) {
+        if (!mirrorEnabled || id <= 0 || !MarkdownMirror.isEnabled(appContext)) return;
+        MarkdownMirror.syncEntryAsync(appContext, getById(id));
+    }
+
+    private void notifyMirrorDeleted(String kind, long id) {
+        if (!mirrorEnabled || id <= 0 || !MarkdownMirror.isEnabled(appContext)) return;
+        MarkdownMirror.deleteEntryAsync(appContext, kind, id);
+    }
+
     long insertNote(String title, String body) {
         long now = System.currentTimeMillis();
         ContentValues cv = new ContentValues();
@@ -94,7 +106,9 @@ final class JournalStore extends SQLiteOpenHelper {
         cv.put("body", body == null ? "" : body);
         cv.put("created_at", now);
         cv.put("updated_at", now);
-        return getWritableDatabase().insert(TABLE, null, cv);
+        long id = getWritableDatabase().insert(TABLE, null, cv);
+        notifyMirrorUpdated(id);
+        return id;
     }
 
     boolean updateNote(long id, String title, String body) {
@@ -103,7 +117,9 @@ final class JournalStore extends SQLiteOpenHelper {
         cv.put("title", title == null ? "" : title.trim());
         cv.put("body", body == null ? "" : body);
         cv.put("updated_at", System.currentTimeMillis());
-        return getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        boolean ok = getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        if (ok) notifyMirrorUpdated(id);
+        return ok;
     }
 
     long insertRecording(String title, String body, String audioFileName,
@@ -126,7 +142,9 @@ final class JournalStore extends SQLiteOpenHelper {
         cv.put("marks_json", marksJson == null ? "" : marksJson);
         cv.put("created_at", now);
         cv.put("updated_at", now);
-        return getWritableDatabase().insert(TABLE, null, cv);
+        long id = getWritableDatabase().insert(TABLE, null, cv);
+        notifyMirrorUpdated(id);
+        return id;
     }
 
     boolean updateRecordingTranscript(long id, String title, String body, String modelName) {
@@ -136,7 +154,9 @@ final class JournalStore extends SQLiteOpenHelper {
         cv.put("body", body == null ? "" : body);
         if (modelName != null) cv.put("model_name", modelName.trim());
         cv.put("updated_at", System.currentTimeMillis());
-        return getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        boolean ok = getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        if (ok) notifyMirrorUpdated(id);
+        return ok;
     }
 
     boolean updateRecordingMarks(long id, String marksJson) {
@@ -144,7 +164,9 @@ final class JournalStore extends SQLiteOpenHelper {
         ContentValues cv = new ContentValues();
         cv.put("marks_json", marksJson == null ? "" : marksJson);
         cv.put("updated_at", System.currentTimeMillis());
-        return getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        boolean ok = getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        if (ok) notifyMirrorUpdated(id);
+        return ok;
     }
 
     boolean updateSummary(long id, String summary, String templateLabel) {
@@ -155,7 +177,9 @@ final class JournalStore extends SQLiteOpenHelper {
             cv.put("summary_template", templateLabel.trim());
         }
         cv.put("updated_at", System.currentTimeMillis());
-        return getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        boolean ok = getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        if (ok) notifyMirrorUpdated(id);
+        return ok;
     }
 
     File audioFileFor(JournalEntry entry) {
@@ -188,10 +212,15 @@ final class JournalStore extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         if (existingId > 0) {
             int updated = db.update(TABLE, cv, "id = ?", new String[]{String.valueOf(existingId)});
-            if (updated > 0) return existingId;
+            if (updated > 0) {
+                notifyMirrorUpdated(existingId);
+                return existingId;
+            }
         }
         cv.put("created_at", now);
-        return db.insert(TABLE, null, cv);
+        long insertedId = db.insert(TABLE, null, cv);
+        notifyMirrorUpdated(insertedId);
+        return insertedId;
     }
 
     boolean updateTitle(long id, String title) {
@@ -199,7 +228,9 @@ final class JournalStore extends SQLiteOpenHelper {
         ContentValues cv = new ContentValues();
         cv.put("title", title == null ? "" : title.trim());
         cv.put("updated_at", System.currentTimeMillis());
-        return getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        boolean ok = getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        if (ok) notifyMirrorUpdated(id);
+        return ok;
     }
 
     JournalEntry getById(long id) {
@@ -277,7 +308,9 @@ final class JournalStore extends SQLiteOpenHelper {
         cv.putNull("audio_path");
         cv.put("audio_size_bytes", 0L);
         cv.put("updated_at", System.currentTimeMillis());
-        return getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        boolean ok = getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        if (ok) notifyMirrorUpdated(id);
+        return ok;
     }
 
     boolean deleteEntry(long id) {
@@ -285,7 +318,11 @@ final class JournalStore extends SQLiteOpenHelper {
         if (entry != null && entry.hasAudio()) {
             deleteAudioFile(entry.audioPath);
         }
-        return getWritableDatabase().delete(TABLE, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        boolean ok = getWritableDatabase().delete(TABLE, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        if (ok && entry != null) {
+            notifyMirrorDeleted(entry.kind, id);
+        }
+        return ok;
     }
 
     private void deleteAudioFile(String audioPath) {
