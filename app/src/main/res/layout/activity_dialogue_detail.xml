@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="?attr/colorSurface"
+    android:fitsSystemWindows="true">
+
+    <!-- Top bar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="4dp"
+        android:paddingEnd="8dp"
+        android:baselineAligned="false">
+
+        <ImageView
+            android:id="@+id/btn_back"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="12dp"
+            android:src="@drawable/ic_arrow_back"
+            android:scaleType="fitCenter"
+            android:tint="?attr/colorOnSurface"
+            android:background="@drawable/bg_ime_icon_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/action_back" />
+
+        <TextView
+            android:id="@+id/txt_dialogue_detail_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="4dp"
+            android:text="@string/dialogue_detail_title"
+            android:textAppearance="?attr/textAppearanceTitleMedium"
+            android:textColor="?attr/colorOnSurface"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:clickable="true"
+            android:focusable="true" />
+
+        <ImageView
+            android:id="@+id/btn_dialogue_detail_rename"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:padding="9dp"
+            android:src="@drawable/ic_edit"
+            android:scaleType="fitCenter"
+            android:tint="?attr/colorOnSurfaceVariant"
+            android:background="@drawable/bg_ime_icon_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/dialogue_detail_rename" />
+
+        <ImageView
+            android:id="@+id/btn_dialogue_detail_copy"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:padding="9dp"
+            android:src="@drawable/ic_copy"
+            android:scaleType="fitCenter"
+            android:tint="?attr/colorOnSurfaceVariant"
+            android:background="@drawable/bg_ime_icon_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/dialogue_detail_copy_all" />
+
+        <ImageView
+            android:id="@+id/btn_dialogue_detail_share"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:padding="9dp"
+            android:src="@drawable/ic_share"
+            android:scaleType="fitCenter"
+            android:tint="?attr/colorOnSurfaceVariant"
+            android:background="@drawable/bg_ime_icon_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/note_share" />
+
+        <ImageView
+            android:id="@+id/btn_dialogue_detail_delete"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:padding="9dp"
+            android:src="@drawable/ic_delete"
+            android:scaleType="fitCenter"
+            android:tint="?attr/colorOnSurfaceVariant"
+            android:background="@drawable/bg_ime_icon_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/journal_delete" />
+    </LinearLayout>
+
+    <!-- Meta strip -->
+    <TextView
+        android:id="@+id/txt_dialogue_detail_meta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="10dp"
+        android:textAppearance="?attr/textAppearanceBodySmall"
+        android:textColor="?attr/colorOnSurfaceVariant" />
+
+    <!-- Saved turns feed -->
+    <ScrollView
+        android:id="@+id/dialogue_detail_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="12dp">
+
+        <LinearLayout
+            android:id="@+id/dialogue_detail_turns_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
+
+    <!-- Bottom action: Continue dialogue -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="14dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_dialogue_detail_continue"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:text="@string/dialogue_detail_continue"
+            android:textColor="@color/md_on_primary_container"
+            app:backgroundTint="@color/md_primary_container"
+            app:cornerRadius="14dp"
+            app:icon="@drawable/ic_translate"
+            app:iconGravity="textStart"
+            app:iconTint="@color/md_on_primary_container" />
+    </LinearLayout>
+</LinearLayout>

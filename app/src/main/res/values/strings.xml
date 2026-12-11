@@ -541,4 +541,71 @@
     <string name="profile_import_invalid">This file is not a valid VoxFlow profile</string>
     <string name="glossary_pack_label">%1$s · %2$s</string>
     <string name="profile_url_hint" translatable="false">https://example.com/voxflow-profile.json</string>
+
+    <!-- Journal, Notes, and Saved Dialogues -->
+    <string name="home_journal">Notes &amp; records</string>
+    <string name="home_journal_sub">Notes and saved dialogues</string>
+    <string name="home_tile_open">Open</string>
+    <string name="home_dialogue_tile_badge">180°</string>
+    <string name="home_journal_empty_badge">Empty</string>
+    <plurals name="home_journal_count">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+
+    <string name="journal_title">Records</string>
+    <string name="journal_search_hint">Search titles, notes, and dialogues…</string>
+    <string name="journal_search_clear">Clear search</string>
+    <string name="journal_filter_all">All</string>
+    <string name="journal_filter_notes">Notes</string>
+    <string name="journal_filter_dialogues">Dialogues</string>
+    <string name="journal_new_note">New note</string>
+    <string name="journal_empty_title">No records yet</string>
+    <string name="journal_empty_body">Create a quick note or save a live dialogue from the translator. Everything stays locally on this phone.</string>
+    <string name="journal_empty_search_title">Nothing found</string>
+    <string name="journal_empty_search_body">Try another query or switch the filter above.</string>
+    <string name="journal_badge_note">Note</string>
+    <string name="journal_badge_dialogue">Dialogue · %1$d</string>
+    <string name="journal_saved_manually">Saved manually</string>
+    <string name="journal_note_untitled">Untitled note</string>
+    <string name="journal_date_today">Today, %1$s</string>
+    <string name="journal_date_yesterday">Yesterday, %1$s</string>
+
+    <string name="note_editor_title_new">New note</string>
+    <string name="note_editor_title_edit">Note</string>
+    <string name="note_title_hint">Title (optional)</string>
+    <string name="note_body_hint">Write or dictate a note using the VoxFlow keyboard…</string>
+    <string name="note_save">Save</string>
+    <string name="note_saved">Note saved</string>
+    <string name="note_copied">Note copied</string>
+    <string name="note_share">Share</string>
+    <string name="note_delete_title">Delete note?</string>
+    <string name="journal_delete">Delete</string>
+    <string name="note_delete_body">This note will be removed from this phone.</string>
+    <string name="note_deleted">Note deleted</string>
+    <string name="note_empty_warning">Enter or dictate some text first</string>
+    <plurals name="note_word_count">
+        <item quantity="one">%1$d word</item>
+        <item quantity="other">%1$d words</item>
+    </plurals>
+
+    <string name="dialogue_save">Save to records</string>
+    <string name="dialogue_saved_toast">Dialogue saved to Records</string>
+    <string name="dialogue_updated_toast">Saved dialogue updated</string>
+    <string name="dialogue_save_empty">Dictate at least one turn first</string>
+    <string name="dialogue_save_open">Open</string>
+    <string name="dialogue_default_title">Dialogue %1$s ⇄ %2$s</string>
+    <string name="dialogue_detail_title">Saved dialogue</string>
+    <string name="dialogue_detail_rename">Rename</string>
+    <string name="dialogue_detail_rename_hint">Dialogue title</string>
+    <string name="dialogue_detail_continue">Continue dialogue</string>
+    <string name="dialogue_detail_copy_all">Copy all</string>
+    <string name="dialogue_detail_copied">Dialogue copied</string>
+    <string name="dialogue_detail_delete_title">Delete saved dialogue?</string>
+    <string name="dialogue_detail_delete_body">This saved dialogue will be removed from this phone.</string>
+    <string name="dialogue_detail_deleted">Saved dialogue deleted</string>
+    <plurals name="dialogue_turns_count">
+        <item quantity="one">%1$d turn</item>
+        <item quantity="other">%1$d turns</item>
+    </plurals>
 </resources>

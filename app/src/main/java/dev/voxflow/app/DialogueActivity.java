@@ -48,11 +48,15 @@ public class DialogueActivity extends AppCompatActivity
         implements DialogueModelsSheet.Listener,
                    DialogueTts.Listener,
                    DialogueFullscreenDialog.SpeakHost {
+    public static final String EXTRA_ENTRY_ID = "entry_id";
     private static final String TAG = "VoxFlowDialogue";
     private static final int REQUEST_MIC = 52;
     private static final String STATE_TURNS = "dialogue_turns";
     private static final String STATE_NEXT_TURN_ID = "dialogue_next_turn_id";
     private static final String STATE_FACE_TO_FACE = "dialogue_face_to_face";
+    private static final String STATE_SAVED_ENTRY_ID = "dialogue_saved_entry_id";
+    private static final String STATE_SAVED_TITLE = "dialogue_saved_title";
+    private static final String STATE_SAVED_SNAPSHOT = "dialogue_saved_snapshot";
 
     static {
         try {
@@ -77,6 +81,7 @@ public class DialogueActivity extends AppCompatActivity
 
     // Views (Chat mode)
     private View chatRoot;
+    private ImageView saveButton;
     private TextView modelsSummaryText;
     private View chipAutoSpeak;
     private ImageView iconAutoSpeak;
@@ -129,6 +134,11 @@ public class DialogueActivity extends AppCompatActivity
     private int splitTurnBId = DialogueTts.TURN_NONE;
     private int splitTurnAId = DialogueTts.TURN_NONE;
 
+    // Explicit save-to-journal state (dialogues stay ephemeral until saved)
+    private long savedEntryId = -1L;
+    private String savedTitle = "";
+    private String lastSavedSnapshot = "";
+
     // Active capture & translation state
     private int nextTurnId = 1;
     private int captureSeq = 0;
@@ -173,8 +183,30 @@ public class DialogueActivity extends AppCompatActivity
             turns.addAll(DialogueTurn.unpackList(saved));
             nextTurnId = savedInstanceState.getInt(STATE_NEXT_TURN_ID, turns.size() + 1);
             faceToFace = savedInstanceState.getBoolean(STATE_FACE_TO_FACE, false);
+            savedEntryId = savedInstanceState.getLong(STATE_SAVED_ENTRY_ID, -1L);
+            savedTitle = savedInstanceState.getString(STATE_SAVED_TITLE, "");
+            lastSavedSnapshot = savedInstanceState.getString(STATE_SAVED_SNAPSHOT, "");
         } else {
             faceToFace = DialogueSettings.isFaceToFace(this);
+            long resumeId = getIntent().getLongExtra(EXTRA_ENTRY_ID, -1L);
+            if (resumeId > 0) {
+                JournalEntry existing = JournalStore.get(this).getById(resumeId);
+                if (existing != null && existing.isDialogue()) {
+                    savedEntryId = existing.id;
+                    savedTitle = existing.title;
+                    turns.addAll(existing.parseTurns());
+                    int maxId = 0;
+                    for (DialogueTurn t : turns) {
+                        if (t.id > maxId) maxId = t.id;
+                    }
+                    nextTurnId = maxId + 1;
+                    lastSavedSnapshot = JournalEntry.encodeTurns(turns);
+                    if (!existing.langA.isEmpty() && !existing.langB.isEmpty()) {
+                        DialogueSettings.setLangA(this, existing.langA);
+                        DialogueSettings.setLangB(this, existing.langB);
+                    }
+                }
+            }
         }
 
         tts = new DialogueTts(this, this);
@@ -207,6 +239,9 @@ public class DialogueActivity extends AppCompatActivity
         outState.putParcelableArrayList(STATE_TURNS, DialogueTurn.packList(turns));
         outState.putInt(STATE_NEXT_TURN_ID, nextTurnId);
         outState.putBoolean(STATE_FACE_TO_FACE, faceToFace);
+        outState.putLong(STATE_SAVED_ENTRY_ID, savedEntryId);
+        outState.putString(STATE_SAVED_TITLE, savedTitle);
+        outState.putString(STATE_SAVED_SNAPSHOT, lastSavedSnapshot);
     }
 
     @Override
@@ -228,6 +263,7 @@ public class DialogueActivity extends AppCompatActivity
 
     private void bindViews() {
         chatRoot = findViewById(R.id.dialogue_chat_root);
+        saveButton = findViewById(R.id.btn_dialogue_save);
         modelsSummaryText = findViewById(R.id.txt_dialogue_models);
         chipAutoSpeak = findViewById(R.id.chip_dialogue_auto_speak);
         iconAutoSpeak = findViewById(R.id.icon_dialogue_auto_speak);
@@ -281,6 +317,7 @@ public class DialogueActivity extends AppCompatActivity
         findViewById(R.id.btn_dialogue_models).setOnClickListener(v -> openModelsSheet());
         chipAutoSpeak.setOnClickListener(this::toggleAutoSpeakMode);
         splitChipAutoSpeak.setOnClickListener(this::toggleAutoSpeakMode);
+        saveButton.setOnClickListener(v -> saveDialogueToJournal());
         findViewById(R.id.btn_dialogue_clear).setOnClickListener(v -> clearDialogue());
         chatCancelBtn.setOnClickListener(v -> cancelActiveSession());
         splitCancelBtn.setOnClickListener(v -> cancelActiveSession());
@@ -411,9 +448,63 @@ public class DialogueActivity extends AppCompatActivity
         }
     }
 
+    private void saveDialogueToJournal() {
+        if (turns.isEmpty()) {
+            Snackbar.make(chatRoot, R.string.dialogue_save_empty, Snackbar.LENGTH_SHORT).show();
+            return;
+        }
+        boolean updating = savedEntryId > 0;
+        String title = savedTitle.isEmpty()
+                ? getString(R.string.dialogue_default_title,
+                        DialogueSettings.shortCode(langA), DialogueSettings.shortCode(langB))
+                : savedTitle;
+        savedEntryId = JournalStore.get(this).saveDialogue(savedEntryId, title, langA, langB, turns);
+        savedTitle = title;
+        lastSavedSnapshot = JournalEntry.encodeTurns(turns);
+        Haptics.keyTap(saveButton);
+        updateSaveButton();
+
+        long openId = savedEntryId;
+        Snackbar.make(chatRoot,
+                        updating ? R.string.dialogue_updated_toast : R.string.dialogue_saved_toast,
+                        Snackbar.LENGTH_LONG)
+                .setAction(R.string.dialogue_save_open, v -> {
+                    Intent intent = new Intent(this, DialogueDetailActivity.class);
+                    intent.putExtra(DialogueDetailActivity.EXTRA_ENTRY_ID, openId);
+                    startActivity(intent);
+                })
+                .show();
+    }
+
+    private void updateSaveButton() {
+        if (saveButton == null) return;
+        if (turns.isEmpty()) {
+            saveButton.setImageResource(R.drawable.ic_bookmark);
+            saveButton.setAlpha(0.38f);
+            int muted = MaterialColors.getColor(saveButton,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+            saveButton.setImageTintList(ColorStateList.valueOf(muted));
+            return;
+        }
+        saveButton.setAlpha(1f);
+        boolean upToDate = savedEntryId > 0 && lastSavedSnapshot.equals(JournalEntry.encodeTurns(turns));
+        if (upToDate) {
+            saveButton.setImageResource(R.drawable.ic_bookmark_filled);
+            saveButton.setImageTintList(ColorStateList.valueOf(getColor(R.color.md_primary)));
+        } else {
+            saveButton.setImageResource(R.drawable.ic_bookmark);
+            int ink = MaterialColors.getColor(saveButton,
+                    com.google.android.material.R.attr.colorOnSurface, 0xFFF3F5F8);
+            saveButton.setImageTintList(ColorStateList.valueOf(ink));
+        }
+    }
+
     private void clearDialogue() {
         cancelActiveSession();
         turns.clear();
+        savedEntryId = -1L;
+        savedTitle = "";
+        lastSavedSnapshot = "";
         renderTurns();
         updateSplitTexts();
     }
@@ -778,6 +869,7 @@ public class DialogueActivity extends AppCompatActivity
             bubble.setOnClickListener(v -> openFullscreen(turn));
             turnsContainer.addView(row);
         }
+        updateSaveButton();
         chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
     }
 

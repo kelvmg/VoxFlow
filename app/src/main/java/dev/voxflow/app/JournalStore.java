@@ -1,0 +1,264 @@
+package dev.voxflow.app;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Local on-device SQLite storage for VoxFlow journal items (text notes, saved
+ * dialogue translator sessions, and Stage 2 voice recordings).
+ *
+ * <p>Uses Android's built-in {@link SQLiteOpenHelper} with zero external
+ * dependencies. Nothing is ever synced off the device.
+ */
+final class JournalStore extends SQLiteOpenHelper {
+    private static final String DB_NAME = "voxflow_journal.db";
+    private static final int DB_VERSION = 1;
+    private static final String TABLE = "entries";
+
+    private static volatile JournalStore instance;
+    private final Context appContext;
+
+    static JournalStore get(Context context) {
+        if (instance == null) {
+            synchronized (JournalStore.class) {
+                if (instance == null) {
+                    instance = new JournalStore(context.getApplicationContext());
+                }
+            }
+        }
+        return instance;
+    }
+
+    /** Package-private constructor for isolated instrumentation tests. */
+    JournalStore(Context context, String dbName) {
+        super(context.getApplicationContext(), dbName, null, DB_VERSION);
+        this.appContext = context.getApplicationContext();
+    }
+
+    private JournalStore(Context context) {
+        this(context, DB_NAME);
+    }
+
+    @Override
+    public void onCreate(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE " + TABLE + " ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + "kind TEXT NOT NULL, "
+                + "title TEXT NOT NULL, "
+                + "body TEXT NOT NULL, "
+                + "summary TEXT NOT NULL DEFAULT '', "
+                + "summary_template TEXT NOT NULL DEFAULT '', "
+                + "audio_path TEXT, "
+                + "audio_size_bytes INTEGER NOT NULL DEFAULT 0, "
+                + "duration_ms INTEGER NOT NULL DEFAULT 0, "
+                + "lang_a TEXT NOT NULL DEFAULT '', "
+                + "lang_b TEXT NOT NULL DEFAULT '', "
+                + "model_name TEXT NOT NULL DEFAULT '', "
+                + "turn_count INTEGER NOT NULL DEFAULT 0, "
+                + "turns_json TEXT NOT NULL DEFAULT '', "
+                + "marks_json TEXT NOT NULL DEFAULT '', "
+                + "created_at INTEGER NOT NULL, "
+                + "updated_at INTEGER NOT NULL"
+                + ")");
+        db.execSQL("CREATE INDEX idx_entries_updated ON " + TABLE + " (updated_at DESC)");
+        db.execSQL("CREATE INDEX idx_entries_kind ON " + TABLE + " (kind, updated_at DESC)");
+    }
+
+    @Override
+    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        // v1 initial schema; future versions add columns via ALTER TABLE.
+    }
+
+    File recordingsDir() {
+        File dir = new File(appContext.getFilesDir(), "recordings");
+        if (!dir.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    long insertNote(String title, String body) {
+        long now = System.currentTimeMillis();
+        ContentValues cv = new ContentValues();
+        cv.put("kind", JournalEntry.KIND_NOTE);
+        cv.put("title", title == null ? "" : title.trim());
+        cv.put("body", body == null ? "" : body);
+        cv.put("created_at", now);
+        cv.put("updated_at", now);
+        return getWritableDatabase().insert(TABLE, null, cv);
+    }
+
+    boolean updateNote(long id, String title, String body) {
+        if (id <= 0) return false;
+        ContentValues cv = new ContentValues();
+        cv.put("title", title == null ? "" : title.trim());
+        cv.put("body", body == null ? "" : body);
+        cv.put("updated_at", System.currentTimeMillis());
+        return getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+    }
+
+    /**
+     * Saves a new dialogue session or updates an existing saved entry when the
+     * user saves again or continues a previously saved dialogue.
+     */
+    long saveDialogue(long existingId, String title, String langA, String langB,
+                      List<DialogueTurn> turns) {
+        long now = System.currentTimeMillis();
+        String safeTitle = title == null ? "" : title.trim();
+        String turnsJson = JournalEntry.encodeTurns(turns);
+        String searchBody = JournalEntry.formatDialoguePlainText("", turns);
+        int count = turns == null ? 0 : turns.size();
+
+        ContentValues cv = new ContentValues();
+        cv.put("kind", JournalEntry.KIND_DIALOGUE);
+        cv.put("title", safeTitle);
+        cv.put("body", searchBody);
+        cv.put("lang_a", langA == null ? "" : langA);
+        cv.put("lang_b", langB == null ? "" : langB);
+        cv.put("turn_count", count);
+        cv.put("turns_json", turnsJson);
+        cv.put("updated_at", now);
+
+        SQLiteDatabase db = getWritableDatabase();
+        if (existingId > 0) {
+            int updated = db.update(TABLE, cv, "id = ?", new String[]{String.valueOf(existingId)});
+            if (updated > 0) return existingId;
+        }
+        cv.put("created_at", now);
+        return db.insert(TABLE, null, cv);
+    }
+
+    boolean updateTitle(long id, String title) {
+        if (id <= 0) return false;
+        ContentValues cv = new ContentValues();
+        cv.put("title", title == null ? "" : title.trim());
+        cv.put("updated_at", System.currentTimeMillis());
+        return getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+    }
+
+    JournalEntry getById(long id) {
+        if (id <= 0) return null;
+        try (Cursor c = getReadableDatabase().query(
+                TABLE, null, "id = ?", new String[]{String.valueOf(id)},
+                null, null, null, "1")) {
+            if (c.moveToFirst()) return readRow(c);
+        }
+        return null;
+    }
+
+    /**
+     * Lists entries ordered by most recently updated. Filtering by
+     * {@code searchQuery} is performed in Java with case-insensitive Unicode
+     * matching so Cyrillic and CJK queries work accurately (SQLite's default
+     * LIKE is ASCII-only for case folding).
+     */
+    List<JournalEntry> list(String kindFilter, String searchQuery) {
+        String selection = null;
+        String[] args = null;
+        if (kindFilter != null && !kindFilter.isEmpty()) {
+            selection = "kind = ?";
+            args = new String[]{kindFilter};
+        }
+        String needle = searchQuery == null ? "" : searchQuery.trim().toLowerCase(Locale.ROOT);
+        List<JournalEntry> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().query(
+                TABLE, null, selection, args, null, null, "updated_at DESC, id DESC")) {
+            while (c.moveToNext()) {
+                JournalEntry entry = readRow(c);
+                if (needle.isEmpty() || matchesSearch(entry, needle)) {
+                    out.add(entry);
+                }
+            }
+        }
+        return out;
+    }
+
+    static boolean matchesSearch(JournalEntry entry, String lowerNeedle) {
+        if (lowerNeedle == null || lowerNeedle.isEmpty()) return true;
+        if (entry.title.toLowerCase(Locale.ROOT).contains(lowerNeedle)) return true;
+        if (entry.body.toLowerCase(Locale.ROOT).contains(lowerNeedle)) return true;
+        return entry.summary.toLowerCase(Locale.ROOT).contains(lowerNeedle);
+    }
+
+    int countAll() {
+        return countByKind(null);
+    }
+
+    int countByKind(String kind) {
+        String sql = kind == null
+                ? "SELECT COUNT(*) FROM " + TABLE
+                : "SELECT COUNT(*) FROM " + TABLE + " WHERE kind = ?";
+        String[] args = kind == null ? null : new String[]{kind};
+        try (Cursor c = getReadableDatabase().rawQuery(sql, args)) {
+            if (c.moveToFirst()) return c.getInt(0);
+        }
+        return 0;
+    }
+
+    long totalAudioBytes() {
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(audio_size_bytes), 0) FROM " + TABLE, null)) {
+            if (c.moveToFirst()) return c.getLong(0);
+        }
+        return 0L;
+    }
+
+    boolean deleteAudioOnly(long id) {
+        JournalEntry entry = getById(id);
+        if (entry == null) return false;
+        deleteAudioFile(entry.audioPath);
+        ContentValues cv = new ContentValues();
+        cv.putNull("audio_path");
+        cv.put("audio_size_bytes", 0L);
+        cv.put("updated_at", System.currentTimeMillis());
+        return getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+    }
+
+    boolean deleteEntry(long id) {
+        JournalEntry entry = getById(id);
+        if (entry != null && entry.hasAudio()) {
+            deleteAudioFile(entry.audioPath);
+        }
+        return getWritableDatabase().delete(TABLE, "id = ?", new String[]{String.valueOf(id)}) > 0;
+    }
+
+    private void deleteAudioFile(String audioPath) {
+        if (audioPath == null || audioPath.trim().isEmpty()) return;
+        File file = new File(recordingsDir(), new File(audioPath).getName());
+        if (file.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+        }
+    }
+
+    private static JournalEntry readRow(Cursor c) {
+        return new JournalEntry(
+                c.getLong(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("kind")),
+                c.getString(c.getColumnIndexOrThrow("title")),
+                c.getString(c.getColumnIndexOrThrow("body")),
+                c.getString(c.getColumnIndexOrThrow("summary")),
+                c.getString(c.getColumnIndexOrThrow("summary_template")),
+                c.isNull(c.getColumnIndexOrThrow("audio_path"))
+                        ? null : c.getString(c.getColumnIndexOrThrow("audio_path")),
+                c.getLong(c.getColumnIndexOrThrow("audio_size_bytes")),
+                c.getLong(c.getColumnIndexOrThrow("duration_ms")),
+                c.getString(c.getColumnIndexOrThrow("lang_a")),
+                c.getString(c.getColumnIndexOrThrow("lang_b")),
+                c.getString(c.getColumnIndexOrThrow("model_name")),
+                c.getInt(c.getColumnIndexOrThrow("turn_count")),
+                c.getString(c.getColumnIndexOrThrow("turns_json")),
+                c.getString(c.getColumnIndexOrThrow("marks_json")),
+                c.getLong(c.getColumnIndexOrThrow("created_at")),
+                c.getLong(c.getColumnIndexOrThrow("updated_at")));
+    }
+}

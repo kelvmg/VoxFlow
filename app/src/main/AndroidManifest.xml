@@ -97,6 +97,25 @@
             android:label="@string/dialogue_title"
             android:exported="false" />
 
+        <!-- Local journal: notes and saved dialogues -->
+        <activity
+            android:name=".JournalActivity"
+            android:label="@string/journal_title"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
+            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:exported="false" />
+
+        <activity
+            android:name=".NoteEditorActivity"
+            android:label="@string/note_editor_title_edit"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
+        <activity
+            android:name=".DialogueDetailActivity"
+            android:label="@string/dialogue_detail_title"
+            android:exported="false" />
+
         <!-- IME Service. Runs in the app process so the keyboard shares the one
              loaded speech model with the settings screens. -->
         <service

@@ -65,6 +65,7 @@ public class HomeActivitySmokeTest {
     public void showsTopLevelRows() {
         onView(withId(R.id.card_home_hero)).perform(scrollTo()).check(matches(isDisplayed()));
         onView(withId(R.id.btn_home_hero_action)).perform(scrollTo()).check(matches(isDisplayed()));
+        onView(withId(R.id.row_journal)).perform(scrollTo()).check(matches(isDisplayed()));
         onView(withId(R.id.row_dialogue)).perform(scrollTo()).check(matches(isDisplayed()));
         onView(withId(R.id.row_keyboard)).perform(scrollTo()).check(matches(isDisplayed()));
         onView(withId(R.id.row_model)).perform(scrollTo()).check(matches(isDisplayed()));

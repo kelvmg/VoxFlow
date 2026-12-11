@@ -538,4 +538,77 @@
     <string name="profile_import_done">Профиль импортирован</string>
     <string name="profile_import_invalid">Файл не является корректным профилем VoxFlow</string>
     <string name="glossary_pack_label">%1$s · %2$s</string>
+
+    <!-- Журнал записей, заметки и сохранённые диалоги -->
+    <string name="home_journal">Записи и заметки</string>
+    <string name="home_journal_sub">Заметки и сохранённые диалоги</string>
+    <string name="home_tile_open">Открыть</string>
+    <string name="home_dialogue_tile_badge">180°</string>
+    <string name="home_journal_empty_badge">Пусто</string>
+    <plurals name="home_journal_count">
+        <item quantity="one">%1$d запись</item>
+        <item quantity="few">%1$d записи</item>
+        <item quantity="many">%1$d записей</item>
+        <item quantity="other">%1$d записей</item>
+    </plurals>
+
+    <string name="journal_title">Записи</string>
+    <string name="journal_search_hint">Поиск по заголовкам, заметкам и диалогам…</string>
+    <string name="journal_search_clear">Очистить поиск</string>
+    <string name="journal_filter_all">Все</string>
+    <string name="journal_filter_notes">Заметки</string>
+    <string name="journal_filter_dialogues">Диалоги</string>
+    <string name="journal_new_note">Новая заметка</string>
+    <string name="journal_empty_title">Записей пока нет</string>
+    <string name="journal_empty_body">Создайте заметку или сохраните разговор из «Переводчика диалога». Все записи хранятся только на этом телефоне.</string>
+    <string name="journal_empty_search_title">Ничего не найдено</string>
+    <string name="journal_empty_search_body">Попробуйте другой запрос или переключите фильтр выше.</string>
+    <string name="journal_badge_note">Заметка</string>
+    <string name="journal_badge_dialogue">Диалог · %1$d</string>
+    <string name="journal_saved_manually">Сохранён вручную</string>
+    <string name="journal_note_untitled">Заметка без названия</string>
+    <string name="journal_date_today">Сегодня, %1$s</string>
+    <string name="journal_date_yesterday">Вчера, %1$s</string>
+
+    <string name="note_editor_title_new">Новая заметка</string>
+    <string name="note_editor_title_edit">Заметка</string>
+    <string name="note_title_hint">Заголовок (необязательно)</string>
+    <string name="note_body_hint">Напишите или продиктуйте заметку через клавиатуру VoxFlow…</string>
+    <string name="note_save">Сохранить</string>
+    <string name="note_saved">Заметка сохранена</string>
+    <string name="note_copied">Заметка скопирована</string>
+    <string name="note_share">Поделиться</string>
+    <string name="note_delete_title">Удалить заметку?</string>
+    <string name="journal_delete">Удалить</string>
+    <string name="note_delete_body">Заметка будет удалена с этого телефона.</string>
+    <string name="note_deleted">Заметка удалена</string>
+    <string name="note_empty_warning">Сначала напишите или продиктуйте текст</string>
+    <plurals name="note_word_count">
+        <item quantity="one">%1$d слово</item>
+        <item quantity="few">%1$d слова</item>
+        <item quantity="many">%1$d слов</item>
+        <item quantity="other">%1$d слов</item>
+    </plurals>
+
+    <string name="dialogue_save">Сохранить в записи</string>
+    <string name="dialogue_saved_toast">Диалог сохранён в «Записи»</string>
+    <string name="dialogue_updated_toast">Сохранённый диалог обновлён</string>
+    <string name="dialogue_save_empty">Сначала продиктуйте хотя бы одну реплику</string>
+    <string name="dialogue_save_open">Открыть</string>
+    <string name="dialogue_default_title">Диалог %1$s ⇄ %2$s</string>
+    <string name="dialogue_detail_title">Сохранённый диалог</string>
+    <string name="dialogue_detail_rename">Переименовать</string>
+    <string name="dialogue_detail_rename_hint">Название диалога</string>
+    <string name="dialogue_detail_continue">Продолжить диалог</string>
+    <string name="dialogue_detail_copy_all">Скопировать всё</string>
+    <string name="dialogue_detail_copied">Диалог скопирован</string>
+    <string name="dialogue_detail_delete_title">Удалить сохранённый диалог?</string>
+    <string name="dialogue_detail_delete_body">Диалог будет удалён с этого телефона.</string>
+    <string name="dialogue_detail_deleted">Сохранённый диалог удалён</string>
+    <plurals name="dialogue_turns_count">
+        <item quantity="one">%1$d реплика</item>
+        <item quantity="few">%1$d реплики</item>
+        <item quantity="many">%1$d реплик</item>
+        <item quantity="other">%1$d реплик</item>
+    </plurals>
 </resources>

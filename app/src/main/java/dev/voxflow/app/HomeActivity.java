@@ -38,6 +38,7 @@ public class HomeActivity extends AppCompatActivity {
     private TextView heroModePill;
     private TextView heroSubtitle;
     private MaterialButton heroActionButton;
+    private TextView journalBadge;
     private TextView dialogueStatus;
     private TextView keyboardStatus;
     private TextView modelStatus;
@@ -67,6 +68,7 @@ public class HomeActivity extends AppCompatActivity {
         heroModePill = findViewById(R.id.hero_mode_pill);
         heroSubtitle = findViewById(R.id.hero_subtitle);
         heroActionButton = findViewById(R.id.btn_home_hero_action);
+        journalBadge = findViewById(R.id.txt_home_journal_badge);
         dialogueStatus = findViewById(R.id.text_dialogue_status);
         keyboardStatus = findViewById(R.id.text_keyboard_status);
         modelStatus = findViewById(R.id.text_model_status);
@@ -79,6 +81,8 @@ public class HomeActivity extends AppCompatActivity {
         modelDot = findViewById(R.id.dot_model);
         processingDot = findViewById(R.id.dot_processing);
 
+        findViewById(R.id.row_journal).setOnClickListener(v ->
+                startActivity(new Intent(this, JournalActivity.class)));
         findViewById(R.id.row_dialogue).setOnClickListener(v ->
                 startActivity(new Intent(this, DialogueActivity.class)));
         findViewById(R.id.row_keyboard).setOnClickListener(v -> onKeyboardRowClicked());
@@ -184,6 +188,19 @@ public class HomeActivity extends AppCompatActivity {
             setDot(processingDot, getColor(R.color.wave_ai_start));
         }
         refreshHero(streaming, model);
+        if (journalBadge != null) {
+            int journalCount = JournalStore.get(this).countAll();
+            if (journalCount > 0) {
+                journalBadge.setText(getResources().getQuantityString(
+                        R.plurals.home_journal_count, journalCount, journalCount));
+                journalBadge.setBackgroundResource(R.drawable.bg_pill_streaming);
+                journalBadge.setTextColor(getColor(R.color.md_primary));
+            } else {
+                journalBadge.setText(R.string.home_journal_empty_badge);
+                journalBadge.setBackgroundResource(R.drawable.bg_model_capability);
+                journalBadge.setTextColor(muted);
+            }
+        }
         if (dialogueStatus != null) {
             dialogueStatus.setText(getString(R.string.home_dialogue_sub,
                     DialogueSettings.shortCode(DialogueSettings.getLangA(this)),
