@@ -13,6 +13,8 @@ import android.text.Spanned;
 import android.text.TextPaint;
 import android.text.method.LinkMovementMethod;
 import android.text.style.ClickableSpan;
+import android.text.style.StyleSpan;
+import android.text.style.TypefaceSpan;
 import android.text.style.URLSpan;
 import android.view.MotionEvent;
 import android.view.View;
@@ -56,6 +58,7 @@ final class VoxFlowMarkdown {
     }
 
     private static final Pattern TIMESTAMP_PATTERN = Pattern.compile("\\[(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\]");
+    private static final Pattern BOLD_SPEAKER_PATTERN = Pattern.compile("\\*\\*([^\\*\\n]{1,60}:)\\*\\*");
 
     private VoxFlowMarkdown() {}
 
@@ -213,8 +216,20 @@ final class VoxFlowMarkdown {
             return;
         }
         int accent = textView.getContext().getColor(R.color.md_primary);
-        SpannableStringBuilder ssb = new SpannableStringBuilder(source);
-        Matcher m = TIMESTAMP_PATTERN.matcher(source);
+        // Strip Markdown ** around speaker labels and bold them cleanly.
+        SpannableStringBuilder ssb = new SpannableStringBuilder();
+        Matcher sm = BOLD_SPEAKER_PATTERN.matcher(source);
+        int cursor = 0;
+        while (sm.find()) {
+            ssb.append(source, cursor, sm.start());
+            int spanStart = ssb.length();
+            ssb.append(sm.group(1));
+            ssb.setSpan(new StyleSpan(Typeface.BOLD), spanStart, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            cursor = sm.end();
+        }
+        ssb.append(source, cursor, source.length());
+
+        Matcher m = TIMESTAMP_PATTERN.matcher(ssb.toString());
         boolean foundAny = false;
         while (m.find()) {
             long timeMs = parseTimestampMs(m.group(1), m.group(2), m.group(3));
@@ -233,10 +248,11 @@ final class VoxFlowMarkdown {
                 @Override
                 public void updateDrawState(@NonNull TextPaint ds) {
                     ds.setColor(accent);
-                    ds.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
                     ds.setUnderlineText(false);
                 }
             };
+            ssb.setSpan(new TypefaceSpan("monospace"), m.start(), m.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ssb.setSpan(new StyleSpan(Typeface.BOLD), m.start(), m.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             ssb.setSpan(span, m.start(), m.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         textView.setText(ssb);

@@ -17,10 +17,16 @@ final class AudioChunker {
     static final class Chunk {
         final int startSample;
         final int endSample;
+        final int speakerIndex;
 
         Chunk(int startSample, int endSample) {
+            this(startSample, endSample, -1);
+        }
+
+        Chunk(int startSample, int endSample, int speakerIndex) {
             this.startSample = startSample;
             this.endSample = endSample;
+            this.speakerIndex = speakerIndex;
         }
 
         long startMs() {
@@ -65,6 +71,42 @@ final class AudioChunker {
         return out;
     }
 
+    /**
+     * Converts diarized speaker intervals into ASR-sized chunks, splitting any single
+     * speaker monologue longer than {@link #MAX_CHUNK_SEC} seconds on quiet pause windows.
+     */
+    static List<Chunk> splitByDiarization(float[] pcm, List<SpeakerMatcher.DiarSegment> segments) {
+        List<Chunk> out = new ArrayList<>();
+        if (pcm == null || pcm.length == 0 || segments == null || segments.isEmpty()) return out;
+
+        int minSamples = MIN_CHUNK_SEC * SAMPLE_RATE;
+        int maxSamples = MAX_CHUNK_SEC * SAMPLE_RATE;
+        int windowSamples = (WINDOW_MS * SAMPLE_RATE) / 1000;
+        int padSamples = (150 * SAMPLE_RATE) / 1000; // 150 ms margin so first/last syllable isn't clipped
+
+        for (SpeakerMatcher.DiarSegment seg : segments) {
+            int s = (int) Math.max(0L, (seg.startMs * SAMPLE_RATE) / 1000L - padSamples);
+            int e = (int) Math.min(pcm.length, (seg.endMs * SAMPLE_RATE) / 1000L + padSamples);
+            if (e - s < SAMPLE_RATE / 5) continue; // skip tiny <200 ms artifacts
+
+            int pos = s;
+            while (pos < e) {
+                int remaining = e - pos;
+                if (remaining <= maxSamples) {
+                    out.add(new Chunk(pos, e, seg.speakerIndex));
+                    break;
+                }
+                int searchStart = pos + minSamples;
+                int searchEnd = Math.min(e, pos + maxSamples);
+                int splitPoint = findQuietestSplit(pcm, searchStart, searchEnd, windowSamples);
+                if (splitPoint <= pos) splitPoint = searchEnd;
+                out.add(new Chunk(pos, splitPoint, seg.speakerIndex));
+                pos = splitPoint;
+            }
+        }
+        return out;
+    }
+
     private static int findQuietestSplit(float[] pcm, int start, int end, int window) {
         if (end - start <= window) {
             return end;
@@ -100,7 +142,14 @@ final class AudioChunker {
             }
         }
         if (nonEmpty.isEmpty()) return "";
-        boolean useTimestamps = forceTimestamps || nonEmpty.size() > 1;
+        boolean hasSpeakers = false;
+        for (Segment seg : nonEmpty) {
+            if (!seg.speakerLabel.isEmpty()) {
+                hasSpeakers = true;
+                break;
+            }
+        }
+        boolean useTimestamps = forceTimestamps || nonEmpty.size() > 1 || hasSpeakers;
         if (!useTimestamps) {
             return nonEmpty.get(0).text.trim();
         }
@@ -108,8 +157,11 @@ final class AudioChunker {
         for (int i = 0; i < nonEmpty.size(); i++) {
             Segment seg = nonEmpty.get(i);
             if (i > 0) sb.append("\n\n");
-            sb.append("[").append(RecorderMark.formatTime(seg.startMs)).append("] ")
-                    .append(seg.text.trim());
+            sb.append("[").append(RecorderMark.formatTime(seg.startMs)).append("] ");
+            if (!seg.speakerLabel.isEmpty()) {
+                sb.append("**").append(seg.speakerLabel).append(":** ");
+            }
+            sb.append(seg.text.trim());
         }
         return sb.toString();
     }
@@ -135,10 +187,16 @@ final class AudioChunker {
     static final class Segment {
         final long startMs;
         final String text;
+        final String speakerLabel;
 
         Segment(long startMs, String text) {
+            this(startMs, text, "");
+        }
+
+        Segment(long startMs, String text, String speakerLabel) {
             this.startMs = Math.max(0L, startMs);
             this.text = text == null ? "" : text;
+            this.speakerLabel = speakerLabel == null ? "" : speakerLabel.trim();
         }
     }
 }

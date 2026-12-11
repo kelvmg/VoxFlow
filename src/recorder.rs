@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
+use crate::diarization;
 use crate::engine;
 use crate::streaming::{Model as StreamingModel, Pipe as StreamingSession};
 
@@ -174,6 +175,52 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_AudioTranscriber_transcribeSt
 
     match result {
         Ok(Some(text)) => to_jstring(&mut env, &format!("OK:{text}")),
+        Ok(None) => to_jstring(&mut env, "CANCELLED"),
+        Err(err) => to_jstring(&mut env, &format!("ERR:{err}")),
+    }
+}
+
+/// Runs local ONNX speaker diarization (`pyannote-segmentation-3.0` + `CAM++`)
+/// on a full 16 kHz mono recording and returns `OK:<json>`, `CANCELLED`, or `ERR:<msg>`.
+#[no_mangle]
+pub unsafe extern "system" fn Java_dev_voxflow_app_AudioTranscriber_diarizeNative(
+    mut env: JNIEnv,
+    _class: JClass,
+    samples: JFloatArray,
+    seg_model_path: JString,
+    emb_model_path: JString,
+    library_path: JString,
+    num_speakers_hint: jni::sys::jint,
+) -> jstring {
+    if RECORDER_CANCEL.load(Ordering::Acquire) {
+        return to_jstring(&mut env, "CANCELLED");
+    }
+    let seg_path = match env.get_string(&seg_model_path) {
+        Ok(s) => PathBuf::from(String::from(s)),
+        Err(e) => return to_jstring(&mut env, &format!("ERR:invalid segmentation path: {e}")),
+    };
+    let emb_path = match env.get_string(&emb_model_path) {
+        Ok(s) => PathBuf::from(String::from(s)),
+        Err(e) => return to_jstring(&mut env, &format!("ERR:invalid embedding path: {e}")),
+    };
+    let lib_path = match env.get_string(&library_path) {
+        Ok(s) => PathBuf::from(String::from(s)),
+        Err(e) => return to_jstring(&mut env, &format!("ERR:invalid runtime library: {e}")),
+    };
+    let pcm = match read_pcm_f32(&env, &samples) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&mut env, &format!("ERR:{e}")),
+    };
+    let hint = num_speakers_hint.max(0) as usize;
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        diarization::diarize(&pcm, &seg_path, &emb_path, &lib_path, hint, &RECORDER_CANCEL)
+            .map_err(|e| format!("{e:#}"))
+    }))
+    .unwrap_or_else(|_| Err("Diarization panicked".to_string()));
+
+    match result {
+        Ok(Some(res)) => to_jstring(&mut env, &format!("OK:{}", diarization::result_to_json(&res))),
         Ok(None) => to_jstring(&mut env, "CANCELLED"),
         Err(err) => to_jstring(&mut env, &format!("ERR:{err}")),
     }

@@ -9,8 +9,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.View;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
@@ -67,6 +69,8 @@ public class RecordingDetailActivity extends AppCompatActivity {
     private WaveformView transcribeWaveform;
     private View marksScroll;
     private LinearLayout marksChips;
+    private View speakersScroll;
+    private LinearLayout speakersChips;
 
     private TextView tabSummary;
     private TextView tabTranscript;
@@ -130,6 +134,8 @@ public class RecordingDetailActivity extends AppCompatActivity {
         transcribeWaveform = findViewById(R.id.transcribe_waveform);
         marksScroll = findViewById(R.id.recording_marks_scroll);
         marksChips = findViewById(R.id.recording_marks_chips);
+        speakersScroll = findViewById(R.id.recording_speakers_scroll);
+        speakersChips = findViewById(R.id.recording_speakers_chips);
 
         tabSummary = findViewById(R.id.tab_recording_summary);
         tabTranscript = findViewById(R.id.tab_recording_transcript);
@@ -256,6 +262,7 @@ public class RecordingDetailActivity extends AppCompatActivity {
         updateSummaryMeta();
         bindAudioSection();
         bindMarks();
+        bindSpeakers();
         renderTemplateChips();
         updateAiSetupBanner();
     }
@@ -584,6 +591,186 @@ public class RecordingDetailActivity extends AppCompatActivity {
         }
     }
 
+    private void bindSpeakers() {
+        List<SpeakerMatcher.RecordingSpeaker> speakers =
+                SpeakerMatcher.decodeRecordingSpeakers(entry == null ? "" : entry.speakersJson);
+        speakersChips.removeAllViews();
+        if (speakers.isEmpty()) {
+            speakersScroll.setVisibility(View.GONE);
+            return;
+        }
+        speakersScroll.setVisibility(View.VISIBLE);
+        float d = getResources().getDisplayMetrics().density;
+        int padH = Math.round(11 * d);
+        int padV = Math.round(6 * d);
+        int gap = Math.round(8 * d);
+        int onSurface = MaterialColors.getColor(speakersChips,
+                com.google.android.material.R.attr.colorOnSurface, 0xFFEAECEF);
+
+        for (int i = 0; i < speakers.size(); i++) {
+            final int spkPos = i;
+            SpeakerMatcher.RecordingSpeaker spk = speakers.get(i);
+            TextView chip = new TextView(this);
+            boolean hasSuggestion = !spk.confirmed && !spk.autoMatched
+                    && spk.suggestedName != null && !spk.suggestedName.isEmpty();
+            boolean showAutoConf = !spk.confirmed && spk.autoMatched && spk.matchConfidence > 0f;
+
+            String label;
+            if (hasSuggestion) {
+                label = getString(R.string.diar_chip_suggest_badge, spk.name, spk.suggestedName);
+                chip.setBackgroundResource(R.drawable.bg_warn_banner);
+                chip.setTextColor(onSurface);
+            } else if (showAutoConf) {
+                int pct = Math.round(spk.matchConfidence * 100f);
+                label = getString(R.string.diar_chip_matched_badge, spk.name, pct);
+                chip.setBackgroundResource(R.drawable.bg_pill_streaming);
+                chip.setTextColor(getColor(R.color.md_primary));
+            } else {
+                label = spk.name;
+                chip.setBackgroundResource(spk.confirmed ? R.drawable.bg_pill_streaming : R.drawable.bg_filter_chip);
+                chip.setTextColor(spk.confirmed ? getColor(R.color.md_primary) : onSurface);
+            }
+            chip.setText(label);
+            chip.setTextSize(12f);
+            chip.setPadding(padH, padV, padH, padV);
+            chip.setClickable(true);
+            chip.setFocusable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(gap);
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> showRenameSpeakerDialog(speakers, spkPos));
+            speakersChips.addView(chip);
+        }
+    }
+
+    private void showRenameSpeakerDialog(List<SpeakerMatcher.RecordingSpeaker> speakers, int pos) {
+        if (entry == null || pos < 0 || pos >= speakers.size()) return;
+        SpeakerMatcher.RecordingSpeaker spk = speakers.get(pos);
+        float d = getResources().getDisplayMetrics().density;
+        int pad = Math.round(20 * d);
+        int onSurface = MaterialColors.getColor(titleView,
+                com.google.android.material.R.attr.colorOnSurface, 0xFFEAECEF);
+
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(pad, Math.round(10 * d), pad, 0);
+
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint(R.string.diar_rename_speaker_hint);
+        input.setText(spk.name);
+        input.setSelection(input.getText().length());
+        container.addView(input);
+
+        // Quick-pick suggestion chips from the voice database
+        List<SpeakerMatcher.SpeakerProfile> profiles = store.listSpeakerProfiles();
+        boolean hasSuggestion = spk.suggestedName != null && !spk.suggestedName.isEmpty();
+        if (hasSuggestion || !profiles.isEmpty()) {
+            HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
+            chipsScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            sLp.topMargin = Math.round(10 * d);
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            chipsScroll.addView(row);
+
+            if (hasSuggestion) {
+                int pct = Math.round(spk.matchConfidence * 100f);
+                TextView sugChip = new TextView(this);
+                sugChip.setText(getString(R.string.diar_suggest_chip, spk.suggestedName, pct));
+                sugChip.setTextSize(12.5f);
+                sugChip.setTextColor(getColor(R.color.md_on_primary_container));
+                sugChip.setBackgroundResource(R.drawable.bg_pill_lime);
+                sugChip.setPadding(Math.round(12 * d), Math.round(6 * d), Math.round(12 * d), Math.round(6 * d));
+                sugChip.setClickable(true);
+                sugChip.setFocusable(true);
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                cLp.setMarginEnd(Math.round(8 * d));
+                sugChip.setLayoutParams(cLp);
+                sugChip.setOnClickListener(v -> {
+                    Haptics.keyTap(v);
+                    input.setText(spk.suggestedName);
+                    input.setSelection(input.getText().length());
+                });
+                row.addView(sugChip);
+            }
+
+            for (SpeakerMatcher.SpeakerProfile p : profiles) {
+                if (hasSuggestion && p.name.equalsIgnoreCase(spk.suggestedName)) continue;
+                TextView pChip = new TextView(this);
+                pChip.setText(p.name);
+                pChip.setTextSize(12.5f);
+                pChip.setTextColor(onSurface);
+                pChip.setBackgroundResource(R.drawable.bg_filter_chip);
+                pChip.setPadding(Math.round(12 * d), Math.round(6 * d), Math.round(12 * d), Math.round(6 * d));
+                pChip.setClickable(true);
+                pChip.setFocusable(true);
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                cLp.setMarginEnd(Math.round(8 * d));
+                pChip.setLayoutParams(cLp);
+                pChip.setOnClickListener(v -> {
+                    Haptics.keyTap(v);
+                    input.setText(p.name);
+                    input.setSelection(input.getText().length());
+                });
+                row.addView(pChip);
+            }
+            container.addView(chipsScroll, sLp);
+        }
+
+        CheckBox rememberVoice = new CheckBox(this);
+        rememberVoice.setText(R.string.diar_remember_voice);
+        rememberVoice.setChecked(spk.embedding.length > 0);
+        rememberVoice.setVisibility(spk.embedding.length > 0 ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cbLp.topMargin = Math.round(10 * d);
+        container.addView(rememberVoice, cbLp);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.diar_rename_speaker_title)
+                .setView(container)
+                .setNegativeButton(R.string.variant_cancel, null)
+                .setPositiveButton(R.string.note_save, (d2, w) -> {
+                    String nextName = input.getText() == null ? "" : input.getText().toString().trim();
+                    if (nextName.isEmpty()) return;
+                    String oldName = spk.name;
+                    spk.name = nextName;
+                    spk.confirmed = true;
+                    spk.autoMatched = false;
+
+                    if (rememberVoice.isChecked() && spk.embedding.length > 0) {
+                        long targetProfileId = nextName.equalsIgnoreCase(spk.suggestedName)
+                                ? spk.matchedProfileId : -1L;
+                        long savedProfileId = store.upsertSpeakerProfile(targetProfileId, nextName, spk.embedding);
+                        if (savedProfileId > 0) {
+                            spk.matchedProfileId = savedProfileId;
+                        }
+                    }
+
+                    // Rename occurrences in the transcript and persist both transcript & speakersJson
+                    String currentTranscript = transcriptInput.getText() == null
+                            ? "" : transcriptInput.getText().toString();
+                    String updatedTranscript = SpeakerMatcher.renameSpeakerInTranscript(
+                            currentTranscript, oldName, nextName);
+                    transcriptInput.setText(updatedTranscript);
+                    lastPersistedTranscript = updatedTranscript;
+                    store.updateRecordingTranscript(entryId, null, updatedTranscript, null);
+                    store.updateRecordingSpeakers(entryId, SpeakerMatcher.encodeRecordingSpeakers(speakers));
+                    entry = store.getById(entryId);
+                    bindSpeakers();
+                    updateTranscriptDisplay();
+                    Snackbar.make(titleView, R.string.diar_speaker_saved, Snackbar.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
     private void preparePlayer(File audioFile) {
         releasePlayer();
         try {
@@ -684,20 +871,30 @@ public class RecordingDetailActivity extends AppCompatActivity {
         if (transcribeHandle != null) return;
         List<DialogueSettings.InstalledModel> models = loadInstalledModels();
         if (models.isEmpty()) {
-            Snackbar.make(transcriptInput, R.string.recorder_error_no_model, Snackbar.LENGTH_LONG).show();
+            Snackbar.make(titleView, R.string.recorder_error_no_model, Snackbar.LENGTH_LONG).show();
             return;
         }
-        if (models.size() == 1) {
+        boolean diarInstalled = DiarizationModels.isInstalled(this);
+        if (models.size() == 1 && diarInstalled) {
             startTranscriptionWithModel(models.get(0));
             return;
         }
-        String[] names = new String[models.size()];
-        for (int i = 0; i < models.size(); i++) {
-            names[i] = models.get(i).name;
+        List<String> names = new ArrayList<>();
+        for (DialogueSettings.InstalledModel m : models) {
+            names.add(m.name);
+        }
+        if (!diarInstalled) {
+            names.add(getString(R.string.diar_picker_download_option));
         }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.recorder_model_picker_title)
-                .setItems(names, (d, which) -> startTranscriptionWithModel(models.get(which)))
+                .setItems(names.toArray(new String[0]), (d, which) -> {
+                    if (which < models.size()) {
+                        startTranscriptionWithModel(models.get(which));
+                    } else {
+                        SpeakerProfilesDialog.show(this, null);
+                    }
+                })
                 .setNegativeButton(R.string.variant_cancel, null)
                 .show();
     }
@@ -706,7 +903,7 @@ public class RecordingDetailActivity extends AppCompatActivity {
         if (entry == null || model == null) return;
         File audioFile = store.audioFileFor(entry);
         if (audioFile == null || !audioFile.exists()) {
-            Snackbar.make(transcriptInput, R.string.recorder_error_no_audio, Snackbar.LENGTH_SHORT).show();
+            Snackbar.make(titleView, R.string.recorder_error_no_audio, Snackbar.LENGTH_SHORT).show();
             return;
         }
         pausePlayback();
@@ -719,6 +916,12 @@ public class RecordingDetailActivity extends AppCompatActivity {
         transcribeHandle = AudioTranscriber.transcribeFile(
                 this, audioFile, model, lang, new AudioTranscriber.Callback() {
                     @Override
+                    public void onDiarizing() {
+                        if (isFinishing()) return;
+                        progressStatusView.setText(R.string.diar_status_diarizing);
+                    }
+
+                    @Override
                     public void onProgress(int doneChunks, int totalChunks, String partialTranscript) {
                         if (isFinishing()) return;
                         progressStatusView.setText(getString(
@@ -730,7 +933,7 @@ public class RecordingDetailActivity extends AppCompatActivity {
                     }
 
                     @Override
-                    public void onCompleted(String transcript, String modelName) {
+                    public void onCompleted(String transcript, String modelName, String speakersJson) {
                         transcribeHandle = null;
                         if (isFinishing()) return;
                         progressCard.setVisibility(View.GONE);
@@ -739,8 +942,10 @@ public class RecordingDetailActivity extends AppCompatActivity {
                         transcriptInput.setText(transcript);
                         lastPersistedTranscript = transcript;
                         store.updateRecordingTranscript(entryId, null, transcript, modelName);
+                        store.updateRecordingSpeakers(entryId, speakersJson);
                         entry = store.getById(entryId);
                         editingTranscript = transcript.trim().isEmpty();
+                        bindSpeakers();
                         updateTranscriptDisplay();
                         bindAudioSection();
                         Snackbar.make(titleView, R.string.recording_detail_transcribed, Snackbar.LENGTH_SHORT).show();
@@ -753,7 +958,7 @@ public class RecordingDetailActivity extends AppCompatActivity {
                         progressCard.setVisibility(View.GONE);
                         transcribeWaveform.setWaveState(WaveformView.WaveState.IDLE);
                         retranscribeButton.setEnabled(true);
-                        Snackbar.make(transcriptInput, R.string.recording_detail_transcribe_cancelled, Snackbar.LENGTH_SHORT).show();
+                        Snackbar.make(titleView, R.string.recording_detail_transcribe_cancelled, Snackbar.LENGTH_SHORT).show();
                     }
 
                     @Override
@@ -763,7 +968,7 @@ public class RecordingDetailActivity extends AppCompatActivity {
                         progressCard.setVisibility(View.GONE);
                         transcribeWaveform.setWaveState(WaveformView.WaveState.IDLE);
                         retranscribeButton.setEnabled(true);
-                        Snackbar.make(transcriptInput, message, Snackbar.LENGTH_LONG).show();
+                        Snackbar.make(titleView, message, Snackbar.LENGTH_LONG).show();
                     }
                 });
     }

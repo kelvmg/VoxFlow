@@ -125,6 +125,16 @@ final class JournalMarkdownFormatter {
             if (entry.summaryTemplate != null && !entry.summaryTemplate.isEmpty()) {
                 sb.append("summary_template: ").append(yamlQuote(entry.summaryTemplate)).append('\n');
             }
+            List<SpeakerMatcher.RecordingSpeaker> spks =
+                    SpeakerMatcher.decodeRecordingSpeakers(entry.speakersJson);
+            if (!spks.isEmpty()) {
+                sb.append("speakers: [");
+                for (int i = 0; i < spks.size(); i++) {
+                    if (i > 0) sb.append(", ");
+                    sb.append(yamlQuote(spks.get(i).name));
+                }
+                sb.append("]\n");
+            }
         } else if (entry.isDialogue()) {
             if (entry.langA != null && !entry.langA.isEmpty()
                     && entry.langB != null && !entry.langB.isEmpty()) {

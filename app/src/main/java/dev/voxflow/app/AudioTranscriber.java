@@ -43,8 +43,9 @@ final class AudioTranscriber {
     }
 
     interface Callback {
+        default void onDiarizing() {}
         void onProgress(int doneChunks, int totalChunks, String partialTranscript);
-        void onCompleted(String transcript, String modelName);
+        void onCompleted(String transcript, String modelName, String speakersJson);
         void onCancelled();
         void onError(String message);
     }
@@ -67,6 +68,18 @@ final class AudioTranscriber {
     static Handle transcribeFile(Context context, File audioFile,
                                  DialogueSettings.InstalledModel model,
                                  String languageTag, Callback callback) {
+        return transcribeFile(context, audioFile, model, languageTag,
+                DiarizationModels.shouldDiarize(context),
+                DiarizationModels.getSpeakerCountHint(context),
+                callback);
+    }
+
+    static Handle transcribeFile(Context context, File audioFile,
+                                 DialogueSettings.InstalledModel model,
+                                 String languageTag,
+                                 boolean enableDiarization,
+                                 int speakerCountHint,
+                                 Callback callback) {
         Handle handle = new Handle();
         Context appContext = context.getApplicationContext();
         Handler main = new Handler(Looper.getMainLooper());
@@ -100,18 +113,57 @@ final class AudioTranscriber {
                 return;
             }
             if (pcm.length == 0) {
-                main.post(() -> callback.onCompleted("", model.name));
+                main.post(() -> callback.onCompleted("", model.name, ""));
                 return;
             }
 
-            List<AudioChunker.Chunk> chunks = AudioChunker.split(pcm);
+            String runtimePath = StreamingSettings.runtimePath(appContext);
+            List<AudioChunker.Chunk> chunks = null;
+            List<SpeakerMatcher.RecordingSpeaker> speakers = new ArrayList<>();
+            String speakersJson = "";
+
+            if (enableDiarization && DiarizationModels.isInstalled(appContext) && runtimePath != null) {
+                main.post(callback::onDiarizing);
+                String diarRaw = diarizeNative(
+                        pcm,
+                        DiarizationModels.segFile(appContext).getAbsolutePath(),
+                        DiarizationModels.embFile(appContext).getAbsolutePath(),
+                        runtimePath,
+                        speakerCountHint);
+                if (handle.isCancelled() || "CANCELLED".equals(diarRaw)) {
+                    main.post(callback::onCancelled);
+                    return;
+                }
+                if (diarRaw != null && diarRaw.startsWith("OK:")) {
+                    SpeakerMatcher.NativeDiarization parsed =
+                            SpeakerMatcher.parseNativeDiarization(diarRaw.substring(3));
+                    if (!parsed.segments.isEmpty() && !parsed.speakers.isEmpty()) {
+                        List<SpeakerMatcher.SpeakerProfile> profiles =
+                                JournalStore.get(appContext).listSpeakerProfiles();
+                        SpeakerMatcher.matchAndAssign(
+                                parsed.speakers, profiles, appContext.getString(R.string.diar_speaker_default));
+                        List<AudioChunker.Chunk> diarChunks =
+                                AudioChunker.splitByDiarization(pcm, parsed.segments);
+                        if (!diarChunks.isEmpty()) {
+                            chunks = diarChunks;
+                            speakers = parsed.speakers;
+                            speakersJson = SpeakerMatcher.encodeRecordingSpeakers(speakers);
+                        }
+                    }
+                } else {
+                    Log.w(TAG, "Diarization fallback to standard chunking: " + diarRaw);
+                }
+            }
+
+            if (chunks == null) {
+                chunks = AudioChunker.split(pcm);
+            }
             int total = chunks.size();
-            boolean forceTimestamps = total > 1;
+            boolean forceTimestamps = total > 1 || !speakers.isEmpty();
             List<AudioChunker.Segment> segments = new ArrayList<>(total);
 
             main.post(() -> callback.onProgress(0, total, ""));
 
-            String runtimePath = StreamingSettings.runtimePath(appContext);
             for (int i = 0; i < total; i++) {
                 if (handle.isCancelled()) {
                     main.post(callback::onCancelled);
@@ -147,7 +199,11 @@ final class AudioTranscriber {
                 }
                 String chunkText = raw.startsWith("OK:") ? raw.substring(3).trim() : raw.trim();
                 if (!chunkText.isEmpty()) {
-                    segments.add(new AudioChunker.Segment(chunk.startMs(), chunkText));
+                    String speakerLabel = "";
+                    if (chunk.speakerIndex >= 0 && chunk.speakerIndex < speakers.size()) {
+                        speakerLabel = speakers.get(chunk.speakerIndex).name;
+                    }
+                    segments.add(new AudioChunker.Segment(chunk.startMs(), chunkText, speakerLabel));
                 }
                 int done = i + 1;
                 String partial = AudioChunker.formatSegments(segments, forceTimestamps);
@@ -155,7 +211,8 @@ final class AudioTranscriber {
             }
 
             String finalText = AudioChunker.formatSegments(segments, forceTimestamps);
-            main.post(() -> callback.onCompleted(finalText, model.name));
+            final String finalSpeakersJson = speakersJson;
+            main.post(() -> callback.onCompleted(finalText, model.name, finalSpeakersJson));
         });
 
         return handle;
@@ -300,4 +357,6 @@ final class AudioTranscriber {
             Context context, float[] samples16k, String modelFile, String language);
     private static native String transcribeStreamingChunkNative(
             Context context, float[] samples16k, String directory, String library);
+    static native String diarizeNative(
+            float[] samples16k, String segModelPath, String embModelPath, String libraryPath, int numSpeakersHint);
 }

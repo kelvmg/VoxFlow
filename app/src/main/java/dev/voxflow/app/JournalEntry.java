@@ -33,6 +33,7 @@ final class JournalEntry {
     final int turnCount;
     final String turnsJson;
     final String marksJson;
+    final String speakersJson;
     final long createdAt;
     final long updatedAt;
 
@@ -41,6 +42,17 @@ final class JournalEntry {
                  String audioPath, long audioSizeBytes, long durationMs,
                  String langA, String langB, String modelName,
                  int turnCount, String turnsJson, String marksJson,
+                 long createdAt, long updatedAt) {
+        this(id, kind, title, body, summary, summaryTemplate,
+                audioPath, audioSizeBytes, durationMs, langA, langB, modelName,
+                turnCount, turnsJson, marksJson, "", createdAt, updatedAt);
+    }
+
+    JournalEntry(long id, String kind, String title, String body,
+                 String summary, String summaryTemplate,
+                 String audioPath, long audioSizeBytes, long durationMs,
+                 String langA, String langB, String modelName,
+                 int turnCount, String turnsJson, String marksJson, String speakersJson,
                  long createdAt, long updatedAt) {
         this.id = id;
         this.kind = kind == null ? KIND_NOTE : kind;
@@ -57,6 +69,7 @@ final class JournalEntry {
         this.turnCount = Math.max(0, turnCount);
         this.turnsJson = turnsJson == null ? "" : turnsJson;
         this.marksJson = marksJson == null ? "" : marksJson;
+        this.speakersJson = speakersJson == null ? "" : speakersJson;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }

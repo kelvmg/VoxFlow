@@ -23,6 +23,7 @@ import java.util.List;
 import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.Espresso.pressBack;
 import static androidx.test.espresso.action.ViewActions.click;
+import static androidx.test.espresso.action.ViewActions.replaceText;
 import static androidx.test.espresso.assertion.ViewAssertions.doesNotExist;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
@@ -38,6 +39,7 @@ import static org.junit.Assert.assertTrue;
 public class RecorderAndDetailTest {
     private Context context;
     private final List<Long> createdSharedIds = new ArrayList<>();
+    private final List<Long> createdProfileIds = new ArrayList<>();
 
     @Before
     public void setUp() {
@@ -51,6 +53,10 @@ public class RecorderAndDetailTest {
             store.deleteEntry(id);
         }
         createdSharedIds.clear();
+        for (long pid : createdProfileIds) {
+            store.deleteSpeakerProfile(pid);
+        }
+        createdProfileIds.clear();
     }
 
     @Test
@@ -200,5 +206,93 @@ public class RecorderAndDetailTest {
                     .check(matches(isDisplayed()))
                     .check(matches(withText(containsString("Обсудили отгрузку"))));
         }
+    }
+
+    @Test
+    public void speakerVoiceDatabaseAndChipRenameUpdateTranscriptAndProfiles() {
+        JournalStore store = JournalStore.get(context);
+        float[] embAnna = SpeakerMatcher.l2Normalize(new float[]{0f, 1f, 0f, 0f});
+        long annaId = store.upsertSpeakerProfile(-1L, "Анна Тест", embAnna);
+        assertTrue(annaId > 0);
+        createdProfileIds.add(annaId);
+
+        // Upserting the same name merges the centroid and bumps sampleCount to 2
+        long mergedId = store.upsertSpeakerProfile(-1L, "Анна Тест",
+                SpeakerMatcher.l2Normalize(new float[]{0.1f, 0.99f, 0f, 0f}));
+        assertEquals(annaId, mergedId);
+        assertEquals(2, store.getSpeakerProfileById(annaId).sampleCount);
+
+        SpeakerMatcher.RecordingSpeaker spk0 = new SpeakerMatcher.RecordingSpeaker(
+                0, "Спикер 1", SpeakerMatcher.l2Normalize(new float[]{1f, 0f, 0f, 0f}));
+        SpeakerMatcher.RecordingSpeaker spk1 = new SpeakerMatcher.RecordingSpeaker(
+                1, "Спикер 2", SpeakerMatcher.l2Normalize(new float[]{0f, 0.52f, 0.85f, 0f}));
+        spk1.matchedProfileId = annaId;
+        spk1.suggestedName = "Анна Тест";
+        spk1.matchConfidence = 0.52f;
+
+        String speakersJson = SpeakerMatcher.encodeRecordingSpeakers(Arrays.asList(spk0, spk1));
+        long recId = store.insertRecording(
+                "Встреча со спикерами",
+                "[00:00] **Спикер 1:** Начнём обсуждение.\n\n[00:12] **Спикер 2:** Согласна с планом.",
+                null, 0L, 40_000L, "GigaAM v4", "");
+        createdSharedIds.add(recId);
+        assertTrue(store.updateRecordingSpeakers(recId, speakersJson));
+
+        Intent intent = new Intent(context, RecordingDetailActivity.class);
+        intent.putExtra(RecordingDetailActivity.EXTRA_ENTRY_ID, recId);
+        try (ActivityScenario<RecordingDetailActivity> sc = ActivityScenario.launch(intent)) {
+            onView(withId(R.id.recording_speakers_scroll)).check(matches(isDisplayed()));
+            // Tap speaker 2 chip showing suggestion badge -> tap suggestion chip -> Save
+            onView(withText(containsString("Анна Тест"))).perform(click());
+            String sugLabel = context.getString(R.string.diar_suggest_chip, "Анна Тест", 52);
+            onView(withText(sugLabel)).perform(click());
+            onView(withText(R.string.note_save)).perform(click());
+
+            onView(withId(R.id.txt_recording_transcript_preview))
+                    .check(matches(withText(containsString("Анна Тест:"))));
+        }
+
+        // Voice profile sampleCount increased to 3 after confirmation
+        assertEquals(3, store.getSpeakerProfileById(annaId).sampleCount);
+        JournalEntry updated = store.getById(recId);
+        assertNotNull(updated);
+        assertTrue(updated.body.contains("**Анна Тест:** Согласна с планом."));
+    }
+
+    @Test
+    public void nativeOnnxDiarizationSeparatesTwoRealVoicesWhenPresent() throws Exception {
+        File seg = new File("/data/local/tmp/diar_test/pyannote-seg-int8.onnx");
+        File emb = new File("/data/local/tmp/diar_test/campplus.onnx");
+        File wav = new File("/data/local/tmp/diar_test/two_speakers_aba.wav");
+        if (!seg.isFile() || !emb.isFile() || !wav.isFile()) {
+            return; // Only runs when test fixtures are pushed to the emulator
+        }
+        String runtimePath = StreamingSettings.runtimePath(context);
+        assertNotNull("libonnxruntime.so must be packaged in app", runtimePath);
+
+        float[] pcm = AudioTranscriber.decodeTo16kMono(wav);
+        assertTrue("Decoded WAV must be non-empty", pcm.length > 16_000 * 5);
+
+        String raw = AudioTranscriber.diarizeNative(
+                pcm, seg.getAbsolutePath(), emb.getAbsolutePath(), runtimePath, 0);
+        assertNotNull(raw);
+        assertTrue("Expected OK: prefix, got: " + raw, raw.startsWith("OK:"));
+
+        SpeakerMatcher.NativeDiarization res = SpeakerMatcher.parseNativeDiarization(raw.substring(3));
+        assertEquals("Should detect exactly 2 speakers in A-B-A recording", 2, res.speakers.size());
+        assertEquals("CAM++ embedding dim must be 192", 192, res.speakers.get(0).embedding.length);
+        assertEquals("CAM++ embedding dim must be 192", 192, res.speakers.get(1).embedding.length);
+        assertTrue("Expected at least 3 segments for A-B-A", res.segments.size() >= 3);
+        int firstSpk = res.segments.get(0).speakerIndex;
+        int lastSpk = res.segments.get(res.segments.size() - 1).speakerIndex;
+        assertEquals("First and last turn (spk1_a and spk1_b) must share the same speaker", firstSpk, lastSpk);
+        boolean sawOther = false;
+        for (SpeakerMatcher.DiarSegment s : res.segments) {
+            if (s.speakerIndex != firstSpk) {
+                sawOther = true;
+                break;
+            }
+        }
+        assertTrue("Middle turn (spk2_a) must be assigned to a different speaker", sawOther);
     }
 }

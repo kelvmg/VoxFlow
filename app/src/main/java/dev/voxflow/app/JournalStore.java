@@ -20,8 +20,9 @@ import java.util.Locale;
  */
 final class JournalStore extends SQLiteOpenHelper {
     private static final String DB_NAME = "voxflow_journal.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
     private static final String TABLE = "entries";
+    private static final String TABLE_SPEAKERS = "speaker_profiles";
 
     private static volatile JournalStore instance;
     private final Context appContext;
@@ -67,16 +68,31 @@ final class JournalStore extends SQLiteOpenHelper {
                 + "turn_count INTEGER NOT NULL DEFAULT 0, "
                 + "turns_json TEXT NOT NULL DEFAULT '', "
                 + "marks_json TEXT NOT NULL DEFAULT '', "
+                + "speakers_json TEXT NOT NULL DEFAULT '', "
                 + "created_at INTEGER NOT NULL, "
                 + "updated_at INTEGER NOT NULL"
                 + ")");
         db.execSQL("CREATE INDEX idx_entries_updated ON " + TABLE + " (updated_at DESC)");
         db.execSQL("CREATE INDEX idx_entries_kind ON " + TABLE + " (kind, updated_at DESC)");
+        createSpeakersTable(db);
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // v1 initial schema; future versions add columns via ALTER TABLE.
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN speakers_json TEXT NOT NULL DEFAULT ''");
+            createSpeakersTable(db);
+        }
+    }
+
+    private static void createSpeakersTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_SPEAKERS + " ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + "name TEXT NOT NULL, "
+                + "embedding_json TEXT NOT NULL, "
+                + "sample_count INTEGER NOT NULL DEFAULT 1, "
+                + "updated_at INTEGER NOT NULL"
+                + ")");
     }
 
     File recordingsDir() {
@@ -167,6 +183,101 @@ final class JournalStore extends SQLiteOpenHelper {
         boolean ok = getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
         if (ok) notifyMirrorUpdated(id);
         return ok;
+    }
+
+    boolean updateRecordingSpeakers(long id, String speakersJson) {
+        if (id <= 0) return false;
+        ContentValues cv = new ContentValues();
+        cv.put("speakers_json", speakersJson == null ? "" : speakersJson);
+        cv.put("updated_at", System.currentTimeMillis());
+        boolean ok = getWritableDatabase().update(TABLE, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        if (ok) notifyMirrorUpdated(id);
+        return ok;
+    }
+
+    List<SpeakerMatcher.SpeakerProfile> listSpeakerProfiles() {
+        List<SpeakerMatcher.SpeakerProfile> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().query(
+                TABLE_SPEAKERS, null, null, null, null, null, "name COLLATE NOCASE ASC, id ASC")) {
+            while (c.moveToNext()) {
+                out.add(readSpeakerRow(c));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Saves a new voice profile or updates an existing profile (by id or case-insensitive name),
+     * merging the 192-dim voiceprint centroid with weighted averaging.
+     */
+    long upsertSpeakerProfile(long existingProfileId, String name, float[] embedding) {
+        String cleanName = name == null ? "" : name.trim();
+        if (cleanName.isEmpty() || embedding == null || embedding.length == 0) return -1L;
+        long now = System.currentTimeMillis();
+
+        SpeakerMatcher.SpeakerProfile target = null;
+        if (existingProfileId > 0) {
+            target = getSpeakerProfileById(existingProfileId);
+        }
+        if (target == null) {
+            for (SpeakerMatcher.SpeakerProfile p : listSpeakerProfiles()) {
+                if (p.name.equalsIgnoreCase(cleanName)) {
+                    target = p;
+                    break;
+                }
+            }
+        }
+
+        if (target != null) {
+            float[] merged = SpeakerMatcher.mergeCentroid(target.embedding, target.sampleCount, embedding);
+            ContentValues cv = new ContentValues();
+            cv.put("name", cleanName);
+            cv.put("embedding_json", SpeakerMatcher.encodeEmbedding(merged));
+            cv.put("sample_count", target.sampleCount + 1);
+            cv.put("updated_at", now);
+            getWritableDatabase().update(TABLE_SPEAKERS, cv, "id = ?", new String[]{String.valueOf(target.id)});
+            return target.id;
+        }
+
+        ContentValues cv = new ContentValues();
+        cv.put("name", cleanName);
+        cv.put("embedding_json", SpeakerMatcher.encodeEmbedding(SpeakerMatcher.l2Normalize(embedding)));
+        cv.put("sample_count", 1);
+        cv.put("updated_at", now);
+        return getWritableDatabase().insert(TABLE_SPEAKERS, null, cv);
+    }
+
+    SpeakerMatcher.SpeakerProfile getSpeakerProfileById(long id) {
+        if (id <= 0) return null;
+        try (Cursor c = getReadableDatabase().query(
+                TABLE_SPEAKERS, null, "id = ?", new String[]{String.valueOf(id)},
+                null, null, null, "1")) {
+            if (c.moveToFirst()) return readSpeakerRow(c);
+        }
+        return null;
+    }
+
+    boolean renameSpeakerProfile(long id, String newName) {
+        String clean = newName == null ? "" : newName.trim();
+        if (id <= 0 || clean.isEmpty()) return false;
+        ContentValues cv = new ContentValues();
+        cv.put("name", clean);
+        cv.put("updated_at", System.currentTimeMillis());
+        return getWritableDatabase().update(TABLE_SPEAKERS, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+    }
+
+    boolean deleteSpeakerProfile(long id) {
+        if (id <= 0) return false;
+        return getWritableDatabase().delete(TABLE_SPEAKERS, "id = ?", new String[]{String.valueOf(id)}) > 0;
+    }
+
+    private static SpeakerMatcher.SpeakerProfile readSpeakerRow(Cursor c) {
+        return new SpeakerMatcher.SpeakerProfile(
+                c.getLong(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("name")),
+                SpeakerMatcher.decodeEmbedding(c.getString(c.getColumnIndexOrThrow("embedding_json"))),
+                c.getInt(c.getColumnIndexOrThrow("sample_count")),
+                c.getLong(c.getColumnIndexOrThrow("updated_at")));
     }
 
     boolean updateSummary(long id, String summary, String templateLabel) {
@@ -352,6 +463,8 @@ final class JournalStore extends SQLiteOpenHelper {
                 c.getInt(c.getColumnIndexOrThrow("turn_count")),
                 c.getString(c.getColumnIndexOrThrow("turns_json")),
                 c.getString(c.getColumnIndexOrThrow("marks_json")),
+                c.getColumnIndex("speakers_json") >= 0
+                        ? c.getString(c.getColumnIndexOrThrow("speakers_json")) : "",
                 c.getLong(c.getColumnIndexOrThrow("created_at")),
                 c.getLong(c.getColumnIndexOrThrow("updated_at")));
     }

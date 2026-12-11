@@ -36,6 +36,7 @@ public class JournalActivity extends AppCompatActivity {
     private String fixedMode = FILTER_ALL;
     private TextView titleView;
     private TextView countText;
+    private ImageView voicesButton;
     private ImageView mdFolderButton;
     private EditText searchInput;
     private View searchClearButton;
@@ -64,8 +65,13 @@ public class JournalActivity extends AppCompatActivity {
 
         titleView = findViewById(R.id.txt_journal_title);
         countText = findViewById(R.id.txt_journal_count);
+        voicesButton = findViewById(R.id.btn_journal_voices);
         mdFolderButton = findViewById(R.id.btn_journal_md_folder);
-        mirrorDialog = new MarkdownMirrorDialog(this, this::refreshMdFolderIcon);
+        voicesButton.setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            SpeakerProfilesDialog.show(this, this::refreshHeaderIcons);
+        });
+        mirrorDialog = new MarkdownMirrorDialog(this, this::refreshHeaderIcons);
         mdFolderButton.setOnClickListener(v -> {
             Haptics.keyTap(v);
             mirrorDialog.show();
@@ -132,21 +138,29 @@ public class JournalActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        refreshMdFolderIcon();
+        refreshHeaderIcons();
         updateChips();
         reloadList();
     }
 
-    private void refreshMdFolderIcon() {
-        if (mdFolderButton == null) return;
-        boolean active = MarkdownMirror.isEnabled(this)
-                && MarkdownMirror.hasPersistedWritePermission(this)
-                && MarkdownMirror.getLastError(this).isEmpty();
+    private void refreshHeaderIcons() {
         int muted = MaterialColors.getColor(mdFolderButton,
                 com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
-        int tint = active ? getColor(R.color.md_primary)
-                : (MarkdownMirror.isEnabled(this) ? getColor(R.color.status_warn) : muted);
-        mdFolderButton.setImageTintList(ColorStateList.valueOf(tint));
+        if (voicesButton != null) {
+            boolean showVoices = fixedMode.isEmpty() || JournalEntry.KIND_RECORDING.equals(fixedMode);
+            voicesButton.setVisibility(showVoices ? View.VISIBLE : View.GONE);
+            boolean diarActive = DiarizationModels.shouldDiarize(this);
+            voicesButton.setImageTintList(ColorStateList.valueOf(
+                    diarActive ? getColor(R.color.md_primary) : muted));
+        }
+        if (mdFolderButton != null) {
+            boolean active = MarkdownMirror.isEnabled(this)
+                    && MarkdownMirror.hasPersistedWritePermission(this)
+                    && MarkdownMirror.getLastError(this).isEmpty();
+            int tint = active ? getColor(R.color.md_primary)
+                    : (MarkdownMirror.isEnabled(this) ? getColor(R.color.status_warn) : muted);
+            mdFolderButton.setImageTintList(ColorStateList.valueOf(tint));
+        }
     }
 
     private void applyModeChrome() {
