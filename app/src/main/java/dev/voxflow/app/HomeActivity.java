@@ -40,8 +40,11 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
     private TextView heroModePill;
     private TextView heroSubtitle;
     private MaterialButton heroActionButton;
+    private TextView recorderBadge;
+    private TextView recorderSub;
     private TextView journalBadge;
     private TextView dialogueStatus;
+    private TextView dialogueHistoryButton;
     private TextView keyboardStatus;
     private TextView modelStatus;
     private TextView recordingStatus;
@@ -72,8 +75,11 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
         heroModePill = findViewById(R.id.hero_mode_pill);
         heroSubtitle = findViewById(R.id.hero_subtitle);
         heroActionButton = findViewById(R.id.btn_home_hero_action);
+        recorderBadge = findViewById(R.id.txt_home_recorder_badge);
+        recorderSub = findViewById(R.id.txt_home_recorder_sub);
         journalBadge = findViewById(R.id.txt_home_journal_badge);
         dialogueStatus = findViewById(R.id.text_dialogue_status);
+        dialogueHistoryButton = findViewById(R.id.btn_home_dialogue_history);
         keyboardStatus = findViewById(R.id.text_keyboard_status);
         modelStatus = findViewById(R.id.text_model_status);
         recordingStatus = findViewById(R.id.text_recording_status);
@@ -87,14 +93,22 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
 
         recordingBanner.setOnClickListener(v ->
                 startActivity(new Intent(this, RecorderActivity.class)));
-        findViewById(R.id.row_journal).setOnClickListener(v ->
-                startActivity(new Intent(this, JournalActivity.class)));
+        findViewById(R.id.row_recorder).setOnClickListener(v -> openJournalMode(JournalEntry.KIND_RECORDING));
         findViewById(R.id.btn_home_quick_record).setOnClickListener(v -> {
             Haptics.keyTap(v);
             startActivity(new Intent(this, RecorderActivity.class));
         });
+        findViewById(R.id.row_journal).setOnClickListener(v -> openJournalMode(JournalEntry.KIND_NOTE));
+        findViewById(R.id.btn_home_quick_note).setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            startActivity(new Intent(this, NoteEditorActivity.class));
+        });
         findViewById(R.id.row_dialogue).setOnClickListener(v ->
                 startActivity(new Intent(this, DialogueActivity.class)));
+        dialogueHistoryButton.setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            openJournalMode(JournalEntry.KIND_DIALOGUE);
+        });
         findViewById(R.id.row_keyboard).setOnClickListener(v -> onKeyboardRowClicked());
         findViewById(R.id.row_model).setOnClickListener(v ->
                 startActivity(new Intent(this, ModelsActivity.class)));
@@ -186,6 +200,12 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
     @Override public void onRecorderSaved(long entryId, boolean autoTranscribe) { refresh(); }
     @Override public void onRecorderError(String message) {}
 
+    private void openJournalMode(String mode) {
+        Intent intent = new Intent(this, JournalActivity.class);
+        intent.putExtra(JournalActivity.EXTRA_MODE, mode);
+        startActivity(intent);
+    }
+
     private void refresh() {
         updateRecordingBanner(RecorderService.isActive(), RecorderService.isPaused(), RecorderService.getElapsedMs());
         refreshKeyboard();
@@ -224,11 +244,29 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
             setDot(processingDot, getColor(R.color.wave_ai_start));
         }
         refreshHero(streaming, model);
+        JournalStore store = JournalStore.get(this);
+        if (recorderBadge != null && recorderSub != null) {
+            int recCount = store.countByKind(JournalEntry.KIND_RECORDING);
+            long audioBytes = store.totalAudioBytes();
+            if (recCount > 0) {
+                recorderBadge.setText(getResources().getQuantityString(
+                        R.plurals.home_recordings_count, recCount, recCount));
+                recorderBadge.setBackgroundResource(R.drawable.bg_error_banner);
+                recorderBadge.setTextColor(getColor(R.color.wave_rec_start));
+            } else {
+                recorderBadge.setText(R.string.home_journal_empty_badge);
+                recorderBadge.setBackgroundResource(R.drawable.bg_model_capability);
+                recorderBadge.setTextColor(muted);
+            }
+            recorderSub.setText(audioBytes > 0L
+                    ? getString(R.string.home_recorder_sub_size, RecorderMark.formatBytes(audioBytes))
+                    : getString(R.string.home_recorder_sub_default));
+        }
         if (journalBadge != null) {
-            int journalCount = JournalStore.get(this).countAll();
-            if (journalCount > 0) {
+            int notesCount = store.countByKind(JournalEntry.KIND_NOTE);
+            if (notesCount > 0) {
                 journalBadge.setText(getResources().getQuantityString(
-                        R.plurals.home_journal_count, journalCount, journalCount));
+                        R.plurals.home_notes_count, notesCount, notesCount));
                 journalBadge.setBackgroundResource(R.drawable.bg_pill_streaming);
                 journalBadge.setTextColor(getColor(R.color.md_primary));
             } else {
@@ -236,6 +274,12 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
                 journalBadge.setBackgroundResource(R.drawable.bg_model_capability);
                 journalBadge.setTextColor(muted);
             }
+        }
+        if (dialogueHistoryButton != null) {
+            int dlgCount = store.countByKind(JournalEntry.KIND_DIALOGUE);
+            dialogueHistoryButton.setText(dlgCount > 0
+                    ? getString(R.string.home_dialogue_history_count, dlgCount)
+                    : getString(R.string.home_dialogue_history));
         }
         if (dialogueStatus != null) {
             dialogueStatus.setText(getString(R.string.home_dialogue_sub,

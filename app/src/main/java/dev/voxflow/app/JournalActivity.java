@@ -1,6 +1,7 @@
 package dev.voxflow.app;
 
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -12,6 +13,7 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 
 import java.text.SimpleDateFormat;
@@ -25,12 +27,16 @@ import java.util.Locale;
  * translator sessions, with Unicode search and type filter chips.
  */
 public class JournalActivity extends AppCompatActivity {
+    public static final String EXTRA_MODE = "journal_mode";
     private static final String FILTER_ALL = "";
 
     private JournalStore store;
+    private String fixedMode = FILTER_ALL;
+    private TextView titleView;
     private TextView countText;
     private EditText searchInput;
     private View searchClearButton;
+    private View filterScroll;
     private TextView chipAll;
     private TextView chipRecordings;
     private TextView chipNotes;
@@ -40,6 +46,9 @@ public class JournalActivity extends AppCompatActivity {
     private View emptyState;
     private TextView emptyTitle;
     private TextView emptyBody;
+    private MaterialButton recordButton;
+    private MaterialButton newNoteButton;
+    private MaterialButton startDialogueButton;
 
     private String activeFilter = FILTER_ALL;
     private String searchQuery = "";
@@ -50,9 +59,11 @@ public class JournalActivity extends AppCompatActivity {
         setContentView(R.layout.activity_journal);
         store = JournalStore.get(this);
 
+        titleView = findViewById(R.id.txt_journal_title);
         countText = findViewById(R.id.txt_journal_count);
         searchInput = findViewById(R.id.input_journal_search);
         searchClearButton = findViewById(R.id.btn_journal_search_clear);
+        filterScroll = findViewById(R.id.journal_filter_scroll);
         chipAll = findViewById(R.id.chip_filter_all);
         chipRecordings = findViewById(R.id.chip_filter_recordings);
         chipNotes = findViewById(R.id.chip_filter_notes);
@@ -62,15 +73,31 @@ public class JournalActivity extends AppCompatActivity {
         emptyState = findViewById(R.id.journal_empty_state);
         emptyTitle = findViewById(R.id.txt_journal_empty_title);
         emptyBody = findViewById(R.id.txt_journal_empty_body);
+        recordButton = findViewById(R.id.btn_journal_record);
+        newNoteButton = findViewById(R.id.btn_journal_new_note);
+        startDialogueButton = findViewById(R.id.btn_journal_start_dialogue);
+
+        String requestedMode = getIntent().getStringExtra(EXTRA_MODE);
+        if (JournalEntry.KIND_RECORDING.equals(requestedMode)
+                || JournalEntry.KIND_NOTE.equals(requestedMode)
+                || JournalEntry.KIND_DIALOGUE.equals(requestedMode)) {
+            fixedMode = requestedMode;
+            activeFilter = requestedMode;
+        }
+        applyModeChrome();
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
-        findViewById(R.id.btn_journal_record).setOnClickListener(v -> {
+        recordButton.setOnClickListener(v -> {
             Haptics.keyTap(v);
             startActivity(new Intent(this, RecorderActivity.class));
         });
-        findViewById(R.id.btn_journal_new_note).setOnClickListener(v -> {
+        newNoteButton.setOnClickListener(v -> {
             Haptics.keyTap(v);
             startActivity(new Intent(this, NoteEditorActivity.class));
+        });
+        startDialogueButton.setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            startActivity(new Intent(this, DialogueActivity.class));
         });
 
         chipAll.setOnClickListener(v -> selectFilter(FILTER_ALL));
@@ -100,6 +127,49 @@ public class JournalActivity extends AppCompatActivity {
         reloadList();
     }
 
+    private void applyModeChrome() {
+        if (fixedMode.isEmpty()) {
+            filterScroll.setVisibility(View.VISIBLE);
+            recordButton.setVisibility(View.VISIBLE);
+            newNoteButton.setVisibility(View.VISIBLE);
+            startDialogueButton.setVisibility(View.GONE);
+            return;
+        }
+        filterScroll.setVisibility(View.GONE);
+        LinearLayout.LayoutParams fullLp = new LinearLayout.LayoutParams(
+                0, Math.round(48 * getResources().getDisplayMetrics().density), 1f);
+        fullLp.setMarginStart(0);
+        int limeBg = getColor(R.color.md_primary_container);
+        int limeInk = getColor(R.color.md_on_primary_container);
+
+        if (JournalEntry.KIND_RECORDING.equals(fixedMode)) {
+            titleView.setText(R.string.journal_title_recordings);
+            searchInput.setHint(R.string.journal_search_hint_recordings);
+            recordButton.setVisibility(View.VISIBLE);
+            recordButton.setLayoutParams(fullLp);
+            newNoteButton.setVisibility(View.GONE);
+            startDialogueButton.setVisibility(View.GONE);
+        } else if (JournalEntry.KIND_NOTE.equals(fixedMode)) {
+            titleView.setText(R.string.journal_title_notes);
+            searchInput.setHint(R.string.journal_search_hint_notes);
+            recordButton.setVisibility(View.GONE);
+            newNoteButton.setVisibility(View.VISIBLE);
+            newNoteButton.setLayoutParams(fullLp);
+            newNoteButton.setText(R.string.note_editor_title_new);
+            newNoteButton.setBackgroundTintList(ColorStateList.valueOf(limeBg));
+            newNoteButton.setTextColor(limeInk);
+            newNoteButton.setIconTint(ColorStateList.valueOf(limeInk));
+            startDialogueButton.setVisibility(View.GONE);
+        } else if (JournalEntry.KIND_DIALOGUE.equals(fixedMode)) {
+            titleView.setText(R.string.journal_title_dialogues);
+            searchInput.setHint(R.string.journal_search_hint_dialogues);
+            recordButton.setVisibility(View.GONE);
+            newNoteButton.setVisibility(View.GONE);
+            startDialogueButton.setVisibility(View.VISIBLE);
+            startDialogueButton.setLayoutParams(fullLp);
+        }
+    }
+
     private void selectFilter(String filter) {
         activeFilter = filter;
         updateChips();
@@ -111,6 +181,30 @@ public class JournalActivity extends AppCompatActivity {
         int recordingsCount = store.countByKind(JournalEntry.KIND_RECORDING);
         int notesCount = store.countByKind(JournalEntry.KIND_NOTE);
         int dialoguesCount = store.countByKind(JournalEntry.KIND_DIALOGUE);
+
+        if (JournalEntry.KIND_RECORDING.equals(fixedMode)) {
+            long audioBytes = store.totalAudioBytes();
+            if (recordingsCount > 0) {
+                String lbl = getResources().getQuantityString(
+                        R.plurals.home_recordings_count, recordingsCount, recordingsCount);
+                countText.setText(audioBytes > 0L
+                        ? lbl + " · " + RecorderMark.formatBytes(audioBytes)
+                        : lbl);
+            } else {
+                countText.setText("");
+            }
+            return;
+        } else if (JournalEntry.KIND_NOTE.equals(fixedMode)) {
+            countText.setText(notesCount > 0
+                    ? getResources().getQuantityString(R.plurals.home_notes_count, notesCount, notesCount)
+                    : "");
+            return;
+        } else if (JournalEntry.KIND_DIALOGUE.equals(fixedMode)) {
+            countText.setText(dialoguesCount > 0
+                    ? getResources().getQuantityString(R.plurals.home_journal_count, dialoguesCount, dialoguesCount)
+                    : "");
+            return;
+        }
 
         chipAll.setText(allCount > 0
                 ? getString(R.string.journal_filter_all) + " (" + allCount + ")"
@@ -157,9 +251,24 @@ public class JournalActivity extends AppCompatActivity {
         if (entries.isEmpty()) {
             scrollView.setVisibility(View.GONE);
             emptyState.setVisibility(View.VISIBLE);
-            boolean filtering = !searchQuery.trim().isEmpty() || !FILTER_ALL.equals(activeFilter);
-            emptyTitle.setText(filtering ? R.string.journal_empty_search_title : R.string.journal_empty_title);
-            emptyBody.setText(filtering ? R.string.journal_empty_search_body : R.string.journal_empty_body);
+            boolean searching = !searchQuery.trim().isEmpty()
+                    || (fixedMode.isEmpty() && !FILTER_ALL.equals(activeFilter));
+            if (searching) {
+                emptyTitle.setText(R.string.journal_empty_search_title);
+                emptyBody.setText(R.string.journal_empty_search_body);
+            } else if (JournalEntry.KIND_RECORDING.equals(fixedMode)) {
+                emptyTitle.setText(R.string.journal_empty_recordings_title);
+                emptyBody.setText(R.string.journal_empty_recordings_body);
+            } else if (JournalEntry.KIND_NOTE.equals(fixedMode)) {
+                emptyTitle.setText(R.string.journal_empty_notes_title);
+                emptyBody.setText(R.string.journal_empty_notes_body);
+            } else if (JournalEntry.KIND_DIALOGUE.equals(fixedMode)) {
+                emptyTitle.setText(R.string.journal_empty_dialogues_title);
+                emptyBody.setText(R.string.journal_empty_dialogues_body);
+            } else {
+                emptyTitle.setText(R.string.journal_empty_title);
+                emptyBody.setText(R.string.journal_empty_body);
+            }
             return;
         }
 

@@ -543,22 +543,48 @@
     <string name="profile_url_hint" translatable="false">https://example.com/voxflow-profile.json</string>
 
     <!-- Journal, Notes, and Saved Dialogues -->
-    <string name="home_journal">Recorder &amp; notes</string>
-    <string name="home_journal_sub">Meetings, notes, and dialogues</string>
+    <string name="home_recorder">Recorder</string>
+    <string name="home_recorder_sub_default">Meetings · M4A</string>
+    <string name="home_recorder_sub_size">Meetings · %1$s</string>
+    <string name="home_notes">Notes</string>
+    <string name="home_notes_sub">Ideas and text</string>
     <string name="home_tile_record">Record</string>
+    <string name="home_tile_new_note">+ New</string>
+    <string name="home_dialogue_history">History</string>
+    <string name="home_dialogue_history_count">History (%1$d)</string>
     <string name="home_recording_live_banner">Recording in progress · %1$s</string>
     <string name="home_recording_live_paused">Recording paused · %1$s</string>
     <string name="home_recording_live_return">Return</string>
-    <string name="home_tile_open">Open</string>
-    <string name="home_dialogue_tile_badge">180°</string>
     <string name="home_journal_empty_badge">Empty</string>
     <plurals name="home_journal_count">
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d items</item>
     </plurals>
+    <plurals name="home_notes_count">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d notes</item>
+    </plurals>
+    <plurals name="home_recordings_count">
+        <item quantity="one">%1$d rec</item>
+        <item quantity="other">%1$d recs</item>
+    </plurals>
 
     <string name="journal_title">Records</string>
+    <string name="journal_title_recordings">Recorder</string>
+    <string name="journal_title_notes">Notes</string>
+    <string name="journal_title_dialogues">Dialogue history</string>
     <string name="journal_search_hint">Search titles, notes, and dialogues…</string>
+    <string name="journal_search_hint_recordings">Search recordings and summaries…</string>
+    <string name="journal_search_hint_notes">Search notes…</string>
+    <string name="journal_search_hint_dialogues">Search saved dialogues…</string>
+    <string name="journal_empty_recordings_title">No recordings yet</string>
+    <string name="journal_empty_recordings_body">Tap Record below to capture a meeting or voice thought. Audio stays locally on this phone.</string>
+    <string name="journal_empty_notes_title">No notes yet</string>
+    <string name="journal_empty_notes_body">Create a note by typing or dictating with the VoxFlow keyboard.</string>
+    <string name="journal_empty_dialogues_title">No saved dialogues yet</string>
+    <string name="journal_empty_dialogues_body">Tap the bookmark button in the Dialogue translator whenever you want to keep a conversation.</string>
+    <string name="journal_start_dialogue">Open translator</string>
+    <string name="dialogue_history_cd">Dialogue history</string>
     <string name="journal_search_clear">Clear search</string>
     <string name="journal_filter_all">All</string>
     <string name="journal_filter_recordings">Recorder</string>

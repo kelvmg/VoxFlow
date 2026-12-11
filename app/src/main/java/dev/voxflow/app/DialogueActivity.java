@@ -312,6 +312,11 @@ public class DialogueActivity extends AppCompatActivity
         splitBtnSpeakA = findViewById(R.id.split_btn_speak_a);
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
+        findViewById(R.id.btn_dialogue_history).setOnClickListener(v -> {
+            Intent intent = new Intent(this, JournalActivity.class);
+            intent.putExtra(JournalActivity.EXTRA_MODE, JournalEntry.KIND_DIALOGUE);
+            startActivity(intent);
+        });
         findViewById(R.id.btn_face_to_face).setOnClickListener(v -> toggleFaceToFace());
         findViewById(R.id.btn_exit_split).setOnClickListener(v -> toggleFaceToFace());
         findViewById(R.id.btn_dialogue_models).setOnClickListener(v -> openModelsSheet());

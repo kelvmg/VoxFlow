@@ -31,6 +31,7 @@
             android:contentDescription="@string/action_back" />
 
         <TextView
+            android:id="@+id/txt_journal_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -99,8 +100,9 @@
             android:contentDescription="@string/journal_search_clear" />
     </LinearLayout>
 
-    <!-- Filter chips -->
+    <!-- Filter chips (shown only in unified mode) -->
     <HorizontalScrollView
+        android:id="@+id/journal_filter_scroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:scrollbars="none"
@@ -276,5 +278,20 @@
             app:icon="@drawable/ic_add"
             app:iconGravity="textStart"
             app:iconTint="?attr/colorOnSurface" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_journal_start_dialogue"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:text="@string/journal_start_dialogue"
+            android:textColor="@color/md_on_primary_container"
+            app:backgroundTint="@color/md_primary_container"
+            app:cornerRadius="14dp"
+            app:icon="@drawable/ic_translate"
+            app:iconGravity="textStart"
+            app:iconTint="@color/md_on_primary_container"
+            android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>

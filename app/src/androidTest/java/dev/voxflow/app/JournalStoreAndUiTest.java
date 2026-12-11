@@ -19,6 +19,7 @@ import java.util.List;
 import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.action.ViewActions.click;
 import static androidx.test.espresso.action.ViewActions.replaceText;
+import static androidx.test.espresso.assertion.ViewAssertions.doesNotExist;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
@@ -26,6 +27,7 @@ import static androidx.test.espresso.matcher.ViewMatchers.withId;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -173,6 +175,65 @@ public class JournalStoreAndUiTest {
             onView(withText("Тестовая идея 25")).check(matches(isDisplayed()));
             onView(withId(R.id.input_journal_search)).perform(replaceText("фильтр заметок"));
             onView(withText("Тестовая идея 25")).check(matches(isDisplayed()));
+        }
+    }
+
+    @Test
+    public void journalModeSplitsRecordingsNotesAndDialogues() {
+        JournalStore shared = JournalStore.get(context);
+        long recId = shared.insertRecording(
+                "Синтетическая запись 261",
+                "Расшифровка тестовой записи.",
+                "",
+                0L,
+                64_000L,
+                "GigaAM v3",
+                "[]");
+        long noteId = shared.insertNote("Синтетическая заметка 261", "Тело заметки для проверки раздела.");
+        DialogueTurn turn = new DialogueTurn(1, true, "ru-RU", "zh-CN", "Проверка истории 261");
+        turn.translatedText = "历史记录测试";
+        long dlgId = shared.saveDialogue(-1L, "Синтетический диалог 261", "ru-RU", "zh-CN", Arrays.asList(turn));
+        sharedCreatedIds.add(recId);
+        sharedCreatedIds.add(noteId);
+        sharedCreatedIds.add(dlgId);
+
+        Intent recIntent = new Intent(context, JournalActivity.class);
+        recIntent.putExtra(JournalActivity.EXTRA_MODE, JournalEntry.KIND_RECORDING);
+        try (ActivityScenario<JournalActivity> sc = ActivityScenario.launch(recIntent)) {
+            onView(withId(R.id.txt_journal_title)).check(matches(withText(R.string.journal_title_recordings)));
+            onView(withId(R.id.journal_filter_scroll)).check(matches(not(isDisplayed())));
+            onView(withId(R.id.btn_journal_record)).check(matches(isDisplayed()));
+            onView(withId(R.id.btn_journal_new_note)).check(matches(not(isDisplayed())));
+            onView(withText("Синтетическая запись 261")).check(matches(isDisplayed()));
+            onView(withText("Синтетическая заметка 261")).check(doesNotExist());
+            onView(withText("Синтетический диалог 261")).check(doesNotExist());
+        }
+
+        Intent noteIntent = new Intent(context, JournalActivity.class);
+        noteIntent.putExtra(JournalActivity.EXTRA_MODE, JournalEntry.KIND_NOTE);
+        try (ActivityScenario<JournalActivity> sc = ActivityScenario.launch(noteIntent)) {
+            onView(withId(R.id.txt_journal_title)).check(matches(withText(R.string.journal_title_notes)));
+            onView(withId(R.id.journal_filter_scroll)).check(matches(not(isDisplayed())));
+            onView(withId(R.id.btn_journal_new_note)).check(matches(isDisplayed()));
+            onView(withId(R.id.btn_journal_record)).check(matches(not(isDisplayed())));
+            onView(withText("Синтетическая заметка 261")).check(matches(isDisplayed()));
+            onView(withText("Синтетическая запись 261")).check(doesNotExist());
+            onView(withText("Синтетический диалог 261")).check(doesNotExist());
+        }
+
+        Intent dlgIntent = new Intent(context, JournalActivity.class);
+        dlgIntent.putExtra(JournalActivity.EXTRA_MODE, JournalEntry.KIND_DIALOGUE);
+        try (ActivityScenario<JournalActivity> sc = ActivityScenario.launch(dlgIntent)) {
+            onView(withId(R.id.txt_journal_title)).check(matches(withText(R.string.journal_title_dialogues)));
+            onView(withId(R.id.journal_filter_scroll)).check(matches(not(isDisplayed())));
+            onView(withId(R.id.btn_journal_start_dialogue)).check(matches(isDisplayed()));
+            onView(withText("Синтетический диалог 261")).check(matches(isDisplayed()));
+            onView(withText("Синтетическая запись 261")).check(doesNotExist());
+            onView(withText("Синтетическая заметка 261")).check(doesNotExist());
+        }
+
+        try (ActivityScenario<DialogueActivity> dlg = ActivityScenario.launch(DialogueActivity.class)) {
+            onView(withId(R.id.btn_dialogue_history)).check(matches(isDisplayed()));
         }
     }
 }

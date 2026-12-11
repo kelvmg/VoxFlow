@@ -540,14 +540,18 @@
     <string name="glossary_pack_label">%1$s · %2$s</string>
 
     <!-- Журнал записей, заметки и сохранённые диалоги -->
-    <string name="home_journal">Диктофон и заметки</string>
-    <string name="home_journal_sub">Встречи, мысли и диалоги</string>
+    <string name="home_recorder">Диктофон</string>
+    <string name="home_recorder_sub_default">Встречи · M4A</string>
+    <string name="home_recorder_sub_size">Встречи · %1$s</string>
+    <string name="home_notes">Заметки</string>
+    <string name="home_notes_sub">Мысли и тексты</string>
     <string name="home_tile_record">Записать</string>
+    <string name="home_tile_new_note">+ Новая</string>
+    <string name="home_dialogue_history">История</string>
+    <string name="home_dialogue_history_count">История (%1$d)</string>
     <string name="home_recording_live_banner">Идёт запись · %1$s</string>
     <string name="home_recording_live_paused">Запись на паузе · %1$s</string>
     <string name="home_recording_live_return">Вернуться</string>
-    <string name="home_tile_open">Открыть</string>
-    <string name="home_dialogue_tile_badge">180°</string>
     <string name="home_journal_empty_badge">Пусто</string>
     <plurals name="home_journal_count">
         <item quantity="one">%1$d запись</item>
@@ -555,9 +559,35 @@
         <item quantity="many">%1$d записей</item>
         <item quantity="other">%1$d записей</item>
     </plurals>
+    <plurals name="home_notes_count">
+        <item quantity="one">%1$d заметка</item>
+        <item quantity="few">%1$d заметки</item>
+        <item quantity="many">%1$d заметок</item>
+        <item quantity="other">%1$d заметок</item>
+    </plurals>
+    <plurals name="home_recordings_count">
+        <item quantity="one">%1$d запись</item>
+        <item quantity="few">%1$d записи</item>
+        <item quantity="many">%1$d записей</item>
+        <item quantity="other">%1$d записей</item>
+    </plurals>
 
     <string name="journal_title">Записи</string>
+    <string name="journal_title_recordings">Диктофон</string>
+    <string name="journal_title_notes">Заметки</string>
+    <string name="journal_title_dialogues">История диалогов</string>
     <string name="journal_search_hint">Поиск по заголовкам, заметкам и диалогам…</string>
+    <string name="journal_search_hint_recordings">Поиск по записям и конспектам…</string>
+    <string name="journal_search_hint_notes">Поиск по заметкам…</string>
+    <string name="journal_search_hint_dialogues">Поиск по сохранённым диалогам…</string>
+    <string name="journal_empty_recordings_title">Аудиозаписей пока нет</string>
+    <string name="journal_empty_recordings_body">Нажмите «Записать голос» ниже, чтобы записать встречу или голосовую мысль. Файлы хранятся только на этом телефоне.</string>
+    <string name="journal_empty_notes_title">Заметок пока нет</string>
+    <string name="journal_empty_notes_body">Создайте заметку вручную или продиктуйте её через клавиатуру VoxFlow.</string>
+    <string name="journal_empty_dialogues_title">Сохранённых диалогов пока нет</string>
+    <string name="journal_empty_dialogues_body">Нажмите значок закладки в «Переводчике диалога», когда захотите сохранить разговор.</string>
+    <string name="journal_start_dialogue">Открыть переводчик</string>
+    <string name="dialogue_history_cd">История диалогов</string>
     <string name="journal_search_clear">Очистить поиск</string>
     <string name="journal_filter_all">Все</string>
     <string name="journal_filter_recordings">Диктофон</string>
