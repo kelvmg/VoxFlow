@@ -750,7 +750,9 @@
     <string name="md_share_title">Поделиться</string>
     <string name="md_share_text">Текстом</string>
     <string name="md_share_file">Файлом .md (Markdown)</string>
+    <string name="md_share_audio">Аудиофайлом (.m4a · %1$s)</string>
     <string name="md_share_failed">Не удалось создать файл .md</string>
+    <string name="md_share_audio_failed">Не удалось отправить аудиофайл</string>
     <string name="md_mirror_title">Папка Markdown (.md)</string>
     <string name="md_mirror_cd">Настройка папки Markdown</string>
     <string name="md_mirror_sub_off">Выключено · только внутри VoxFlow</string>

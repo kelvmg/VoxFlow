@@ -61,6 +61,14 @@ final class JournalMarkdownFormatter {
     }
 
     static String buildFileName(JournalEntry entry) {
+        return buildFileNameWithExt(entry, ".md");
+    }
+
+    static String buildAudioFileName(JournalEntry entry) {
+        return buildFileNameWithExt(entry, ".m4a");
+    }
+
+    private static String buildFileNameWithExt(JournalEntry entry, String ext) {
         long ts = entry.createdAt > 0 ? entry.createdAt : System.currentTimeMillis();
         SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
         String datePart = df.format(new Date(ts));
@@ -79,9 +87,9 @@ final class JournalMarkdownFormatter {
             if (safe.isEmpty()) safe = "entry";
         }
         if (entry.id > 0) {
-            return datePart + "_" + safe + "_" + entry.id + ".md";
+            return datePart + "_" + safe + "_" + entry.id + ext;
         }
-        return datePart + "_" + safe + ".md";
+        return datePart + "_" + safe + ext;
     }
 
     static String fileSuffixForId(long id) {

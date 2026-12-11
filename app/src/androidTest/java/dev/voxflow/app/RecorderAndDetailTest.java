@@ -2,7 +2,9 @@ package dev.voxflow.app;
 
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 
+import androidx.core.content.FileProvider;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -19,7 +21,9 @@ import java.util.Arrays;
 import java.util.List;
 
 import static androidx.test.espresso.Espresso.onView;
+import static androidx.test.espresso.Espresso.pressBack;
 import static androidx.test.espresso.action.ViewActions.click;
+import static androidx.test.espresso.assertion.ViewAssertions.doesNotExist;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
 import static androidx.test.espresso.matcher.ViewMatchers.withId;
@@ -132,12 +136,33 @@ public class RecorderAndDetailTest {
             onView(withId(R.id.txt_recording_transcript_preview))
                     .check(matches(withText(containsString("Приняли ключевое решение"))));
 
+            // Verify FileProvider exposes the recording file with a clean .m4a display name
+            JournalEntry current = store.getById(id);
+            assertNotNull(current);
+            Uri audioUri = FileProvider.getUriForFile(
+                    context,
+                    context.getPackageName() + ".fileprovider",
+                    dummyAudio,
+                    JournalMarkdownFormatter.buildAudioFileName(current));
+            assertNotNull(audioUri);
+            assertTrue(audioUri.toString().contains(".m4a"));
+
+            // Share dialog includes Audio file (.m4a) option while audio exists
+            onView(withId(R.id.btn_recording_share)).perform(click());
+            onView(withText(containsString(".m4a"))).check(matches(isDisplayed()));
+            pressBack();
+
             onView(withId(R.id.btn_delete_audio_only)).perform(click());
             onView(withText(R.string.journal_delete)).perform(click());
 
             onView(withId(R.id.txt_audio_removed_banner)).check(matches(isDisplayed()));
             onView(withId(R.id.txt_recording_transcript_preview))
                     .check(matches(withText(containsString("Приняли ключевое решение"))));
+
+            // Once audio is deleted, share dialog omits the .m4a option
+            onView(withId(R.id.btn_recording_share)).perform(click());
+            onView(withText(containsString(".m4a"))).check(doesNotExist());
+            pressBack();
         }
         assertFalse(dummyAudio.exists());
     }

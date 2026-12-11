@@ -861,27 +861,40 @@ public class RecordingDetailActivity extends AppCompatActivity {
 
     private void shareActiveText() {
         persistEditsIfChanged();
+        JournalEntry latest = store.getById(entryId);
+        JournalEntry current = latest != null ? latest : entry;
         String text = composeActiveExportText();
-        if (text.isEmpty() && entry == null) return;
-        CharSequence[] items = {
-                getString(R.string.md_share_text),
-                getString(R.string.md_share_file)
-        };
+        File audioFile = current == null ? null : store.audioFileFor(current);
+        boolean hasAudio = audioFile != null && audioFile.exists() && audioFile.length() > 0L;
+        if (text.isEmpty() && current == null) return;
+
+        List<CharSequence> items = new ArrayList<>();
+        items.add(getString(R.string.md_share_text));
+        items.add(getString(R.string.md_share_file));
+        if (hasAudio) {
+            items.add(getString(R.string.md_share_audio, RecorderMark.formatBytes(audioFile.length())));
+        }
+
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.md_share_title)
-                .setItems(items, (d, which) -> {
+                .setItems(items.toArray(new CharSequence[0]), (d, which) -> {
                     if (which == 0) {
                         if (text.isEmpty()) return;
                         Intent send = new Intent(Intent.ACTION_SEND);
                         send.setType("text/plain");
                         send.putExtra(Intent.EXTRA_TEXT, text);
                         startActivity(Intent.createChooser(send, getString(R.string.note_share)));
-                    } else {
-                        JournalEntry latest = store.getById(entryId);
+                    } else if (which == 1) {
                         boolean ok = VoxFlowMarkdown.shareAsMarkdownFile(
-                                this, latest != null ? latest : entry, getString(R.string.note_share));
+                                this, current, getString(R.string.note_share));
                         if (!ok) {
                             Snackbar.make(titleView, R.string.md_share_failed, Snackbar.LENGTH_SHORT).show();
+                        }
+                    } else if (which == 2 && hasAudio) {
+                        boolean ok = VoxFlowMarkdown.shareAudioFile(
+                                this, current, audioFile, getString(R.string.note_share));
+                        if (!ok) {
+                            Snackbar.make(titleView, R.string.md_share_audio_failed, Snackbar.LENGTH_SHORT).show();
                         }
                     }
                 })

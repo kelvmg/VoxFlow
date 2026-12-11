@@ -79,6 +79,8 @@ public class JournalMarkdownFormatterTest {
                 1765440000000L, 1765440000000L);
         String name = JournalMarkdownFormatter.buildFileName(entry);
         assertTrue(name.matches("\\d{4}-\\d{2}-\\d{2}_.+_42\\.md"));
+        String audioName = JournalMarkdownFormatter.buildAudioFileName(entry);
+        assertTrue(audioName.matches("\\d{4}-\\d{2}-\\d{2}_.+_42\\.m4a"));
         assertFalse(name.contains("/"));
         assertFalse(name.contains(":"));
         assertFalse(name.contains("*"));

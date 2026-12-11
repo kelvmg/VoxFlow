@@ -1,6 +1,7 @@
 package dev.voxflow.app;
 
 import android.annotation.SuppressLint;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
@@ -301,8 +302,31 @@ final class VoxFlowMarkdown {
         send.setType("text/markdown");
         send.putExtra(Intent.EXTRA_STREAM, uri);
         send.putExtra(Intent.EXTRA_SUBJECT, entry.title);
+        send.setClipData(ClipData.newRawUri(fileName, uri));
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         context.startActivity(Intent.createChooser(send, chooserTitle));
         return true;
+    }
+
+    /** Shares a recorded {@code .m4a} audio file via {@link FileProvider} with a readable display name. */
+    static boolean shareAudioFile(Context context, JournalEntry entry, @Nullable File audioFile, String chooserTitle) {
+        if (entry == null || audioFile == null || !audioFile.exists() || audioFile.length() <= 0L) {
+            return false;
+        }
+        try {
+            String displayName = JournalMarkdownFormatter.buildAudioFileName(entry);
+            Uri uri = FileProvider.getUriForFile(
+                    context, context.getPackageName() + ".fileprovider", audioFile, displayName);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("audio/mp4");
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.putExtra(Intent.EXTRA_SUBJECT, entry.title);
+            send.setClipData(ClipData.newRawUri(displayName, uri));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            context.startActivity(Intent.createChooser(send, chooserTitle));
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 }

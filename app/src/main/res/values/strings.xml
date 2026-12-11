@@ -747,7 +747,9 @@
     <string name="md_share_title">Share</string>
     <string name="md_share_text">As plain text</string>
     <string name="md_share_file">As .md file (Markdown)</string>
+    <string name="md_share_audio">Audio file (.m4a · %1$s)</string>
     <string name="md_share_failed">Could not create .md file</string>
+    <string name="md_share_audio_failed">Could not share audio file</string>
     <string name="md_mirror_title">Markdown folder (.md)</string>
     <string name="md_mirror_cd">Markdown folder settings</string>
     <string name="md_mirror_sub_off">Off · SQLite only</string>
