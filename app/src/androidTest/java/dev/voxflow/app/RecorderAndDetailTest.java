@@ -252,8 +252,11 @@ public class RecorderAndDetailTest {
                     .check(matches(withText(containsString("Анна Тест:"))));
         }
 
-        // Voice profile sampleCount increased to 3 after confirmation
+        // Voice profile sampleCount increased to 3 after confirmation, while actual recording count is 1.
         assertEquals(3, store.getSpeakerProfileById(annaId).sampleCount);
+        java.util.Map<Long, Integer> recCounts =
+                store.countRecordingsBySpeakerProfile(store.listSpeakerProfiles());
+        assertEquals(Integer.valueOf(1), recCounts.get(annaId));
         JournalEntry updated = store.getById(recId);
         assertNotNull(updated);
         assertTrue(updated.body.contains("**Анна Тест:** Согласна с планом."));

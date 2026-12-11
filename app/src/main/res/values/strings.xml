@@ -787,7 +787,8 @@
     <string name="diar_count_fixed">%1$d</string>
     <string name="diar_voices_heading">Saved voiceprints (%1$d)</string>
     <string name="diar_voices_empty">No saved voices yet. Rename any speaker in a transcribed recording and check “Remember voice” so VoxFlow recognizes them next time.</string>
-    <string name="diar_voice_samples">%1$d recordings</string>
+    <string name="diar_voice_samples">Recordings: %1$d</string>
+    <string name="diar_filter_active">Speaker: %1$s ×</string>
     <string name="diar_rename_speaker_title">Rename speaker</string>
     <string name="diar_rename_speaker_hint">Person name (e.g. Alex)</string>
     <string name="diar_remember_voice">Remember voice for future recordings</string>

@@ -129,8 +129,8 @@ final class SpeakerMatcher {
     static float[] mergeCentroid(float[] existing, int sampleCount, float[] incoming) {
         if (incoming == null || incoming.length == 0) return existing == null ? new float[0] : existing;
         if (existing == null || existing.length != incoming.length) return l2Normalize(incoming);
-        // Cap effective history weight at 12 so recent microphone/voice changes still adapt.
-        int w = Math.max(1, Math.min(sampleCount, 12));
+        // Cap effective history weight at 4 so recent voiceprints adapt quickly.
+        int w = Math.max(1, Math.min(sampleCount, 4));
         float[] merged = new float[existing.length];
         for (int i = 0; i < existing.length; i++) {
             merged[i] = (existing[i] * w + incoming[i]) / (w + 1f);
@@ -304,6 +304,21 @@ final class SpeakerMatcher {
             }
         }
         return arr.toString();
+    }
+
+    static boolean recordingHasSpeaker(List<RecordingSpeaker> speakers, long profileId, String profileName) {
+        if (speakers == null || speakers.isEmpty()) return false;
+        String cleanName = profileName == null ? "" : profileName.trim();
+        for (RecordingSpeaker s : speakers) {
+            if (s == null) continue;
+            if (profileId > 0 && s.matchedProfileId == profileId && (s.confirmed || s.autoMatched)) {
+                return true;
+            }
+            if (!cleanName.isEmpty() && s.name != null && s.name.trim().equalsIgnoreCase(cleanName)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static List<RecordingSpeaker> decodeRecordingSpeakers(String json) {

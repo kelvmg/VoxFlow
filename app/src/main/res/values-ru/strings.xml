@@ -791,6 +791,7 @@
     <string name="diar_voices_heading">База голосов (%1$d)</string>
     <string name="diar_voices_empty">Сохранённых голосов пока нет. Нажмите на чип спикера в расшифрованной записи, введите имя и оставьте галочку «Запомнить голос», чтобы VoxFlow узнавал человека автоматически.</string>
     <string name="diar_voice_samples">Записей: %1$d</string>
+    <string name="diar_filter_active">Спикер: %1$s ×</string>
     <string name="diar_rename_speaker_title">Имя спикера</string>
     <string name="diar_rename_speaker_hint">Имя человека (например, Алексей)</string>
     <string name="diar_remember_voice">Запомнить голос для будущих записей</string>

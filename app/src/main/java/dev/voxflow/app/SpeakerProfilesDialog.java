@@ -27,9 +27,19 @@ import java.util.List;
  * speaker voiceprint database stored in {@link JournalStore}.
  */
 final class SpeakerProfilesDialog {
+    interface OnSpeakerFilterSelected {
+        void onFilter(long profileId, String profileName);
+    }
+
     private SpeakerProfilesDialog() {}
 
     static void show(AppCompatActivity activity, @Nullable Runnable onChanged) {
+        show(activity, onChanged, null);
+    }
+
+    static void show(AppCompatActivity activity,
+                     @Nullable Runnable onChanged,
+                     @Nullable OnSpeakerFilterSelected onFilter) {
         final float d = activity.getResources().getDisplayMetrics().density;
         int pad = Math.round(20 * d);
         int gap = Math.round(12 * d);
@@ -241,6 +251,7 @@ final class SpeakerProfilesDialog {
 
                 JournalStore store = JournalStore.get(activity);
                 List<SpeakerMatcher.SpeakerProfile> profiles = store.listSpeakerProfiles();
+                java.util.Map<Long, Integer> recordingCounts = store.countRecordingsBySpeakerProfile(profiles);
 
                 TextView voicesHeading = new TextView(activity);
                 voicesHeading.setText(activity.getString(R.string.diar_voices_heading, profiles.size()));
@@ -260,6 +271,8 @@ final class SpeakerProfilesDialog {
                     root.addView(empty, eLp);
                 } else {
                     for (SpeakerMatcher.SpeakerProfile profile : profiles) {
+                        int recCount = recordingCounts.containsKey(profile.id)
+                                ? recordingCounts.get(profile.id) : 0;
                         LinearLayout row = new LinearLayout(activity);
                         row.setOrientation(LinearLayout.HORIZONTAL);
                         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -274,6 +287,15 @@ final class SpeakerProfilesDialog {
                         info.setOrientation(LinearLayout.VERTICAL);
                         LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(
                                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                        if (onFilter != null && recCount > 0) {
+                            info.setClickable(true);
+                            info.setFocusable(true);
+                            info.setOnClickListener(v -> {
+                                Haptics.keyTap(v);
+                                if (dialogRef[0] != null) dialogRef[0].dismiss();
+                                onFilter.onFilter(profile.id, profile.name);
+                            });
+                        }
 
                         TextView nameTv = new TextView(activity);
                         nameTv.setText(profile.name);
@@ -282,9 +304,9 @@ final class SpeakerProfilesDialog {
                         info.addView(nameTv);
 
                         TextView metaTv = new TextView(activity);
-                        metaTv.setText(activity.getString(R.string.diar_voice_samples, profile.sampleCount));
+                        metaTv.setText(activity.getString(R.string.diar_voice_samples, recCount));
                         metaTv.setTextSize(12f);
-                        metaTv.setTextColor(muted);
+                        metaTv.setTextColor(onFilter != null && recCount > 0 ? primary : muted);
                         info.addView(metaTv);
 
                         row.addView(info, iLp);

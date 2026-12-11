@@ -741,16 +741,22 @@ public class RecordingDetailActivity extends AppCompatActivity {
                     String nextName = input.getText() == null ? "" : input.getText().toString().trim();
                     if (nextName.isEmpty()) return;
                     String oldName = spk.name;
+                    boolean wasConfirmed = spk.confirmed;
+                    long prevProfileId = spk.matchedProfileId;
                     spk.name = nextName;
                     spk.confirmed = true;
                     spk.autoMatched = false;
 
                     if (rememberVoice.isChecked() && spk.embedding.length > 0) {
-                        long targetProfileId = nextName.equalsIgnoreCase(spk.suggestedName)
-                                ? spk.matchedProfileId : -1L;
-                        long savedProfileId = store.upsertSpeakerProfile(targetProfileId, nextName, spk.embedding);
-                        if (savedProfileId > 0) {
-                            spk.matchedProfileId = savedProfileId;
+                        boolean sameAlreadySaved = wasConfirmed && prevProfileId > 0
+                                && nextName.equalsIgnoreCase(oldName);
+                        if (!sameAlreadySaved) {
+                            long targetProfileId = nextName.equalsIgnoreCase(spk.suggestedName)
+                                    ? spk.matchedProfileId : -1L;
+                            long savedProfileId = store.upsertSpeakerProfile(targetProfileId, nextName, spk.embedding);
+                            if (savedProfileId > 0) {
+                                spk.matchedProfileId = savedProfileId;
+                            }
                         }
                     }
 

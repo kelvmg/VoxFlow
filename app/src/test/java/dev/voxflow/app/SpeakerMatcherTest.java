@@ -121,4 +121,23 @@ public class SpeakerMatcherTest {
                 new AudioChunker.Segment(4500L, "Ответ.", "Анна")), false);
         assertEquals("[00:00] **Евгений:** Первая фраза.\n\n[00:04] **Анна:** Ответ.", formatted);
     }
+
+    @Test
+    public void recordingHasSpeakerCountsConfirmedAndAutoMatchedButNotUnconfirmedSuggestions() {
+        SpeakerMatcher.RecordingSpeaker confirmed = new SpeakerMatcher.RecordingSpeaker(0, "Евгений", new float[]{1f, 0f});
+        confirmed.matchedProfileId = 10L;
+        confirmed.confirmed = true;
+
+        SpeakerMatcher.RecordingSpeaker unconfirmedSuggestion = new SpeakerMatcher.RecordingSpeaker(1, "Спикер 2", new float[]{0f, 1f});
+        unconfirmedSuggestion.matchedProfileId = 20L;
+        unconfirmedSuggestion.suggestedName = "Анна";
+        unconfirmedSuggestion.confirmed = false;
+        unconfirmedSuggestion.autoMatched = false;
+
+        List<SpeakerMatcher.RecordingSpeaker> list = Arrays.asList(confirmed, unconfirmedSuggestion);
+        assertTrue(SpeakerMatcher.recordingHasSpeaker(list, 10L, "Евгений"));
+        assertTrue(SpeakerMatcher.recordingHasSpeaker(list, 10L, "Другое Имя")); // linked by confirmed profileId
+        assertTrue(SpeakerMatcher.recordingHasSpeaker(list, 999L, "евгений"));   // case-insensitive name match
+        assertFalse(SpeakerMatcher.recordingHasSpeaker(list, 20L, "Анна"));      // unconfirmed suggestion must not count
+    }
 }

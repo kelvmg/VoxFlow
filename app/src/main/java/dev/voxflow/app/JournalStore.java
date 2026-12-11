@@ -271,6 +271,37 @@ final class JournalStore extends SQLiteOpenHelper {
         return getWritableDatabase().delete(TABLE_SPEAKERS, "id = ?", new String[]{String.valueOf(id)}) > 0;
     }
 
+    /**
+     * Counts how many distinct current recordings each speaker profile participates in,
+     * based on confirmed/auto-matched profile IDs or speaker names in {@code speakers_json}.
+     */
+    java.util.Map<Long, Integer> countRecordingsBySpeakerProfile(List<SpeakerMatcher.SpeakerProfile> profiles) {
+        java.util.Map<Long, Integer> counts = new java.util.HashMap<>();
+        if (profiles == null || profiles.isEmpty()) return counts;
+        for (SpeakerMatcher.SpeakerProfile p : profiles) {
+            counts.put(p.id, 0);
+        }
+        try (Cursor c = getReadableDatabase().query(
+                TABLE,
+                new String[]{"speakers_json"},
+                "kind = ? AND speakers_json != ''",
+                new String[]{JournalEntry.KIND_RECORDING},
+                null, null, null)) {
+            while (c.moveToNext()) {
+                List<SpeakerMatcher.RecordingSpeaker> recSpeakers =
+                        SpeakerMatcher.decodeRecordingSpeakers(c.getString(0));
+                if (recSpeakers.isEmpty()) continue;
+                for (SpeakerMatcher.SpeakerProfile p : profiles) {
+                    if (SpeakerMatcher.recordingHasSpeaker(recSpeakers, p.id, p.name)) {
+                        Integer prev = counts.get(p.id);
+                        counts.put(p.id, (prev == null ? 0 : prev) + 1);
+                    }
+                }
+            }
+        }
+        return counts;
+    }
+
     private static SpeakerMatcher.SpeakerProfile readSpeakerRow(Cursor c) {
         return new SpeakerMatcher.SpeakerProfile(
                 c.getLong(c.getColumnIndexOrThrow("id")),

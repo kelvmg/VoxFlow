@@ -40,6 +40,8 @@ public class JournalActivity extends AppCompatActivity {
     private ImageView mdFolderButton;
     private EditText searchInput;
     private View searchClearButton;
+    private View speakerFilterRow;
+    private TextView speakerFilterChip;
     private View filterScroll;
     private TextView chipAll;
     private TextView chipRecordings;
@@ -56,6 +58,8 @@ public class JournalActivity extends AppCompatActivity {
 
     private String activeFilter = FILTER_ALL;
     private String searchQuery = "";
+    private long activeSpeakerProfileId = -1L;
+    private String activeSpeakerName = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -69,7 +73,16 @@ public class JournalActivity extends AppCompatActivity {
         mdFolderButton = findViewById(R.id.btn_journal_md_folder);
         voicesButton.setOnClickListener(v -> {
             Haptics.keyTap(v);
-            SpeakerProfilesDialog.show(this, this::refreshHeaderIcons);
+            SpeakerProfilesDialog.show(this, this::refreshHeaderIcons, (profileId, profileName) -> {
+                activeSpeakerProfileId = profileId;
+                activeSpeakerName = profileName == null ? "" : profileName.trim();
+                if (fixedMode.isEmpty()) {
+                    activeFilter = JournalEntry.KIND_RECORDING;
+                    updateChips();
+                }
+                updateSpeakerFilterChip();
+                reloadList();
+            });
         });
         mirrorDialog = new MarkdownMirrorDialog(this, this::refreshHeaderIcons);
         mdFolderButton.setOnClickListener(v -> {
@@ -78,6 +91,15 @@ public class JournalActivity extends AppCompatActivity {
         });
         searchInput = findViewById(R.id.input_journal_search);
         searchClearButton = findViewById(R.id.btn_journal_search_clear);
+        speakerFilterRow = findViewById(R.id.journal_speaker_filter_row);
+        speakerFilterChip = findViewById(R.id.txt_journal_speaker_filter);
+        speakerFilterChip.setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            activeSpeakerProfileId = -1L;
+            activeSpeakerName = "";
+            updateSpeakerFilterChip();
+            reloadList();
+        });
         filterScroll = findViewById(R.id.journal_filter_scroll);
         chipAll = findViewById(R.id.chip_filter_all);
         chipRecordings = findViewById(R.id.chip_filter_recordings);
@@ -208,8 +230,22 @@ public class JournalActivity extends AppCompatActivity {
 
     private void selectFilter(String filter) {
         activeFilter = filter;
+        if (!JournalEntry.KIND_RECORDING.equals(filter) && !FILTER_ALL.equals(filter)) {
+            activeSpeakerProfileId = -1L;
+            activeSpeakerName = "";
+            updateSpeakerFilterChip();
+        }
         updateChips();
         reloadList();
+    }
+
+    private void updateSpeakerFilterChip() {
+        if (speakerFilterRow == null || speakerFilterChip == null) return;
+        boolean hasSpeaker = activeSpeakerProfileId > 0 || !activeSpeakerName.isEmpty();
+        speakerFilterRow.setVisibility(hasSpeaker ? View.VISIBLE : View.GONE);
+        if (hasSpeaker) {
+            speakerFilterChip.setText(getString(R.string.diar_filter_active, activeSpeakerName));
+        }
     }
 
     private void updateChips() {
@@ -282,12 +318,25 @@ public class JournalActivity extends AppCompatActivity {
 
     private void reloadList() {
         List<JournalEntry> entries = store.list(activeFilter, searchQuery);
+        boolean filteringSpeaker = activeSpeakerProfileId > 0 || !activeSpeakerName.isEmpty();
+        if (filteringSpeaker) {
+            java.util.ArrayList<JournalEntry> filtered = new java.util.ArrayList<>();
+            for (JournalEntry e : entries) {
+                if (e.isRecording() && SpeakerMatcher.recordingHasSpeaker(
+                        SpeakerMatcher.decodeRecordingSpeakers(e.speakersJson),
+                        activeSpeakerProfileId, activeSpeakerName)) {
+                    filtered.add(e);
+                }
+            }
+            entries = filtered;
+        }
         listContainer.removeAllViews();
 
         if (entries.isEmpty()) {
             scrollView.setVisibility(View.GONE);
             emptyState.setVisibility(View.VISIBLE);
             boolean searching = !searchQuery.trim().isEmpty()
+                    || filteringSpeaker
                     || (fixedMode.isEmpty() && !FILTER_ALL.equals(activeFilter));
             if (searching) {
                 emptyTitle.setText(R.string.journal_empty_search_title);
