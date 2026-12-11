@@ -56,10 +56,13 @@ final class SpeakerProfilesDialog {
             public void run() {
                 root.removeAllViews();
                 boolean installed = DiarizationModels.isInstalled(activity);
+                boolean needsUpgrade = !installed && DiarizationModels.needsSegmentationUpgrade(activity);
 
                 // Module status summary
                 TextView status = new TextView(activity);
-                status.setText(installed ? R.string.diar_module_installed : R.string.diar_module_not_installed);
+                status.setText(installed
+                        ? R.string.diar_module_installed
+                        : (needsUpgrade ? R.string.diar_module_upgrade_available : R.string.diar_module_not_installed));
                 status.setTextSize(13.5f);
                 status.setTextColor(muted);
                 root.addView(status);
@@ -83,7 +86,7 @@ final class SpeakerProfilesDialog {
                     root.addView(dlProgressText, ptLp);
 
                     MaterialButton btnDownload = new MaterialButton(activity);
-                    btnDownload.setText(R.string.diar_module_download);
+                    btnDownload.setText(needsUpgrade ? R.string.diar_module_upgrade : R.string.diar_module_download);
                     btnDownload.setBackgroundColor(limeBg);
                     btnDownload.setTextColor(limeInk);
                     btnDownload.setCornerRadius(Math.round(12 * d));
@@ -101,7 +104,7 @@ final class SpeakerProfilesDialog {
                         dlProgressText.setText(activity.getString(
                                 R.string.diar_module_downloading,
                                 RecorderMark.formatBytes(0L),
-                                RecorderMark.formatBytes(DiarizationModels.TOTAL_BYTES)));
+                                RecorderMark.formatBytes(DiarizationModels.pendingDownloadBytes(activity))));
 
                         activeDownload[0] = DiarizationModels.downloadAsync(
                                 activity, new DiarizationModels.DownloadListener() {

@@ -771,9 +771,11 @@
     <string name="diar_cd">Speakers and voice profiles</string>
     <string name="diar_speaker_default">Speaker</string>
     <string name="diar_status_diarizing">Separating speakers locally…</string>
-    <string name="diar_module_not_installed">Speaker separation module is not downloaded (~28.5 MB: pyannote + CAM++, runs fully offline on this phone).</string>
-    <string name="diar_module_installed">Module installed (~28.5 MB · pyannote + CAM++).</string>
-    <string name="diar_module_download">Download (~28.5 MB)</string>
+    <string name="diar_module_not_installed">Speaker separation module is not downloaded (~32.7 MB: pyannote FP32 + CAM++, runs fully offline on this phone).</string>
+    <string name="diar_module_upgrade_available">Updated high-precision speaker segmentation model is available (~5.7 MB download; CAM++ stays cached).</string>
+    <string name="diar_module_installed">Module installed (~32.7 MB · pyannote FP32 + CAM++).</string>
+    <string name="diar_module_download">Download (~32.7 MB)</string>
+    <string name="diar_module_upgrade">Update (~5.7 MB)</string>
     <string name="diar_module_downloading">Downloading %1$s / %2$s…</string>
     <string name="diar_module_downloaded">Speaker separation module is ready</string>
     <string name="diar_module_download_error">Download failed: %1$s</string>
@@ -794,5 +796,6 @@
     <string name="diar_chip_matched_badge">%1$s · %2$d%%</string>
     <string name="diar_speaker_saved">Speaker updated</string>
     <string name="diar_voice_deleted">Voice profile deleted</string>
-    <string name="diar_picker_download_option">+ Enable speaker separation (~28.5 MB)…</string>
+    <string name="diar_picker_download_option">+ Enable speaker separation (~32.7 MB)…</string>
+    <string name="diar_picker_upgrade_option">+ Update speaker separation (~5.7 MB)…</string>
 </resources>

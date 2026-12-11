@@ -774,9 +774,11 @@
     <string name="diar_cd">Спикеры и база голосов</string>
     <string name="diar_speaker_default">Спикер</string>
     <string name="diar_status_diarizing">Разделяю спикеров локально…</string>
-    <string name="diar_module_not_installed">Модуль разделения спикеров не скачан (~28,5 МБ: pyannote + CAM++, работает полностью локально на телефоне).</string>
-    <string name="diar_module_installed">Модуль установлен (~28,5 МБ · pyannote + CAM++).</string>
-    <string name="diar_module_download">Скачать (~28,5 МБ)</string>
+    <string name="diar_module_not_installed">Модуль разделения спикеров не скачан (~32,7 МБ: pyannote FP32 + CAM++, работает полностью локально на телефоне).</string>
+    <string name="diar_module_upgrade_available">Доступна обновлённая точная модель сегментации спикеров (~5,7 МБ; CAM++ уже скачана).</string>
+    <string name="diar_module_installed">Модуль установлен (~32,7 МБ · pyannote FP32 + CAM++).</string>
+    <string name="diar_module_download">Скачать (~32,7 МБ)</string>
+    <string name="diar_module_upgrade">Обновить (~5,7 МБ)</string>
     <string name="diar_module_downloading">Загрузка %1$s / %2$s…</string>
     <string name="diar_module_downloaded">Модуль разделения спикеров готов</string>
     <string name="diar_module_download_error">Ошибка загрузки: %1$s</string>
@@ -797,5 +799,6 @@
     <string name="diar_chip_matched_badge">%1$s · %2$d%%</string>
     <string name="diar_speaker_saved">Имя спикера обновлено</string>
     <string name="diar_voice_deleted">Профиль голоса удалён</string>
-    <string name="diar_picker_download_option">+ Включить разделение спикеров (~28,5 МБ)…</string>
+    <string name="diar_picker_download_option">+ Включить разделение спикеров (~32,7 МБ)…</string>
+    <string name="diar_picker_upgrade_option">+ Обновить разделение спикеров (~5,7 МБ)…</string>
 </resources>

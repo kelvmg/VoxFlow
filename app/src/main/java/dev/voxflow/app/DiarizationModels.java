@@ -18,20 +18,21 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Manages the optional on-device speaker diarization bundle (~28.5 MB total):
+ * Manages the optional on-device speaker diarization bundle (~32.7 MB total):
  * <ul>
- *   <li>{@code pyannote-segmentation-3-0-int8.onnx} (1.5 MB, MIT)</li>
+ *   <li>{@code pyannote-segmentation-3-0.onnx} (5.7 MB, FP32, MIT)</li>
  *   <li>{@code 3dspeaker-campplus-16k.onnx} (27.0 MB, Apache 2.0, 192-dim voiceprints)</li>
  * </ul>
  * Both files are verified by exact byte length and SHA-256 before activation.
  */
 final class DiarizationModels {
-    static final String SEG_FILE = "pyannote-segmentation-3-0-int8.onnx";
-    static final long SEG_BYTES = 1_540_506L;
-    static final String SEG_SHA256 = "d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d";
+    static final String LEGACY_SEG_FILE = "pyannote-segmentation-3-0-int8.onnx";
+    static final String SEG_FILE = "pyannote-segmentation-3-0.onnx";
+    static final long SEG_BYTES = 5_992_913L;
+    static final String SEG_SHA256 = "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079";
     static final String SEG_URL =
             "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/"
-                    + "9403a6902bb58e3d5ae8c7e77c3422de279db2e0/model.int8.onnx";
+                    + "9403a6902bb58e3d5ae8c7e77c3422de279db2e0/model.onnx";
 
     static final String EMB_FILE = "3dspeaker-campplus-16k.onnx";
     static final long EMB_BYTES = 28_281_165L;
@@ -92,6 +93,23 @@ final class DiarizationModels {
                 && emb.isFile() && emb.length() == EMB_BYTES;
     }
 
+    /** True when the 27 MB CAM++ file is already on disk and only the FP32 pyannote upgrade is needed. */
+    static boolean needsSegmentationUpgrade(Context context) {
+        File seg = segFile(context);
+        File emb = embFile(context);
+        return !(seg.isFile() && seg.length() == SEG_BYTES)
+                && emb.isFile() && emb.length() == EMB_BYTES;
+    }
+
+    static long pendingDownloadBytes(Context context) {
+        File seg = segFile(context);
+        File emb = embFile(context);
+        long needed = 0L;
+        if (!(seg.isFile() && seg.length() == SEG_BYTES)) needed += SEG_BYTES;
+        if (!(emb.isFile() && emb.length() == EMB_BYTES)) needed += EMB_BYTES;
+        return needed > 0L ? needed : TOTAL_BYTES;
+    }
+
     static boolean isEnabled(Context context) {
         return prefs(context).getBoolean(KEY_ENABLED, true);
     }
@@ -136,21 +154,31 @@ final class DiarizationModels {
                 File dir = directory(app);
                 File segTarget = new File(dir, SEG_FILE);
                 File embTarget = new File(dir, EMB_FILE);
+                boolean needSeg = !(segTarget.isFile() && segTarget.length() == SEG_BYTES);
+                boolean needEmb = !(embTarget.isFile() && embTarget.length() == EMB_BYTES);
+                long expectedTotal = (needSeg ? SEG_BYTES : 0L) + (needEmb ? EMB_BYTES : 0L);
+                if (expectedTotal <= 0L) expectedTotal = TOTAL_BYTES;
                 long baseOffset = 0L;
 
-                if (!(segTarget.isFile() && segTarget.length() == SEG_BYTES)) {
-                    downloadOne(SEG_URL, segTarget, SEG_BYTES, SEG_SHA256, 0L, handle, main, listener);
+                if (needSeg) {
+                    downloadOne(SEG_URL, segTarget, SEG_BYTES, SEG_SHA256, 0L, expectedTotal, handle, main, listener);
                     if (handle.isCancelled()) {
                         main.post(listener::onCancelled);
                         return;
                     }
+                    File legacySeg = new File(dir, LEGACY_SEG_FILE);
+                    if (legacySeg.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        legacySeg.delete();
+                    }
+                    baseOffset += SEG_BYTES;
+                    final long afterSeg = baseOffset;
+                    final long totalSnap = expectedTotal;
+                    main.post(() -> listener.onProgress(afterSeg, totalSnap));
                 }
-                baseOffset += SEG_BYTES;
-                final long afterSeg = baseOffset;
-                main.post(() -> listener.onProgress(afterSeg, TOTAL_BYTES));
 
-                if (!(embTarget.isFile() && embTarget.length() == EMB_BYTES)) {
-                    downloadOne(EMB_URL, embTarget, EMB_BYTES, EMB_SHA256, baseOffset, handle, main, listener);
+                if (needEmb) {
+                    downloadOne(EMB_URL, embTarget, EMB_BYTES, EMB_SHA256, baseOffset, expectedTotal, handle, main, listener);
                     if (handle.isCancelled()) {
                         main.post(listener::onCancelled);
                         return;
@@ -176,6 +204,7 @@ final class DiarizationModels {
             long expectedBytes,
             String expectedSha256,
             long baseOffset,
+            long totalBytes,
             Handle handle,
             Handler main,
             DownloadListener listener) throws Exception {
@@ -207,7 +236,7 @@ final class DiarizationModels {
                     if (now - lastNotify >= 150L) {
                         lastNotify = now;
                         final long progress = baseOffset + written;
-                        main.post(() -> listener.onProgress(progress, TOTAL_BYTES));
+                        main.post(() -> listener.onProgress(progress, totalBytes));
                     }
                 }
                 out.flush();

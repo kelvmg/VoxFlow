@@ -261,7 +261,10 @@ public class RecorderAndDetailTest {
 
     @Test
     public void nativeOnnxDiarizationSeparatesTwoRealVoicesWhenPresent() throws Exception {
-        File seg = new File("/data/local/tmp/diar_test/pyannote-seg-int8.onnx");
+        File seg = new File("/data/local/tmp/diar_test/pyannote-seg-fp32.onnx");
+        if (!seg.isFile()) {
+            seg = new File("/data/local/tmp/diar_test/pyannote-seg-int8.onnx");
+        }
         File emb = new File("/data/local/tmp/diar_test/campplus.onnx");
         File wav = new File("/data/local/tmp/diar_test/two_speakers_aba.wav");
         if (!seg.isFile() || !emb.isFile() || !wav.isFile()) {

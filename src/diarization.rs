@@ -42,7 +42,8 @@ const FBANK_PREEMPH: f64 = 0.97;
 
 // Default clustering threshold for 192-dim CAM++ L2-normalized embeddings.
 const DEFAULT_CLUSTER_SIMILARITY: f32 = 0.50;
-const MIN_EMBEDDING_FRAMES: usize = 15; // ~0.25 s of speech in a 10 s window
+const MIN_EMBEDDING_FRAMES: usize = 10; // ~0.17 s minimum clean speech to assign an embedding
+const MIN_CLUSTER_CLEAN_SAMPLES: usize = 32_000; // 2.0 s (20% of 10 s window) of clean speech to form clusters
 const MIN_DURATION_OFF_SEC: f64 = 0.5;
 const MIN_DURATION_ON_SEC: f64 = 0.3;
 const SAME_SPEAKER_MERGE_GAP_MS: u64 = 1200;
@@ -217,9 +218,10 @@ pub fn diarize(
         }));
     }
 
-    // Step 2: Extract 192-dim CAM++ speaker embeddings for active (chunk, local_speaker) pairs.
+    // Step 2: Extract 192-dim CAM++ speaker embeddings for active non-overlapping (chunk, local_speaker) pairs.
     let mut pairs: Vec<(usize, usize)> = Vec::new();
     let mut embeddings: Vec<Vec<f32>> = Vec::new();
+    let mut clean_samples_per_emb: Vec<usize> = Vec::new();
     let mut speech_buf: Vec<f32> = Vec::with_capacity(SEG_WINDOW_SAMPLES);
 
     for (chunk_idx, frames) in chunk_labels.iter().enumerate() {
@@ -228,23 +230,14 @@ pub fn diarize(
         }
         let sample_offset = chunk_offsets[chunk_idx];
         for spk in 0..SEG_LOCAL_SPEAKERS {
-            // Prefer non-overlapping frames for cleaner voiceprints; fall back to all frames if sparse.
-            let clean_count = frames
-                .iter()
-                .filter(|f| f[spk] == 1 && (f[0] + f[1] + f[2]) == 1)
-                .count();
-            let use_clean_only = clean_count >= MIN_EMBEDDING_FRAMES;
-
+            // Only extract embeddings from non-overlapping frames so simultaneous speech
+            // never contaminates voiceprints or spawns phantom mixed-voice clusters.
             speech_buf.clear();
             let mut run_start: Option<usize> = None;
             let mut active_frames = 0usize;
             for (fi, f) in frames.iter().enumerate() {
-                let is_on = if use_clean_only {
-                    f[spk] == 1 && (f[0] + f[1] + f[2]) == 1
-                } else {
-                    f[spk] == 1
-                };
-                if is_on {
+                let is_clean_on = f[spk] == 1 && (f[0] + f[1] + f[2]) == 1;
+                if is_clean_on {
                     active_frames += 1;
                     if run_start.is_none() {
                         run_start = Some(fi);
@@ -278,6 +271,7 @@ pub fn diarize(
             if !norm.is_empty() {
                 pairs.push((chunk_idx, spk));
                 embeddings.push(norm);
+                clean_samples_per_emb.push(speech_buf.len());
             }
         }
     }
@@ -289,10 +283,15 @@ pub fn diarize(
         }));
     }
 
-    // Step 3: Cluster embeddings (fixed count or cosine threshold).
-    let cluster_ids = cluster_embeddings(
+    // Step 3: Cluster long clean embeddings (>= 2 s clean speech) first so short noisy
+    // interjections cannot spawn phantom speakers, then assign shorter fragments to the
+    // nearest cluster centroid (matching pyannote / sherpa-onnx).
+    let target_k = if num_speakers_hint > 0 { Some(num_speakers_hint) } else { None };
+    let (cluster_ids, used_for_clustering) = cluster_embeddings_filtered(
         &embeddings,
-        if num_speakers_hint > 0 { Some(num_speakers_hint) } else { None },
+        &clean_samples_per_emb,
+        MIN_CLUSTER_CLEAN_SAMPLES,
+        target_k,
         DEFAULT_CLUSTER_SIMILARITY,
     );
     let raw_num_speakers = cluster_ids.iter().copied().max().unwrap_or(0) + 1;
@@ -410,24 +409,44 @@ pub fn diarize(
         seg.speaker = canonical;
     }
 
-    // Compute L2-normalized centroid embedding for each canonical speaker.
+    // Compute L2-normalized centroid embedding for each canonical speaker, preferring
+    // long clean embeddings (>= 2 s) so saved voiceprints stay sharp.
     let emb_dim = embeddings[0].len();
-    let mut centroids = vec![vec![0.0f32; emb_dim]; remap.len()];
-    let mut counts = vec![0usize; remap.len()];
-    for (emb, &raw_cid) in embeddings.iter().zip(cluster_ids.iter()) {
+    let mut clean_centroids = vec![vec![0.0f32; emb_dim]; remap.len()];
+    let mut clean_counts = vec![0usize; remap.len()];
+    let mut all_centroids = vec![vec![0.0f32; emb_dim]; remap.len()];
+    let mut all_counts = vec![0usize; remap.len()];
+    for ((emb, &raw_cid), &is_clean) in embeddings
+        .iter()
+        .zip(cluster_ids.iter())
+        .zip(used_for_clustering.iter())
+    {
         if let Some(&canonical) = remap.get(&raw_cid) {
-            for (c, &v) in centroids[canonical].iter_mut().zip(emb.iter()) {
+            for (c, &v) in all_centroids[canonical].iter_mut().zip(emb.iter()) {
                 *c += v;
             }
-            counts[canonical] += 1;
+            all_counts[canonical] += 1;
+            if is_clean {
+                for (c, &v) in clean_centroids[canonical].iter_mut().zip(emb.iter()) {
+                    *c += v;
+                }
+                clean_counts[canonical] += 1;
+            }
         }
     }
-    let speakers: Vec<DiarizedSpeaker> = centroids
+    let speakers: Vec<DiarizedSpeaker> = clean_centroids
         .into_iter()
+        .zip(all_centroids)
         .enumerate()
-        .map(|(index, sum)| DiarizedSpeaker {
-            index,
-            embedding: if counts[index] > 0 { l2_normalize(&sum) } else { sum },
+        .map(|(index, (clean_sum, all_sum))| {
+            let embedding = if clean_counts[index] > 0 {
+                l2_normalize(&clean_sum)
+            } else if all_counts[index] > 0 {
+                l2_normalize(&all_sum)
+            } else {
+                all_sum
+            };
+            DiarizedSpeaker { index, embedding }
         })
         .collect();
 
@@ -579,7 +598,68 @@ pub(crate) fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
     dot.clamp(-1.0, 1.0) as f32
 }
 
-/// Average-linkage Agglomerative Hierarchical Clustering on L2-normalized embeddings.
+/// Clusters long clean embeddings first (`clean_samples >= min_clean_samples`), then assigns
+/// shorter fragments to the closest normalized cluster centroid. Returns `(labels, is_core)`
+/// where `is_core[i]` indicates whether embedding `i` participated in forming the clusters.
+pub(crate) fn cluster_embeddings_filtered(
+    embeddings: &[Vec<f32>],
+    clean_samples: &[usize],
+    min_clean_samples: usize,
+    target_clusters: Option<usize>,
+    min_similarity: f32,
+) -> (Vec<usize>, Vec<bool>) {
+    let n = embeddings.len();
+    if n == 0 {
+        return (Vec::new(), Vec::new());
+    }
+    let min_keep = target_clusters.unwrap_or(2).max(2);
+    let keep: Vec<usize> = (0..n)
+        .filter(|&i| clean_samples.get(i).copied().unwrap_or(0) >= min_clean_samples)
+        .collect();
+
+    if keep.len() == n || keep.len() <= min_keep {
+        let labels = cluster_embeddings(embeddings, target_clusters, min_similarity);
+        return (labels, vec![true; n]);
+    }
+
+    let kept_embs: Vec<Vec<f32>> = keep.iter().map(|&i| embeddings[i].clone()).collect();
+    let kept_labels = cluster_embeddings(&kept_embs, target_clusters, min_similarity);
+    let num_clusters = kept_labels.iter().copied().max().unwrap_or(0) + 1;
+
+    let dim = embeddings[0].len();
+    let mut centroid_sums = vec![vec![0.0f32; dim]; num_clusters];
+    for (&cid, emb) in kept_labels.iter().zip(kept_embs.iter()) {
+        for (c, &v) in centroid_sums[cid].iter_mut().zip(emb.iter()) {
+            *c += v;
+        }
+    }
+    let centroids: Vec<Vec<f32>> = centroid_sums.iter().map(|s| l2_normalize(s)).collect();
+
+    let mut labels = vec![0usize; n];
+    let mut is_core = vec![false; n];
+    for (&idx, &cid) in keep.iter().zip(kept_labels.iter()) {
+        labels[idx] = cid;
+        is_core[idx] = true;
+    }
+    for i in 0..n {
+        if is_core[i] {
+            continue;
+        }
+        let mut best_cid = 0usize;
+        let mut best_sim = f32::NEG_INFINITY;
+        for (cid, centroid) in centroids.iter().enumerate() {
+            let s = cosine_similarity(&embeddings[i], centroid);
+            if s > best_sim {
+                best_sim = s;
+                best_cid = cid;
+            }
+        }
+        labels[i] = best_cid;
+    }
+    (labels, is_core)
+}
+
+/// O(N^2) Average-linkage (UPGMA) Agglomerative Hierarchical Clustering on L2-normalized embeddings.
 ///
 /// When `target_clusters` is `Some(k)`, merges until at most `k` clusters remain.
 /// When `None`, merges pairs whose average cosine similarity is at least `min_similarity`.
@@ -596,7 +676,7 @@ pub(crate) fn cluster_embeddings(
         return vec![0; n];
     }
 
-    // Precompute pairwise cosine similarity matrix.
+    // Active cluster similarity matrix updated in O(N) per merge via Lance-Williams UPGMA.
     let mut sim = vec![0.0f32; n * n];
     for i in 0..n {
         sim[i * n + i] = 1.0;
@@ -607,49 +687,61 @@ pub(crate) fn cluster_embeddings(
         }
     }
 
-    let mut clusters: Vec<Vec<usize>> = (0..n).map(|i| vec![i]).collect();
+    let mut active: Vec<usize> = (0..n).collect();
+    let mut members: Vec<Vec<usize>> = (0..n).map(|i| vec![i]).collect();
 
-    loop {
-        if clusters.len() <= 1 {
-            break;
-        }
+    while active.len() > 1 {
         if let Some(k) = target_clusters {
-            if clusters.len() <= k {
+            if active.len() <= k {
                 break;
             }
         }
-        let mut best_pair: Option<(usize, usize)> = None;
+
+        let mut best_pos: Option<(usize, usize)> = None;
         let mut best_sim = f32::NEG_INFINITY;
 
-        for a in 0..clusters.len() {
-            for b in (a + 1)..clusters.len() {
-                let mut sum = 0.0f64;
-                for &i in &clusters[a] {
-                    for &j in &clusters[b] {
-                        sum += sim[i * n + j] as f64;
-                    }
-                }
-                let avg = (sum / ((clusters[a].len() * clusters[b].len()) as f64)) as f32;
-                if avg > best_sim {
-                    best_sim = avg;
-                    best_pair = Some((a, b));
+        for pos_a in 0..active.len() {
+            let a = active[pos_a];
+            let row_a = a * n;
+            for pos_b in (pos_a + 1)..active.len() {
+                let b = active[pos_b];
+                let s = sim[row_a + b];
+                if s > best_sim {
+                    best_sim = s;
+                    best_pos = Some((pos_a, pos_b));
                 }
             }
         }
 
-        let Some((a, b)) = best_pair else {
+        let Some((pos_a, pos_b)) = best_pos else {
             break;
         };
         if target_clusters.is_none() && best_sim < min_similarity {
             break;
         }
-        let merged = clusters.remove(b);
-        clusters[a].extend(merged);
+
+        let a = active[pos_a];
+        let b = active.swap_remove(pos_b);
+        let size_a = members[a].len() as f64;
+        let size_b = members[b].len() as f64;
+        let denom = size_a + size_b;
+
+        for &k in &active {
+            if k == a {
+                continue;
+            }
+            let updated = ((size_a * sim[a * n + k] as f64 + size_b * sim[b * n + k] as f64) / denom) as f32;
+            sim[a * n + k] = updated;
+            sim[k * n + a] = updated;
+        }
+
+        let merged_b = std::mem::take(&mut members[b]);
+        members[a].extend(merged_b);
     }
 
     let mut labels = vec![0usize; n];
-    for (cid, members) in clusters.iter().enumerate() {
-        for &idx in members {
+    for (cid, &root) in active.iter().enumerate() {
+        for &idx in &members[root] {
             labels[idx] = cid;
         }
     }
@@ -849,5 +941,33 @@ mod tests {
         assert!(json.contains("\"endMs\":4800"));
         assert!(json.contains("\"speaker\":0"));
         assert!(json.contains("\"embedding\":[0.50000,-0.50000]"));
+    }
+
+    #[test]
+    fn filtered_clustering_prevents_short_outliers_from_spawning_phantom_speakers() {
+        let a1 = l2_normalize(&[1.0, 0.05, 0.0, 0.0]);
+        let a2 = l2_normalize(&[0.98, 0.08, 0.01, 0.0]);
+        let b1 = l2_normalize(&[0.0, 0.0, 1.0, 0.04]);
+        let b2 = l2_normalize(&[0.02, 0.0, 0.99, -0.05]);
+        // A short noisy fragment (0.4 s) far from both centroids, closer to speaker A.
+        let noisy_short = l2_normalize(&[0.35, 0.0, 0.0, 0.94]);
+
+        let embs = vec![a1, a2, b1, b2, noisy_short];
+        let clean_samples = vec![64_000, 50_000, 60_000, 48_000, 6_400];
+
+        let (labels, is_core) = cluster_embeddings_filtered(
+            &embs,
+            &clean_samples,
+            MIN_CLUSTER_CLEAN_SAMPLES,
+            None,
+            DEFAULT_CLUSTER_SIMILARITY,
+        );
+
+        // Must produce exactly 2 speakers (not 3), assigning noisy_short to speaker A's cluster.
+        assert_eq!(labels[0], labels[1]);
+        assert_eq!(labels[2], labels[3]);
+        assert_ne!(labels[0], labels[2]);
+        assert_eq!(labels[4], labels[0]);
+        assert_eq!(is_core, vec![true, true, true, true, false]);
     }
 }

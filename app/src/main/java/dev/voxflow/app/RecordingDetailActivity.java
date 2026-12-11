@@ -884,7 +884,9 @@ public class RecordingDetailActivity extends AppCompatActivity {
             names.add(m.name);
         }
         if (!diarInstalled) {
-            names.add(getString(R.string.diar_picker_download_option));
+            names.add(getString(DiarizationModels.needsSegmentationUpgrade(this)
+                    ? R.string.diar_picker_upgrade_option
+                    : R.string.diar_picker_download_option));
         }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.recorder_model_picker_title)
