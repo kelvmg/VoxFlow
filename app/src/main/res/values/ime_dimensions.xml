@@ -1,5 +1,5 @@
 <resources>
-    <dimen name="ime_panel_height">224dp</dimen>
-    <dimen name="ime_top_bar_height">40dp</dimen>
+    <dimen name="ime_panel_height">232dp</dimen>
+    <dimen name="ime_top_bar_height">46dp</dimen>
     <dimen name="ime_bottom_bar_height">46dp</dimen>
 </resources>

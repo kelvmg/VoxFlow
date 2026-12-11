@@ -47,11 +47,11 @@ public final class LetterKeyboardView extends LinearLayout {
 
     private static final String[] RUSSIAN = {"йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю"};
     private static final String[] ENGLISH = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
-    private static final String[] SYMBOLS = {"1234567890", "@#₽$%&*()-+", "!?,«»/:;'_\"="};
-    private static final String[] QUICK_PUNCTUATION = {",", "?", "!", "-", ":", "(", ")"};
-    private static final String[] QUICK_EXTRA_SYMBOLS = {"№", "€", "[", "]", "{", "}", "\\"};
+    private static final String[] SYMBOLS = {"-_«»/:;'\"()", "@#₽$%&*+=|^", "№€[]{}~\\<>"};
+    private static final String[] TOP_NUMBERS = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "?"};
     private static final int FILL = LayoutParams.MATCH_PARENT;
     private static final int CHARACTER_SIZE_SP = 28;
+    private static final int NUMBER_SIZE_SP = 22;
     private static final float KEY_RADIUS_DP = 7f;
     private static final float BOTTOM_KEY_RADIUS_DP = 9f;
 
@@ -209,21 +209,23 @@ public final class LetterKeyboardView extends LinearLayout {
         int topHeight = getResources().getDimensionPixelSize(R.dimen.ime_top_bar_height);
         addView(bar, new LayoutParams(FILL, topHeight));
 
-        // Left weight=1 slot switches in-place between quick punctuation and live status.
+        // 11 weighted columns (1..0 + ?) + 1 weighted column (Settings) = exact 12-column
+        // alignment with the Russian top letter row (й..ъ) on phones.
         android.widget.FrameLayout slot = new android.widget.FrameLayout(getContext());
-        bar.addView(slot, new LayoutParams(0, FILL, 1));
+        bar.addView(slot, new LayoutParams(0, FILL, wide ? 1f : TOP_NUMBERS.length));
 
         quickStripContainer = horizontal();
         quickStripContainer.setGravity(Gravity.CENTER_VERTICAL);
-        String[] quickItems = symbols ? QUICK_EXTRA_SYMBOLS : QUICK_PUNCTUATION;
-        for (int i = 0; i < quickItems.length; i++) {
-            String value = quickItems[i];
-            Button key = textKey(value, 16, false, () -> listener.type(value));
+        for (String value : TOP_NUMBERS) {
+            Button key = textKey(value, NUMBER_SIZE_SP, false, () -> typeCharacter(value));
             key.setTypeface(Typeface.SANS_SERIF);
-            paintKey(key, quickFill, ink, KEY_RADIUS_DP);
-            LayoutParams lp = new LayoutParams(0, dp(32), 1);
-            lp.setMargins(0, 0, dp(3), 0);
-            key.setLayoutParams(lp);
+            key.setPadding(dp(1.5f), 0, dp(1.5f), 0);
+            fitOnResize(key, NUMBER_SIZE_SP);
+            paintKey(key, quickFill, "?".equals(value) ? mutedInk : ink, KEY_RADIUS_DP);
+            key.setLayoutParams(weighted(1));
+            if ("?".equals(value)) {
+                attachLongPressAlternate(key, "!", 9.5f);
+            }
             quickStripContainer.addView(key);
         }
         slot.addView(quickStripContainer, new android.widget.FrameLayout.LayoutParams(FILL, FILL));
@@ -319,15 +321,29 @@ public final class LetterKeyboardView extends LinearLayout {
         settings.setId(R.id.letter_settings);
         settings.setImageResource(R.drawable.ic_settings);
         settings.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        settings.setPadding(dp(7), dp(7), dp(7), dp(7));
+        settings.setPadding(dp(6), dp(6), dp(6), dp(6));
         settings.setImageTintList(ColorStateList.valueOf(ink));
-        settings.setBackground(getContext().getDrawable(R.drawable.bg_ime_chip));
+        GradientDrawable settingsFace = new GradientDrawable();
+        settingsFace.setColor(quickFill);
+        settingsFace.setCornerRadius(dp(KEY_RADIUS_DP));
+        settings.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), settingsFace, null));
         settings.setClickable(true);
         settings.setFocusable(true);
         settings.setContentDescription(getResources().getString(R.string.ime_settings));
         Haptics.attachKeyTap(settings);
         settings.setOnClickListener(v -> listener.openSettings());
-        bar.addView(settings, new LayoutParams(dp(38), dp(32)));
+        if (wide) {
+            bar.addView(settings, new LayoutParams(dp(38), dp(36)));
+        } else {
+            // Wrap in a zero-margin weight=1 slot so 11:1 outer division matches
+            // the 12 equal weighted(1) columns of the Russian top letter row exactly.
+            android.widget.FrameLayout settingsSlot = new android.widget.FrameLayout(getContext());
+            android.widget.FrameLayout.LayoutParams innerLp =
+                    new android.widget.FrameLayout.LayoutParams(FILL, FILL);
+            innerLp.setMargins(dp(1), dp(2), dp(1), dp(2));
+            settingsSlot.addView(settings, innerLp);
+            bar.addView(settingsSlot, new LayoutParams(0, FILL, 1f));
+        }
 
         bindStatusOverlayViews();
     }
@@ -467,14 +483,14 @@ public final class LetterKeyboardView extends LinearLayout {
         paintKey(emoji, emojiOpen ? accentFill : actionFill, emojiOpen ? accentInk : ink, BOTTOM_KEY_RADIUS_DP);
         left.add(bottomFixed(emoji, 42, true));
 
-        Button numbers = textKey(symbols ? (english ? "ABC" : "АБВ") : "123", 13, true, () -> {
+        Button numbers = textKey(symbols ? (english ? "ABC" : "АБВ") : "#+=", 13, true, () -> {
             emojiOpen = false;
             symbols = !symbols;
             rebuild();
         });
         describe(numbers, R.id.letter_symbols, symbols ? R.string.letter_to_letters : R.string.letter_to_numbers);
         paintKey(numbers, actionFill, ink, BOTTOM_KEY_RADIUS_DP);
-        left.add(bottomFixed(numbers, 36, true));
+        left.add(bottomFixed(numbers, 38, true));
 
         ImageButton language = iconKey(R.drawable.letter_globe, R.id.letter_language,
                 english ? R.string.letter_to_ru : R.string.letter_to_en, () -> {
@@ -495,7 +511,8 @@ public final class LetterKeyboardView extends LinearLayout {
 
         Button period = character(".");
         paintKey(period, keyFill, ink, BOTTOM_KEY_RADIUS_DP);
-        right.add(bottomFixed(period, 32, true));
+        attachLongPressAlternate(period, ",", 12f);
+        right.add(bottomFixed(period, 36, true));
 
         ImageButton enter = iconKey(R.drawable.ic_enter, R.id.letter_enter, R.string.ime_enter, listener::enter);
         paintKey(enter, actionFill, ink, BOTTOM_KEY_RADIUS_DP);
@@ -540,18 +557,21 @@ public final class LetterKeyboardView extends LinearLayout {
         key.setText(cased(value));
         fitLabel(key, CHARACTER_SIZE_SP);
         if ("е".equals(value)) {
-            String alternate = uppercase ? "Ё" : "ё";
-            String label = getResources().getString(R.string.letter_type_alternate, alternate);
-            key.setTooltipText(label);
-            key.setForeground(new CornerHintDrawable(alternate, mutedInk, getResources().getDisplayMetrics()));
-            key.setOnLongClickListener(v -> {
-                Haptics.cursorTick(v);
-                typeCharacter(alternate);
-                return true;
-            });
-            ViewCompat.replaceAccessibilityAction(key, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
-                    label, (view, args) -> view.performLongClick());
+            attachLongPressAlternate(key, uppercase ? "Ё" : "ё", 9f);
         }
+    }
+
+    private void attachLongPressAlternate(Button key, String alternate, float hintSp) {
+        String label = getResources().getString(R.string.letter_type_alternate, alternate);
+        key.setTooltipText(label);
+        key.setForeground(new CornerHintDrawable(alternate, mutedInk, hintSp, getResources().getDisplayMetrics()));
+        key.setOnLongClickListener(v -> {
+            Haptics.cursorTick(v);
+            typeCharacter(alternate);
+            return true;
+        });
+        ViewCompat.replaceAccessibilityAction(key, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
+                label, (view, args) -> view.performLongClick());
     }
 
     private void fitOnResize(Button key, int maxSp) {
@@ -696,15 +716,15 @@ public final class LetterKeyboardView extends LinearLayout {
         private final float insetX;
         private final float insetY;
 
-        CornerHintDrawable(String hint, int mutedInk, DisplayMetrics metrics) {
+        CornerHintDrawable(String hint, int mutedInk, float hintSp, DisplayMetrics metrics) {
             this.hint = hint;
             int alpha = Math.round(255 * 0.65f);
             paint.setColor((alpha << 24) | (mutedInk & 0x00FFFFFF));
             paint.setTypeface(Typeface.SANS_SERIF);
             paint.setTextAlign(Paint.Align.RIGHT);
-            paint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 9f, metrics));
+            paint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, hintSp, metrics));
             insetX = 3.5f * metrics.density;
-            insetY = 3f * metrics.density;
+            insetY = (hintSp > 10f ? 2f : 3f) * metrics.density;
         }
 
         @Override

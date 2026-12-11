@@ -124,14 +124,19 @@ public class LetterKeyboardViewTest {
                 click(keyboard, R.id.letter_symbols);
                 for (int width : new int[]{320, 411, 720}) {
                     measure(keyboard, width);
-                    float maxPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 28,
+                    float maxCharPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 28,
+                            themed.getResources().getDisplayMetrics());
+                    float maxNumPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 22,
                             themed.getResources().getDisplayMetrics());
                     if (scale == 1f) {
-                        for (String text : new String[]{"0", "7", "!", "."}) {
-                            assertEquals(text, maxPx, ((TextView) label(keyboard, text)).getTextSize(), 1f);
+                        for (String text : new String[]{"0", "7"}) {
+                            assertEquals(text, maxNumPx, ((TextView) label(keyboard, text)).getTextSize(), 1f);
+                        }
+                        for (String text : new String[]{"-", "."}) {
+                            assertEquals(text, maxCharPx, ((TextView) label(keyboard, text)).getTextSize(), 1f);
                         }
                     }
-                    for (String text : new String[]{"0", "7", "@", "₽", "%", "&", "«", "?", "."}) {
+                    for (String text : new String[]{"0", "7", "-", "_", "@", "₽", "%", "&", "«", "|", "^", "?", "."}) {
                         TextView key = (TextView) label(keyboard, text);
                         assertEquals(Typeface.NORMAL, key.getTypeface().getStyle());
                         assertTrue(text, key.getPaint().measureText(text) <= key.getWidth()
@@ -241,13 +246,43 @@ public class LetterKeyboardViewTest {
         }
     }
 
-    @Test public void quickPunctuationSettingsAndStatusOverlayWorkInTopBar() throws Throwable {
+    @Test public void topNumberRowGridAlignmentAlternatesAndStatusOverlayWork() throws Throwable {
         onMain(() -> {
             LetterKeyboardView keyboard = keyboardAt(411);
-            for (String mark : new String[]{",", "?", "!", "-", ":", "(", ")"}) {
+            assertEquals("#+=", ((TextView) keyboard.findViewById(R.id.letter_symbols)).getText().toString());
+            for (String mark : new String[]{"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "?"}) {
                 label(keyboard, mark).performClick();
             }
-            assertEquals(",?!-:()", actions.typed.toString());
+            label(keyboard, "?").performLongClick();
+            label(keyboard, ".").performClick();
+            label(keyboard, ".").performLongClick();
+            assertEquals("1234567890?!.,", actions.typed.toString());
+
+            // Switching to #+= keeps ? in the top bar without duplicating ? or ! in the symbol rows.
+            click(keyboard, R.id.letter_symbols);
+            assertEquals(1, labels(keyboard, "?").size());
+            assertTrue(labels(keyboard, "!").isEmpty());
+            assertNotNull(label(keyboard, "-"));
+            assertNotNull(label(keyboard, "_"));
+            assertNotNull(label(keyboard, "|"));
+            assertNotNull(label(keyboard, "^"));
+            click(keyboard, R.id.letter_symbols);
+
+            // 1B grid alignment: 1..0 + ? + Settings align 1:1 with й..ъ and share equal row height.
+            Rect k1 = boundsIn(keyboard, label(keyboard, "1"));
+            Rect k0 = boundsIn(keyboard, label(keyboard, "0"));
+            Rect kQ = boundsIn(keyboard, label(keyboard, "?"));
+            Rect kSet = boundsIn(keyboard, keyboard.findViewById(R.id.letter_settings));
+            Rect r1 = boundsIn(keyboard, label(keyboard, "й"));
+            Rect r10 = boundsIn(keyboard, label(keyboard, "з"));
+            Rect r11 = boundsIn(keyboard, label(keyboard, "х"));
+            Rect r12 = boundsIn(keyboard, label(keyboard, "ъ"));
+            assertTrue("1 left matches й left", Math.abs(k1.left - r1.left) <= 1);
+            assertTrue("0 right matches з right", Math.abs(k0.right - r10.right) <= 1);
+            assertTrue("? left matches х left", Math.abs(kQ.left - r11.left) <= 1);
+            assertTrue("settings right matches ъ right", Math.abs(kSet.right - r12.right) <= 1);
+            assertTrue("number row height matches letter row height",
+                    Math.abs(k1.height() - r1.height()) <= dp(2));
 
             click(keyboard, R.id.letter_settings);
             assertEquals(1, actions.settingsRequests);
@@ -255,13 +290,13 @@ public class LetterKeyboardViewTest {
             int[] actionClicks = {0};
             keyboard.setStatusOverlay(0xFF00AA00, "1 ✨", R.drawable.ic_sparkles, 0xFF00AA00,
                     "Обрабатываю текст…", R.drawable.ic_close, "Отмена", () -> actionClicks[0]++);
-            assertTrue(labels(keyboard, ",").isEmpty());
+            assertTrue(labels(keyboard, "1").isEmpty());
             assertNotNull(label(keyboard, "Обрабатываю текст…"));
             click(keyboard, R.id.letter_status_action);
             assertEquals(1, actionClicks[0]);
 
             keyboard.clearStatusOverlay();
-            assertNotNull(label(keyboard, ","));
+            assertNotNull(label(keyboard, "1"));
             assertTrue(labels(keyboard, "Обрабатываю текст…").isEmpty());
         });
     }
@@ -287,9 +322,12 @@ public class LetterKeyboardViewTest {
                 assertEquals("enter key at " + width + "dp",
                         boundsIn(voice, voice.findViewById(R.id.ime_enter)),
                         boundsIn(letters, letters.findViewById(R.id.letter_enter)));
-                assertEquals("settings button at " + width + "dp",
-                        boundsIn(voice, voice.findViewById(R.id.ime_settings)),
-                        boundsIn(letters, letters.findViewById(R.id.letter_settings)));
+                Rect voiceSettings = boundsIn(voice, voice.findViewById(R.id.ime_settings));
+                Rect letterSettings = boundsIn(letters, letters.findViewById(R.id.letter_settings));
+                assertTrue("settings pinned top-right at " + width + "dp",
+                        Math.abs(voiceSettings.right - letterSettings.right) <= dp(2));
+                assertTrue("settings vertical center aligned at " + width + "dp",
+                        Math.abs(voiceSettings.centerY() - letterSettings.centerY()) <= dp(2));
             }
         });
     }
@@ -318,6 +356,10 @@ public class LetterKeyboardViewTest {
                                 instanceof android.graphics.drawable.RippleDrawable);
                 assertNotNull("e key must carry yo long-press hint",
                         label(keyboard, "е").getForeground());
+                assertNotNull("period key must carry comma long-press hint",
+                        label(keyboard, ".").getForeground());
+                assertNotNull("question key must carry exclamation long-press hint",
+                        label(keyboard, "?").getForeground());
             }
         });
     }
