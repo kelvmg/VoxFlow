@@ -1723,26 +1723,12 @@ public class RustInputMethodService extends InputMethodService {
             stateDescription = text;
         } else {
             chevron = true;
-            if (!enabled) {
-                text = getString(R.string.ime_mode_local);
-                icon = R.drawable.ic_shield;
-                iconColor = MaterialColors.getColor(statusView,
-                        com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
-                textColor = iconColor;
-                stateDescription = text;
-            } else if (!PostProcessingSettings.isConfigured(this)) {
+            if (enabled && !PostProcessingSettings.isConfigured(this)) {
                 text = getString(R.string.ime_mode_unconfigured);
                 icon = R.drawable.ic_error;
                 iconColor = uiColor(R.color.status_warn);
                 textColor = iconColor;
                 pillColor = withAlpha(iconColor, 0.16f);
-                stateDescription = text;
-            } else {
-                text = getString(R.string.ime_mode_server);
-                icon = R.drawable.ic_sparkles;
-                iconColor = uiColor(R.color.wave_ai_start);
-                textColor = iconColor;
-                pillColor = withAlpha(iconColor, viewIsNight ? 0.18f : 0.12f);
                 stateDescription = text;
             }
         }

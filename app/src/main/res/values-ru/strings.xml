@@ -139,8 +139,6 @@
     <string name="ime_cancel">Отменить</string>
     <string name="ime_retry">Повторить обработку</string>
     <string name="ime_retry_translation">Повторить перевод</string>
-    <string name="ime_mode_local">На телефоне</string>
-    <string name="ime_mode_server">Текст на сервер</string>
     <string name="ime_mode_unconfigured">Без обработки</string>
     <string name="ime_recovery_raw_title">В поле исходный текст</string>
     <string name="ime_recovery_styled_title">В поле оформленный текст</string>
@@ -162,7 +160,7 @@
     <string name="pp_key_unsettled">Ключ не удалось удалить из хранилища. Повторите сохранение.</string>
 
     <string name="action_back">Назад</string>
-    <string name="home_tagline">Локальный голосовой ввод</string>
+    <string name="home_tagline">Диктовка, встречи и перевод</string>
     <string name="home_hero_ready">Готово к диктовке</string>
     <string name="home_hero_setup">Настройка диктовки</string>
     <string name="home_hero_step_progress">Шаг %1$d из 4</string>
@@ -187,7 +185,7 @@
     <string name="models_filter_asia">Азия · ZH</string>
     <string name="models_filter_multi">Мульти</string>
     <string name="models_filter_empty">Все модели этой группы уже установлены</string>
-    <string name="home_dialogue">Переводчик диалога</string>
+    <string name="home_dialogue">Перевод диалога</string>
     <string name="home_dialogue_sub">Живой разговор · %1$s ⇄ %2$s</string>
     <string name="dialogue_title">Диалог</string>
     <string name="dialogue_face_to_face">Режим «Лицом к лицу» 180°</string>
@@ -297,7 +295,7 @@
     <string name="home_theme_system_short">Система</string>
     <string name="home_theme_light">Светлое</string>
     <string name="home_theme_dark">Тёмное</string>
-    <string name="home_privacy">Аудио не покидает телефон. На сервер уходит только текст и только при включённой обработке.</string>
+    <string name="home_privacy">Речь распознаётся на телефоне. Для обработки текста, перевода и ИИ-конспектов VoxFlow отправляет текст на выбранный вами сервер.</string>
     <string name="processing_connection">Подключение</string>
     <string name="processing_connection_set">Адрес и модель заданы</string>
     <string name="processing_connection_missing">Требуется настройка</string>
@@ -573,12 +571,13 @@
 
     <!-- Журнал записей, заметки и сохранённые диалоги -->
     <string name="home_recorder">Диктофон</string>
-    <string name="home_recorder_sub_default">Встречи · M4A</string>
-    <string name="home_recorder_sub_size">Встречи · %1$s</string>
+    <string name="home_recorder_sub_default">Аудио и расшифровка</string>
+    <string name="home_recorder_sub_audio_only">Только аудио</string>
     <string name="home_notes">Заметки</string>
-    <string name="home_notes_sub">Мысли и тексты</string>
-    <string name="home_tile_record">Записать</string>
-    <string name="home_tile_new_note">+ Новая</string>
+    <string name="home_notes_sub">Голосом или вручную</string>
+    <string name="home_notes_sub_setup">Текст и списки</string>
+    <string name="home_tile_record">Новая запись</string>
+    <string name="home_tile_new_note">+ Создать</string>
     <string name="home_dialogue_history">История</string>
     <string name="home_dialogue_history_count">История (%1$d)</string>
     <string name="home_recording_live_banner">Идёт запись · %1$s</string>

@@ -52,6 +52,7 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
     private TextView recorderBadge;
     private TextView recorderSub;
     private TextView journalBadge;
+    private TextView notesSub;
     private TextView dialogueStatus;
     private TextView dialogueHistoryButton;
     private TextView keyboardStatus;
@@ -104,6 +105,7 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
         recorderBadge = findViewById(R.id.txt_home_recorder_badge);
         recorderSub = findViewById(R.id.txt_home_recorder_sub);
         journalBadge = findViewById(R.id.txt_home_journal_badge);
+        notesSub = findViewById(R.id.text_journal_status);
         dialogueStatus = findViewById(R.id.text_dialogue_status);
         dialogueHistoryButton = findViewById(R.id.btn_home_dialogue_history);
         keyboardStatus = findViewById(R.id.text_keyboard_status);
@@ -332,18 +334,18 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
         applyToolsResponsiveLayout();
         refreshHero(streaming, model);
         JournalStore store = JournalStore.get(this);
+        boolean hasSpeechModel = model != null || ModelStore.hasAnyModel(this) || StreamingSettings.hasModel(this);
         if (recorderBadge != null && recorderSub != null) {
             int recCount = store.countByKind(JournalEntry.KIND_RECORDING);
-            long audioBytes = store.totalAudioBytes();
             String label = recCount > 0
                     ? getResources().getQuantityString(R.plurals.home_recordings_count, recCount, recCount)
                     : getString(R.string.home_journal_empty_badge);
             recorderBadge.setText(label + " \u203A");
             recorderBadge.setBackgroundResource(R.drawable.bg_model_capability);
             recorderBadge.setTextColor(muted);
-            recorderSub.setText(audioBytes > 0L
-                    ? getString(R.string.home_recorder_sub_size, RecorderMark.formatBytes(audioBytes))
-                    : getString(R.string.home_recorder_sub_default));
+            recorderSub.setText(hasSpeechModel
+                    ? R.string.home_recorder_sub_default
+                    : R.string.home_recorder_sub_audio_only);
         }
         if (journalBadge != null) {
             int notesCount = store.countByKind(JournalEntry.KIND_NOTE);
@@ -353,6 +355,11 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
             journalBadge.setText(label + " \u203A");
             journalBadge.setBackgroundResource(R.drawable.bg_model_capability);
             journalBadge.setTextColor(muted);
+        }
+        if (notesSub != null) {
+            notesSub.setText(hasSpeechModel
+                    ? R.string.home_notes_sub
+                    : R.string.home_notes_sub_setup);
         }
         if (dialogueHistoryButton != null) {
             int dlgCount = store.countByKind(JournalEntry.KIND_DIALOGUE);

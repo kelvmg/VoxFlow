@@ -144,8 +144,6 @@
     <string name="ime_cancel">Cancel</string>
     <string name="ime_retry">Try processing again</string>
     <string name="ime_retry_translation">Retry translation</string>
-    <string name="ime_mode_local">On device</string>
-    <string name="ime_mode_server">Text to server</string>
     <string name="ime_mode_unconfigured">No processing</string>
     <string name="ime_recovery_raw_title">Original text in field</string>
     <string name="ime_recovery_styled_title">Formatted text in field</string>
@@ -167,7 +165,7 @@
     <string name="pp_key_unsettled">The stored key could not be removed. Save again.</string>
 
     <string name="action_back">Back</string>
-    <string name="home_tagline">Local voice input</string>
+    <string name="home_tagline">Dictation, meetings, and translation</string>
     <string name="home_hero_ready">Ready for voice input</string>
     <string name="home_hero_setup">Finish setup</string>
     <string name="home_hero_step_progress">Step %1$d of 4</string>
@@ -192,7 +190,7 @@
     <string name="models_filter_asia">Asia · ZH</string>
     <string name="models_filter_multi">Multilingual</string>
     <string name="models_filter_empty">All models in this group are already installed</string>
-    <string name="home_dialogue">Dialogue translator</string>
+    <string name="home_dialogue">Dialogue translation</string>
     <string name="home_dialogue_sub">Live conversation · %1$s ⇄ %2$s</string>
     <string name="dialogue_title">Dialogue</string>
     <string name="dialogue_face_to_face">Face-to-face 180° mode</string>
@@ -303,7 +301,7 @@
     <string name="home_theme_system_short">System</string>
     <string name="home_theme_light">Light</string>
     <string name="home_theme_dark">Dark</string>
-    <string name="home_privacy">Audio never leaves the phone. Only text goes to the server, and only when processing is on.</string>
+    <string name="home_privacy">Speech is recognized on your phone. For text processing, translation, and AI summaries, VoxFlow sends text to the server you choose.</string>
     <string name="processing_connection">Connection</string>
     <string name="processing_connection_set">Address and model set</string>
     <string name="processing_connection_missing">Setup required</string>
@@ -576,12 +574,13 @@
 
     <!-- Journal, Notes, and Saved Dialogues -->
     <string name="home_recorder">Recorder</string>
-    <string name="home_recorder_sub_default">Meetings · M4A</string>
-    <string name="home_recorder_sub_size">Meetings · %1$s</string>
+    <string name="home_recorder_sub_default">Audio and transcript</string>
+    <string name="home_recorder_sub_audio_only">Audio only</string>
     <string name="home_notes">Notes</string>
-    <string name="home_notes_sub">Ideas and text</string>
-    <string name="home_tile_record">Record</string>
-    <string name="home_tile_new_note">+ New</string>
+    <string name="home_notes_sub">Voice or typing</string>
+    <string name="home_notes_sub_setup">Text and lists</string>
+    <string name="home_tile_record">New recording</string>
+    <string name="home_tile_new_note">+ Create</string>
     <string name="home_dialogue_history">History</string>
     <string name="home_dialogue_history_count">History (%1$d)</string>
     <string name="home_recording_live_banner">Recording in progress · %1$s</string>

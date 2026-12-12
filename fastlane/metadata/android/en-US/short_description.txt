@@ -1,1 +1,1 @@
-Offline voice typing, with optional text cleanup on your server
+Dictate notes, record meetings, and translate conversations.

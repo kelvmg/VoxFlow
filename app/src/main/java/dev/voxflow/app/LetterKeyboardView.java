@@ -467,11 +467,11 @@ public final class LetterKeyboardView extends LinearLayout {
 
         List<View> left = new ArrayList<>(), right = new ArrayList<>();
 
-        // The original adaptive icon includes its Android mask safe-zone. FIT_CENTER
-        // uses that intrinsic padding to produce a 24dp mark on a 48dp key.
-        ImageButton voice = iconKey(R.drawable.ic_launcher_monochrome, R.id.letter_voice,
+        // Dedicated 24dp optical Rhythm mark with wider bar spacing for crisp small-key legibility.
+        ImageButton voice = iconKey(R.drawable.ic_ime_rhythm, R.id.letter_voice,
                 R.string.letter_dictate, listener::voice);
         voice.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        voice.setPadding(dp(10), dp(6), dp(10), dp(6));
         paintKey(voice, accentFill, accentInk, BOTTOM_KEY_RADIUS_DP);
         left.add(bottomFixed(voice, 48, true));
 
