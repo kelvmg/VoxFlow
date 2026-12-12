@@ -1,13 +1,20 @@
 package dev.voxflow.app;
 
+import android.annotation.SuppressLint;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.drawable.GradientDrawable;
 import android.media.MediaPlayer;
+import android.media.PlaybackParams;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
+import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -15,12 +22,14 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -29,21 +38,46 @@ import com.google.android.material.snackbar.Snackbar;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import io.noties.markwon.Markwon;
 
 /**
- * Detail screen for a voice recording saved in {@link JournalStore}: embedded
- * audio playback with seeking, bookmark jump chips, chunked on-device
- * transcription / re-transcription, Plaud-style AI Summary tab with templates,
- * editable transcript and summary, and one-tap "Delete audio (keep transcript)".
+ * Detail screen for a voice recording saved in {@link JournalStore}: sticky bottom
+ * YouTube-style dock player with speaker-colored segmented timeline, playback speed
+ * and -10s/+10s controls, interactive replica cards with live highlight and per-turn
+ * speaker reassignment, chunked on-device transcription, and Plaud-style AI Summary
+ * with clickable {@code [MM:SS]} chapter timestamps.
  */
 public class RecordingDetailActivity extends AppCompatActivity {
     public static final String EXTRA_ENTRY_ID = "entry_id";
     public static final String EXTRA_AUTO_TRANSCRIBE = "auto_transcribe";
     public static final String EXTRA_MODEL_KEY = "model_key";
     private static final String TAG = "VoxFlowRecordingDetail";
+
+    private static final String PREF_PLAYER = "voxflow_recording_player";
+    private static final String KEY_PLAYBACK_SPEED = "playback_speed";
+    private static final float[] PLAYBACK_SPEEDS = {1.0f, 1.25f, 1.5f, 2.0f};
+    private static final long SEEK_STEP_MS = 10_000L;
+    private static final long AUTO_SCROLL_COOLDOWN_MS = 4_000L;
+
+    private static final class TurnCardHolder {
+        final TranscriptTurns.Turn turn;
+        final View root;
+        final TextView stateView;
+        final int speakerColor;
+
+        TurnCardHolder(TranscriptTurns.Turn turn, View root, TextView stateView, int speakerColor) {
+            this.turn = turn;
+            this.root = root;
+            this.stateView = stateView;
+            this.speakerColor = speakerColor;
+        }
+    }
 
     private JournalStore store;
     private Markwon markwon;
@@ -57,10 +91,26 @@ public class RecordingDetailActivity extends AppCompatActivity {
     private boolean editingTranscript = false;
     private String selectedTemplateId = JournalAiTemplates.ID_MEETING;
 
+    private int[] speakerPalette;
+    private List<TranscriptTurns.Turn> parsedTurns = new ArrayList<>();
+    private final List<TurnCardHolder> turnCards = new ArrayList<>();
+    private Map<String, Integer> speakerColorSlots = Collections.emptyMap();
+    private int activeTurnIndex = -1;
+    private boolean activeTurnWasPlaying = false;
+    private int lastAutoScrolledTurnIndex = -1;
+    private long lastUserScrollMs = 0L;
+
     private TextView titleView;
+    private ScrollView detailScroll;
+    private View audioMetaRow;
     private View playerCard;
+    private View dockSpeakerDot;
+    private TextView dockSpeakerLabel;
+    private TimelineSeekBarView timelineView;
     private ImageView playToggleButton;
-    private SeekBar seekBar;
+    private TextView rewindButton;
+    private TextView forwardButton;
+    private TextView speedButton;
     private TextView playerTimeView;
     private TextView playerMetaView;
     private View audioRemovedBanner;
@@ -85,17 +135,23 @@ public class RecordingDetailActivity extends AppCompatActivity {
     private TextView summaryPreview;
     private View summaryMdToolbar;
     private EditText summaryInput;
+    private TextView transcriptHintView;
     private TextView transcriptModeToggle;
+    private LinearLayout transcriptTurnsContainer;
     private TextView transcriptPreview;
     private EditText transcriptInput;
 
     private MaterialButton aiRunButton;
-    private MaterialButton retranscribeButton;
+    private ImageView retranscribeButton;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private MediaPlayer player;
     private boolean playerPrepared = false;
     private boolean userSeeking = false;
+    private float playbackSpeed = 1.0f;
+    private long currentPositionMs = 0L;
+    private long previewStopAtMs = -1L;
+    @Nullable private Runnable previewStopCallback;
     private AudioTranscriber.Handle transcribeHandle;
     private PostProcessor.Task aiTask;
 
@@ -105,15 +161,27 @@ public class RecordingDetailActivity extends AppCompatActivity {
             if (player != null && playerPrepared && player.isPlaying()) {
                 int pos = player.getCurrentPosition();
                 int dur = Math.max(1, player.getDuration());
-                if (!userSeeking) {
-                    seekBar.setProgress(pos);
+                currentPositionMs = pos;
+                if (previewStopAtMs > 0L && pos >= previewStopAtMs) {
+                    Runnable cb = previewStopCallback;
+                    previewStopAtMs = -1L;
+                    previewStopCallback = null;
+                    pausePlayback();
+                    if (cb != null) cb.run();
+                    return;
                 }
-                playerTimeView.setText(RecorderMark.formatTime(pos) + " / " + RecorderMark.formatTime(dur));
-                mainHandler.postDelayed(this, 200L);
+                if (!userSeeking) {
+                    timelineView.setProgressMs(pos);
+                    playerTimeView.setText(RecorderMark.formatTime(pos) + " / " + RecorderMark.formatTime(dur));
+                    updateDockSpeakerPill(pos);
+                    updateActiveTurnHighlight(pos, true, true);
+                }
+                mainHandler.postDelayed(this, 150L);
             }
         }
     };
 
+    @SuppressLint("ClickableViewAccessibility")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -121,11 +189,27 @@ public class RecordingDetailActivity extends AppCompatActivity {
         store = JournalStore.get(this);
         markwon = VoxFlowMarkdown.create(this);
         entryId = getIntent().getLongExtra(EXTRA_ENTRY_ID, -1L);
+        speakerPalette = new int[]{
+                getColor(R.color.speaker_color_0),
+                getColor(R.color.speaker_color_1),
+                getColor(R.color.speaker_color_2),
+                getColor(R.color.speaker_color_3),
+                getColor(R.color.speaker_color_4),
+                getColor(R.color.speaker_color_5)
+        };
+        playbackSpeed = loadSavedPlaybackSpeed();
 
         titleView = findViewById(R.id.txt_recording_title);
+        detailScroll = findViewById(R.id.recording_detail_scroll);
+        audioMetaRow = findViewById(R.id.row_audio_meta);
         playerCard = findViewById(R.id.card_recording_player);
+        dockSpeakerDot = findViewById(R.id.view_dock_speaker_dot);
+        dockSpeakerLabel = findViewById(R.id.txt_dock_speaker_label);
+        timelineView = findViewById(R.id.timeline_recording);
         playToggleButton = findViewById(R.id.btn_player_toggle);
-        seekBar = findViewById(R.id.seek_recording);
+        rewindButton = findViewById(R.id.btn_player_rewind);
+        forwardButton = findViewById(R.id.btn_player_forward);
+        speedButton = findViewById(R.id.btn_player_speed);
         playerTimeView = findViewById(R.id.txt_player_time);
         playerMetaView = findViewById(R.id.txt_player_meta);
         audioRemovedBanner = findViewById(R.id.txt_audio_removed_banner);
@@ -150,19 +234,27 @@ public class RecordingDetailActivity extends AppCompatActivity {
         summaryPreview = findViewById(R.id.txt_recording_summary_preview);
         summaryMdToolbar = findViewById(R.id.summary_md_toolbar);
         summaryInput = findViewById(R.id.input_recording_summary);
+        transcriptHintView = findViewById(R.id.txt_transcript_hint);
         transcriptModeToggle = findViewById(R.id.btn_transcript_mode_toggle);
+        transcriptTurnsContainer = findViewById(R.id.transcript_turns_container);
         transcriptPreview = findViewById(R.id.txt_recording_transcript_preview);
         transcriptInput = findViewById(R.id.input_recording_transcript);
         MarkdownToolbarHelper.bind(summaryMdToolbar, summaryInput);
 
         aiRunButton = findViewById(R.id.btn_recording_ai_run);
         retranscribeButton = findViewById(R.id.btn_recording_retranscribe);
+        speedButton.setText(formatSpeedLabel(playbackSpeed));
+
+        detailScroll.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                lastUserScrollMs = SystemClock.uptimeMillis();
+            }
+            return false;
+        });
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finishWithAutoSave());
         titleView.setOnClickListener(v -> promptRename());
-        findViewById(R.id.btn_recording_rename).setOnClickListener(v -> promptRename());
         findViewById(R.id.btn_recording_copy).setOnClickListener(v -> copyActiveText());
-        findViewById(R.id.btn_recording_copy_bottom).setOnClickListener(v -> copyActiveText());
         findViewById(R.id.btn_recording_share).setOnClickListener(v -> shareActiveText());
         findViewById(R.id.btn_recording_delete).setOnClickListener(v -> confirmDeleteEntry());
         findViewById(R.id.btn_delete_audio_only).setOnClickListener(v -> confirmDeleteAudioOnly());
@@ -171,6 +263,9 @@ public class RecordingDetailActivity extends AppCompatActivity {
         findViewById(R.id.btn_ai_open_connection).setOnClickListener(v ->
                 startActivity(new Intent(this, ConnectionActivity.class)));
         playToggleButton.setOnClickListener(v -> togglePlayback());
+        rewindButton.setOnClickListener(v -> seekByDelta(-SEEK_STEP_MS));
+        forwardButton.setOnClickListener(v -> seekByDelta(SEEK_STEP_MS));
+        speedButton.setOnClickListener(v -> cyclePlaybackSpeed());
         retranscribeButton.setOnClickListener(v -> showModelPickerAndTranscribe());
         aiRunButton.setOnClickListener(v -> runSelectedTemplate());
 
@@ -179,21 +274,32 @@ public class RecordingDetailActivity extends AppCompatActivity {
         summaryModeToggle.setOnClickListener(v -> toggleSummaryEditMode());
         transcriptModeToggle.setOnClickListener(v -> toggleTranscriptEditMode());
 
-        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        timelineView.setListener(new TimelineSeekBarView.Listener() {
             @Override
-            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
-                if (fromUser && entry != null) {
-                    long total = playerPrepared && player != null ? player.getDuration() : entry.durationMs;
-                    playerTimeView.setText(RecorderMark.formatTime(progress) + " / " + RecorderMark.formatTime(total));
-                }
+            public void onScrubStart() {
+                userSeeking = true;
+                clearPreviewAutoStop();
             }
-            @Override public void onStartTrackingTouch(SeekBar sb) { userSeeking = true; }
+
             @Override
-            public void onStopTrackingTouch(SeekBar sb) {
+            public void onScrubProgress(long positionMs) {
+                currentPositionMs = positionMs;
+                long total = getEffectiveDurationMs();
+                playerTimeView.setText(RecorderMark.formatTime(positionMs) + " / " + RecorderMark.formatTime(total));
+                updateDockSpeakerPill(positionMs);
+                updateActiveTurnHighlight(positionMs, isPlayerPlaying(), false);
+            }
+
+            @Override
+            public void onScrubStop(long positionMs) {
                 userSeeking = false;
+                currentPositionMs = positionMs;
                 if (player != null && playerPrepared) {
-                    player.seekTo(sb.getProgress());
+                    int target = (int) Math.min(Math.max(0L, positionMs), player.getDuration());
+                    player.seekTo(target);
                 }
+                updateDockSpeakerPill(positionMs);
+                updateActiveTurnHighlight(positionMs, isPlayerPlaying(), false);
             }
         });
 
@@ -257,14 +363,52 @@ public class RecordingDetailActivity extends AppCompatActivity {
         summaryInput.setText(entry.summary);
         editingSummary = entry.summary.trim().isEmpty();
         editingTranscript = entry.body.trim().isEmpty();
-        updateSummaryDisplay();
-        updateTranscriptDisplay();
-        updateSummaryMeta();
         bindAudioSection();
         bindMarks();
+        updateTranscriptDisplay();
         bindSpeakers();
+        updateSummaryDisplay();
+        updateSummaryMeta();
         renderTemplateChips();
         updateAiSetupBanner();
+    }
+
+    private long getEffectiveDurationMs() {
+        if (player != null && playerPrepared) {
+            return Math.max(1L, player.getDuration());
+        }
+        return entry == null ? 1L : Math.max(1L, entry.durationMs);
+    }
+
+    private boolean isPlayerPlaying() {
+        try {
+            return player != null && playerPrepared && player.isPlaying();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private boolean hasAudioFile() {
+        File audioFile = entry == null ? null : store.audioFileFor(entry);
+        return audioFile != null && audioFile.exists() && audioFile.length() > 0L;
+    }
+
+    private int speakerColorFor(@Nullable String speakerName) {
+        int slot = TranscriptTurns.colorSlotFor(speakerColorSlots, speakerName);
+        if (slot >= 0 && speakerPalette != null && speakerPalette.length > 0) {
+            return speakerPalette[slot % speakerPalette.length];
+        }
+        return getColor(R.color.md_primary);
+    }
+
+    private GradientDrawable createColorDotDrawable(int color, float sizeDp) {
+        float d = getResources().getDisplayMetrics().density;
+        int px = Math.max(1, Math.round(sizeDp * d));
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setSize(px, px);
+        dot.setColor(color);
+        return dot;
     }
 
     private void toggleSummaryEditMode() {
@@ -301,8 +445,9 @@ public class RecordingDetailActivity extends AppCompatActivity {
                 lastPersistedSummary = updated;
                 store.updateSummary(entryId, updated, null);
                 entry = store.getById(entryId);
-            });
+            }, this::seekAndPlay);
         }
+        updateAiRunButtonLabel();
     }
 
     private void toggleTranscriptEditMode() {
@@ -322,18 +467,481 @@ public class RecordingDetailActivity extends AppCompatActivity {
         if (!hasText) {
             editingTranscript = true;
         }
+
+        List<SpeakerMatcher.RecordingSpeaker> recordingSpeakers =
+                SpeakerMatcher.decodeRecordingSpeakers(entry == null ? "" : entry.speakersJson);
+        parsedTurns = TranscriptTurns.parse(text, getEffectiveDurationMs());
+        speakerColorSlots = TranscriptTurns.buildSpeakerColorSlots(
+                recordingSpeakers, parsedTurns, speakerPalette.length);
+        refreshTimelineSegments();
+        updateDockSpeakerPill(currentPositionMs);
+
         if (editingTranscript) {
+            transcriptTurnsContainer.setVisibility(View.GONE);
             transcriptPreview.setVisibility(View.GONE);
+            transcriptHintView.setVisibility(View.GONE);
             transcriptInput.setVisibility(View.VISIBLE);
             transcriptModeToggle.setVisibility(hasText ? View.VISIBLE : View.GONE);
             transcriptModeToggle.setText(R.string.md_mode_done);
         } else {
             transcriptInput.setVisibility(View.GONE);
-            transcriptPreview.setVisibility(View.VISIBLE);
             transcriptModeToggle.setVisibility(View.VISIBLE);
             transcriptModeToggle.setText(R.string.md_mode_edit);
-            VoxFlowMarkdown.renderTranscriptWithTimestamps(transcriptPreview, text, this::seekAndPlay);
+            if (!parsedTurns.isEmpty()) {
+                transcriptPreview.setVisibility(View.GONE);
+                transcriptTurnsContainer.setVisibility(View.VISIBLE);
+                if (hasAudioFile()) {
+                    transcriptHintView.setVisibility(View.VISIBLE);
+                    transcriptHintView.setText(getResources().getQuantityString(
+                            R.plurals.transcript_turns_hint, parsedTurns.size(), parsedTurns.size()));
+                } else {
+                    transcriptHintView.setVisibility(View.GONE);
+                }
+                renderTranscriptCards(recordingSpeakers);
+            } else {
+                transcriptTurnsContainer.setVisibility(View.GONE);
+                transcriptHintView.setVisibility(View.GONE);
+                transcriptPreview.setVisibility(View.VISIBLE);
+                VoxFlowMarkdown.renderTranscriptWithTimestamps(transcriptPreview, text, this::seekAndPlay);
+            }
         }
+    }
+
+    private void renderTranscriptCards(List<SpeakerMatcher.RecordingSpeaker> recordingSpeakers) {
+        transcriptTurnsContainer.removeAllViews();
+        turnCards.clear();
+        activeTurnIndex = -1;
+        activeTurnWasPlaying = false;
+        lastAutoScrolledTurnIndex = -1;
+
+        boolean hasAnySpeakers = !recordingSpeakers.isEmpty();
+        if (!hasAnySpeakers) {
+            for (TranscriptTurns.Turn t : parsedTurns) {
+                if (t.hasSpeaker()) {
+                    hasAnySpeakers = true;
+                    break;
+                }
+            }
+        }
+
+        LayoutInflater inflater = LayoutInflater.from(this);
+        float d = getResources().getDisplayMetrics().density;
+        int dotPad = Math.round(6 * d);
+        boolean audioAvailable = hasAudioFile();
+
+        for (TranscriptTurns.Turn turn : parsedTurns) {
+            View card = inflater.inflate(R.layout.item_transcript_turn, transcriptTurnsContainer, false);
+            View stripe = card.findViewById(R.id.view_turn_stripe);
+            TextView tsView = card.findViewById(R.id.txt_turn_timestamp);
+            TextView speakerBtn = card.findViewById(R.id.btn_turn_speaker);
+            TextView stateView = card.findViewById(R.id.txt_turn_state);
+            TextView bodyView = card.findViewById(R.id.txt_turn_body);
+
+            int color = speakerColorFor(turn.speakerName);
+            GradientDrawable stripeBg = new GradientDrawable();
+            stripeBg.setShape(GradientDrawable.RECTANGLE);
+            stripeBg.setCornerRadius(3f * d);
+            stripeBg.setColor(color);
+            stripe.setBackground(stripeBg);
+
+            if (turn.hasTimestamp()) {
+                tsView.setVisibility(View.VISIBLE);
+                tsView.setText(turn.timestampLabel);
+            } else {
+                tsView.setVisibility(View.GONE);
+            }
+
+            if (turn.hasSpeaker() || hasAnySpeakers) {
+                speakerBtn.setVisibility(View.VISIBLE);
+                String label = turn.hasSpeaker()
+                        ? turn.speakerName
+                        : getString(R.string.turn_speaker_assign_placeholder);
+                speakerBtn.setText(label + " \u25BE");
+                if (turn.hasSpeaker()) {
+                    speakerBtn.setCompoundDrawablesWithIntrinsicBounds(
+                            createColorDotDrawable(color, 7f), null, null, null);
+                    speakerBtn.setCompoundDrawablePadding(dotPad);
+                } else {
+                    speakerBtn.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
+                }
+                speakerBtn.setOnClickListener(v -> {
+                    Haptics.keyTap(v);
+                    showReassignTurnSpeakerSheet(turn);
+                });
+            } else {
+                speakerBtn.setVisibility(View.GONE);
+            }
+
+            stateView.setText(audioAvailable && turn.hasTimestamp() ? "\u25B6" : "");
+            bodyView.setText(turn.text);
+
+            card.setOnClickListener(v -> {
+                if (!turn.hasTimestamp() || !hasAudioFile()) return;
+                Haptics.keyTap(v);
+                if (turn.index == activeTurnIndex && isPlayerPlaying()) {
+                    pausePlayback();
+                } else {
+                    lastUserScrollMs = 0L;
+                    seekAndPlay(turn.startMs);
+                }
+            });
+
+            card.setOnLongClickListener(v -> {
+                Haptics.keyTap(v);
+                copySingleTurn(turn);
+                return true;
+            });
+
+            transcriptTurnsContainer.addView(card);
+            turnCards.add(new TurnCardHolder(turn, card, stateView, color));
+        }
+
+        if (currentPositionMs > 0L || isPlayerPlaying()) {
+            updateActiveTurnHighlight(currentPositionMs, isPlayerPlaying(), false);
+        }
+    }
+
+    private void copySingleTurn(TranscriptTurns.Turn turn) {
+        StringBuilder sb = new StringBuilder();
+        if (turn.hasTimestamp()) {
+            sb.append('[').append(turn.timestampLabel).append("] ");
+        }
+        if (turn.hasSpeaker()) {
+            sb.append(turn.speakerName).append(": ");
+        }
+        sb.append(turn.text);
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText("VoxFlow turn", sb.toString().trim()));
+            Snackbar.make(titleView, R.string.turn_copied, Snackbar.LENGTH_SHORT).show();
+        }
+    }
+
+    private void refreshTimelineSegments() {
+        long duration = getEffectiveDurationMs();
+        timelineView.setDurationMs(duration);
+        List<TimelineSeekBarView.Segment> segs = new ArrayList<>();
+        for (TranscriptTurns.Turn t : parsedTurns) {
+            if (!t.hasTimestamp()) continue;
+            long end = Math.max(t.startMs + 500L, Math.min(t.endMs, duration));
+            segs.add(new TimelineSeekBarView.Segment(t.startMs, end, speakerColorFor(t.speakerName)));
+        }
+        List<Long> markTimes = new ArrayList<>();
+        if (entry != null) {
+            for (RecorderMark m : RecorderMark.decodeList(entry.marksJson)) {
+                if (m != null && m.timeMs >= 0L) {
+                    markTimes.add(m.timeMs);
+                }
+            }
+        }
+        timelineView.setTimelineData(segs, markTimes);
+    }
+
+    private void updateDockSpeakerPill(long positionMs) {
+        int idx = TranscriptTurns.findActiveTurnIndex(parsedTurns, positionMs);
+        String timeStr = RecorderMark.formatTime(positionMs);
+        if (idx >= 0 && idx < parsedTurns.size()) {
+            TranscriptTurns.Turn t = parsedTurns.get(idx);
+            int color = speakerColorFor(t.speakerName);
+            dockSpeakerDot.setBackground(createColorDotDrawable(color, 7f));
+            if (t.hasSpeaker()) {
+                dockSpeakerLabel.setText(timeStr + " · " + t.speakerName);
+            } else {
+                dockSpeakerLabel.setText(timeStr);
+            }
+        } else {
+            dockSpeakerDot.setBackground(createColorDotDrawable(getColor(R.color.md_primary), 7f));
+            dockSpeakerLabel.setText(timeStr);
+        }
+    }
+
+    private void updateActiveTurnHighlight(long positionMs, boolean isPlaying, boolean allowAutoScroll) {
+        if (turnCards.isEmpty()) return;
+        int nextIndex = TranscriptTurns.findActiveTurnIndex(parsedTurns, positionMs);
+        if (nextIndex == activeTurnIndex && isPlaying == activeTurnWasPlaying) {
+            return;
+        }
+        int prevIndex = activeTurnIndex;
+        activeTurnIndex = nextIndex;
+        activeTurnWasPlaying = isPlaying;
+
+        int mutedColor = MaterialColors.getColor(
+                transcriptTurnsContainer, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+        int activeAccent = getColor(R.color.md_primary);
+        boolean audioAvailable = hasAudioFile();
+
+        if (prevIndex >= 0 && prevIndex < turnCards.size() && prevIndex != nextIndex) {
+            TurnCardHolder prev = turnCards.get(prevIndex);
+            prev.root.setBackgroundResource(R.drawable.bg_turn_card);
+            prev.stateView.setText(audioAvailable && prev.turn.hasTimestamp() ? "\u25B6" : "");
+            prev.stateView.setTextColor(mutedColor);
+        }
+
+        if (nextIndex >= 0 && nextIndex < turnCards.size()) {
+            TurnCardHolder cur = turnCards.get(nextIndex);
+            cur.root.setBackgroundResource(R.drawable.bg_turn_card_active);
+            if (audioAvailable) {
+                cur.stateView.setText(isPlaying ? R.string.turn_state_playing : R.string.turn_state_paused);
+                cur.stateView.setTextColor(activeAccent);
+            }
+            if (allowAutoScroll && !showingSummaryTab && !editingTranscript
+                    && nextIndex != lastAutoScrolledTurnIndex
+                    && (SystemClock.uptimeMillis() - lastUserScrollMs > AUTO_SCROLL_COOLDOWN_MS)) {
+                lastAutoScrolledTurnIndex = nextIndex;
+                scrollCardIntoViewIfNeeded(cur.root);
+            }
+        }
+    }
+
+    private void scrollCardIntoViewIfNeeded(View card) {
+        if (detailScroll == null || card == null) return;
+        detailScroll.post(() -> {
+            if (isFinishing()) return;
+            int[] cardLoc = new int[2];
+            int[] scrollLoc = new int[2];
+            card.getLocationInWindow(cardLoc);
+            detailScroll.getLocationInWindow(scrollLoc);
+            int relTop = cardLoc[1] - scrollLoc[1];
+            int relBottom = relTop + card.getHeight();
+            int viewportH = detailScroll.getHeight();
+            if (viewportH <= 0) return;
+            int margin = Math.round(24 * getResources().getDisplayMetrics().density);
+            if (relTop < margin || relBottom > viewportH - margin) {
+                int targetScrollY = Math.max(0, detailScroll.getScrollY() + relTop - viewportH / 4);
+                detailScroll.smoothScrollTo(0, targetScrollY);
+            }
+        });
+    }
+
+    private void showReassignTurnSpeakerSheet(TranscriptTurns.Turn turn) {
+        if (entry == null) return;
+        BottomSheetDialog sheet = new BottomSheetDialog(this);
+        View content = LayoutInflater.from(this).inflate(R.layout.sheet_reassign_speaker, null, false);
+        sheet.setContentView(content);
+
+        TextView sheetTitle = content.findViewById(R.id.txt_reassign_title);
+        TextView previewBtn = content.findViewById(R.id.btn_reassign_preview);
+        TextView excerptView = content.findViewById(R.id.txt_reassign_excerpt);
+        LinearLayout recordingList = content.findViewById(R.id.reassign_recording_speakers);
+        LinearLayout extraChips = content.findViewById(R.id.reassign_extra_chips);
+
+        String tsLabel = turn.hasTimestamp() ? turn.timestampLabel : "#" + (turn.index + 1);
+        sheetTitle.setText(getString(R.string.diar_reassign_title, tsLabel));
+        excerptView.setText("«" + turn.text + "»");
+
+        final boolean[] startedPreview = {false};
+        boolean canPreview = hasAudioFile() && playerPrepared && turn.hasTimestamp();
+        if (canPreview) {
+            previewBtn.setVisibility(View.VISIBLE);
+            previewBtn.setText(R.string.diar_reassign_listen);
+            previewBtn.setOnClickListener(v -> {
+                Haptics.keyTap(v);
+                if (startedPreview[0] && isPlayerPlaying()) {
+                    startedPreview[0] = false;
+                    clearPreviewAutoStop();
+                    pausePlayback();
+                    previewBtn.setText(R.string.diar_reassign_listen);
+                } else {
+                    startedPreview[0] = true;
+                    previewBtn.setText(R.string.diar_reassign_stop);
+                    playTurnPreview(turn, () -> {
+                        startedPreview[0] = false;
+                        previewBtn.setText(R.string.diar_reassign_listen);
+                    });
+                }
+            });
+        } else {
+            previewBtn.setVisibility(View.GONE);
+        }
+
+        sheet.setOnDismissListener(d -> {
+            if (startedPreview[0]) {
+                startedPreview[0] = false;
+                clearPreviewAutoStop();
+                pausePlayback();
+            }
+        });
+
+        List<SpeakerMatcher.RecordingSpeaker> recordingSpeakers =
+                SpeakerMatcher.decodeRecordingSpeakers(entry.speakersJson);
+        List<String> participants = TranscriptTurns.collectDistinctSpeakers(recordingSpeakers, parsedTurns);
+        Set<String> participantKeys = new HashSet<>();
+        for (String name : participants) {
+            participantKeys.add(TranscriptTurns.normalizeSpeakerKey(name));
+        }
+
+        float d = getResources().getDisplayMetrics().density;
+        int rowPadH = Math.round(12 * d);
+        int rowPadV = Math.round(11 * d);
+        int gap = Math.round(7 * d);
+        int onSurface = MaterialColors.getColor(
+                content, com.google.android.material.R.attr.colorOnSurface, 0xFFEAECEF);
+        int muted = MaterialColors.getColor(
+                content, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+        int primary = getColor(R.color.md_primary);
+
+        for (String name : participants) {
+            boolean isCurrent = turn.hasSpeaker()
+                    && TranscriptTurns.normalizeSpeakerKey(name)
+                    .equals(TranscriptTurns.normalizeSpeakerKey(turn.speakerName));
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPadding(rowPadH, rowPadV, rowPadH, rowPadV);
+            row.setBackgroundResource(isCurrent ? R.drawable.bg_turn_card_active : R.drawable.bg_turn_card);
+            row.setClickable(true);
+            row.setFocusable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = gap;
+            row.setLayoutParams(lp);
+
+            View dot = new View(this);
+            int dotPx = Math.round(8 * d);
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dotPx, dotPx);
+            dotLp.setMarginEnd(Math.round(10 * d));
+            dot.setLayoutParams(dotLp);
+            dot.setBackground(createColorDotDrawable(speakerColorFor(name), 8f));
+            row.addView(dot);
+
+            TextView nameView = new TextView(this);
+            nameView.setText(name);
+            nameView.setTextSize(14f);
+            nameView.setTextColor(onSurface);
+            nameView.setTypeface(null, android.graphics.Typeface.BOLD);
+            LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            row.addView(nameView, nameLp);
+
+            TextView badge = new TextView(this);
+            badge.setText(isCurrent ? R.string.diar_reassign_selected : R.string.diar_reassign_assign);
+            badge.setTextSize(12f);
+            badge.setTypeface(null, android.graphics.Typeface.BOLD);
+            badge.setTextColor(isCurrent ? primary : muted);
+            row.addView(badge);
+
+            row.setOnClickListener(v -> {
+                Haptics.keyTap(v);
+                sheet.dismiss();
+                if (!isCurrent) {
+                    applyPerTurnSpeakerChange(turn, name, -1L);
+                }
+            });
+            recordingList.addView(row);
+        }
+
+        // Extra chips: saved voice profiles not yet in this recording + "+ New speaker..."
+        int chipPadH = Math.round(12 * d);
+        int chipPadV = Math.round(7 * d);
+        int chipGap = Math.round(8 * d);
+        List<SpeakerMatcher.SpeakerProfile> profiles = store.listSpeakerProfiles();
+        for (SpeakerMatcher.SpeakerProfile prof : profiles) {
+            if (prof == null || prof.name.isEmpty()) continue;
+            if (participantKeys.contains(TranscriptTurns.normalizeSpeakerKey(prof.name))) continue;
+            TextView chip = new TextView(this);
+            chip.setText("+ " + prof.name);
+            chip.setTextSize(12.5f);
+            chip.setTextColor(onSurface);
+            chip.setBackgroundResource(R.drawable.bg_filter_chip);
+            chip.setPadding(chipPadH, chipPadV, chipPadH, chipPadV);
+            chip.setClickable(true);
+            chip.setFocusable(true);
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            cLp.setMarginEnd(chipGap);
+            chip.setLayoutParams(cLp);
+            chip.setOnClickListener(v -> {
+                Haptics.keyTap(v);
+                sheet.dismiss();
+                applyPerTurnSpeakerChange(turn, prof.name, prof.id);
+            });
+            extraChips.addView(chip);
+        }
+
+        TextView newChip = new TextView(this);
+        newChip.setText(R.string.diar_reassign_new_speaker);
+        newChip.setTextSize(12.5f);
+        newChip.setTextColor(primary);
+        newChip.setBackgroundResource(R.drawable.bg_filter_chip);
+        newChip.setPadding(chipPadH, chipPadV, chipPadH, chipPadV);
+        newChip.setClickable(true);
+        newChip.setFocusable(true);
+        newChip.setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            sheet.dismiss();
+            promptNewSpeakerForTurn(turn);
+        });
+        extraChips.addView(newChip);
+
+        sheet.show();
+    }
+
+    private void promptNewSpeakerForTurn(TranscriptTurns.Turn turn) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint(R.string.diar_rename_speaker_hint);
+
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setPadding(pad, pad / 2, pad, 0);
+        wrap.addView(input);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.diar_reassign_new_title)
+                .setView(wrap)
+                .setNegativeButton(R.string.variant_cancel, null)
+                .setPositiveButton(R.string.note_save, (d, w) -> {
+                    String name = input.getText() == null ? "" : input.getText().toString().trim();
+                    if (!name.isEmpty()) {
+                        applyPerTurnSpeakerChange(turn, name, -1L);
+                    }
+                })
+                .show();
+    }
+
+    private void applyPerTurnSpeakerChange(
+            TranscriptTurns.Turn turn, String newSpeakerName, long matchedProfileId) {
+        if (entry == null || newSpeakerName == null || newSpeakerName.trim().isEmpty()) return;
+        String cleanName = newSpeakerName.trim();
+        String currentTranscript = transcriptInput.getText() == null
+                ? "" : transcriptInput.getText().toString();
+        String updatedTranscript = TranscriptTurns.replaceTurnSpeaker(
+                currentTranscript, turn.index, cleanName);
+        if (updatedTranscript.equals(currentTranscript)) return;
+
+        transcriptInput.setText(updatedTranscript);
+        lastPersistedTranscript = updatedTranscript;
+        store.updateRecordingTranscript(entryId, null, updatedTranscript, null);
+
+        // Keep speakersJson in sync if a newly introduced speaker was assigned
+        List<SpeakerMatcher.RecordingSpeaker> speakers =
+                SpeakerMatcher.decodeRecordingSpeakers(entry.speakersJson);
+        boolean exists = false;
+        String normNew = TranscriptTurns.normalizeSpeakerKey(cleanName);
+        for (SpeakerMatcher.RecordingSpeaker s : speakers) {
+            if (s != null && TranscriptTurns.normalizeSpeakerKey(s.name).equals(normNew)) {
+                exists = true;
+                break;
+            }
+        }
+        if (!exists) {
+            SpeakerMatcher.RecordingSpeaker added =
+                    new SpeakerMatcher.RecordingSpeaker(speakers.size(), cleanName, new float[0]);
+            added.confirmed = true;
+            if (matchedProfileId > 0L) {
+                added.matchedProfileId = matchedProfileId;
+            }
+            speakers.add(added);
+            store.updateRecordingSpeakers(entryId, SpeakerMatcher.encodeRecordingSpeakers(speakers));
+        }
+
+        entry = store.getById(entryId);
+        updateTranscriptDisplay();
+        bindSpeakers();
+        String tsLabel = turn.hasTimestamp() ? turn.timestampLabel : "#" + (turn.index + 1);
+        Snackbar.make(titleView,
+                getString(R.string.diar_reassign_done, tsLabel, cleanName),
+                Snackbar.LENGTH_SHORT).show();
     }
 
     private void switchTab(boolean summaryTab) {
@@ -356,21 +964,13 @@ public class RecordingDetailActivity extends AppCompatActivity {
             summaryPane.setVisibility(View.GONE);
             transcriptPane.setVisibility(View.VISIBLE);
         }
-        updateBottomPrimaryButton();
+        updateAiRunButtonLabel();
     }
 
-    private void updateBottomPrimaryButton() {
-        if (showingSummaryTab) {
-            retranscribeButton.setVisibility(View.GONE);
-            aiRunButton.setVisibility(View.VISIBLE);
-            String currentSummary = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
-            aiRunButton.setText(currentSummary.isEmpty() ? R.string.ai_btn_generate : R.string.ai_btn_regenerate);
-        } else {
-            aiRunButton.setVisibility(View.GONE);
-            File audioFile = entry == null ? null : store.audioFileFor(entry);
-            boolean hasAudio = audioFile != null && audioFile.exists() && audioFile.length() > 0L;
-            retranscribeButton.setVisibility(hasAudio ? View.VISIBLE : View.GONE);
-        }
+    private void updateAiRunButtonLabel() {
+        if (aiRunButton == null) return;
+        String currentSummary = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
+        aiRunButton.setText(currentSummary.isEmpty() ? R.string.ai_btn_generate : R.string.ai_btn_regenerate);
     }
 
     private void updateAiSetupBanner() {
@@ -518,7 +1118,6 @@ public class RecordingDetailActivity extends AppCompatActivity {
             editingSummary = cleaned.isEmpty();
             updateSummaryDisplay();
             updateSummaryMeta();
-            updateBottomPrimaryButton();
             Snackbar.make(titleView, R.string.ai_summary_ready, Snackbar.LENGTH_SHORT).show();
         });
     }
@@ -537,25 +1136,29 @@ public class RecordingDetailActivity extends AppCompatActivity {
         File audioFile = store.audioFileFor(entry);
         boolean available = audioFile != null && audioFile.exists() && audioFile.length() > 0L;
         if (available) {
+            audioMetaRow.setVisibility(View.VISIBLE);
             playerCard.setVisibility(View.VISIBLE);
             audioRemovedBanner.setVisibility(View.GONE);
-            retranscribeButton.setText(entry.body.trim().isEmpty()
+            retranscribeButton.setVisibility(View.VISIBLE);
+            retranscribeButton.setContentDescription(getString(entry.body.trim().isEmpty()
                     ? R.string.recording_detail_transcribe_now
-                    : R.string.recording_detail_retranscribe);
+                    : R.string.recording_detail_retranscribe));
             String sizeText = RecorderMark.formatBytes(audioFile.length());
             playerMetaView.setText(entry.modelName.isEmpty()
                     ? getString(R.string.journal_audio_meta, sizeText)
                     : getString(R.string.journal_audio_meta_model, sizeText, entry.modelName));
-            seekBar.setMax((int) Math.max(1L, entry.durationMs));
-            seekBar.setProgress(0);
+            timelineView.setDurationMs(Math.max(1L, entry.durationMs));
+            timelineView.setProgressMs(0L);
+            currentPositionMs = 0L;
             playerTimeView.setText("00:00 / " + RecorderMark.formatTime(entry.durationMs));
             preparePlayer(audioFile);
         } else {
             releasePlayer();
+            audioMetaRow.setVisibility(View.GONE);
             playerCard.setVisibility(View.GONE);
+            retranscribeButton.setVisibility(View.GONE);
             audioRemovedBanner.setVisibility(View.VISIBLE);
         }
-        updateBottomPrimaryButton();
     }
 
     private void bindMarks() {
@@ -604,6 +1207,7 @@ public class RecordingDetailActivity extends AppCompatActivity {
         int padH = Math.round(11 * d);
         int padV = Math.round(6 * d);
         int gap = Math.round(8 * d);
+        int dotPad = Math.round(6 * d);
         int onSurface = MaterialColors.getColor(speakersChips,
                 com.google.android.material.R.attr.colorOnSurface, 0xFFEAECEF);
 
@@ -633,6 +1237,9 @@ public class RecordingDetailActivity extends AppCompatActivity {
             chip.setText(label);
             chip.setTextSize(12f);
             chip.setPadding(padH, padV, padH, padV);
+            chip.setCompoundDrawablesWithIntrinsicBounds(
+                    createColorDotDrawable(speakerColorFor(spk.name), 7f), null, null, null);
+            chip.setCompoundDrawablePadding(dotPad);
             chip.setClickable(true);
             chip.setFocusable(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -770,11 +1377,58 @@ public class RecordingDetailActivity extends AppCompatActivity {
                     store.updateRecordingTranscript(entryId, null, updatedTranscript, null);
                     store.updateRecordingSpeakers(entryId, SpeakerMatcher.encodeRecordingSpeakers(speakers));
                     entry = store.getById(entryId);
-                    bindSpeakers();
                     updateTranscriptDisplay();
+                    bindSpeakers();
                     Snackbar.make(titleView, R.string.diar_speaker_saved, Snackbar.LENGTH_SHORT).show();
                 })
                 .show();
+    }
+
+    private float loadSavedPlaybackSpeed() {
+        SharedPreferences prefs = getSharedPreferences(PREF_PLAYER, MODE_PRIVATE);
+        float saved = prefs.getFloat(KEY_PLAYBACK_SPEED, 1.0f);
+        for (float s : PLAYBACK_SPEEDS) {
+            if (Math.abs(s - saved) < 0.01f) return s;
+        }
+        return 1.0f;
+    }
+
+    private void cyclePlaybackSpeed() {
+        Haptics.keyTap(speedButton);
+        int nextIdx = 0;
+        for (int i = 0; i < PLAYBACK_SPEEDS.length; i++) {
+            if (Math.abs(PLAYBACK_SPEEDS[i] - playbackSpeed) < 0.01f) {
+                nextIdx = (i + 1) % PLAYBACK_SPEEDS.length;
+                break;
+            }
+        }
+        playbackSpeed = PLAYBACK_SPEEDS[nextIdx];
+        getSharedPreferences(PREF_PLAYER, MODE_PRIVATE)
+                .edit()
+                .putFloat(KEY_PLAYBACK_SPEED, playbackSpeed)
+                .apply();
+        speedButton.setText(formatSpeedLabel(playbackSpeed));
+        applyPlaybackSpeedIfPlaying();
+    }
+
+    static String formatSpeedLabel(float speed) {
+        if (Math.abs(speed - 1.0f) < 0.01f) return "1\u00D7";
+        if (Math.abs(speed - 2.0f) < 0.01f) return "2\u00D7";
+        if (Math.abs(speed - 1.5f) < 0.01f) return "1.5\u00D7";
+        return "1.25\u00D7";
+    }
+
+    private void applyPlaybackSpeedIfPlaying() {
+        if (player == null || !playerPrepared) return;
+        try {
+            if (player.isPlaying()) {
+                PlaybackParams params = player.getPlaybackParams();
+                params.setSpeed(playbackSpeed);
+                player.setPlaybackParams(params);
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Playback speed unsupported on device", e);
+        }
     }
 
     private void preparePlayer(File audioFile) {
@@ -785,43 +1439,112 @@ public class RecordingDetailActivity extends AppCompatActivity {
             player.prepare();
             playerPrepared = true;
             int duration = Math.max(1, player.getDuration());
-            seekBar.setMax(duration);
+            timelineView.setDurationMs(duration);
+            timelineView.setProgressMs(0L);
+            currentPositionMs = 0L;
             playerTimeView.setText("00:00 / " + RecorderMark.formatTime(duration));
             player.setOnCompletionListener(mp -> {
+                clearPreviewAutoStop();
                 playToggleButton.setImageResource(R.drawable.ic_play);
                 playToggleButton.setContentDescription(getString(R.string.recording_detail_play));
-                seekBar.setProgress(0);
+                currentPositionMs = 0L;
+                timelineView.setProgressMs(0L);
                 playerTimeView.setText("00:00 / " + RecorderMark.formatTime(duration));
+                updateDockSpeakerPill(0L);
+                updateActiveTurnHighlight(0L, false, false);
             });
+            refreshTimelineSegments();
+            updateDockSpeakerPill(0L);
         } catch (IOException | RuntimeException e) {
             Log.w(TAG, "Cannot prepare MediaPlayer", e);
             releasePlayer();
         }
     }
 
-    private void togglePlayback() {
-        if (player == null || !playerPrepared) return;
-        Haptics.keyTap(playToggleButton);
-        if (player.isPlaying()) {
-            pausePlayback();
-        } else {
-            player.start();
-            playToggleButton.setImageResource(R.drawable.ic_pause);
-            playToggleButton.setContentDescription(getString(R.string.recording_detail_pause));
-            mainHandler.post(playerTick);
-        }
+    private void clearPreviewAutoStop() {
+        previewStopAtMs = -1L;
+        previewStopCallback = null;
     }
 
-    private void seekAndPlay(long timeMs) {
-        if (player == null || !playerPrepared) return;
-        int target = (int) Math.min(Math.max(0L, timeMs), player.getDuration());
+    private void playTurnPreview(TranscriptTurns.Turn turn, Runnable onStopped) {
+        if (player == null || !playerPrepared || !turn.hasTimestamp()) {
+            if (onStopped != null) onStopped.run();
+            return;
+        }
+        int dur = Math.max(1, player.getDuration());
+        int target = (int) Math.min(Math.max(0L, turn.startMs), dur);
+        previewStopAtMs = Math.min(Math.max(turn.endMs, turn.startMs + 1500L), dur);
+        previewStopCallback = onStopped;
+        currentPositionMs = target;
         player.seekTo(target);
-        seekBar.setProgress(target);
+        timelineView.setProgressMs(target);
+        playerTimeView.setText(RecorderMark.formatTime(target) + " / " + RecorderMark.formatTime(dur));
         if (!player.isPlaying()) {
             player.start();
             playToggleButton.setImageResource(R.drawable.ic_pause);
             playToggleButton.setContentDescription(getString(R.string.recording_detail_pause));
         }
+        applyPlaybackSpeedIfPlaying();
+        updateDockSpeakerPill(target);
+        updateActiveTurnHighlight(target, true, false);
+        mainHandler.removeCallbacks(playerTick);
+        mainHandler.post(playerTick);
+    }
+
+    private void togglePlayback() {
+        if (player == null || !playerPrepared) return;
+        clearPreviewAutoStop();
+        Haptics.keyTap(playToggleButton);
+        if (player.isPlaying()) {
+            pausePlayback();
+        } else {
+            player.start();
+            applyPlaybackSpeedIfPlaying();
+            playToggleButton.setImageResource(R.drawable.ic_pause);
+            playToggleButton.setContentDescription(getString(R.string.recording_detail_pause));
+            updateActiveTurnHighlight(player.getCurrentPosition(), true, false);
+            mainHandler.post(playerTick);
+        }
+    }
+
+    private void seekByDelta(long deltaMs) {
+        clearPreviewAutoStop();
+        Haptics.keyTap(deltaMs < 0 ? rewindButton : forwardButton);
+        long total = getEffectiveDurationMs();
+        long base = (player != null && playerPrepared) ? player.getCurrentPosition() : currentPositionMs;
+        long target = Math.max(0L, Math.min(base + deltaMs, total));
+        currentPositionMs = target;
+        if (player != null && playerPrepared) {
+            player.seekTo((int) Math.min(target, player.getDuration()));
+        }
+        timelineView.setProgressMs(target);
+        playerTimeView.setText(RecorderMark.formatTime(target) + " / " + RecorderMark.formatTime(total));
+        updateDockSpeakerPill(target);
+        updateActiveTurnHighlight(target, isPlayerPlaying(), true);
+    }
+
+    private void seekAndPlay(long timeMs) {
+        clearPreviewAutoStop();
+        long total = getEffectiveDurationMs();
+        long clamped = Math.min(Math.max(0L, timeMs), total);
+        currentPositionMs = clamped;
+        timelineView.setProgressMs(clamped);
+        playerTimeView.setText(RecorderMark.formatTime(clamped) + " / " + RecorderMark.formatTime(total));
+        updateDockSpeakerPill(clamped);
+
+        if (player == null || !playerPrepared) {
+            updateActiveTurnHighlight(clamped, false, true);
+            return;
+        }
+        int target = (int) Math.min(clamped, player.getDuration());
+        player.seekTo(target);
+        if (!player.isPlaying()) {
+            player.start();
+            playToggleButton.setImageResource(R.drawable.ic_pause);
+            playToggleButton.setContentDescription(getString(R.string.recording_detail_pause));
+        }
+        applyPlaybackSpeedIfPlaying();
+        updateActiveTurnHighlight(target, true, true);
         mainHandler.removeCallbacks(playerTick);
         mainHandler.post(playerTick);
     }
@@ -830,6 +1553,7 @@ public class RecordingDetailActivity extends AppCompatActivity {
         mainHandler.removeCallbacks(playerTick);
         if (player != null && playerPrepared && player.isPlaying()) {
             try {
+                currentPositionMs = player.getCurrentPosition();
                 player.pause();
             } catch (RuntimeException ignored) {
             }
@@ -838,10 +1562,12 @@ public class RecordingDetailActivity extends AppCompatActivity {
             playToggleButton.setImageResource(R.drawable.ic_play);
             playToggleButton.setContentDescription(getString(R.string.recording_detail_play));
         }
+        updateActiveTurnHighlight(currentPositionMs, false, false);
     }
 
     private void releasePlayer() {
         mainHandler.removeCallbacks(playerTick);
+        clearPreviewAutoStop();
         playerPrepared = false;
         if (player != null) {
             try {
@@ -919,6 +1645,7 @@ public class RecordingDetailActivity extends AppCompatActivity {
         progressStatusView.setText(R.string.recording_detail_transcribing_init);
         transcribeWaveform.setWaveState(WaveformView.WaveState.TRANSCRIBING);
         retranscribeButton.setEnabled(false);
+        retranscribeButton.setAlpha(0.4f);
 
         String lang = "";
         transcribeHandle = AudioTranscriber.transcribeFile(
@@ -947,15 +1674,16 @@ public class RecordingDetailActivity extends AppCompatActivity {
                         progressCard.setVisibility(View.GONE);
                         transcribeWaveform.setWaveState(WaveformView.WaveState.IDLE);
                         retranscribeButton.setEnabled(true);
+                        retranscribeButton.setAlpha(1f);
                         transcriptInput.setText(transcript);
                         lastPersistedTranscript = transcript;
                         store.updateRecordingTranscript(entryId, null, transcript, modelName);
                         store.updateRecordingSpeakers(entryId, speakersJson);
                         entry = store.getById(entryId);
                         editingTranscript = transcript.trim().isEmpty();
-                        bindSpeakers();
-                        updateTranscriptDisplay();
                         bindAudioSection();
+                        updateTranscriptDisplay();
+                        bindSpeakers();
                         Snackbar.make(titleView, R.string.recording_detail_transcribed, Snackbar.LENGTH_SHORT).show();
                     }
 
@@ -966,6 +1694,7 @@ public class RecordingDetailActivity extends AppCompatActivity {
                         progressCard.setVisibility(View.GONE);
                         transcribeWaveform.setWaveState(WaveformView.WaveState.IDLE);
                         retranscribeButton.setEnabled(true);
+                        retranscribeButton.setAlpha(1f);
                         Snackbar.make(titleView, R.string.recording_detail_transcribe_cancelled, Snackbar.LENGTH_SHORT).show();
                     }
 
@@ -976,6 +1705,7 @@ public class RecordingDetailActivity extends AppCompatActivity {
                         progressCard.setVisibility(View.GONE);
                         transcribeWaveform.setWaveState(WaveformView.WaveState.IDLE);
                         retranscribeButton.setEnabled(true);
+                        retranscribeButton.setAlpha(1f);
                         Snackbar.make(titleView, message, Snackbar.LENGTH_LONG).show();
                     }
                 });
@@ -1002,7 +1732,8 @@ public class RecordingDetailActivity extends AppCompatActivity {
                     store.deleteAudioOnly(entryId);
                     entry = store.getById(entryId);
                     bindAudioSection();
-                    Snackbar.make(transcriptInput, R.string.recording_detail_audio_deleted, Snackbar.LENGTH_SHORT).show();
+                    updateTranscriptDisplay();
+                    Snackbar.make(titleView, R.string.recording_detail_audio_deleted, Snackbar.LENGTH_SHORT).show();
                 })
                 .show();
     }

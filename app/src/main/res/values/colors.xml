@@ -70,4 +70,14 @@
     <color name="pad_ai_end">#7C3AED</color>
     <color name="pad_ai_arc">#F3E8FF</color>
     <color name="pad_ai_icon">#FFFFFF</color>
+
+    <!-- Deterministic speaker timeline & card accent palette (Light theme). -->
+    <color name="speaker_color_0">#5C7A00</color>
+    <color name="speaker_color_1">#0284C7</color>
+    <color name="speaker_color_2">#D97706</color>
+    <color name="speaker_color_3">#7C3AED</color>
+    <color name="speaker_color_4">#DB2777</color>
+    <color name="speaker_color_5">#0D9488</color>
+    <color name="turn_active_bg">#EDF4DC</color>
+    <color name="turn_active_stroke">#65A30D</color>
 </resources>

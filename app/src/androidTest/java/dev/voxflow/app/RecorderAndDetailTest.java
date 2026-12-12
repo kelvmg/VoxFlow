@@ -26,9 +26,12 @@ import static androidx.test.espresso.action.ViewActions.click;
 import static androidx.test.espresso.action.ViewActions.replaceText;
 import static androidx.test.espresso.assertion.ViewAssertions.doesNotExist;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
+import static androidx.test.espresso.matcher.ViewMatchers.hasDescendant;
+import static androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
 import static androidx.test.espresso.matcher.ViewMatchers.withId;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
+import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -138,9 +141,11 @@ public class RecorderAndDetailTest {
         try (ActivityScenario<RecordingDetailActivity> scenario = ActivityScenario.launch(intent)) {
             onView(withId(R.id.txt_recording_title)).check(matches(withText("Рабочая встреча")));
             onView(withId(R.id.card_recording_player)).check(matches(isDisplayed()));
+            onView(withId(R.id.timeline_recording)).check(matches(isDisplayed()));
             onView(withText(containsString("Ключевое решение"))).check(matches(isDisplayed()));
-            onView(withId(R.id.txt_recording_transcript_preview))
-                    .check(matches(withText(containsString("Приняли ключевое решение"))));
+            onView(withId(R.id.transcript_turns_container))
+                    .check(matches(isDisplayed()))
+                    .check(matches(hasDescendant(withText(containsString("Приняли ключевое решение")))));
 
             // Verify FileProvider exposes the recording file with a clean .m4a display name
             JournalEntry current = store.getById(id);
@@ -162,8 +167,8 @@ public class RecorderAndDetailTest {
             onView(withText(R.string.journal_delete)).perform(click());
 
             onView(withId(R.id.txt_audio_removed_banner)).check(matches(isDisplayed()));
-            onView(withId(R.id.txt_recording_transcript_preview))
-                    .check(matches(withText(containsString("Приняли ключевое решение"))));
+            onView(withId(R.id.transcript_turns_container))
+                    .check(matches(hasDescendant(withText(containsString("Приняли ключевое решение")))));
 
             // Once audio is deleted, share dialog omits the .m4a option
             onView(withId(R.id.btn_recording_share)).perform(click());
@@ -181,7 +186,7 @@ public class RecorderAndDetailTest {
                 "[00:00] Обсудили отгрузку 18 декабря.",
                 null, 0L, 120_000L, "GigaAM v4", "");
         createdSharedIds.add(id);
-        assertTrue(store.updateSummary(id, "## Итоги\n- [ ] Отгрузка 18 декабря\n- [x] Проверить инвойс", "Итоги встречи"));
+        assertTrue(store.updateSummary(id, "## Итоги\n- [ ] [00:15] Отгрузка 18 декабря\n- [x] Проверить инвойс", "Итоги встречи"));
 
         Intent intent = new Intent(context, RecordingDetailActivity.class);
         intent.putExtra(RecordingDetailActivity.EXTRA_ENTRY_ID, id);
@@ -193,18 +198,28 @@ public class RecorderAndDetailTest {
             onView(withId(R.id.txt_summary_template_meta))
                     .check(matches(withText(containsString("Итоги встречи"))));
 
+            // Verify clickable [00:15] timestamp marker span is attached in AI Summary preview
+            scenario.onActivity(activity -> {
+                android.widget.TextView preview = activity.findViewById(R.id.txt_recording_summary_preview);
+                android.text.Spanned spanned = (android.text.Spanned) preview.getText();
+                VoxFlowMarkdown.TimestampMarkerSpan[] spans = spanned.getSpans(
+                        0, spanned.length(), VoxFlowMarkdown.TimestampMarkerSpan.class);
+                assertEquals(1, spans.length);
+                assertEquals(15_000L, spans[0].timeMs);
+            });
+
             // Toggle to raw Markdown editing and back to preview
             onView(withId(R.id.btn_summary_mode_toggle)).perform(click());
             onView(withId(R.id.input_recording_summary))
                     .check(matches(isDisplayed()))
-                    .check(matches(withText(containsString("- [ ] Отгрузка 18 декабря"))));
+                    .check(matches(withText(containsString("- [ ] [00:15] Отгрузка 18 декабря"))));
             onView(withId(R.id.btn_summary_mode_toggle)).perform(click());
             onView(withId(R.id.txt_recording_summary_preview)).check(matches(isDisplayed()));
 
             onView(withId(R.id.tab_recording_transcript)).perform(click());
-            onView(withId(R.id.txt_recording_transcript_preview))
+            onView(withId(R.id.transcript_turns_container))
                     .check(matches(isDisplayed()))
-                    .check(matches(withText(containsString("Обсудили отгрузку"))));
+                    .check(matches(hasDescendant(withText(containsString("Обсудили отгрузку")))));
         }
     }
 
@@ -243,13 +258,14 @@ public class RecorderAndDetailTest {
         try (ActivityScenario<RecordingDetailActivity> sc = ActivityScenario.launch(intent)) {
             onView(withId(R.id.recording_speakers_scroll)).check(matches(isDisplayed()));
             // Tap speaker 2 chip showing suggestion badge -> tap suggestion chip -> Save
-            onView(withText(containsString("Анна Тест"))).perform(click());
+            onView(allOf(isDescendantOfA(withId(R.id.recording_speakers_chips)),
+                    withText(containsString("Анна Тест")))).perform(click());
             String sugLabel = context.getString(R.string.diar_suggest_chip, "Анна Тест", 52);
             onView(withText(sugLabel)).perform(click());
             onView(withText(R.string.note_save)).perform(click());
 
-            onView(withId(R.id.txt_recording_transcript_preview))
-                    .check(matches(withText(containsString("Анна Тест:"))));
+            onView(withId(R.id.transcript_turns_container))
+                    .check(matches(hasDescendant(withText(containsString("Анна Тест")))));
         }
 
         // Voice profile sampleCount increased to 3 after confirmation, while actual recording count is 1.
@@ -260,6 +276,72 @@ public class RecorderAndDetailTest {
         JournalEntry updated = store.getById(recId);
         assertNotNull(updated);
         assertTrue(updated.body.contains("**Анна Тест:** Согласна с планом."));
+    }
+
+    @Test
+    public void perTurnSpeakerReassignmentAndDockControlsWorkCleanly() throws Exception {
+        JournalStore store = JournalStore.get(context);
+        File dummyAudio = new File(store.recordingsDir(), "test_dock_rec_" + System.nanoTime() + ".m4a");
+        try (FileOutputStream out = new FileOutputStream(dummyAudio)) {
+            out.write(new byte[4096]);
+        }
+
+        SpeakerMatcher.RecordingSpeaker s0 = new SpeakerMatcher.RecordingSpeaker(0, "Алексей", new float[0]);
+        s0.confirmed = true;
+        SpeakerMatcher.RecordingSpeaker s1 = new SpeakerMatcher.RecordingSpeaker(1, "Мария", new float[0]);
+        s1.confirmed = true;
+        SpeakerMatcher.RecordingSpeaker s2 = new SpeakerMatcher.RecordingSpeaker(2, "Игорь", new float[0]);
+        s2.confirmed = true;
+
+        String body = "[00:08] **Алексей:** Давайте сверим статус.\n\n"
+                + "[02:19] **Мария:** По серверу прогнали нагрузку.\n\n"
+                + "[04:45] **Мария:** Эта реплика Марии останется.";
+
+        long recId = store.insertRecording(
+                "План запуска модуля Q3",
+                body,
+                dummyAudio.getName(),
+                dummyAudio.length(),
+                520_000L,
+                "GigaAM v3",
+                "[]");
+        createdSharedIds.add(recId);
+        assertTrue(store.updateRecordingSpeakers(recId, SpeakerMatcher.encodeRecordingSpeakers(Arrays.asList(s0, s1, s2))));
+
+        // Reset saved speed to 1x before launch
+        context.getSharedPreferences("voxflow_recording_player", Context.MODE_PRIVATE)
+                .edit().clear().commit();
+
+        Intent intent = new Intent(context, RecordingDetailActivity.class);
+        intent.putExtra(RecordingDetailActivity.EXTRA_ENTRY_ID, recId);
+        try (ActivityScenario<RecordingDetailActivity> sc = ActivityScenario.launch(intent)) {
+            // Verify bottom dock controls and speed cycling
+            onView(withId(R.id.btn_player_speed)).check(matches(withText("1×")));
+            onView(withId(R.id.btn_player_speed)).perform(click());
+            onView(withId(R.id.btn_player_speed)).check(matches(withText("1.25×")));
+            onView(withId(R.id.btn_player_forward)).perform(click());
+            onView(withId(R.id.txt_player_time)).check(matches(withText(containsString("00:10"))));
+            onView(withId(R.id.btn_player_rewind)).perform(click());
+            onView(withId(R.id.txt_player_time)).check(matches(withText(containsString("00:00"))));
+
+            // Tap speaker badge on the second turn (02:19) to reassign ONLY that turn to Игорь
+            sc.onActivity(activity -> {
+                android.widget.LinearLayout container = activity.findViewById(R.id.transcript_turns_container);
+                assertEquals(3, container.getChildCount());
+                container.getChildAt(1).findViewById(R.id.btn_turn_speaker).performClick();
+            });
+
+            onView(withText(containsString("02:19"))).check(matches(isDisplayed()));
+            onView(allOf(isDescendantOfA(withId(R.id.reassign_recording_speakers)),
+                    withText("Игорь"))).perform(click());
+        }
+
+        JournalEntry updated = store.getById(recId);
+        assertNotNull(updated);
+        assertTrue(updated.body.contains("[00:08] **Алексей:** Давайте сверим статус."));
+        assertTrue(updated.body.contains("[02:19] **Игорь:** По серверу прогнали нагрузку."));
+        assertTrue("Later turn by Мария must remain unchanged",
+                updated.body.contains("[04:45] **Мария:** Эта реплика Марии останется."));
     }
 
     @Test

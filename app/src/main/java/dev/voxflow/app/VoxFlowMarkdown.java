@@ -60,6 +60,15 @@ final class VoxFlowMarkdown {
     private static final Pattern TIMESTAMP_PATTERN = Pattern.compile("\\[(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\]");
     private static final Pattern BOLD_SPEAKER_PATTERN = Pattern.compile("\\*\\*([^\\*\\n]{1,60}:)\\*\\*");
 
+    /** Marker span storing the target millisecond offset for clickable {@code [MM:SS]} badges in Markdown. */
+    static final class TimestampMarkerSpan {
+        final long timeMs;
+
+        TimestampMarkerSpan(long timeMs) {
+            this.timeMs = timeMs;
+        }
+    }
+
     private VoxFlowMarkdown() {}
 
     static Markwon create(Context context) {
@@ -111,11 +120,28 @@ final class VoxFlowMarkdown {
             TextView textView,
             String markdown,
             @Nullable OnMarkdownChangedListener onChanged) {
+        render(markwon, textView, markdown, onChanged, null);
+    }
+
+    /**
+     * Renders Markdown into {@code textView} with optional interactive task-list checkboxes
+     * and clickable {@code [MM:SS]} / {@code [HH:MM:SS]} chapter timestamps.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    static void render(
+            Markwon markwon,
+            TextView textView,
+            String markdown,
+            @Nullable OnMarkdownChangedListener onChanged,
+            @Nullable OnTimestampClickListener onTimestampClick) {
         String source = markdown == null ? "" : markdown;
         textView.setTag(R.id.tag_markdown_source, source);
         markwon.setMarkdown(textView, source);
+        if (onTimestampClick != null) {
+            applyTimestampSpans(textView);
+        }
 
-        if (onChanged == null) {
+        if (onChanged == null && onTimestampClick == null) {
             textView.setOnTouchListener(null);
             return;
         }
@@ -143,17 +169,30 @@ final class VoxFlowMarkdown {
                         return false;
                     case MotionEvent.ACTION_UP:
                         if (moved) return false;
-                        int taskIndex = findTaskIndexAt(tv, event.getX(), event.getY());
-                        if (taskIndex >= 0) {
-                            Object tag = tv.getTag(R.id.tag_markdown_source);
-                            String current = tag instanceof String ? (String) tag : "";
-                            String updated = JournalMarkdownFormatter.toggleTaskCheckbox(current, taskIndex);
-                            if (!updated.equals(current)) {
+                        if (onTimestampClick != null) {
+                            long tsMs = findTimestampAt(tv, event.getX(), event.getY());
+                            if (tsMs >= 0L) {
                                 Haptics.keyTap(tv);
-                                tv.setTag(R.id.tag_markdown_source, updated);
-                                markwon.setMarkdown(tv, updated);
-                                onChanged.onMarkdownChanged(updated);
+                                onTimestampClick.onTimestampClick(tsMs);
                                 return true;
+                            }
+                        }
+                        if (onChanged != null) {
+                            int taskIndex = findTaskIndexAt(tv, event.getX(), event.getY());
+                            if (taskIndex >= 0) {
+                                Object tag = tv.getTag(R.id.tag_markdown_source);
+                                String current = tag instanceof String ? (String) tag : "";
+                                String updated = JournalMarkdownFormatter.toggleTaskCheckbox(current, taskIndex);
+                                if (!updated.equals(current)) {
+                                    Haptics.keyTap(tv);
+                                    tv.setTag(R.id.tag_markdown_source, updated);
+                                    markwon.setMarkdown(tv, updated);
+                                    if (onTimestampClick != null) {
+                                        applyTimestampSpans(tv);
+                                    }
+                                    onChanged.onMarkdownChanged(updated);
+                                    return true;
+                                }
                             }
                         }
                         return false;
@@ -162,6 +201,71 @@ final class VoxFlowMarkdown {
                 }
             }
         });
+    }
+
+    /**
+     * Highlights {@code [MM:SS]} / {@code [HH:MM:SS]} tokens inside an already-rendered
+     * Markdown {@link TextView} and attaches {@link TimestampMarkerSpan} metadata for hit-testing.
+     */
+    static void applyTimestampSpans(TextView textView) {
+        CharSequence existing = textView.getText();
+        if (existing == null || existing.length() == 0) return;
+        Matcher m = TIMESTAMP_PATTERN.matcher(existing);
+        if (!m.find()) return;
+
+        int accent = textView.getContext().getColor(R.color.md_primary);
+        SpannableStringBuilder ssb = new SpannableStringBuilder(existing);
+        m.reset();
+        while (m.find()) {
+            long timeMs = parseTimestampMs(m.group(1), m.group(2), m.group(3));
+            if (timeMs < 0L) continue;
+            int start = m.start();
+            int end = m.end();
+            ssb.setSpan(new TypefaceSpan("monospace"), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ssb.setSpan(new StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ssb.setSpan(new android.text.style.ForegroundColorSpan(accent), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ssb.setSpan(new TimestampMarkerSpan(timeMs), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        textView.setText(ssb);
+    }
+
+    /**
+     * Returns the millisecond timestamp if {@code (touchX, touchY)} hits a {@link TimestampMarkerSpan}
+     * inside {@code tv}, or {@code -1L} otherwise.
+     */
+    static long findTimestampAt(TextView tv, float touchX, float touchY) {
+        CharSequence text = tv.getText();
+        Layout layout = tv.getLayout();
+        if (!(text instanceof Spanned) || layout == null) return -1L;
+        Spanned spanned = (Spanned) text;
+        TimestampMarkerSpan[] all = spanned.getSpans(0, spanned.length(), TimestampMarkerSpan.class);
+        if (all == null || all.length == 0) return -1L;
+
+        int x = (int) touchX - tv.getTotalPaddingLeft() + tv.getScrollX();
+        int y = (int) touchY - tv.getTotalPaddingTop() + tv.getScrollY();
+        if (y < 0 || y > layout.getHeight()) return -1L;
+
+        int line = layout.getLineForVertical(y);
+        int offset = layout.getOffsetForHorizontal(line, Math.max(0, x));
+        int probeStart = Math.max(0, offset - 1);
+        int probeEnd = Math.min(spanned.length(), offset + 1);
+        TimestampMarkerSpan[] hits = spanned.getSpans(probeStart, probeEnd, TimestampMarkerSpan.class);
+        if (hits == null || hits.length == 0) return -1L;
+
+        // Verify horizontal bounds closely so taps far to the right of a short line do not trigger.
+        for (TimestampMarkerSpan span : hits) {
+            int sStart = spanned.getSpanStart(span);
+            int sEnd = spanned.getSpanEnd(span);
+            if (sStart < 0 || sEnd <= sStart || layout.getLineForOffset(sStart) != line) continue;
+            float leftPx = layout.getPrimaryHorizontal(sStart);
+            float rightPx = layout.getPrimaryHorizontal(Math.max(sStart, sEnd - 1))
+                    + tv.getPaint().measureText("]");
+            float padPx = 10f * tv.getResources().getDisplayMetrics().density;
+            if (x >= leftPx - padPx && x <= rightPx + padPx) {
+                return span.timeMs;
+            }
+        }
+        return -1L;
     }
 
     /**

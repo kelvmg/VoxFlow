@@ -45,17 +45,17 @@
             android:focusable="true" />
 
         <ImageView
-            android:id="@+id/btn_recording_rename"
+            android:id="@+id/btn_recording_retranscribe"
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:padding="9dp"
-            android:src="@drawable/ic_edit"
+            android:src="@drawable/ic_refresh"
             android:scaleType="fitCenter"
-            android:tint="?attr/colorOnSurfaceVariant"
+            android:tint="@color/md_primary"
             android:background="@drawable/bg_ime_icon_button"
             android:clickable="true"
             android:focusable="true"
-            android:contentDescription="@string/recording_detail_rename" />
+            android:contentDescription="@string/recording_detail_retranscribe" />
 
         <ImageView
             android:id="@+id/btn_recording_copy"
@@ -97,7 +97,9 @@
             android:contentDescription="@string/journal_delete" />
     </LinearLayout>
 
+    <!-- Scrollable transcript & AI summary workspace -->
     <ScrollView
+        android:id="@+id/recording_detail_scroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -109,88 +111,41 @@
             android:orientation="vertical"
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
-            android:paddingTop="4dp"
-            android:paddingBottom="16dp">
+            android:paddingTop="2dp"
+            android:paddingBottom="18dp">
 
-            <!-- Embedded Audio Player Card -->
+            <!-- Compact audio metadata strip (shown while audio file exists) -->
             <LinearLayout
-                android:id="@+id/card_recording_player"
+                android:id="@+id/row_audio_meta"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:padding="14dp"
-                android:orientation="vertical"
-                android:background="@drawable/bg_group">
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="2dp"
+                android:baselineAligned="false">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/txt_player_meta"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:baselineAligned="false">
+                    android:layout_weight="1"
+                    android:textAppearance="?attr/textAppearanceLabelSmall"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
 
-                    <ImageView
-                        android:id="@+id/btn_player_toggle"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:padding="10dp"
-                        android:src="@drawable/ic_play"
-                        android:tint="@color/md_on_primary_container"
-                        android:background="@drawable/bg_pill_lime"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:contentDescription="@string/recording_detail_play" />
-
-                    <SeekBar
-                        android:id="@+id/seek_recording"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:layout_marginStart="6dp"
-                        android:layout_marginEnd="6dp"
-                        android:progressTint="@color/md_primary"
-                        android:thumbTint="@color/md_primary" />
-
-                    <TextView
-                        android:id="@+id/txt_player_time"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="00:00 / 00:00"
-                        android:fontFeatureSettings="tnum"
-                        android:textAppearance="?attr/textAppearanceLabelSmall"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/btn_delete_audio_only"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:baselineAligned="false">
-
-                    <TextView
-                        android:id="@+id/txt_player_meta"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:textAppearance="?attr/textAppearanceLabelSmall"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:maxLines="1"
-                        android:ellipsize="end" />
-
-                    <TextView
-                        android:id="@+id/btn_delete_audio_only"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:paddingHorizontal="8dp"
-                        android:paddingVertical="4dp"
-                        android:text="@string/recording_detail_delete_audio"
-                        android:textAppearance="?attr/textAppearanceLabelMedium"
-                        android:textColor="@color/wave_rec_start"
-                        android:background="?attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true" />
-                </LinearLayout>
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="4dp"
+                    android:text="@string/recording_detail_delete_audio"
+                    android:textAppearance="?attr/textAppearanceLabelMedium"
+                    android:textColor="@color/wave_rec_start"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true" />
             </LinearLayout>
 
             <!-- Shown when audio file was deleted to save space -->
@@ -213,7 +168,7 @@
                 android:id="@+id/card_transcribe_progress"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
                 android:padding="12dp"
                 android:orientation="vertical"
                 android:background="@drawable/bg_warn_banner"
@@ -261,7 +216,7 @@
                 android:id="@+id/recording_marks_scroll"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
                 android:scrollbars="none"
                 android:visibility="gone">
 
@@ -272,7 +227,7 @@
                     android:orientation="horizontal" />
             </HorizontalScrollView>
 
-            <!-- Discovered speaker chips (tap to rename or remember voiceprint) -->
+            <!-- Discovered speaker chips (tap to rename globally & remember voiceprint) -->
             <HorizontalScrollView
                 android:id="@+id/recording_speakers_scroll"
                 android:layout_width="match_parent"
@@ -292,7 +247,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="40dp"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="10dp"
                 android:padding="3dp"
                 android:orientation="horizontal"
                 android:background="@drawable/bg_segment_track"
@@ -325,8 +280,7 @@
             <LinearLayout
                 android:id="@+id/pane_recording_summary"
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:orientation="vertical"
                 android:visibility="gone">
@@ -433,10 +387,27 @@
                         android:layout_marginTop="6dp" />
                 </LinearLayout>
 
+                <!-- Action row: Generate/Regenerate AI button + template meta + edit toggle -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_recording_ai_run"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="10dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="@string/ai_btn_generate"
+                    android:textColor="#FFFFFFFF"
+                    app:backgroundTint="@color/wave_ai_start"
+                    app:cornerRadius="12dp"
+                    app:icon="@drawable/ic_sparkles"
+                    app:iconGravity="textStart"
+                    app:iconTint="#FFFFFFFF" />
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="8dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
                     android:baselineAligned="false">
@@ -469,9 +440,8 @@
                 <TextView
                     android:id="@+id/txt_recording_summary_preview"
                     android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:layout_marginTop="8dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
                     android:minHeight="220dp"
                     android:padding="14dp"
                     android:lineSpacingMultiplier="1.25"
@@ -492,9 +462,8 @@
                 <EditText
                     android:id="@+id/input_recording_summary"
                     android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:layout_marginTop="8dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
                     android:minHeight="220dp"
                     android:padding="14dp"
                     android:gravity="top|start"
@@ -507,13 +476,12 @@
                     android:autofillHints="" />
             </LinearLayout>
 
-            <!-- Transcript Pane (clickable timestamps preview or editable raw text) -->
+            <!-- Transcript Pane (interactive replica cards, fallback plain preview, or raw EditText) -->
             <LinearLayout
                 android:id="@+id/pane_recording_transcript"
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:layout_marginTop="10dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
                 android:orientation="vertical">
 
                 <LinearLayout
@@ -521,7 +489,20 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
-                    android:gravity="end|center_vertical">
+                    android:gravity="center_vertical"
+                    android:baselineAligned="false">
+
+                    <TextView
+                        android:id="@+id/txt_transcript_hint"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="2dp"
+                        android:textAppearance="?attr/textAppearanceLabelSmall"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:visibility="gone" />
 
                     <TextView
                         android:id="@+id/btn_transcript_mode_toggle"
@@ -538,11 +519,20 @@
                         android:visibility="gone" />
                 </LinearLayout>
 
+                <!-- Interactive YouTube-style replica cards -->
+                <LinearLayout
+                    android:id="@+id/transcript_turns_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical"
+                    android:visibility="gone" />
+
+                <!-- Fallback preview for plain transcripts without timestamps -->
                 <TextView
                     android:id="@+id/txt_recording_transcript_preview"
                     android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:minHeight="240dp"
                     android:padding="14dp"
@@ -556,8 +546,7 @@
                 <EditText
                     android:id="@+id/input_recording_transcript"
                     android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:minHeight="240dp"
                     android:padding="14dp"
@@ -573,59 +562,159 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- Bottom actions: contextual primary (Rebuild AI or Re-transcribe) + Copy -->
+    <!-- Sticky Bottom Dock Player (Variant 2) -->
     <LinearLayout
+        android:id="@+id/card_recording_player"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="14dp"
-        android:baselineAligned="false">
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="12dp"
+        android:orientation="vertical"
+        android:elevation="8dp"
+        android:background="@drawable/bg_player_dock">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_recording_ai_run"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1.2"
-            android:text="@string/ai_btn_generate"
-            android:textColor="#FFFFFFFF"
-            app:backgroundTint="@color/wave_ai_start"
-            app:cornerRadius="14dp"
-            app:icon="@drawable/ic_sparkles"
-            app:iconGravity="textStart"
-            app:iconTint="#FFFFFFFF"
-            android:visibility="gone" />
+        <!-- Live speaker pill + elapsed / total time -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:baselineAligned="false">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_recording_retranscribe"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1.2"
-            android:text="@string/recording_detail_retranscribe"
-            android:textColor="@color/md_on_primary_container"
-            app:backgroundTint="@color/md_primary_container"
-            app:cornerRadius="14dp"
-            app:icon="@drawable/ic_refresh"
-            app:iconGravity="textStart"
-            app:iconTint="@color/md_on_primary_container" />
+            <LinearLayout
+                android:id="@+id/pill_dock_speaker"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="8dp"
+                android:paddingEnd="10dp"
+                android:paddingTop="3dp"
+                android:paddingBottom="3dp"
+                android:background="@drawable/bg_filter_chip">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_recording_copy_bottom"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="0dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
-            android:layout_marginStart="10dp"
-            android:text="@string/dialogue_fullscreen_copy"
-            android:textColor="?attr/colorOnSurface"
-            app:backgroundTint="?attr/colorSurfaceContainerHigh"
-            app:cornerRadius="14dp"
-            app:icon="@drawable/ic_copy"
-            app:iconGravity="textStart"
-            app:iconTint="?attr/colorOnSurface" />
+                <View
+                    android:id="@+id/view_dock_speaker_dot"
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_pill_lime" />
+
+                <TextView
+                    android:id="@+id/txt_dock_speaker_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="00:00"
+                    android:fontFeatureSettings="tnum"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold"
+                    android:textColor="?attr/colorOnSurface"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/txt_player_time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="00:00 / 00:00"
+                android:fontFamily="monospace"
+                android:fontFeatureSettings="tnum"
+                android:textSize="11.5sp"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+        </LinearLayout>
+
+        <!-- YouTube-style speaker-colored segmented timeline -->
+        <dev.voxflow.app.TimelineSeekBarView
+            android:id="@+id/timeline_recording"
+            android:layout_width="match_parent"
+            android:layout_height="32dp"
+            android:layout_marginTop="2dp" />
+
+        <!-- Thumb controls: Play/Pause, -10s, +10s, and playback speed -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:baselineAligned="false">
+
+            <ImageView
+                android:id="@+id/btn_player_toggle"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:padding="11dp"
+                android:src="@drawable/ic_play"
+                android:tint="@color/md_on_primary_container"
+                android:background="@drawable/bg_pill_lime"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/recording_detail_play" />
+
+            <TextView
+                android:id="@+id/btn_player_rewind"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginStart="8dp"
+                android:paddingHorizontal="12dp"
+                android:gravity="center"
+                android:text="@string/player_rewind_10s"
+                android:fontFeatureSettings="tnum"
+                android:textSize="12.5sp"
+                android:textStyle="bold"
+                android:textColor="?attr/colorOnSurface"
+                android:background="@drawable/bg_dock_pill_btn"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/player_rewind_cd" />
+
+            <TextView
+                android:id="@+id/btn_player_forward"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginStart="6dp"
+                android:paddingHorizontal="12dp"
+                android:gravity="center"
+                android:text="@string/player_forward_10s"
+                android:fontFeatureSettings="tnum"
+                android:textSize="12.5sp"
+                android:textStyle="bold"
+                android:textColor="?attr/colorOnSurface"
+                android:background="@drawable/bg_dock_pill_btn"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/player_forward_cd" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/btn_player_speed"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:minWidth="54dp"
+                android:paddingHorizontal="12dp"
+                android:gravity="center"
+                android:text="1×"
+                android:fontFamily="monospace"
+                android:fontFeatureSettings="tnum"
+                android:textSize="12.5sp"
+                android:textStyle="bold"
+                android:textColor="@color/md_primary"
+                android:background="@drawable/bg_dock_pill_btn"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/player_speed_cd" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

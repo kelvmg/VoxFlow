@@ -802,4 +802,31 @@
     <string name="diar_voice_deleted">Профиль голоса удалён</string>
     <string name="diar_picker_download_option">+ Включить разделение спикеров (~32,7 МБ)…</string>
     <string name="diar_picker_upgrade_option">+ Обновить разделение спикеров (~5,7 МБ)…</string>
+
+    <!-- Интерактивная расшифровка и нижний док-плеер -->
+    <string name="player_rewind_10s">-10с</string>
+    <string name="player_forward_10s">+10с</string>
+    <string name="player_rewind_cd">Назад на 10 секунд</string>
+    <string name="player_forward_cd">Вперёд на 10 секунд</string>
+    <string name="player_speed_cd">Скорость воспроизведения</string>
+    <string name="turn_state_playing">❚❚ Играет</string>
+    <string name="turn_state_paused">▶ Пауза</string>
+    <string name="turn_copied">Реплика скопирована</string>
+    <string name="turn_speaker_assign_placeholder">+ Спикер</string>
+    <string name="diar_reassign_title">Кто говорит в %1$s?</string>
+    <string name="diar_reassign_listen">▶ Прослушать</string>
+    <string name="diar_reassign_stop">❚❚ Стоп</string>
+    <string name="diar_reassign_in_recording">Участники этой записи</string>
+    <string name="diar_reassign_from_db">Из базы голосов или новый</string>
+    <string name="diar_reassign_selected">✓ Выбран</string>
+    <string name="diar_reassign_assign">Назначить</string>
+    <string name="diar_reassign_new_speaker">+ Новый спикер…</string>
+    <string name="diar_reassign_new_title">Имя нового спикера</string>
+    <string name="diar_reassign_done">Спикер в %1$s изменён на %2$s</string>
+    <plurals name="transcript_turns_hint">
+        <item quantity="one">%1$d реплика · тап для воспроизведения</item>
+        <item quantity="few">%1$d реплики · тап для воспроизведения</item>
+        <item quantity="many">%1$d реплик · тап для воспроизведения</item>
+        <item quantity="other">%1$d реплик · тап для воспроизведения</item>
+    </plurals>
 </resources>

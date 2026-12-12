@@ -799,4 +799,29 @@
     <string name="diar_voice_deleted">Voice profile deleted</string>
     <string name="diar_picker_download_option">+ Enable speaker separation (~32.7 MB)…</string>
     <string name="diar_picker_upgrade_option">+ Update speaker separation (~5.7 MB)…</string>
+
+    <!-- Interactive YouTube-style Transcript & Bottom Dock Player -->
+    <string name="player_rewind_10s">-10s</string>
+    <string name="player_forward_10s">+10s</string>
+    <string name="player_rewind_cd">Rewind 10 seconds</string>
+    <string name="player_forward_cd">Forward 10 seconds</string>
+    <string name="player_speed_cd">Playback speed</string>
+    <string name="turn_state_playing">❚❚ Playing</string>
+    <string name="turn_state_paused">▶ Paused</string>
+    <string name="turn_copied">Turn copied</string>
+    <string name="turn_speaker_assign_placeholder">+ Speaker</string>
+    <string name="diar_reassign_title">Who speaks at %1$s?</string>
+    <string name="diar_reassign_listen">▶ Listen</string>
+    <string name="diar_reassign_stop">❚❚ Stop</string>
+    <string name="diar_reassign_in_recording">Participants in this recording</string>
+    <string name="diar_reassign_from_db">From voice database or new</string>
+    <string name="diar_reassign_selected">✓ Selected</string>
+    <string name="diar_reassign_assign">Assign</string>
+    <string name="diar_reassign_new_speaker">+ New speaker…</string>
+    <string name="diar_reassign_new_title">New speaker name</string>
+    <string name="diar_reassign_done">Speaker at %1$s changed to %2$s</string>
+    <plurals name="transcript_turns_hint">
+        <item quantity="one">%1$d turn · tap to play</item>
+        <item quantity="other">%1$d turns · tap to play</item>
+    </plurals>
 </resources>
