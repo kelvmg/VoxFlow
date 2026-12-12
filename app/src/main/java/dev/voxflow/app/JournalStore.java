@@ -416,7 +416,9 @@ final class JournalStore extends SQLiteOpenHelper {
         if (lowerNeedle == null || lowerNeedle.isEmpty()) return true;
         if (entry.title.toLowerCase(Locale.ROOT).contains(lowerNeedle)) return true;
         if (entry.body.toLowerCase(Locale.ROOT).contains(lowerNeedle)) return true;
-        return entry.summary.toLowerCase(Locale.ROOT).contains(lowerNeedle);
+        if (entry.summary.toLowerCase(Locale.ROOT).contains(lowerNeedle)) return true;
+        return entry.isRecording()
+                && SpeakerMatcher.matchesDisplayedSpeakerName(entry.speakersJson, lowerNeedle);
     }
 
     int countAll() {

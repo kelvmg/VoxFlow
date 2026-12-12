@@ -149,6 +149,9 @@ final class JournalEntry {
                 if (turn.translationError != null) {
                     obj.put("translationError", turn.translationError);
                 }
+                if (turn.localOnly) {
+                    obj.put("localOnly", true);
+                }
                 array.put(obj);
             } catch (JSONException ignored) {
             }
@@ -174,6 +177,7 @@ final class JournalEntry {
                 if (obj.has("translationError") && !obj.isNull("translationError")) {
                     turn.translationError = obj.optString("translationError", null);
                 }
+                turn.localOnly = obj.optBoolean("localOnly", false);
                 out.add(turn);
             }
         } catch (JSONException ignored) {

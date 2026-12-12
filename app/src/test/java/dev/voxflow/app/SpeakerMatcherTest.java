@@ -134,10 +134,15 @@ public class SpeakerMatcherTest {
         unconfirmedSuggestion.confirmed = false;
         unconfirmedSuggestion.autoMatched = false;
 
-        List<SpeakerMatcher.RecordingSpeaker> list = Arrays.asList(confirmed, unconfirmedSuggestion);
+        SpeakerMatcher.RecordingSpeaker legacyNamed = new SpeakerMatcher.RecordingSpeaker(2, "Мария", new float[]{0f, 0f});
+        legacyNamed.matchedProfileId = -1L;
+
+        List<SpeakerMatcher.RecordingSpeaker> list = Arrays.asList(confirmed, unconfirmedSuggestion, legacyNamed);
         assertTrue(SpeakerMatcher.recordingHasSpeaker(list, 10L, "Евгений"));
         assertTrue(SpeakerMatcher.recordingHasSpeaker(list, 10L, "Другое Имя")); // linked by confirmed profileId
-        assertTrue(SpeakerMatcher.recordingHasSpeaker(list, 999L, "евгений"));   // case-insensitive name match
+        assertFalse(SpeakerMatcher.recordingHasSpeaker(list, 999L, "евгений"));  // distinct homonym profile ID must not merge
+        assertTrue(SpeakerMatcher.recordingHasSpeaker(list, -1L, "евгений"));    // name-only query matches displayed name
+        assertTrue(SpeakerMatcher.recordingHasSpeaker(list, 999L, "мария"));     // unlinked legacy speaker matches by name
         assertFalse(SpeakerMatcher.recordingHasSpeaker(list, 20L, "Анна"));      // unconfirmed suggestion must not count
     }
 

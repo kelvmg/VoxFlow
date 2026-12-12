@@ -21,6 +21,8 @@ final class DialogueTurn {
     String translatedText;
     String translationError;
     boolean translating;
+    /** Recorded while dialogue offline-only mode was active; never sent as server context. */
+    boolean localOnly;
 
     DialogueTurn(int id, boolean fromSideA, String sourceLang, String targetLang, String originalText) {
         this.id = id;
@@ -47,6 +49,7 @@ final class DialogueTurn {
         b.putString("translatedText", translatedText);
         b.putString("translationError", translationError);
         b.putBoolean("translating", translating);
+        b.putBoolean("localOnly", localOnly);
         return b;
     }
 
@@ -61,6 +64,7 @@ final class DialogueTurn {
         turn.translationError = b.getString("translationError", null);
         // Any in-flight request is restarted or left retryable after recreation.
         turn.translating = false;
+        turn.localOnly = b.getBoolean("localOnly", false);
         return turn;
     }
 

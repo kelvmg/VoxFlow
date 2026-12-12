@@ -78,6 +78,8 @@ public class DialogueActivity extends AppCompatActivity
     private String langB = DialogueSettings.DEFAULT_LANG_B;
     private boolean faceToFace = false;
     private boolean isNight = false;
+    private boolean offlineOnly = false;
+    private int networkContextStartTurnId = 0;
 
     // Views (Chat mode)
     private View chatRoot;
@@ -90,9 +92,14 @@ public class DialogueActivity extends AppCompatActivity
     private TextView warningTitle;
     private TextView warningBody;
     private MaterialButton warningAction;
+    private MaterialButton warningSecondary;
+    private View offlineBanner;
+    private View enableTranslationBtn;
     private ScrollView chatScroll;
     private LinearLayout turnsContainer;
     private View emptyState;
+    private TextView emptyTitle;
+    private TextView emptyBody;
     private WaveformView chatWaveform;
     private TextView chatStatusPill;
     private View chatCancelBtn;
@@ -186,8 +193,11 @@ public class DialogueActivity extends AppCompatActivity
             savedEntryId = savedInstanceState.getLong(STATE_SAVED_ENTRY_ID, -1L);
             savedTitle = savedInstanceState.getString(STATE_SAVED_TITLE, "");
             lastSavedSnapshot = savedInstanceState.getString(STATE_SAVED_SNAPSHOT, "");
+            offlineOnly = savedInstanceState.getBoolean("offline_only", DialogueSettings.isOfflineOnly(this));
+            networkContextStartTurnId = savedInstanceState.getInt("net_ctx_start", 0);
         } else {
             faceToFace = DialogueSettings.isFaceToFace(this);
+            offlineOnly = DialogueSettings.isOfflineOnly(this);
             long resumeId = getIntent().getLongExtra(EXTRA_ENTRY_ID, -1L);
             if (resumeId > 0) {
                 JournalEntry existing = JournalStore.get(this).getById(resumeId);
@@ -242,6 +252,8 @@ public class DialogueActivity extends AppCompatActivity
         outState.putLong(STATE_SAVED_ENTRY_ID, savedEntryId);
         outState.putString(STATE_SAVED_TITLE, savedTitle);
         outState.putString(STATE_SAVED_SNAPSHOT, lastSavedSnapshot);
+        outState.putBoolean("offline_only", offlineOnly);
+        outState.putInt("net_ctx_start", networkContextStartTurnId);
     }
 
     @Override
@@ -272,9 +284,14 @@ public class DialogueActivity extends AppCompatActivity
         warningTitle = findViewById(R.id.txt_warning_title);
         warningBody = findViewById(R.id.txt_warning_body);
         warningAction = findViewById(R.id.btn_warning_action);
+        warningSecondary = findViewById(R.id.btn_warning_secondary);
+        offlineBanner = findViewById(R.id.dialogue_offline_banner);
+        enableTranslationBtn = findViewById(R.id.btn_dialogue_enable_translation);
         chatScroll = findViewById(R.id.dialogue_scroll);
         turnsContainer = findViewById(R.id.dialogue_turns_container);
         emptyState = findViewById(R.id.dialogue_empty_state);
+        emptyTitle = findViewById(R.id.txt_dialogue_empty_title);
+        emptyBody = findViewById(R.id.txt_dialogue_empty_body);
         chatWaveform = findViewById(R.id.dialogue_waveform);
         chatStatusPill = findViewById(R.id.dialogue_status_pill);
         chatCancelBtn = findViewById(R.id.btn_dialogue_cancel);
@@ -324,6 +341,12 @@ public class DialogueActivity extends AppCompatActivity
         splitChipAutoSpeak.setOnClickListener(this::toggleAutoSpeakMode);
         saveButton.setOnClickListener(v -> saveDialogueToJournal());
         findViewById(R.id.btn_dialogue_clear).setOnClickListener(v -> clearDialogue());
+        if (warningSecondary != null) {
+            warningSecondary.setOnClickListener(v -> enableOfflineOnlyMode());
+        }
+        if (enableTranslationBtn != null) {
+            enableTranslationBtn.setOnClickListener(v -> requestEnableTranslation());
+        }
         chatCancelBtn.setOnClickListener(v -> cancelActiveSession());
         splitCancelBtn.setOnClickListener(v -> cancelActiveSession());
 
@@ -390,13 +413,42 @@ public class DialogueActivity extends AppCompatActivity
         }
     }
 
+    private void enableOfflineOnlyMode() {
+        offlineOnly = true;
+        DialogueSettings.setOfflineOnly(this, true);
+        updateWarningBanner();
+        renderTurns();
+        updateVisualState();
+    }
+
+    private void requestEnableTranslation() {
+        if (!PostProcessingSettings.isConfigured(this)) {
+            startActivity(new Intent(this, ConnectionActivity.class));
+            return;
+        }
+        offlineOnly = false;
+        DialogueSettings.setOfflineOnly(this, false);
+        // Server context must never include turns captured before explicit translation enablement.
+        networkContextStartTurnId = nextTurnId;
+        updateWarningBanner();
+        renderTurns();
+        updateVisualState();
+    }
+
+    private boolean isWarningBlockingReady() {
+        return warningCard != null && warningCard.getVisibility() == View.VISIBLE;
+    }
+
     private void updateWarningBanner() {
+        if (warningSecondary != null) warningSecondary.setVisibility(View.GONE);
+        if (offlineBanner != null) offlineBanner.setVisibility(View.GONE);
         if (installedModels.isEmpty()) {
             warningCard.setVisibility(View.VISIBLE);
             warningTitle.setText(R.string.dialogue_no_model_title);
             warningBody.setText(R.string.dialogue_no_model_body);
             warningAction.setText(R.string.dialogue_open_models);
             warningAction.setOnClickListener(v -> startActivity(new Intent(this, ModelsActivity.class)));
+            updateEmptyStateView();
             return;
         }
         if (modelA == null || modelB == null) {
@@ -407,6 +459,7 @@ public class DialogueActivity extends AppCompatActivity
             warningBody.setText(R.string.dialogue_missing_lang_banner_body);
             warningAction.setText(R.string.dialogue_open_models);
             warningAction.setOnClickListener(v -> openModelsCatalogForLanguage(missingLang));
+            updateEmptyStateView();
             return;
         }
         if (!hasMicPermission()) {
@@ -415,6 +468,13 @@ public class DialogueActivity extends AppCompatActivity
             warningBody.setText(R.string.dialogue_no_mic_banner);
             warningAction.setText(R.string.recording_mic_allow);
             warningAction.setOnClickListener(v -> requestMicPermission());
+            updateEmptyStateView();
+            return;
+        }
+        if (offlineOnly) {
+            warningCard.setVisibility(View.GONE);
+            if (offlineBanner != null) offlineBanner.setVisibility(View.VISIBLE);
+            updateEmptyStateView();
             return;
         }
         if (!PostProcessingSettings.isConfigured(this)) {
@@ -423,9 +483,24 @@ public class DialogueActivity extends AppCompatActivity
             warningBody.setText(R.string.dialogue_no_server_body);
             warningAction.setText(R.string.dialogue_open_connection);
             warningAction.setOnClickListener(v -> startActivity(new Intent(this, ConnectionActivity.class)));
+            if (warningSecondary != null) warningSecondary.setVisibility(View.VISIBLE);
+            updateEmptyStateView();
             return;
         }
         warningCard.setVisibility(View.GONE);
+        updateEmptyStateView();
+    }
+
+    private void updateEmptyStateView() {
+        if (emptyState == null) return;
+        boolean showEmpty = turns.isEmpty() && !isWarningBlockingReady();
+        emptyState.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
+        if (showEmpty && emptyTitle != null && emptyBody != null) {
+            emptyTitle.setText(offlineOnly
+                    ? R.string.dialogue_offline_empty_title : R.string.dialogue_empty_title);
+            emptyBody.setText(offlineOnly
+                    ? R.string.dialogue_offline_empty_body : R.string.dialogue_empty_body);
+        }
     }
 
     @Override
@@ -678,7 +753,14 @@ public class DialogueActivity extends AppCompatActivity
                 DialogueTurn finished = liveStreamingTurn;
                 liveStreamingTurn = null;
                 if (finished != null && !finished.originalText.trim().isEmpty()) {
-                    startTranslationForTurn(finished);
+                    if (offlineOnly) {
+                        finished.localOnly = true;
+                        renderTurns();
+                        updateSplitTexts();
+                        updateVisualState();
+                    } else {
+                        startTranslationForTurn(finished);
+                    }
                 } else {
                     Snackbar.make(faceToFace ? splitRoot : chatRoot,
                             R.string.voice_no_speech, Snackbar.LENGTH_SHORT).show();
@@ -704,6 +786,14 @@ public class DialogueActivity extends AppCompatActivity
             String src = activeSideA ? langA : langB;
             String dst = activeSideA ? langB : langA;
             DialogueTurn turn = new DialogueTurn(nextTurnId++, activeSideA, src, dst, trimmed);
+            if (offlineOnly) {
+                turn.localOnly = true;
+                turns.add(turn);
+                renderTurns();
+                updateSplitTexts();
+                updateVisualState();
+                return;
+            }
             turns.add(turn);
             renderTurns();
             updateSplitTexts();
@@ -752,15 +842,8 @@ public class DialogueActivity extends AppCompatActivity
             activeTranslationTask.cancel();
             activeTranslationTask = null;
         }
-        List<DialoguePrompt.ContextLine> history = new ArrayList<>();
-        for (DialogueTurn existing : turns) {
-            if (existing.id == turn.id) break;
-            if (!existing.originalText.trim().isEmpty()) {
-                history.add(new DialoguePrompt.ContextLine(
-                        existing.sourceLang, existing.targetLang,
-                        existing.originalText, existing.translatedText));
-            }
-        }
+        List<DialoguePrompt.ContextLine> history = DialoguePrompt.selectNetworkContext(
+                turns, turn.id, networkContextStartTurnId);
         String glossary = VariantStore.glossaryPrefix(this);
         String template = DialoguePrompt.buildTemplate(
                 turn.sourceLang, turn.targetLang, history, glossary);
@@ -818,7 +901,7 @@ public class DialogueActivity extends AppCompatActivity
 
     private void renderTurns() {
         turnsContainer.removeAllViews();
-        emptyState.setVisibility(turns.isEmpty() ? View.VISIBLE : View.GONE);
+        updateEmptyStateView();
         int maxBubbleWidth = Math.round(getResources().getDisplayMetrics().widthPixels * 0.84f);
 
         for (DialogueTurn turn : turns) {

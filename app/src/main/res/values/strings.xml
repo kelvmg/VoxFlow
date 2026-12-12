@@ -52,6 +52,15 @@
     <string name="models_catalog_retry">Retry</string>
     <string name="models_catalog_use">Use</string>
     <string name="models_none_installed">No downloaded models yet</string>
+    <string name="models_guide_title">When should text appear?</string>
+    <string name="models_guide_title_asia">First choice · Asia · ZH</string>
+    <string name="models_guide_while_speaking">While speaking</string>
+    <string name="models_guide_after_stop">After stopping</string>
+    <string name="models_guide_asia_compact">5 Asian languages + English</string>
+    <string name="models_guide_asia_wide">30 languages including Russian</string>
+    <string name="models_guide_download_size">Download · %1$s</string>
+    <string name="models_guide_retry_size">Download again · %1$s</string>
+    <string name="models_guide_keep_open">Keep this screen open until download and installation finish.</string>
     <string name="models_catalog_metadata" translatable="false">%1$s · %2$s</string>
     <string name="models_select_named">Select %1$s</string>
     <string name="models_select_failed">Could not select the model</string>
@@ -134,6 +143,18 @@
     <string name="ime_failed_http">The server answered %1$d</string>
     <string name="ime_cancel">Cancel</string>
     <string name="ime_retry">Try processing again</string>
+    <string name="ime_retry_translation">Retry translation</string>
+    <string name="ime_mode_local">On device</string>
+    <string name="ime_mode_server">Text to server</string>
+    <string name="ime_mode_unconfigured">No processing</string>
+    <string name="ime_recovery_raw_title">Original text in field</string>
+    <string name="ime_recovery_styled_title">Formatted text in field</string>
+    <string name="ime_recovery_moved_title">Text not inserted</string>
+    <string name="ime_recovery_moved_sub">Focus moved to another field. Start a new dictation.</string>
+    <string name="ime_recovery_deferred_title">Waiting for this field</string>
+    <string name="ime_recovery_deferred_sub">Return to the previous field to insert the text.</string>
+    <string name="ime_recovery_unconfigured_title">Dictation works locally</string>
+    <string name="ime_recovery_unconfigured_sub">Configure server and model for processing.</string>
     <string name="ime_style_title">Processing variant</string>
     <string name="ime_style_processing">Processing</string>
     <string name="ime_style_processing_locked">Processing is fixed until the dictation ends</string>
@@ -149,8 +170,14 @@
     <string name="home_tagline">Local voice input</string>
     <string name="home_hero_ready">Ready for voice input</string>
     <string name="home_hero_setup">Finish setup</string>
-    <string name="home_hero_offline">Offline on device</string>
-    <string name="home_hero_test">Test voice</string>
+    <string name="home_hero_step_progress">Step %1$d of 4</string>
+    <string name="home_hero_offline">On device · %1$s</string>
+    <string name="home_hero_server">Text to server · %1$s</string>
+    <string name="home_hero_unconfigured">No processing · configure server</string>
+    <string name="home_hero_test">Test</string>
+    <string name="home_hero_configure">Configure</string>
+    <string name="home_search_cd">Search all records</string>
+    <string name="home_dialogue_history_dot">History · %1$d</string>
     <string name="home_hero_enable_keyboard">Enable keyboard</string>
     <string name="home_hero_choose_keyboard">Choose keyboard</string>
     <string name="home_hero_allow_mic">Allow microphone</string>
@@ -212,8 +239,13 @@
     <string name="dialogue_no_model_body">Download at least one local speech model (for example Qwen3-ASR 0.6B or GigaAM + SenseVoice) to use the translator.</string>
     <string name="dialogue_open_models">Open models</string>
     <string name="dialogue_no_server_title">AI server not configured</string>
-    <string name="dialogue_no_server_body">Speech recognition runs locally, while translation needs your OpenAI-compatible server.</string>
+    <string name="dialogue_no_server_body">Speech recognition runs locally. Translation needs a server address and model (a key is optional for local servers).</string>
     <string name="dialogue_open_connection">Configure server</string>
+    <string name="dialogue_offline_action">Recognize without translation</string>
+    <string name="dialogue_offline_banner">No translation · local recognition only</string>
+    <string name="dialogue_enable_translation">Enable</string>
+    <string name="dialogue_offline_empty_title">Ready to recognize locally</string>
+    <string name="dialogue_offline_empty_body">Tap a language button below to transcribe locally. If you enable translation later, server context starts from new replies only.</string>
     <string name="dialogue_no_mic_banner">Allow microphone access to speak in the dialogue.</string>
     <string name="dialogue_models_sheet_title">Dialogue languages &amp; models</string>
     <string name="dialogue_pair_instant">Instant switching without reloading models</string>
@@ -598,7 +630,11 @@
     <string name="journal_empty_title">No records yet</string>
     <string name="journal_empty_body">Create a quick note or save a live dialogue from the translator. Everything stays locally on this phone.</string>
     <string name="journal_empty_search_title">Nothing found</string>
-    <string name="journal_empty_search_body">Try another query or switch the filter above.</string>
+    <string name="journal_empty_search_body">Check spelling or try part of a word. Search covers all saved items.</string>
+    <string name="journal_empty_search_clear">Clear search</string>
+    <string name="journal_empty_search_all">Search all sections</string>
+    <string name="journal_search_title">Search</string>
+    <string name="journal_search_play_match">▶ %1$s · Play</string>
     <string name="journal_badge_note">Note</string>
     <string name="journal_badge_dialogue">Dialogue · %1$d</string>
     <string name="journal_saved_manually">Saved manually</string>
@@ -657,6 +693,10 @@
     <string name="recorder_mark_hint">Short note for this moment</string>
     <string name="recorder_model_row_label">Transcribe with:</string>
     <string name="recorder_model_none">No speech model (save audio only)</string>
+    <string name="recorder_audio_only_title">Audio only (M4A)</string>
+    <string name="recorder_audio_only_sub">Saved locally on this phone</string>
+    <string name="recorder_audio_only_body">You can record the meeting right now. Download a speech model later to transcribe this recording.</string>
+    <string name="recorder_audio_only_action">Choose model</string>
     <string name="recorder_model_picker_title">Choose transcription model</string>
     <string name="recorder_start">Start recording</string>
     <string name="recorder_stop_transcribe">Stop &amp; transcribe</string>
@@ -727,10 +767,22 @@
     <string name="journal_ai_summary_tag">AI summary</string>
 
     <string name="note_ai_button">Process with AI</string>
-    <string name="note_ai_picker_title">Process note with AI</string>
-    <string name="note_ai_result_title">AI result (%1$s)</string>
-    <string name="note_ai_replace">Replace text</string>
-    <string name="note_ai_prepend">Prepend above</string>
+    <string name="note_ai_picker_title">Send for processing</string>
+    <string name="note_ai_send_disclosure">Text and instruction go to this server. The source note stays unchanged until you review the result.</string>
+    <string name="note_ai_send_disclosure_glossary">Text, instruction, and glossary (%1$d) go to this server. The source note stays unchanged until you review the result.</string>
+    <string name="note_ai_confirm_first_title">Confirm first send</string>
+    <string name="note_ai_confirm_first_body">Send this note to %1$s? Future taps on templates to the same server will send directly.</string>
+    <string name="note_ai_confirm_send">Send</string>
+    <string name="note_ai_result_title">AI · %1$s</string>
+    <string name="note_ai_source_label">Text at send time (check numbers, names, negations)</string>
+    <string name="note_ai_proposal_label">AI suggestion</string>
+    <string name="note_ai_edited_notice">The note was edited while waiting. Your latest edits are protected.</string>
+    <string name="note_ai_replace">Replace…</string>
+    <string name="note_ai_replace_confirm_title">Replace note text?</string>
+    <string name="note_ai_replace_confirm_body">The current note text will be replaced with the AI suggestion.</string>
+    <string name="note_ai_replace_confirm_edited">The note was edited while waiting. Replacing will overwrite your latest edits.</string>
+    <string name="note_ai_replace_confirm_action">Replace</string>
+    <string name="note_ai_prepend">Add above original</string>
 
     <!-- Markdown & On-Device .md Folder Mirror -->
     <string name="md_mode_edit">Edit</string>

@@ -65,6 +65,10 @@ public class RustInputMethodService extends InputMethodService {
     private LinearLayout mainPanel;
     private View voiceRow;
     private View voiceCapsule;
+    private View recoveryPanel;
+    private TextView recoveryTitle;
+    private TextView recoverySubtitle;
+    private com.google.android.material.button.MaterialButton recoveryButton;
     private GradientDrawable capsuleBgDrawable;
     private int capsuleCurrentColor = Color.TRANSPARENT;
     private ValueAnimator capsuleColorAnimator;
@@ -93,11 +97,22 @@ public class RustInputMethodService extends InputMethodService {
     private String noticeText;
     private static final long SUCCESS_NOTICE_MS = 2000;
     private String committedText;
+    private static final int RETRY_NONE = 0;
+    private static final int RETRY_PROCESSING = 1;
+    private static final int RETRY_TRANSLATION = 2;
     private boolean retryAvailable = false;
+    private int retryKind = RETRY_NONE;
     private String retryRaw;
+    private PostProcessor.Config retryConfig;
     private StreamingComposition.CommittedText retryStreamingText;
     private EditorTarget retryTarget;
     private int retrySession = -1;
+    private static final int RECOVERY_NONE = 0;
+    private static final int RECOVERY_RAW_IN_FIELD = 1;
+    private static final int RECOVERY_STYLED_IN_FIELD = 2;
+    private static final int RECOVERY_FIELD_CHANGED = 3;
+    private static final int RECOVERY_DEFERRED = 4;
+    private int recoveryKind = RECOVERY_NONE;
     private long recordingStartedAt = 0;
     private final Runnable recordingTick = new Runnable() {
         @Override
@@ -322,6 +337,14 @@ public class RustInputMethodService extends InputMethodService {
             mainPanel = view.findViewById(R.id.ime_panel_main);
             voiceRow = view.findViewById(R.id.ime_voice_row);
             voiceCapsule = view.findViewById(R.id.ime_voice_capsule);
+            recoveryPanel = view.findViewById(R.id.ime_recovery_panel);
+            recoveryTitle = view.findViewById(R.id.ime_recovery_title);
+            recoverySubtitle = view.findViewById(R.id.ime_recovery_subtitle);
+            recoveryButton = view.findViewById(R.id.ime_recovery_button);
+            if (recoveryButton != null) {
+                Haptics.attachKeyTap(recoveryButton);
+                recoveryButton.setOnClickListener(v -> onRetryRequested());
+            }
             if (capsuleColorAnimator != null) {
                 capsuleColorAnimator.cancel();
                 capsuleColorAnimator = null;
@@ -537,10 +560,18 @@ public class RustInputMethodService extends InputMethodService {
                 cancelCurrent();
                 break;
             case ACTION_RETRY:
-                retryProcessing();
+                onRetryRequested();
                 break;
             default:
                 break;
+        }
+    }
+
+    private void onRetryRequested() {
+        if (retryKind == RETRY_TRANSLATION) {
+            retryTranslation();
+        } else {
+            retryProcessing();
         }
     }
 
@@ -571,31 +602,115 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void retryProcessing() {
-        if (!retryAvailable || retryRaw == null) return;
+        if (!retryAvailable || retryKind == RETRY_TRANSLATION || retryRaw == null) return;
         InputConnection ic = getCurrentInputConnection();
         if (ic == null || !editorStillSame(retryTarget, retrySession)
                 || (retryStreamingText != null && (retrySession != inputSession
                 || !retryStreamingText.matches(ic)))) {
             clearRetry();
+            recoveryKind = RECOVERY_FIELD_CHANGED;
             showNotice(getString(R.string.ime_field_changed));
             return;
         }
         String inserted = committedText;
         if (inserted == null) {
             clearRetry();
+            recoveryKind = RECOVERY_FIELD_CHANGED;
             showNotice(getString(R.string.ime_field_changed));
+            return;
+        }
+        PostProcessor.Config base = retryConfig != null ? retryConfig : dictationConfig;
+        if (base == null || !PostProcessingSettings.isEnabled(this)
+                || !PostProcessingSettings.isConsentCurrent(this, base.consentEpoch)
+                || !PostProcessingSettings.isConfigured(this)
+                || !base.matchesCurrentServer()) {
+            clearRetry();
+            recoveryKind = RECOVERY_NONE;
+            showNotice(getString(R.string.ime_not_configured));
             return;
         }
         String raw = retryRaw;
         EditorTarget target = retryTarget;
         StreamingComposition.CommittedText streamingText = retryStreamingText;
-        dictationConfig = dictationConfig.forRetry();
+        dictationConfig = base.forRetry();
         clearRetry();
+        recoveryKind = RECOVERY_NONE;
         setNotice(NOTICE_NONE, null, 0);
         // Keep the raw transcript in the field until the new answer is ready:
         // a cancelled or failed retry must not leave the user with an empty
         // field.
         startPostProcessing(raw, dictationSeq, target, inserted, dictationConfig, streamingText);
+    }
+
+    private void retryTranslation() {
+        if (!retryAvailable || retryKind != RETRY_TRANSLATION || retryRaw == null || retryConfig == null) {
+            return;
+        }
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || !editorStillSame(retryTarget, retrySession)
+                || (retryStreamingText != null && (retrySession != inputSession
+                || !retryStreamingText.matches(ic)))) {
+            clearRetry();
+            recoveryKind = RECOVERY_FIELD_CHANGED;
+            showNotice(getString(R.string.ime_field_changed));
+            return;
+        }
+        String inserted = committedText;
+        if (inserted == null) {
+            clearRetry();
+            recoveryKind = RECOVERY_FIELD_CHANGED;
+            showNotice(getString(R.string.ime_field_changed));
+            return;
+        }
+        PostProcessor.Config trConfig = retryConfig.forTranslationRetry();
+        if (trConfig == null) {
+            clearRetry();
+            recoveryKind = RECOVERY_NONE;
+            showNotice(getString(R.string.translation_failed));
+            return;
+        }
+        String styled = retryRaw;
+        EditorTarget target = retryTarget;
+        StreamingComposition.CommittedText streamingText = retryStreamingText;
+        int seq = dictationSeq;
+        clearRetry();
+        recoveryKind = RECOVERY_NONE;
+        postProcessingActive = true;
+        postProcessingInPlace = true;
+        activeStreamingCommit = streamingText;
+        setNotice(NOTICE_NONE, null, 0);
+        updateUiState();
+
+        postProcessingTask = PostProcessor.runTranslationOnly(styled, trConfig, (translated, error) -> {
+            if (seq != dictationSeq) return;
+            postProcessingTask = null;
+            postProcessingActive = false;
+            postProcessingInPlace = false;
+            activeStreamingCommit = null;
+            if ("disabled".equals(error)) {
+                finishDictationUi();
+                return;
+            }
+            if (error != null || translated == null || translated.trim().isEmpty()) {
+                finishDictationUi();
+                if (editorStillSame(target, targetInputSession) && trConfig.forTranslationRetry() != null) {
+                    rememberTranslationRetry(styled, target, streamingText, trConfig);
+                    recoveryKind = RECOVERY_STYLED_IN_FIELD;
+                }
+                showNotice(getString(R.string.translation_failed));
+                return;
+            }
+            if (trConfig.forTranslationRetry() == null) {
+                finishDictationUi();
+                return;
+            }
+            boolean replaced = replaceDictationText(translated, seq, target, inserted, streamingText);
+            if (replaced) {
+                clearRetry();
+                recoveryKind = RECOVERY_NONE;
+                setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
+            }
+        });
     }
 
     private boolean editorStillSame(EditorTarget target, int session) {
@@ -631,10 +746,24 @@ public class RustInputMethodService extends InputMethodService {
 
     private void clearRetry() {
         retryAvailable = false;
+        retryKind = RETRY_NONE;
         retryRaw = null;
+        retryConfig = null;
         retryStreamingText = null;
         retryTarget = null;
         retrySession = -1;
+    }
+
+    private void clearRecoveryAndRetryOnEdit() {
+        if (retryAvailable || recoveryKind != RECOVERY_NONE) {
+            clearRetry();
+            recoveryKind = RECOVERY_NONE;
+            if (noticeKind == NOTICE_ERROR) {
+                noticeKind = NOTICE_NONE;
+                noticeText = null;
+            }
+            updateUiState();
+        }
     }
 
     private int dp(float value) {
@@ -655,6 +784,7 @@ public class RustInputMethodService extends InputMethodService {
 
     private void pressEnter() {
         if (streaming != null) cancelStreaming(true);
+        clearRecoveryAndRetryOnEdit();
         InputConnection connection = getCurrentInputConnection();
         if (connection == null) return;
 
@@ -683,6 +813,7 @@ public class RustInputMethodService extends InputMethodService {
 
     private void deleteBackward() {
         if (streaming != null) cancelStreaming(true);
+        clearRecoveryAndRetryOnEdit();
         InputConnection ic = getCurrentInputConnection();
         if (ic != null) {
             ic.sendKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DEL));
@@ -692,6 +823,7 @@ public class RustInputMethodService extends InputMethodService {
 
     private void insertSpace() {
         if (streaming != null) cancelStreaming(true);
+        clearRecoveryAndRetryOnEdit();
         InputConnection ic = getCurrentInputConnection();
         if (ic != null) {
             ic.commitText(" ", 1);
@@ -1003,12 +1135,23 @@ public class RustInputMethodService extends InputMethodService {
         }
         inputActive = isEditor;
 
-        // A field change makes both an in-flight clean-up and text deferred for
-        // the previous field stale. Drop them instead of pasting into whatever
-        // is focused now.
+        // A field change makes both an in-flight clean-up, stale retries, and text
+        // deferred for the previous field stale. Drop them instead of pasting into
+        // whatever is focused now.
+        if (inputActive && retryAvailable && retryTarget != null
+                && !isSameField(retryTarget, attribute, retrySession)) {
+            clearRetry();
+            recoveryKind = RECOVERY_NONE;
+            if (noticeKind == NOTICE_ERROR) {
+                noticeKind = NOTICE_NONE;
+                noticeText = null;
+            }
+        }
         if (inputActive && postProcessingTask != null && targetEditor != null
                 && !isSameField(targetEditor, attribute, targetInputSession)) {
             cancelPostProcessing();
+            clearRetry();
+            recoveryKind = RECOVERY_FIELD_CHANGED;
             showNotice(getString(R.string.ime_field_changed));
             updateUiState();
         }
@@ -1019,6 +1162,8 @@ public class RustInputMethodService extends InputMethodService {
             pendingCommitEpoch = -1L;
             pendingCommitTarget = null;
             pendingCommitSession = -1;
+            clearRetry();
+            recoveryKind = RECOVERY_FIELD_CHANGED;
             showNotice(getString(R.string.ime_field_changed));
         }
         if (resumed && !streamingRotationHold && isEditor) {
@@ -1429,6 +1574,7 @@ public class RustInputMethodService extends InputMethodService {
         if (statusView == null) return;
         updateStatusRow();
         updateRecordVisual();
+        updateRecoveryPanel();
         // Disable only while busy. After an error the button stays usable:
         // most errors are transient (no audio, storage was full while
         // extracting the model, mic busy), and the next attempt retries.
@@ -1549,7 +1695,8 @@ public class RustInputMethodService extends InputMethodService {
             if (retryAvailable) {
                 action = ACTION_RETRY;
                 actionIcon = R.drawable.ic_refresh;
-                actionDesc = getString(R.string.ime_retry);
+                actionDesc = getString(retryKind == RETRY_TRANSLATION
+                        ? R.string.ime_retry_translation : R.string.ime_retry);
             }
             stateDescription = text;
         } else if (noticeKind == NOTICE_INFO) {
@@ -1576,6 +1723,28 @@ public class RustInputMethodService extends InputMethodService {
             stateDescription = text;
         } else {
             chevron = true;
+            if (!enabled) {
+                text = getString(R.string.ime_mode_local);
+                icon = R.drawable.ic_shield;
+                iconColor = MaterialColors.getColor(statusView,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+                textColor = iconColor;
+                stateDescription = text;
+            } else if (!PostProcessingSettings.isConfigured(this)) {
+                text = getString(R.string.ime_mode_unconfigured);
+                icon = R.drawable.ic_error;
+                iconColor = uiColor(R.color.status_warn);
+                textColor = iconColor;
+                pillColor = withAlpha(iconColor, 0.16f);
+                stateDescription = text;
+            } else {
+                text = getString(R.string.ime_mode_server);
+                icon = R.drawable.ic_sparkles;
+                iconColor = uiColor(R.color.wave_ai_start);
+                textColor = iconColor;
+                pillColor = withAlpha(iconColor, viewIsNight ? 0.18f : 0.12f);
+                stateDescription = text;
+            }
         }
 
         boolean stateVisible = icon != 0 || !text.isEmpty();
@@ -1644,6 +1813,59 @@ public class RustInputMethodService extends InputMethodService {
             } else {
                 letterKeyboard.clearStatusOverlay();
             }
+        }
+    }
+
+    private void updateRecoveryPanel() {
+        if (recoveryPanel == null || waveform == null) return;
+        boolean busy = isRecording || awaitingTranscript || postProcessingActive;
+        if (busy) {
+            recoveryPanel.setVisibility(View.GONE);
+            waveform.setVisibility(View.VISIBLE);
+            return;
+        }
+        boolean streamingEnabled = StreamingSettings.enabled(this);
+        boolean noModel = streamingEnabled
+                ? !StreamingSettings.hasModel(this) : !ModelStore.hasAnyModel(this);
+        boolean unconfiguredIdle = recoveryKind == RECOVERY_NONE
+                && noticeKind == NOTICE_NONE
+                && !noModel && hasMicPermission()
+                && PostProcessingSettings.isEnabled(this)
+                && !PostProcessingSettings.isConfigured(this);
+
+        if (recoveryKind == RECOVERY_NONE && !unconfiguredIdle) {
+            recoveryPanel.setVisibility(View.GONE);
+            waveform.setVisibility(View.VISIBLE);
+            return;
+        }
+
+        waveform.setVisibility(View.GONE);
+        recoveryPanel.setVisibility(View.VISIBLE);
+        if (recoveryKind == RECOVERY_RAW_IN_FIELD && retryAvailable && retryKind == RETRY_PROCESSING) {
+            recoveryTitle.setText(R.string.ime_recovery_raw_title);
+            recoverySubtitle.setVisibility(View.GONE);
+            recoveryButton.setVisibility(View.VISIBLE);
+            recoveryButton.setText(R.string.ime_retry);
+        } else if (recoveryKind == RECOVERY_STYLED_IN_FIELD && retryAvailable && retryKind == RETRY_TRANSLATION) {
+            recoveryTitle.setText(R.string.ime_recovery_styled_title);
+            recoverySubtitle.setVisibility(View.GONE);
+            recoveryButton.setVisibility(View.VISIBLE);
+            recoveryButton.setText(R.string.ime_retry_translation);
+        } else if (recoveryKind == RECOVERY_FIELD_CHANGED) {
+            recoveryTitle.setText(R.string.ime_recovery_moved_title);
+            recoverySubtitle.setText(R.string.ime_recovery_moved_sub);
+            recoverySubtitle.setVisibility(View.VISIBLE);
+            recoveryButton.setVisibility(View.GONE);
+        } else if (recoveryKind == RECOVERY_DEFERRED) {
+            recoveryTitle.setText(R.string.ime_recovery_deferred_title);
+            recoverySubtitle.setText(R.string.ime_recovery_deferred_sub);
+            recoverySubtitle.setVisibility(View.VISIBLE);
+            recoveryButton.setVisibility(View.GONE);
+        } else {
+            recoveryTitle.setText(R.string.ime_recovery_unconfigured_title);
+            recoverySubtitle.setText(R.string.ime_recovery_unconfigured_sub);
+            recoverySubtitle.setVisibility(View.VISIBLE);
+            recoveryButton.setVisibility(View.GONE);
         }
     }
 
@@ -1785,13 +2007,18 @@ public class RustInputMethodService extends InputMethodService {
             }
             boolean translationFailed = PostProcessor.TRANSLATION_FAILED.equals(error);
             if (error != null && !translationFailed) {
+                boolean confirmedInField = false;
                 if (replaceInserted != null) {
                     if (streamingText != null) finishDictationUi();
-                    rememberRetry(rawText, target, streamingText);
-                } else if (deliverDictationText(rawText, seq, target)) {
-                    rememberRetry(rawText, target, streamingText);
+                    confirmedInField = editorStillSame(target, targetInputSession) && committedText != null;
+                } else {
+                    confirmedInField = deliverDictationText(rawText, seq, target);
                 }
-                showNotice(postProcessingFailure(error, config.timeoutMs));
+                if (confirmedInField) {
+                    rememberRetry(rawText, target, streamingText, config);
+                    recoveryKind = RECOVERY_RAW_IN_FIELD;
+                    showNotice(postProcessingFailure(error, config.timeoutMs));
+                }
                 return;
             }
             // Some models answer "эээ, ммм" with the same filler sounds
@@ -1802,15 +2029,19 @@ public class RustInputMethodService extends InputMethodService {
             if (!usable) {
                 if (replaceInserted != null) {
                     if (streamingText != null) finishDictationUi();
-                    rememberRetry(rawText, target, streamingText);
+                    if (editorStillSame(target, targetInputSession) && committedText != null) {
+                        rememberRetry(rawText, target, streamingText, config);
+                        recoveryKind = RECOVERY_RAW_IN_FIELD;
+                    }
                     showNotice(getString(R.string.ime_empty));
                 } else if (PostProcessingLogic.isFillerOnly(rawText)) {
                     handleNoSpeech();
                 } else {
                     if (deliverDictationText(rawText, seq, target)) {
-                        rememberRetry(rawText, target, streamingText);
+                        rememberRetry(rawText, target, streamingText, config);
+                        recoveryKind = RECOVERY_RAW_IN_FIELD;
+                        showNotice(getString(R.string.ime_empty));
                     }
-                    showNotice(getString(R.string.ime_empty));
                 }
                 return;
             }
@@ -1819,13 +2050,20 @@ public class RustInputMethodService extends InputMethodService {
                     : replaceDictationText(cleaned, seq, target, replaceInserted, streamingText);
             if (delivered) {
                 clearRetry();
+                recoveryKind = RECOVERY_NONE;
                 if (!translationFailed) {
                     setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
-                } else if (!windowVisible) {
-                    android.widget.Toast.makeText(getApplicationContext(), R.string.translation_failed,
-                            android.widget.Toast.LENGTH_LONG).show();
                 } else {
-                    showNotice(getString(R.string.translation_failed));
+                    if (editorStillSame(target, targetInputSession) && config.forTranslationRetry() != null) {
+                        rememberTranslationRetry(cleaned, target, streamingText, config);
+                        recoveryKind = RECOVERY_STYLED_IN_FIELD;
+                    }
+                    if (!windowVisible) {
+                        android.widget.Toast.makeText(getApplicationContext(), R.string.translation_failed,
+                                android.widget.Toast.LENGTH_LONG).show();
+                    } else {
+                        showNotice(getString(R.string.translation_failed));
+                    }
                 }
             }
         };
@@ -1874,14 +2112,30 @@ public class RustInputMethodService extends InputMethodService {
         }
         finishDictationUi();
         clearRetry();
+        recoveryKind = RECOVERY_FIELD_CHANGED;
         showNotice(getString(R.string.ime_field_changed));
         return false;
     }
 
     private void rememberRetry(String raw, EditorTarget target,
-                               StreamingComposition.CommittedText streamingText) {
+                               StreamingComposition.CommittedText streamingText,
+                               PostProcessor.Config config) {
         retryAvailable = true;
+        retryKind = RETRY_PROCESSING;
         retryRaw = raw;
+        retryConfig = config;
+        retryStreamingText = streamingText;
+        retryTarget = target;
+        retrySession = targetInputSession;
+    }
+
+    private void rememberTranslationRetry(String styled, EditorTarget target,
+                                          StreamingComposition.CommittedText streamingText,
+                                          PostProcessor.Config config) {
+        retryAvailable = true;
+        retryKind = RETRY_TRANSLATION;
+        retryRaw = styled;
+        retryConfig = config;
         retryStreamingText = streamingText;
         retryTarget = target;
         retrySession = targetInputSession;
@@ -1922,6 +2176,8 @@ public class RustInputMethodService extends InputMethodService {
 
         if (editorActive) {
             finishDictationUi();
+            clearRetry();
+            recoveryKind = RECOVERY_FIELD_CHANGED;
             showNotice(getString(R.string.ime_field_changed));
             return false;
         }
@@ -1935,6 +2191,8 @@ public class RustInputMethodService extends InputMethodService {
         pendingCommitTarget = target;
         pendingCommitSession = targetInputSession;
         finishDictationUi();
+        clearRetry();
+        recoveryKind = RECOVERY_DEFERRED;
         showNotice(getString(R.string.ime_deferred));
         return false;
     }
@@ -1985,6 +2243,9 @@ public class RustInputMethodService extends InputMethodService {
             if (retryAvailable && noticeKind == NOTICE_ERROR) return;
             noticeKind = NOTICE_NONE;
             noticeText = null;
+            if (recoveryKind != RECOVERY_DEFERRED || pendingCommitText == null) {
+                recoveryKind = RECOVERY_NONE;
+            }
             lastStatus = "Ready";
             updateUiState();
         }, timeoutMs);
@@ -2003,6 +2264,7 @@ public class RustInputMethodService extends InputMethodService {
         noticeKind = NOTICE_NONE;
         noticeText = null;
         committedText = null;
+        recoveryKind = RECOVERY_NONE;
         clearRetry();
         cancelPostProcessing();
         targetEditor = EditorTarget.from(getCurrentInputEditorInfo());
@@ -2023,6 +2285,7 @@ public class RustInputMethodService extends InputMethodService {
         noticeKind = NOTICE_NONE;
         noticeText = null;
         committedText = null;
+        recoveryKind = RECOVERY_NONE;
         clearRetry();
         cancelPostProcessing();
     }
@@ -2094,6 +2357,14 @@ public class RustInputMethodService extends InputMethodService {
         pendingCommitEpoch = -1L;
         pendingCommitTarget = null;
         pendingCommitSession = -1;
+        if (recoveryKind == RECOVERY_DEFERRED) {
+            recoveryKind = RECOVERY_NONE;
+            if (noticeKind == NOTICE_ERROR) {
+                noticeKind = NOTICE_NONE;
+                noticeText = null;
+            }
+            updateUiState();
+        }
     }
 
     public void onAudioLevel(float level) {

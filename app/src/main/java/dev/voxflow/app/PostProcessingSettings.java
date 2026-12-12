@@ -466,4 +466,43 @@ final class PostProcessingSettings {
     static int getTimeoutMs(Context context) {
         return DEFAULT_TIMEOUT_MS;
     }
+
+    private static final String KEY_NOTE_AI_CONFIRMED_TARGET = "note_ai_confirmed_target";
+
+    static String noteAiTargetKey(Context context) {
+        String host = hostOf(getEndpoint(context));
+        String model = getModel(context).trim();
+        if (host.isEmpty() || model.isEmpty()) return "";
+        return host + "|" + model;
+    }
+
+    static String noteAiDestinationSummary(Context context) {
+        String host = hostOf(getEndpoint(context));
+        String model = getModel(context).trim();
+        if (host.isEmpty()) return model;
+        if (model.isEmpty()) return host;
+        return host + " · " + model;
+    }
+
+    /**
+     * True only when the user already explicitly confirmed sending notes to the
+     * exact current server host and model. Changing server or model resets this.
+     */
+    static boolean isNoteAiDestinationConfirmed(Context context) {
+        String current = noteAiTargetKey(context);
+        if (current.isEmpty()) return false;
+        String confirmed = prefs(context).getString(KEY_NOTE_AI_CONFIRMED_TARGET, "");
+        return current.equals(confirmed);
+    }
+
+    static void confirmNoteAiDestination(Context context) {
+        String current = noteAiTargetKey(context);
+        if (!current.isEmpty()) {
+            prefs(context).edit().putString(KEY_NOTE_AI_CONFIRMED_TARGET, current).apply();
+        }
+    }
+
+    static void clearNoteAiConfirmation(Context context) {
+        prefs(context).edit().remove(KEY_NOTE_AI_CONFIRMED_TARGET).apply();
+    }
 }

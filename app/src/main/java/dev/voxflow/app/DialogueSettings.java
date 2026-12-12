@@ -27,6 +27,7 @@ final class DialogueSettings {
     private static final String KEY_MODEL_B = "model_b";
     private static final String KEY_FACE_TO_FACE = "face_to_face";
     private static final String KEY_AUTO_SPEAK = "auto_speak";
+    private static final String KEY_OFFLINE_ONLY = "offline_only";
 
     static final class LangOption {
         final String tag;
@@ -124,6 +125,18 @@ final class DialogueSettings {
 
     static void setAutoSpeak(Context context, boolean enabled) {
         prefs(context).edit().putBoolean(KEY_AUTO_SPEAK, enabled).apply();
+    }
+
+    /**
+     * Explicit local-only recognition mode ("Recognize without translation").
+     * Persisted until the user explicitly turns translation back on.
+     */
+    static boolean isOfflineOnly(Context context) {
+        return prefs(context).getBoolean(KEY_OFFLINE_ONLY, false);
+    }
+
+    static void setOfflineOnly(Context context, boolean enabled) {
+        prefs(context).edit().putBoolean(KEY_OFFLINE_ONLY, enabled).apply();
     }
 
     /** Catalog filter tab matching a dialogue language (used for direct 1-tap download jump). */

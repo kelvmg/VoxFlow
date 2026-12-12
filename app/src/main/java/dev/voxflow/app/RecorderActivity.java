@@ -126,11 +126,21 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
             selectedModel = defaultActiveModel(installedModels);
         }
 
+        View modelRow = findViewById(R.id.row_recorder_model);
+        View audioOnlyCard = findViewById(R.id.card_recorder_audio_only);
+        View chooseModelBtn = findViewById(R.id.btn_recorder_choose_model);
+        if (chooseModelBtn != null) {
+            chooseModelBtn.setOnClickListener(v -> startActivity(new Intent(this, ModelsActivity.class)));
+        }
         if (selectedModel != null) {
+            if (modelRow != null) modelRow.setVisibility(View.VISIBLE);
+            if (audioOnlyCard != null) audioOnlyCard.setVisibility(View.GONE);
             modelText.setText(selectedModel.name);
             modelText.setTextColor(getColor(R.color.md_primary));
             stopButton.setText(R.string.recorder_stop_transcribe);
         } else {
+            if (modelRow != null) modelRow.setVisibility(View.GONE);
+            if (audioOnlyCard != null) audioOnlyCard.setVisibility(View.VISIBLE);
             modelText.setText(R.string.recorder_model_none);
             modelText.setTextColor(MaterialColors.getColor(modelText,
                     com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96));

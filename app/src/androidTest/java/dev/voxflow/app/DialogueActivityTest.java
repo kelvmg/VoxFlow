@@ -49,7 +49,13 @@ public class DialogueActivityTest {
             onView(withId(R.id.sublabel_side_a)).check(matches(isDisplayed()));
             onView(withId(R.id.label_side_b)).check(matches(withText("中文")));
             onView(withId(R.id.sublabel_side_b)).check(matches(withText("Китайский")));
-            onView(withId(R.id.dialogue_empty_state)).check(matches(isDisplayed()));
+            // Empty ready state is shown only when no setup warning is blocking.
+            scenario.onActivity(activity -> {
+                boolean hasWarning = activity.findViewById(R.id.dialogue_warning_card).getVisibility() == android.view.View.VISIBLE;
+                boolean showsEmpty = activity.findViewById(R.id.dialogue_empty_state).getVisibility() == android.view.View.VISIBLE;
+                assertTrue("Either setup warning or ready empty state must be shown, never both",
+                        hasWarning != showsEmpty);
+            });
 
             // Quick control strip auto-speak toggle starts off ("On tap" / "По кнопке") and toggles cleanly.
             onView(withId(R.id.chip_dialogue_auto_speak))
@@ -138,7 +144,10 @@ public class DialogueActivityTest {
             onView(allOf(withId(R.id.turn_translated), withText("你好")))
                     .check(matches(isDisplayed()));
             onView(withId(R.id.btn_dialogue_clear)).perform(click());
-            onView(withId(R.id.dialogue_empty_state)).check(matches(isDisplayed()));
+            scenario.onActivity(activity -> {
+                android.view.ViewGroup container = activity.findViewById(R.id.dialogue_turns_container);
+                assertEquals(0, container.getChildCount());
+            });
             assertEquals(DialogueSettings.DEFAULT_LANG_A,
                     DialogueSettings.getLangA(ApplicationProvider.getApplicationContext()));
         }

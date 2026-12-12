@@ -3,10 +3,13 @@ package dev.voxflow.app;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -18,22 +21,44 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Unified local journal listing user notes and explicitly saved dialogue
- * translator sessions, with Unicode search and type filter chips.
+ * Unified local journal listing user notes, recordings, and explicitly saved dialogue
+ * translator sessions, with background Unicode search, highlighted snippets,
+ * and silent-vs-playback jump to matching recording turns.
  */
 public class JournalActivity extends AppCompatActivity {
     public static final String EXTRA_MODE = "journal_mode";
+    public static final String EXTRA_FOCUS_SEARCH = "focus_search";
     private static final String FILTER_ALL = "";
+    private static final long SEARCH_DEBOUNCE_MS = 80L;
+
+    private static final class MatchedRow {
+        final JournalEntry entry;
+        final JournalSearchMatch match;
+
+        MatchedRow(JournalEntry entry, JournalSearchMatch match) {
+            this.entry = entry;
+            this.match = match;
+        }
+    }
 
     private JournalStore store;
     private MarkdownMirrorDialog mirrorDialog;
     private String fixedMode = FILTER_ALL;
+    private boolean focusSearchOnOpen = false;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService searchExecutor = Executors.newSingleThreadExecutor();
+    private final AtomicLong searchGeneration = new AtomicLong(0L);
+    private Runnable pendingSearchRunnable;
     private TextView titleView;
     private TextView countText;
     private ImageView voicesButton;
@@ -52,6 +77,7 @@ public class JournalActivity extends AppCompatActivity {
     private View emptyState;
     private TextView emptyTitle;
     private TextView emptyBody;
+    private MaterialButton emptyActionButton;
     private MaterialButton recordButton;
     private MaterialButton newNoteButton;
     private MaterialButton startDialogueButton;
@@ -110,11 +136,13 @@ public class JournalActivity extends AppCompatActivity {
         emptyState = findViewById(R.id.journal_empty_state);
         emptyTitle = findViewById(R.id.txt_journal_empty_title);
         emptyBody = findViewById(R.id.txt_journal_empty_body);
+        emptyActionButton = findViewById(R.id.btn_journal_empty_action);
         recordButton = findViewById(R.id.btn_journal_record);
         newNoteButton = findViewById(R.id.btn_journal_new_note);
         startDialogueButton = findViewById(R.id.btn_journal_start_dialogue);
 
         String requestedMode = getIntent().getStringExtra(EXTRA_MODE);
+        focusSearchOnOpen = getIntent().getBooleanExtra(EXTRA_FOCUS_SEARCH, false);
         if (JournalEntry.KIND_RECORDING.equals(requestedMode)
                 || JournalEntry.KIND_NOTE.equals(requestedMode)
                 || JournalEntry.KIND_DIALOGUE.equals(requestedMode)) {
@@ -122,6 +150,13 @@ public class JournalActivity extends AppCompatActivity {
             activeFilter = requestedMode;
         }
         applyModeChrome();
+        if (focusSearchOnOpen) {
+            searchInput.requestFocus();
+            searchInput.post(() -> {
+                InputMethodManager imm = getSystemService(InputMethodManager.class);
+                if (imm != null) imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT);
+            });
+        }
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         recordButton.setOnClickListener(v -> {
@@ -152,9 +187,27 @@ public class JournalActivity extends AppCompatActivity {
             @Override public void afterTextChanged(Editable s) {
                 searchQuery = s == null ? "" : s.toString();
                 searchClearButton.setVisibility(searchQuery.isEmpty() ? View.GONE : View.VISIBLE);
-                reloadList();
+                scheduleReloadList();
             }
         });
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (pendingSearchRunnable != null) {
+            mainHandler.removeCallbacks(pendingSearchRunnable);
+            pendingSearchRunnable = null;
+        }
+        searchExecutor.shutdownNow();
+        super.onDestroy();
+    }
+
+    private void scheduleReloadList() {
+        if (pendingSearchRunnable != null) {
+            mainHandler.removeCallbacks(pendingSearchRunnable);
+        }
+        pendingSearchRunnable = this::reloadList;
+        mainHandler.postDelayed(pendingSearchRunnable, SEARCH_DEBOUNCE_MS);
     }
 
     @Override
@@ -187,6 +240,9 @@ public class JournalActivity extends AppCompatActivity {
 
     private void applyModeChrome() {
         if (fixedMode.isEmpty()) {
+            titleView.setText(focusSearchOnOpen
+                    ? R.string.journal_search_title : R.string.journal_title);
+            searchInput.setHint(R.string.journal_search_hint);
             filterScroll.setVisibility(View.VISIBLE);
             recordButton.setVisibility(View.VISIBLE);
             newNoteButton.setVisibility(View.VISIBLE);
@@ -317,30 +373,77 @@ public class JournalActivity extends AppCompatActivity {
     }
 
     private void reloadList() {
-        List<JournalEntry> entries = store.list(activeFilter, searchQuery);
-        boolean filteringSpeaker = activeSpeakerProfileId > 0 || !activeSpeakerName.isEmpty();
-        if (filteringSpeaker) {
-            java.util.ArrayList<JournalEntry> filtered = new java.util.ArrayList<>();
-            for (JournalEntry e : entries) {
-                if (e.isRecording() && SpeakerMatcher.recordingHasSpeaker(
-                        SpeakerMatcher.decodeRecordingSpeakers(e.speakersJson),
-                        activeSpeakerProfileId, activeSpeakerName)) {
-                    filtered.add(e);
-                }
-            }
-            entries = filtered;
+        if (pendingSearchRunnable != null) {
+            mainHandler.removeCallbacks(pendingSearchRunnable);
+            pendingSearchRunnable = null;
         }
+        final long gen = searchGeneration.incrementAndGet();
+        final String filter = activeFilter;
+        final String query = searchQuery;
+        final long speakerProfileId = activeSpeakerProfileId;
+        final String speakerName = activeSpeakerName;
+
+        searchExecutor.execute(() -> {
+            List<JournalEntry> entries = store.list(filter, query);
+            boolean filteringSpeaker = speakerProfileId > 0 || !speakerName.isEmpty();
+            if (filteringSpeaker) {
+                ArrayList<JournalEntry> filtered = new ArrayList<>();
+                for (JournalEntry e : entries) {
+                    if (e.isRecording() && SpeakerMatcher.recordingHasSpeaker(
+                            SpeakerMatcher.decodeRecordingSpeakers(e.speakersJson),
+                            speakerProfileId, speakerName)) {
+                        filtered.add(e);
+                    }
+                }
+                entries = filtered;
+            }
+            ArrayList<MatchedRow> rows = new ArrayList<>(entries.size());
+            boolean hasQuery = query != null && !query.trim().isEmpty();
+            for (JournalEntry entry : entries) {
+                JournalSearchMatch match = hasQuery
+                        ? JournalSearchMatch.findMatch(entry, query) : null;
+                rows.add(new MatchedRow(entry, match));
+            }
+            mainHandler.post(() -> {
+                if (gen != searchGeneration.get() || isFinishing() || isDestroyed()) {
+                    return;
+                }
+                renderList(rows, query, filteringSpeaker);
+            });
+        });
+    }
+
+    private void renderList(List<MatchedRow> rows, String query, boolean filteringSpeaker) {
         listContainer.removeAllViews();
 
-        if (entries.isEmpty()) {
+        if (rows.isEmpty()) {
             scrollView.setVisibility(View.GONE);
             emptyState.setVisibility(View.VISIBLE);
-            boolean searching = !searchQuery.trim().isEmpty()
+            boolean hasQuery = query != null && !query.trim().isEmpty();
+            boolean searching = hasQuery
                     || filteringSpeaker
                     || (fixedMode.isEmpty() && !FILTER_ALL.equals(activeFilter));
+            if (emptyActionButton != null) emptyActionButton.setVisibility(View.GONE);
             if (searching) {
                 emptyTitle.setText(R.string.journal_empty_search_title);
                 emptyBody.setText(R.string.journal_empty_search_body);
+                if (emptyActionButton != null) {
+                    if (!fixedMode.isEmpty() && hasQuery) {
+                        emptyActionButton.setVisibility(View.VISIBLE);
+                        emptyActionButton.setText(R.string.journal_empty_search_all);
+                        emptyActionButton.setOnClickListener(v -> {
+                            fixedMode = FILTER_ALL;
+                            activeFilter = FILTER_ALL;
+                            applyModeChrome();
+                            updateChips();
+                            reloadList();
+                        });
+                    } else if (hasQuery) {
+                        emptyActionButton.setVisibility(View.VISIBLE);
+                        emptyActionButton.setText(R.string.journal_empty_search_clear);
+                        emptyActionButton.setOnClickListener(v -> searchInput.setText(""));
+                    }
+                }
             } else if (JournalEntry.KIND_RECORDING.equals(fixedMode)) {
                 emptyTitle.setText(R.string.journal_empty_recordings_title);
                 emptyBody.setText(R.string.journal_empty_recordings_body);
@@ -362,26 +465,51 @@ public class JournalActivity extends AppCompatActivity {
         LayoutInflater inflater = LayoutInflater.from(this);
         int muted = MaterialColors.getColor(listContainer,
                 com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+        int highlightBg = getColor(R.color.md_primary_container);
+        int highlightInk = getColor(R.color.md_on_primary_container);
+        boolean hasQuery = query != null && !query.trim().isEmpty();
 
-        for (JournalEntry entry : entries) {
+        for (MatchedRow row : rows) {
+            JournalEntry entry = row.entry;
+            JournalSearchMatch match = row.match;
             View card = inflater.inflate(R.layout.item_journal_entry, listContainer, false);
             TextView titleView = card.findViewById(R.id.txt_entry_title);
             TextView badgeView = card.findViewById(R.id.txt_entry_badge);
             TextView snippetView = card.findViewById(R.id.txt_entry_snippet);
+            TextView playMatchBtn = card.findViewById(R.id.btn_entry_play_match);
             TextView metaLeftView = card.findViewById(R.id.txt_entry_meta_left);
             TextView metaDateView = card.findViewById(R.id.txt_entry_meta_date);
 
             if (entry.isRecording()) {
                 String fallbackTitle = getString(R.string.recorder_default_title,
                         RecorderMark.formatTime(entry.durationMs));
-                titleView.setText(entry.title.isEmpty() ? fallbackTitle : entry.title);
+                String rawTitle = entry.title.isEmpty() ? fallbackTitle : entry.title;
+                titleView.setText(hasQuery
+                        ? JournalSearchMatch.highlightMatch(rawTitle, query, highlightBg, highlightInk)
+                        : rawTitle);
                 badgeView.setText(RecorderMark.formatTime(entry.durationMs));
-                badgeView.setBackgroundResource(R.drawable.bg_error_banner);
-                badgeView.setTextColor(getColor(R.color.wave_rec_start));
+                badgeView.setBackgroundResource(R.drawable.bg_model_capability);
+                badgeView.setTextColor(muted);
                 boolean hasSummary = !entry.summary.trim().isEmpty();
-                String snippet = JournalEntry.buildSnippet(entry.title, hasSummary ? entry.summary : entry.body);
-                snippetView.setText(snippet);
+                String snippet = (match != null && !match.snippet.isEmpty())
+                        ? match.snippet
+                        : JournalEntry.buildSnippet(entry.title, hasSummary ? entry.summary : entry.body);
+                snippetView.setText(hasQuery
+                        ? JournalSearchMatch.highlightMatch(snippet, query, highlightBg, highlightInk)
+                        : snippet);
                 snippetView.setVisibility(snippet.isEmpty() ? View.GONE : View.VISIBLE);
+
+                if (playMatchBtn != null && entry.hasAudio() && match != null && match.hasTurnTimestamp) {
+                    playMatchBtn.setVisibility(View.VISIBLE);
+                    playMatchBtn.setText(getString(R.string.journal_search_play_match, match.matchedTimestampLabel));
+                    playMatchBtn.setOnClickListener(v -> {
+                        Haptics.keyTap(v);
+                        openRecordingEntry(entry, query, match.matchedStartMs, true);
+                    });
+                } else if (playMatchBtn != null) {
+                    playMatchBtn.setVisibility(View.GONE);
+                }
+
                 String audioMeta;
                 if (entry.hasAudio()) {
                     String size = RecorderMark.formatBytes(entry.audioSizeBytes);
@@ -398,23 +526,36 @@ public class JournalActivity extends AppCompatActivity {
                 String fallbackTitle = getString(R.string.dialogue_default_title,
                         DialogueSettings.shortCode(entry.langA),
                         DialogueSettings.shortCode(entry.langB));
-                titleView.setText(entry.title.isEmpty() ? fallbackTitle : entry.title);
+                String rawTitle = entry.title.isEmpty() ? fallbackTitle : entry.title;
+                titleView.setText(hasQuery
+                        ? JournalSearchMatch.highlightMatch(rawTitle, query, highlightBg, highlightInk)
+                        : rawTitle);
                 badgeView.setText(getString(R.string.journal_badge_dialogue, entry.turnCount));
                 badgeView.setBackgroundResource(R.drawable.bg_pill_streaming);
                 badgeView.setTextColor(getColor(R.color.md_primary));
-                String preview = JournalEntry.buildDialoguePreview(entry.parseTurns());
-                snippetView.setText(preview);
+                String preview = (match != null && !match.snippet.isEmpty())
+                        ? match.snippet
+                        : JournalEntry.buildDialoguePreview(entry.parseTurns());
+                snippetView.setText(hasQuery
+                        ? JournalSearchMatch.highlightMatch(preview, query, highlightBg, highlightInk)
+                        : preview);
                 snippetView.setVisibility(preview.isEmpty() ? View.GONE : View.VISIBLE);
                 metaLeftView.setText(R.string.journal_saved_manually);
             } else {
                 String displayTitle = JournalEntry.deriveNoteTitle(
                         entry.title, entry.body, getString(R.string.journal_note_untitled));
-                titleView.setText(displayTitle);
+                titleView.setText(hasQuery
+                        ? JournalSearchMatch.highlightMatch(displayTitle, query, highlightBg, highlightInk)
+                        : displayTitle);
                 badgeView.setText(R.string.journal_badge_note);
                 badgeView.setBackgroundResource(R.drawable.bg_model_capability);
                 badgeView.setTextColor(muted);
-                String snippet = JournalEntry.buildSnippet(displayTitle, entry.body);
-                snippetView.setText(snippet);
+                String snippet = (match != null && !match.snippet.isEmpty())
+                        ? match.snippet
+                        : JournalEntry.buildSnippet(displayTitle, entry.body);
+                snippetView.setText(hasQuery
+                        ? JournalSearchMatch.highlightMatch(snippet, query, highlightBg, highlightInk)
+                        : snippet);
                 snippetView.setVisibility(snippet.isEmpty() ? View.GONE : View.VISIBLE);
                 int words = countWords(entry.body);
                 metaLeftView.setText(words > 0
@@ -423,9 +564,29 @@ public class JournalActivity extends AppCompatActivity {
             }
 
             metaDateView.setText(formatTimestamp(entry.updatedAt));
-            card.setOnClickListener(v -> openEntry(entry));
+            if (entry.isRecording()) {
+                long highlightMs = match != null && match.hasTurnTimestamp ? match.matchedStartMs : -1L;
+                card.setOnClickListener(v -> openRecordingEntry(entry, query, highlightMs, false));
+            } else {
+                card.setOnClickListener(v -> openEntry(entry));
+            }
             listContainer.addView(card);
         }
+    }
+
+    private void openRecordingEntry(JournalEntry entry, String query, long targetMs, boolean autoplay) {
+        Intent intent = new Intent(this, RecordingDetailActivity.class);
+        intent.putExtra(RecordingDetailActivity.EXTRA_ENTRY_ID, entry.id);
+        if (query != null && !query.trim().isEmpty()) {
+            intent.putExtra(RecordingDetailActivity.EXTRA_SEARCH_QUERY, query.trim());
+        }
+        if (targetMs >= 0L) {
+            intent.putExtra(RecordingDetailActivity.EXTRA_HIGHLIGHT_MS, targetMs);
+            if (autoplay) {
+                intent.putExtra(RecordingDetailActivity.EXTRA_AUTOPLAY_MS, targetMs);
+            }
+        }
+        startActivity(intent);
     }
 
     private void openEntry(JournalEntry entry) {

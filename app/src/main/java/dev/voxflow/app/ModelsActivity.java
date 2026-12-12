@@ -480,6 +480,7 @@ public class ModelsActivity extends AppCompatActivity {
         }
         boolean hasInstalled = modelList.getChildCount() > 0;
         findViewById(R.id.no_model_area).setVisibility(hasInstalled ? View.GONE : View.VISIBLE);
+        refreshFirstRunGuide(hasInstalled, hasRuntime);
         testDictationButton.setVisibility(hasInstalled ? View.VISIBLE : View.GONE);
         if (catalogEmptyText != null) {
             boolean showEmpty = catalogError == null && catalogList.getChildCount() == 0;
@@ -490,6 +491,105 @@ public class ModelsActivity extends AppCompatActivity {
                 getSupportFragmentManager().findFragmentByTag(ModelDetailSheet.TAG);
         if (existingDetail instanceof ModelDetailSheet) {
             ((ModelDetailSheet) existingDetail).refreshIfAttached();
+        }
+    }
+
+    private int guideSelection = 0;
+
+    private ModelCatalog.Entry findCatalogById(String id) {
+        if (id == null) return null;
+        for (ModelCatalog.Entry e : catalog) {
+            if (id.equals(e.id) && e.offerDownload) return e;
+        }
+        return null;
+    }
+
+    private void refreshFirstRunGuide(boolean hasInstalled, boolean hasRuntime) {
+        View guide = findViewById(R.id.models_first_guide);
+        if (guide == null) return;
+        if (hasInstalled || catalogError != null) {
+            guide.setVisibility(View.GONE);
+            return;
+        }
+        ModelCatalog.Entry opt1 = null;
+        ModelCatalog.Entry opt2 = null;
+        boolean asiaMode = ModelCatalog.FILTER_ASIA.equals(activeFilter);
+        if (asiaMode) {
+            opt1 = findCatalogById("sensevoice-small");
+            opt2 = findCatalogById("qwen3-asr-0.6b");
+        } else if (ModelCatalog.FILTER_ALL.equals(activeFilter)
+                || ModelCatalog.FILTER_RU.equals(activeFilter)) {
+            if (hasRuntime) {
+                opt1 = findCatalogById("gigaam-v4-stream-320-int8");
+                opt2 = findCatalogById("gigaam-v4-ctc-e2e-int8");
+            }
+        }
+        if (opt1 == null || opt2 == null) {
+            guide.setVisibility(View.GONE);
+            return;
+        }
+        guide.setVisibility(View.VISIBLE);
+        TextView title = findViewById(R.id.txt_guide_title);
+        View box1 = findViewById(R.id.guide_option_1);
+        View box2 = findViewById(R.id.guide_option_2);
+        TextView t1 = findViewById(R.id.txt_guide_opt1_title);
+        TextView d1 = findViewById(R.id.txt_guide_opt1_desc);
+        TextView m1 = findViewById(R.id.txt_guide_opt1_meta);
+        TextView t2 = findViewById(R.id.txt_guide_opt2_title);
+        TextView d2 = findViewById(R.id.txt_guide_opt2_desc);
+        TextView m2 = findViewById(R.id.txt_guide_opt2_meta);
+        TextView hint = findViewById(R.id.txt_guide_hint);
+        Button dlBtn = findViewById(R.id.btn_guide_download);
+
+        if (asiaMode) {
+            title.setText(R.string.models_guide_title_asia);
+            t1.setText(R.string.models_guide_asia_compact);
+            d1.setText(languagesLabel(opt1.languages));
+            m1.setText(opt1.name + " · " + formattedSize(opt1.downloadBytes()));
+            t2.setText(R.string.models_guide_asia_wide);
+            d2.setText(languagesLabel(opt2.languages));
+            m2.setText(opt2.name + " · " + formattedSize(opt2.downloadBytes()));
+        } else {
+            title.setText(R.string.models_guide_title);
+            t1.setText(R.string.models_guide_while_speaking);
+            d1.setText(R.string.model_detail_streaming);
+            m1.setText(opt1.name + " · " + languagesLabel(opt1.languages)
+                    + " · " + formattedSize(opt1.downloadBytes()));
+            t2.setText(R.string.models_guide_after_stop);
+            d2.setText(R.string.model_detail_ordinary);
+            m2.setText(opt2.name + " · " + languagesLabel(opt2.languages)
+                    + " · " + formattedSize(opt2.downloadBytes()));
+        }
+
+        boolean firstSelected = guideSelection == 0;
+        box1.setBackgroundResource(firstSelected ? R.drawable.bg_turn_card_active : R.drawable.bg_turn_card);
+        box2.setBackgroundResource(firstSelected ? R.drawable.bg_turn_card : R.drawable.bg_turn_card_active);
+        int muted = MaterialColors.getColor(guide,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158);
+        m1.setTextColor(firstSelected ? getColor(R.color.md_primary) : muted);
+        m2.setTextColor(firstSelected ? muted : getColor(R.color.md_primary));
+
+        box1.setOnClickListener(v -> {
+            guideSelection = 0;
+            refreshFirstRunGuide(false, hasRuntime);
+        });
+        box2.setOnClickListener(v -> {
+            guideSelection = 1;
+            refreshFirstRunGuide(false, hasRuntime);
+        });
+
+        final ModelCatalog.Entry chosen = firstSelected ? opt1 : opt2;
+        boolean busy = chosen.id.equals(downloadingId);
+        hint.setVisibility(busy ? View.VISIBLE : View.GONE);
+        if (busy) {
+            dlBtn.setText(R.string.models_catalog_cancel);
+            dlBtn.setOnClickListener(v -> cancelDownload());
+        } else if (downloadErrors.containsKey(chosen.id)) {
+            dlBtn.setText(getString(R.string.models_guide_retry_size, formattedSize(chosen.downloadBytes())));
+            dlBtn.setOnClickListener(v -> startDownload(chosen));
+        } else {
+            dlBtn.setText(getString(R.string.models_guide_download_size, formattedSize(chosen.downloadBytes())));
+            dlBtn.setOnClickListener(v -> startDownload(chosen));
         }
     }
 

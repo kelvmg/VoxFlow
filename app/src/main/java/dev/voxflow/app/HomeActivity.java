@@ -34,12 +34,21 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
     private static final int REQUEST_MIC = 41;
 
     private View recordingBanner;
+    private View recordingBannerDot;
     private TextView recordingBannerText;
+    private View heroSetupSteps;
+    private View[] heroStepBars;
+    private android.widget.LinearLayout heroBodyContainer;
+    private View heroTextCol;
     private View heroStatusDot;
     private TextView heroTitle;
     private TextView heroModePill;
     private TextView heroSubtitle;
     private MaterialButton heroActionButton;
+    private android.widget.LinearLayout homeToolsRow;
+    private View recorderTile;
+    private View notesTile;
+    private TextView recorderQuickButton;
     private TextView recorderBadge;
     private TextView recorderSub;
     private TextView journalBadge;
@@ -72,12 +81,26 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
         setContentView(R.layout.activity_home);
 
         recordingBanner = findViewById(R.id.banner_home_recording);
+        recordingBannerDot = findViewById(R.id.dot_home_recording_banner);
         recordingBannerText = findViewById(R.id.txt_home_recording_banner);
+        heroSetupSteps = findViewById(R.id.hero_setup_steps);
+        heroStepBars = new View[]{
+                findViewById(R.id.hero_step_1),
+                findViewById(R.id.hero_step_2),
+                findViewById(R.id.hero_step_3),
+                findViewById(R.id.hero_step_4)
+        };
+        heroBodyContainer = findViewById(R.id.hero_body_container);
+        heroTextCol = findViewById(R.id.hero_text_col);
         heroStatusDot = findViewById(R.id.hero_status_dot);
         heroTitle = findViewById(R.id.hero_title);
         heroModePill = findViewById(R.id.hero_mode_pill);
         heroSubtitle = findViewById(R.id.hero_subtitle);
         heroActionButton = findViewById(R.id.btn_home_hero_action);
+        homeToolsRow = findViewById(R.id.home_tools_row);
+        recorderTile = findViewById(R.id.row_recorder);
+        notesTile = findViewById(R.id.row_journal);
+        recorderQuickButton = findViewById(R.id.btn_home_quick_record);
         recorderBadge = findViewById(R.id.txt_home_recorder_badge);
         recorderSub = findViewById(R.id.txt_home_recorder_sub);
         journalBadge = findViewById(R.id.txt_home_journal_badge);
@@ -101,6 +124,16 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
             mirrorDialog.show();
         });
 
+        View searchBtn = findViewById(R.id.btn_home_search);
+        if (searchBtn != null) {
+            searchBtn.setOnClickListener(v -> {
+                Haptics.keyTap(v);
+                Intent intent = new Intent(this, JournalActivity.class);
+                intent.putExtra(JournalActivity.EXTRA_MODE, "");
+                intent.putExtra(JournalActivity.EXTRA_FOCUS_SEARCH, true);
+                startActivity(intent);
+            });
+        }
         recordingBanner.setOnClickListener(v ->
                 startActivity(new Intent(this, RecorderActivity.class)));
         findViewById(R.id.row_recorder).setOnClickListener(v -> openJournalMode(JournalEntry.KIND_RECORDING));
@@ -188,6 +221,10 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
     }
 
     private void updateRecordingBanner(boolean active, boolean paused, long elapsedMs) {
+        if (recorderQuickButton != null) {
+            recorderQuickButton.setText(active
+                    ? R.string.home_recording_live_return : R.string.home_tile_record);
+        }
         if (recordingBanner == null || recordingBannerText == null) return;
         if (!active) {
             recordingBanner.setVisibility(View.GONE);
@@ -198,6 +235,45 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
         recordingBannerText.setText(getString(
                 paused ? R.string.home_recording_live_paused : R.string.home_recording_live_banner,
                 time));
+        int accentColor = getColor(paused ? R.color.status_warn : R.color.wave_rec_start);
+        recordingBannerText.setTextColor(accentColor);
+        setDot(recordingBannerDot, accentColor);
+        if (paused) {
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(18f * getResources().getDisplayMetrics().density);
+            bg.setColor((0x24 << 24) | (accentColor & 0x00FFFFFF));
+            recordingBanner.setBackground(bg);
+        } else {
+            recordingBanner.setBackgroundResource(R.drawable.bg_error_banner);
+        }
+    }
+
+    private void applyToolsResponsiveLayout() {
+        if (homeToolsRow == null || recorderTile == null || notesTile == null) return;
+        boolean stack = getResources().getConfiguration().fontScale >= 1.25f;
+        float d = getResources().getDisplayMetrics().density;
+        int gapHalf = Math.round(6 * d);
+        int gapFull = Math.round(12 * d);
+        homeToolsRow.setOrientation(stack
+                ? android.widget.LinearLayout.VERTICAL : android.widget.LinearLayout.HORIZONTAL);
+        android.widget.LinearLayout.LayoutParams lpRec = stack
+                ? new android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT)
+                : new android.widget.LinearLayout.LayoutParams(
+                        0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lpRec.setMarginEnd(stack ? 0 : gapHalf);
+        lpRec.bottomMargin = stack ? gapFull : 0;
+        recorderTile.setLayoutParams(lpRec);
+
+        android.widget.LinearLayout.LayoutParams lpNotes = stack
+                ? new android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT)
+                : new android.widget.LinearLayout.LayoutParams(
+                        0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lpNotes.setMarginStart(stack ? 0 : gapHalf);
+        notesTile.setLayoutParams(lpNotes);
     }
 
     @Override
@@ -253,42 +329,35 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
             }
             setDot(processingDot, getColor(R.color.wave_ai_start));
         }
+        applyToolsResponsiveLayout();
         refreshHero(streaming, model);
         JournalStore store = JournalStore.get(this);
         if (recorderBadge != null && recorderSub != null) {
             int recCount = store.countByKind(JournalEntry.KIND_RECORDING);
             long audioBytes = store.totalAudioBytes();
-            if (recCount > 0) {
-                recorderBadge.setText(getResources().getQuantityString(
-                        R.plurals.home_recordings_count, recCount, recCount));
-                recorderBadge.setBackgroundResource(R.drawable.bg_error_banner);
-                recorderBadge.setTextColor(getColor(R.color.wave_rec_start));
-            } else {
-                recorderBadge.setText(R.string.home_journal_empty_badge);
-                recorderBadge.setBackgroundResource(R.drawable.bg_model_capability);
-                recorderBadge.setTextColor(muted);
-            }
+            String label = recCount > 0
+                    ? getResources().getQuantityString(R.plurals.home_recordings_count, recCount, recCount)
+                    : getString(R.string.home_journal_empty_badge);
+            recorderBadge.setText(label + " \u203A");
+            recorderBadge.setBackgroundResource(R.drawable.bg_model_capability);
+            recorderBadge.setTextColor(muted);
             recorderSub.setText(audioBytes > 0L
                     ? getString(R.string.home_recorder_sub_size, RecorderMark.formatBytes(audioBytes))
                     : getString(R.string.home_recorder_sub_default));
         }
         if (journalBadge != null) {
             int notesCount = store.countByKind(JournalEntry.KIND_NOTE);
-            if (notesCount > 0) {
-                journalBadge.setText(getResources().getQuantityString(
-                        R.plurals.home_notes_count, notesCount, notesCount));
-                journalBadge.setBackgroundResource(R.drawable.bg_pill_streaming);
-                journalBadge.setTextColor(getColor(R.color.md_primary));
-            } else {
-                journalBadge.setText(R.string.home_journal_empty_badge);
-                journalBadge.setBackgroundResource(R.drawable.bg_model_capability);
-                journalBadge.setTextColor(muted);
-            }
+            String label = notesCount > 0
+                    ? getResources().getQuantityString(R.plurals.home_notes_count, notesCount, notesCount)
+                    : getString(R.string.home_journal_empty_badge);
+            journalBadge.setText(label + " \u203A");
+            journalBadge.setBackgroundResource(R.drawable.bg_model_capability);
+            journalBadge.setTextColor(muted);
         }
         if (dialogueHistoryButton != null) {
             int dlgCount = store.countByKind(JournalEntry.KIND_DIALOGUE);
             dialogueHistoryButton.setText(dlgCount > 0
-                    ? getString(R.string.home_dialogue_history_count, dlgCount)
+                    ? getString(R.string.home_dialogue_history_dot, dlgCount)
                     : getString(R.string.home_dialogue_history));
         }
         if (dialogueStatus != null) {
@@ -313,21 +382,7 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
         boolean keyboardSelected = keyboardEnabled && isKeyboardSelected();
         boolean micGranted = hasMicPermission();
         boolean hasModel = activeModelName != null;
-
-        if (hasModel) {
-            heroModePill.setVisibility(View.VISIBLE);
-            heroModePill.setText(streaming ? R.string.models_badge_streaming : R.string.models_badge_ordinary);
-            if (streaming) {
-                heroModePill.setBackgroundResource(R.drawable.bg_pill_streaming);
-                heroModePill.setTextColor(getColor(R.color.md_primary));
-            } else {
-                heroModePill.setBackgroundResource(R.drawable.bg_model_capability);
-                heroModePill.setTextColor(MaterialColors.getColor(heroModePill,
-                        com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158));
-            }
-        } else {
-            heroModePill.setVisibility(View.GONE);
-        }
+        float d = getResources().getDisplayMetrics().density;
 
         int limeBg = getColor(R.color.md_primary_container);
         int limeInk = getColor(R.color.md_on_primary_container);
@@ -335,27 +390,99 @@ public class HomeActivity extends AppCompatActivity implements RecorderService.L
                 com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFFEFEFE9);
         int tonalInk = MaterialColors.getColor(heroActionButton,
                 com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
+        int muted = MaterialColors.getColor(heroSubtitle,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158);
 
         if (keyboardSelected && micGranted && hasModel) {
-            setDot(heroStatusDot, getColor(R.color.status_ok));
+            if (heroSetupSteps != null) heroSetupSteps.setVisibility(View.GONE);
+            heroModePill.setVisibility(View.GONE);
+            boolean compactRow = getResources().getConfiguration().fontScale < 1.25f;
+            if (heroBodyContainer != null && heroTextCol != null) {
+                heroBodyContainer.setOrientation(compactRow
+                        ? android.widget.LinearLayout.HORIZONTAL
+                        : android.widget.LinearLayout.VERTICAL);
+                heroTextCol.setLayoutParams(compactRow
+                        ? new android.widget.LinearLayout.LayoutParams(
+                                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        : new android.widget.LinearLayout.LayoutParams(
+                                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
+                android.widget.LinearLayout.LayoutParams btnLp = compactRow
+                        ? new android.widget.LinearLayout.LayoutParams(
+                                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT)
+                        : new android.widget.LinearLayout.LayoutParams(
+                                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+                btnLp.topMargin = compactRow ? 0 : Math.round(10 * d);
+                btnLp.setMarginStart(compactRow ? Math.round(10 * d) : 0);
+                heroActionButton.setLayoutParams(btnLp);
+            }
+
+            boolean processingOn = PostProcessingSettings.isEnabled(this);
+            boolean serverReady = PostProcessingSettings.isConfigured(this);
             heroTitle.setText(R.string.home_hero_ready);
-            int glossaryCount = VariantStore.glossaryCount(this);
-            String detail = glossaryCount > 0
-                    ? getResources().getQuantityString(R.plurals.processing_glossary_count, glossaryCount, glossaryCount)
-                    : getString(R.string.home_hero_offline);
-            heroSubtitle.setText(activeModelName + " · " + detail);
-            heroActionButton.setText(R.string.home_hero_test);
-            heroActionButton.setIconResource(R.drawable.ic_mic);
             heroActionButton.setBackgroundTintList(ColorStateList.valueOf(tonalBg));
             heroActionButton.setTextColor(tonalInk);
             heroActionButton.setIconTint(ColorStateList.valueOf(tonalInk));
-            String modeLabel = getString(streaming
-                    ? R.string.models_badge_streaming : R.string.models_badge_ordinary);
-            heroActionButton.setOnClickListener(v ->
-                    DictationTestSheet.create(activeModelName, modeLabel)
-                            .show(getSupportFragmentManager(), "dictation_test"));
+
+            if (processingOn && !serverReady) {
+                setDot(heroStatusDot, getColor(R.color.status_ok));
+                heroSubtitle.setText(R.string.home_hero_unconfigured);
+                heroSubtitle.setTextColor(getColor(R.color.status_warn));
+                heroActionButton.setText(R.string.home_hero_configure);
+                heroActionButton.setIcon(null);
+                heroActionButton.setOnClickListener(v ->
+                        startActivity(new Intent(this, ConnectionActivity.class)));
+            } else {
+                heroSubtitle.setTextColor(muted);
+                if (processingOn) {
+                    setDot(heroStatusDot, getColor(R.color.wave_ai_start));
+                    String variantName = VariantStore.getName(this, VariantStore.getSelected(this));
+                    heroSubtitle.setText(getString(R.string.home_hero_server, variantName));
+                } else {
+                    setDot(heroStatusDot, getColor(R.color.status_ok));
+                    heroSubtitle.setText(getString(R.string.home_hero_offline, activeModelName));
+                }
+                heroActionButton.setText(R.string.home_hero_test);
+                heroActionButton.setIconResource(R.drawable.ic_mic);
+                String modeLabel = getString(streaming
+                        ? R.string.models_badge_streaming : R.string.models_badge_ordinary);
+                heroActionButton.setOnClickListener(v ->
+                        DictationTestSheet.create(activeModelName, modeLabel)
+                                .show(getSupportFragmentManager(), "dictation_test"));
+            }
             return;
         }
+
+        // Setup mode: 4-step progress bar + vertical card with full-width primary CTA
+        int step = !hasModel ? 1 : (!keyboardEnabled ? 2 : (!keyboardSelected ? 3 : 4));
+        if (heroSetupSteps != null && heroStepBars != null) {
+            heroSetupSteps.setVisibility(View.VISIBLE);
+            for (int i = 0; i < heroStepBars.length; i++) {
+                if (heroStepBars[i] != null) {
+                    heroStepBars[i].setBackgroundResource(
+                            i < step ? R.drawable.bg_pill_lime : R.drawable.bg_model_capability);
+                }
+            }
+        }
+        if (heroBodyContainer != null && heroTextCol != null) {
+            heroBodyContainer.setOrientation(android.widget.LinearLayout.VERTICAL);
+            heroTextCol.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
+            android.widget.LinearLayout.LayoutParams btnLp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            btnLp.topMargin = Math.round(12 * d);
+            heroActionButton.setLayoutParams(btnLp);
+        }
+
+        heroSubtitle.setTextColor(muted);
+        heroModePill.setVisibility(View.VISIBLE);
+        heroModePill.setText(getString(R.string.home_hero_step_progress, step));
+        heroModePill.setBackgroundResource(R.drawable.bg_pill_streaming);
+        heroModePill.setTextColor(getColor(R.color.md_primary));
 
         setDot(heroStatusDot, getColor(R.color.status_warn));
         heroTitle.setText(R.string.home_hero_setup);

@@ -94,6 +94,34 @@ final class DialoguePrompt {
         return sb.toString();
     }
 
+    /**
+     * Selects prior turns eligible for server translation context.
+     * Turns recorded in offline-only mode ({@link DialogueTurn#localOnly}) or
+     * before {@code networkContextStartTurnId} are never included, even on
+     * retry or after reopening a saved dialogue.
+     */
+    static List<ContextLine> selectNetworkContext(
+            List<DialogueTurn> turns,
+            int targetTurnId,
+            int networkContextStartTurnId
+    ) {
+        List<ContextLine> out = new java.util.ArrayList<>();
+        if (turns == null) return out;
+        for (DialogueTurn existing : turns) {
+            if (existing == null) continue;
+            if (existing.id == targetTurnId) break;
+            if (existing.localOnly) continue;
+            if (existing.id < networkContextStartTurnId) continue;
+            if (existing.originalText == null || existing.originalText.trim().isEmpty()) continue;
+            out.add(new ContextLine(
+                    existing.sourceLang,
+                    existing.targetLang,
+                    existing.originalText,
+                    existing.translatedText));
+        }
+        return out;
+    }
+
     /** Formats the utterance strictly as a JSON string literal for {@link PostProcessingLogic#fillPrompt}. */
     static String quoteUtterance(String utterance) {
         return JSONObject.quote(utterance == null ? "" : utterance.trim());

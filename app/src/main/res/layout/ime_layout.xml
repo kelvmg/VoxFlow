@@ -114,10 +114,9 @@
                                 android:layout_marginStart="5dp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:maxWidth="160dp"
                                 android:autoSizeTextType="uniform"
-                                android:autoSizeMinTextSize="12sp"
-                                android:autoSizeMaxTextSize="16sp"
+                                android:autoSizeMinTextSize="11sp"
+                                android:autoSizeMaxTextSize="15sp"
                                 android:autoSizeStepGranularity="1sp"
                                 android:textAppearance="?attr/textAppearanceLabelLarge"
                                 android:textColor="?attr/colorOnSurface"
@@ -181,11 +180,66 @@
                             android:gravity="center_vertical"
                             android:baselineAligned="false">
 
-                            <dev.voxflow.app.WaveformView
-                                android:id="@+id/ime_waveform"
+                            <FrameLayout
                                 android:layout_width="0dp"
                                 android:layout_height="match_parent"
-                                android:layout_weight="1" />
+                                android:layout_weight="1">
+
+                                <dev.voxflow.app.WaveformView
+                                    android:id="@+id/ime_waveform"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="match_parent" />
+
+                                <LinearLayout
+                                    android:id="@+id/ime_recovery_panel"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="match_parent"
+                                    android:orientation="vertical"
+                                    android:gravity="center"
+                                    android:paddingHorizontal="4dp"
+                                    android:visibility="gone">
+
+                                    <TextView
+                                        android:id="@+id/ime_recovery_title"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:gravity="center"
+                                        android:maxLines="2"
+                                        android:ellipsize="end"
+                                        android:textAppearance="?attr/textAppearanceTitleSmall"
+                                        android:textColor="?attr/colorOnSurface" />
+
+                                    <TextView
+                                        android:id="@+id/ime_recovery_subtitle"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="3dp"
+                                        android:gravity="center"
+                                        android:maxLines="2"
+                                        android:ellipsize="end"
+                                        android:textAppearance="?attr/textAppearanceBodySmall"
+                                        android:textColor="?attr/colorOnSurfaceVariant"
+                                        android:visibility="gone" />
+
+                                    <com.google.android.material.button.MaterialButton
+                                        android:id="@+id/ime_recovery_button"
+                                        style="@style/Widget.Material3.Button.TonalButton"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="6dp"
+                                        android:minHeight="48dp"
+                                        android:maxLines="1"
+                                        android:ellipsize="end"
+                                        android:paddingHorizontal="14dp"
+                                        android:textSize="13sp"
+                                        android:visibility="gone"
+                                        xmlns:app="http://schemas.android.com/apk/res-auto"
+                                        app:cornerRadius="16dp"
+                                        app:icon="@drawable/ic_refresh"
+                                        app:iconSize="17dp"
+                                        app:iconPadding="6dp" />
+                                </LinearLayout>
+                            </FrameLayout>
 
                             <dev.voxflow.app.RecordPadView
                                 android:id="@+id/ime_record_container"

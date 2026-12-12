@@ -58,18 +58,33 @@
                     android:textAppearance="?attr/textAppearanceBodyMedium"
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
+
+            <ImageView
+                android:id="@+id/btn_home_search"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:padding="12dp"
+                android:src="@drawable/ic_search"
+                android:scaleType="fitCenter"
+                android:tint="?attr/colorOnSurface"
+                android:background="@drawable/bg_filter_chip"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/home_search_cd" />
         </LinearLayout>
 
-        <!-- Active background recording banner (shown only while RecorderService is active) -->
+        <!-- Active background recording banner (red when live, amber when paused) -->
         <LinearLayout
             android:id="@+id/banner_home_recording"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="14dp"
+            android:minHeight="48dp"
+            android:layout_marginBottom="12dp"
             android:paddingStart="14dp"
-            android:paddingTop="12dp"
+            android:paddingTop="10dp"
             android:paddingEnd="14dp"
-            android:paddingBottom="12dp"
+            android:paddingBottom="10dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:background="@drawable/bg_error_banner"
@@ -81,8 +96,9 @@
             android:baselineAligned="false">
 
             <View
-                android:layout_width="10dp"
-                android:layout_height="10dp"
+                android:id="@+id/dot_home_recording_banner"
+                android:layout_width="9dp"
+                android:layout_height="9dp"
                 android:layout_marginEnd="10dp"
                 android:background="@drawable/bg_ime_record"
                 android:backgroundTint="@color/wave_rec_start" />
@@ -96,6 +112,7 @@
                 android:textColor="@color/wave_rec_start" />
 
             <TextView
+                android:id="@+id/txt_home_recording_return"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
@@ -104,82 +121,143 @@
                 android:textColor="?attr/colorOnSurface" />
         </LinearLayout>
 
-        <!-- Studio readiness hero card -->
+        <!-- Studio readiness hero card: compact 1-row when ready, 4-step guide during setup -->
         <LinearLayout
             android:id="@+id/card_home_hero"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="18dp"
-            android:padding="16dp"
+            android:layout_marginBottom="14dp"
+            android:padding="14dp"
             android:orientation="vertical"
             android:clipToOutline="true"
             android:background="@drawable/bg_group">
 
+            <!-- 4-step progress bar (shown only during setup) -->
             <LinearLayout
+                android:id="@+id/hero_setup_steps"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
                 android:orientation="horizontal"
+                android:visibility="gone">
+
+                <View
+                    android:id="@+id/hero_step_1"
+                    android:layout_width="0dp"
+                    android:layout_height="4dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="5dp"
+                    android:background="@drawable/bg_pill_lime" />
+
+                <View
+                    android:id="@+id/hero_step_2"
+                    android:layout_width="0dp"
+                    android:layout_height="4dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="5dp"
+                    android:background="@drawable/bg_model_capability" />
+
+                <View
+                    android:id="@+id/hero_step_3"
+                    android:layout_width="0dp"
+                    android:layout_height="4dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="5dp"
+                    android:background="@drawable/bg_model_capability" />
+
+                <View
+                    android:id="@+id/hero_step_4"
+                    android:layout_width="0dp"
+                    android:layout_height="4dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_model_capability" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/hero_body_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
                 android:gravity="center_vertical"
                 android:baselineAligned="false">
 
-                <View
-                    android:id="@+id/hero_status_dot"
-                    android:layout_width="9dp"
-                    android:layout_height="9dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_ime_record"
-                    android:backgroundTint="@color/status_warn" />
-
-                <TextView
-                    android:id="@+id/hero_title"
-                    android:layout_width="0dp"
+                <LinearLayout
+                    android:id="@+id/hero_text_col"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/home_hero_setup"
-                    android:textAppearance="?attr/textAppearanceTitleMedium"
-                    android:textColor="?attr/colorOnSurface"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
+                    android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/hero_mode_pill"
-                    android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:baselineAligned="false">
+
+                        <View
+                            android:id="@+id/hero_status_dot"
+                            android:layout_width="9dp"
+                            android:layout_height="9dp"
+                            android:layout_marginEnd="8dp"
+                            android:background="@drawable/bg_ime_record"
+                            android:backgroundTint="@color/status_warn" />
+
+                        <TextView
+                            android:id="@+id/hero_title"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/home_hero_setup"
+                            android:textAppearance="?attr/textAppearanceTitleMedium"
+                            android:textColor="?attr/colorOnSurface"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+
+                        <TextView
+                            android:id="@+id/hero_mode_pill"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="3dp"
+                            android:background="@drawable/bg_pill_streaming"
+                            android:textAppearance="?attr/textAppearanceLabelSmall"
+                            android:textColor="@color/md_primary"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/hero_subtitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="@string/home_hero_step_model"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_home_hero_action"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="3dp"
-                    android:background="@drawable/bg_pill_streaming"
-                    android:textAppearance="?attr/textAppearanceLabelSmall"
-                    android:textColor="@color/md_primary"
-                    android:visibility="gone" />
+                    android:minHeight="48dp"
+                    android:layout_marginTop="12dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="@string/home_hero_test"
+                    android:textColor="@color/md_on_primary_container"
+                    app:backgroundTint="@color/md_primary_container"
+                    app:cornerRadius="15dp"
+                    app:icon="@drawable/ic_mic"
+                    app:iconGravity="textStart"
+                    app:iconTint="@color/md_on_primary_container" />
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/hero_subtitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="@string/home_hero_step_model"
-                android:textAppearance="?attr/textAppearanceBodyMedium"
-                android:textColor="?attr/colorOnSurfaceVariant" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_home_hero_action"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:layout_marginTop="12dp"
-                android:text="@string/home_hero_test"
-                android:textColor="@color/md_on_primary_container"
-                app:backgroundTint="@color/md_primary_container"
-                app:cornerRadius="12dp"
-                app:icon="@drawable/ic_mic"
-                app:iconGravity="textStart"
-                app:iconTint="@color/md_on_primary_container" />
         </LinearLayout>
 
-        <!-- 3 distinct tools: Recorder + Notes (2-col) and Dialogue Translator + History (full-width) -->
+        <!-- 3 distinct tools: Recorder + Notes (2-col, stacks to 1-col at fontScale >= 1.25) and Dialogue Translator -->
         <LinearLayout
+            android:id="@+id/home_tools_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="12dp"
@@ -208,12 +286,12 @@
                     android:gravity="center_vertical">
 
                     <ImageView
-                        android:layout_width="36dp"
-                        android:layout_height="36dp"
-                        android:padding="8dp"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:padding="9dp"
                         android:src="@drawable/ic_mic"
-                        android:background="@drawable/bg_error_banner"
-                        android:tint="@color/wave_rec_start"
+                        android:background="@drawable/bg_icon_box"
+                        android:tint="@color/md_primary"
                         android:importantForAccessibility="no" />
 
                     <View
@@ -226,7 +304,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:paddingHorizontal="8dp"
-                        android:paddingVertical="3dp"
+                        android:paddingVertical="4dp"
                         android:background="@drawable/bg_model_capability"
                         android:text="@string/home_journal_empty_badge"
                         android:textAppearance="?attr/textAppearanceLabelSmall"
@@ -259,13 +337,17 @@
                 <TextView
                     android:id="@+id/btn_home_quick_record"
                     android:layout_width="match_parent"
-                    android:layout_height="32dp"
-                    android:layout_marginTop="10dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:layout_marginTop="12dp"
+                    android:paddingHorizontal="10dp"
                     android:gravity="center"
                     android:background="@drawable/bg_pill_lime"
                     android:text="@string/home_tile_record"
-                    android:textAppearance="?attr/textAppearanceLabelMedium"
+                    android:textAppearance="?attr/textAppearanceLabelLarge"
                     android:textColor="@color/md_on_primary_container"
+                    android:maxLines="1"
+                    android:ellipsize="end"
                     android:clickable="true"
                     android:focusable="true" />
             </LinearLayout>
@@ -292,9 +374,9 @@
                     android:gravity="center_vertical">
 
                     <ImageView
-                        android:layout_width="36dp"
-                        android:layout_height="36dp"
-                        android:padding="8dp"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:padding="9dp"
                         android:src="@drawable/ic_style_notebook"
                         android:background="@drawable/bg_icon_box"
                         android:tint="@color/md_primary"
@@ -310,7 +392,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:paddingHorizontal="8dp"
-                        android:paddingVertical="3dp"
+                        android:paddingVertical="4dp"
                         android:background="@drawable/bg_model_capability"
                         android:text="@string/home_journal_empty_badge"
                         android:textAppearance="?attr/textAppearanceLabelSmall"
@@ -343,25 +425,29 @@
                 <TextView
                     android:id="@+id/btn_home_quick_note"
                     android:layout_width="match_parent"
-                    android:layout_height="32dp"
-                    android:layout_marginTop="10dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:layout_marginTop="12dp"
+                    android:paddingHorizontal="10dp"
                     android:gravity="center"
                     android:background="@drawable/bg_filter_chip"
                     android:text="@string/home_tile_new_note"
-                    android:textAppearance="?attr/textAppearanceLabelMedium"
+                    android:textAppearance="?attr/textAppearanceLabelLarge"
                     android:textColor="?attr/colorOnSurface"
+                    android:maxLines="1"
+                    android:ellipsize="end"
                     android:clickable="true"
                     android:focusable="true" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Full-width card: Dialogue Translator + History pill -->
+        <!-- Full-width card: Dialogue Translator + History 48dp button -->
         <LinearLayout
             android:id="@+id/row_dialogue"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="68dp"
-            android:layout_marginBottom="18dp"
+            android:layout_marginBottom="16dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingStart="14dp"
@@ -414,13 +500,14 @@
             <TextView
                 android:id="@+id/btn_home_dialogue_history"
                 android:layout_width="wrap_content"
-                android:layout_height="32dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:layout_marginStart="8dp"
                 android:gravity="center"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="14dp"
                 android:background="@drawable/bg_filter_chip"
                 android:text="@string/home_dialogue_history"
-                android:textAppearance="?attr/textAppearanceLabelMedium"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
                 android:textColor="?attr/colorOnSurface"
                 android:clickable="true"
                 android:focusable="true" />

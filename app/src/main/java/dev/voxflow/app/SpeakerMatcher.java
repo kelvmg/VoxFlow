@@ -369,10 +369,37 @@ final class SpeakerMatcher {
         String cleanName = profileName == null ? "" : profileName.trim();
         for (RecordingSpeaker s : speakers) {
             if (s == null) continue;
-            if (profileId > 0 && s.matchedProfileId == profileId && (s.confirmed || s.autoMatched)) {
-                return true;
+            if (profileId > 0) {
+                if (s.matchedProfileId == profileId && (s.confirmed || s.autoMatched)) {
+                    return true;
+                }
+                // Never merge distinct homonym profiles by display name when an explicit
+                // profile ID is already bound to a different person.
+                if (s.matchedProfileId > 0 && s.matchedProfileId != profileId) {
+                    continue;
+                }
             }
             if (!cleanName.isEmpty() && s.name != null && s.name.trim().equalsIgnoreCase(cleanName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Checks whether any displayed speaker name in {@code speakersJson} matches
+     * {@code lowerNeedle}. Strictly ignores {@code suggestedName}, embeddings,
+     * and JSON field names.
+     */
+    static boolean matchesDisplayedSpeakerName(String speakersJson, String lowerNeedle) {
+        if (speakersJson == null || speakersJson.trim().isEmpty()
+                || lowerNeedle == null || lowerNeedle.isEmpty()) {
+            return false;
+        }
+        List<RecordingSpeaker> speakers = decodeRecordingSpeakers(speakersJson);
+        for (RecordingSpeaker s : speakers) {
+            if (s != null && s.name != null && !s.name.trim().isEmpty()
+                    && s.name.trim().toLowerCase(java.util.Locale.ROOT).contains(lowerNeedle)) {
                 return true;
             }
         }

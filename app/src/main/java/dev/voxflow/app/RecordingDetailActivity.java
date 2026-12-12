@@ -60,6 +60,9 @@ public class RecordingDetailActivity extends AppCompatActivity {
     public static final String EXTRA_ENTRY_ID = "entry_id";
     public static final String EXTRA_AUTO_TRANSCRIBE = "auto_transcribe";
     public static final String EXTRA_MODEL_KEY = "model_key";
+    public static final String EXTRA_SEARCH_QUERY = "search_query";
+    public static final String EXTRA_HIGHLIGHT_MS = "highlight_ms";
+    public static final String EXTRA_AUTOPLAY_MS = "autoplay_ms";
     private static final String TAG = "VoxFlowRecordingDetail";
 
     private static final String PREF_PLAYER = "voxflow_recording_player";
@@ -93,6 +96,7 @@ public class RecordingDetailActivity extends AppCompatActivity {
     private boolean editingSummary = false;
     private boolean editingTranscript = false;
     private String selectedTemplateId = JournalAiTemplates.ID_MEETING;
+    private String activeSearchQuery = "";
 
     private int[] speakerPalette;
     private List<TranscriptTurns.Turn> parsedTurns = new ArrayList<>();
@@ -313,6 +317,11 @@ public class RecordingDetailActivity extends AppCompatActivity {
             }
         });
 
+        String qExtra = getIntent().getStringExtra(EXTRA_SEARCH_QUERY);
+        activeSearchQuery = qExtra == null ? "" : qExtra.trim();
+        long highlightMs = getIntent().getLongExtra(EXTRA_HIGHLIGHT_MS, -1L);
+        long autoplayMs = getIntent().getLongExtra(EXTRA_AUTOPLAY_MS, -1L);
+
         reloadEntry();
 
         if (entry != null && getIntent().getBooleanExtra(EXTRA_AUTO_TRANSCRIBE, false)
@@ -320,9 +329,32 @@ public class RecordingDetailActivity extends AppCompatActivity {
             switchTab(false);
             String preferredKey = getIntent().getStringExtra(EXTRA_MODEL_KEY);
             startTranscriptionWithModel(resolveModelByKey(preferredKey));
+        } else if (entry != null && (!activeSearchQuery.isEmpty() || highlightMs >= 0L || autoplayMs >= 0L)) {
+            switchTab(false);
+            if (autoplayMs >= 0L && hasAudioFile()) {
+                detailScroll.post(() -> seekAndPlay(autoplayMs));
+            } else if (highlightMs >= 0L) {
+                detailScroll.post(() -> seekSilentlyAndHighlight(highlightMs));
+            }
         } else if (entry != null) {
             switchTab(!entry.summary.trim().isEmpty());
         }
+    }
+
+    private void seekSilentlyAndHighlight(long positionMs) {
+        long total = getEffectiveDurationMs();
+        long target = Math.max(0L, Math.min(positionMs, total));
+        currentPositionMs = target;
+        if (player != null && playerPrepared) {
+            player.seekTo((int) Math.min(target, player.getDuration()));
+        }
+        timelineView.setProgressMs(target);
+        if (total > 0L) {
+            playerTimeView.setText(RecorderMark.formatTime(target) + " / " + RecorderMark.formatTime(total));
+        }
+        updateDockSpeakerPill(target);
+        lastUserScrollMs = 0L;
+        updateActiveTurnHighlight(target, false, true);
     }
 
     @Override
@@ -576,7 +608,15 @@ public class RecordingDetailActivity extends AppCompatActivity {
             }
 
             stateView.setText(audioAvailable && turn.hasTimestamp() ? "\u25B6" : "");
-            bodyView.setText(turn.text);
+            if (!activeSearchQuery.isEmpty()) {
+                bodyView.setText(JournalSearchMatch.highlightMatch(
+                        turn.text,
+                        activeSearchQuery,
+                        getColor(R.color.md_primary_container),
+                        getColor(R.color.md_on_primary_container)));
+            } else {
+                bodyView.setText(turn.text);
+            }
 
             card.setOnClickListener(v -> {
                 if (!turn.hasTimestamp() || !hasAudioFile()) return;

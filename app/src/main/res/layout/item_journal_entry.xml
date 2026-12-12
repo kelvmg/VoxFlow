@@ -53,6 +53,21 @@
         android:maxLines="2"
         android:ellipsize="end" />
 
+    <TextView
+        android:id="@+id/btn_entry_play_match"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:minHeight="36dp"
+        android:layout_marginTop="8dp"
+        android:paddingHorizontal="12dp"
+        android:gravity="center_vertical"
+        android:background="@drawable/bg_pill_streaming"
+        android:textAppearance="?attr/textAppearanceLabelMedium"
+        android:textColor="@color/md_primary"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
