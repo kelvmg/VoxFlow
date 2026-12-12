@@ -831,6 +831,10 @@
     <string name="diar_reassign_remember_slice">Запомнить голос по этому отрезку (CAM++ · %1$d с)</string>
     <string name="diar_reassign_voice_learned">Голос «%1$s» сохранён в «Базу голосов»</string>
     <string name="diar_reassign_all_done">Все реплики «%1$s» переименованы в «%2$s»</string>
+    <string name="diar_auto_match_label">Автоподстановка знакомых голосов (≥74%%)</string>
+    <string name="diar_reset_speaker_btn">Сбросить (%1$s)</string>
+    <string name="diar_reassign_reset_btn">✕ Не «%1$s» · сбросить в «%2$s»</string>
+    <string name="diar_speaker_reset_done">Назначение «%1$s» сброшено на «%2$s»</string>
     <plurals name="transcript_turns_hint">
         <item quantity="one">%1$d реплика · тап для воспроизведения</item>
         <item quantity="few">%1$d реплики · тап для воспроизведения</item>

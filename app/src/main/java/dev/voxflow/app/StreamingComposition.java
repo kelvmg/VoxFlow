@@ -55,6 +55,62 @@ final class StreamingComposition {
         return true;
     }
 
+    /**
+     * Reattaches to the same editor after a screen rotation or foldable resize.
+     *
+     * <p>Covers three real-world editor behaviors during rotation:
+     * <ol>
+     *   <li>No draft had been written yet -> simply swap to the new connection.</li>
+     *   <li>The editor kept the previously streamed draft right before the cursor ->
+     *       re-establish the composing region so subsequent updates replace it in place.</li>
+     *   <li>The editor cleared uncommitted composing text during rotation ->
+     *       reset local draft tracking so the buffered full transcript is written cleanly once.</li>
+     * </ol>
+     */
+    boolean reconnectAfterRotation(InputConnection replacement) {
+        if (replacement == null) return false;
+        String draft = awaitingEditor() ? pendingDraft : composing;
+        if (draft == null || draft.isEmpty()) {
+            connection = replacement;
+            composing = "";
+            pendingDraft = null;
+            lastRequest = "";
+            composingStart = -1;
+            regionReported = false;
+            needsComposingRegionRestore = false;
+            return true;
+        }
+        if (reconnect(replacement)) {
+            return true;
+        }
+        int[] cursor = selection(replacement);
+        CharSequence before = replacement.getTextBeforeCursor(draft.length(), 0);
+        if (before != null && draft.equalsIgnoreCase(before.toString())) {
+            int end = cursor != null && cursor[0] == cursor[1] ? cursor[0] : -1;
+            if (end >= draft.length() && replacement.setComposingRegion(end - draft.length(), end)) {
+                connection = replacement;
+                composingStart = end - draft.length();
+                composing = before.toString();
+                pendingDraft = null;
+                lastRequest = draft;
+                regionReported = false;
+                needsComposingRegionRestore = false;
+                return true;
+            }
+            // Draft is already in the editor, but composing region cannot be restored safely.
+            return false;
+        }
+        // Editor discarded uncommitted composing text on rotation: start fresh on the new connection.
+        connection = replacement;
+        composing = "";
+        pendingDraft = null;
+        lastRequest = "";
+        composingStart = -1;
+        regionReported = false;
+        needsComposingRegionRestore = false;
+        return true;
+    }
+
     boolean update(String text) {
         String next = prepare(text);
         if (next == null) return false;
@@ -205,7 +261,7 @@ final class StreamingComposition {
 
     /** Replaces only the original range in the connection that received it. */
     static final class CommittedText {
-        private final InputConnection connection;
+        private InputConnection connection;
         private final int start;
         private final String original;
         private final String beforeAnchor;
@@ -218,6 +274,13 @@ final class StreamingComposition {
             this.original = original;
             this.beforeAnchor = beforeAnchor;
             this.autoSpace = autoSpace;
+        }
+
+        /** Rebinds to a recreated InputConnection for the exact same field after screen rotation. */
+        void rebind(InputConnection replacement) {
+            if (replacement != null) {
+                this.connection = replacement;
+            }
         }
 
         boolean matches(InputConnection current) {

@@ -21,6 +21,7 @@ import android.content.pm.PackageManager;
 import android.view.MotionEvent;
 import android.view.inputmethod.EditorInfo;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.view.ContextThemeWrapper;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.Color;
@@ -168,14 +169,50 @@ public class RustInputMethodService extends InputMethodService {
 
     private PostProcessor.Task postProcessingTask = null;
     private boolean postProcessingActive = false;
+    private StreamingComposition.CommittedText activeStreamingCommit = null;
     // Bumped when a new dictation starts, so an old "notice" cannot reset the
     // status line over the new state.
     private int noticeToken = 0;
+
+    // Rotation / foldable screen-change resilience: keeps live streaming and
+    // offline dictation alive across portrait <-> landscape tilts and Z Fold
+    // fold/unfold transitions without relaxing field-change protection.
+    private static final long ROTATION_GRACE_MS = 2500L;
+    private static final long FINISH_INPUT_RACE_MS = 180L;
+    private int lastConfigOrientation = Configuration.ORIENTATION_UNDEFINED;
+    private int lastConfigScreenLayout = 0;
+    private int lastConfigSmallestWidthDp = 0;
+    private long lastConfigChangeAtMs = 0L;
+    private boolean streamingRotationHold = false;
+    private String bufferedStreamingText = null;
+    private int bufferedStreamingSeq = -1;
+    private boolean bufferedStreamingFinal = false;
+    private final Runnable rotationHoldTimeout = () -> {
+        if (streaming != null && streamingRotationHold) {
+            Log.d(TAG, "Rotation hold expired without returning to same field; cancelling streaming");
+            cancelStreaming(false);
+            return;
+        }
+        if (!windowVisible && isStopOnHideEnabled()
+                && (isRecording || awaitingTranscript || postProcessingActive)) {
+            if (isRecording || awaitingTranscript) {
+                try { cancelRecording(); } catch (Throwable ignored) { }
+            }
+            invalidateDictation();
+            updateRecordButtonUI(false);
+            updateUiState();
+            releaseAudioFocus();
+        }
+    };
 
     @Override
     public void onCreate() {
         super.onCreate();
         mainHandler = new Handler(Looper.getMainLooper());
+        Configuration cfg = getResources().getConfiguration();
+        lastConfigOrientation = cfg.orientation;
+        lastConfigScreenLayout = cfg.screenLayout;
+        lastConfigSmallestWidthDp = cfg.smallestScreenWidthDp;
         Log.d(TAG, "Service onCreate");
         try {
             initNative(this, !StreamingSettings.enabled(this));
@@ -183,6 +220,58 @@ public class RustInputMethodService extends InputMethodService {
             // Native may be unavailable (e.g. wrong-ABI emulator); don't crash the IME.
             Log.e(TAG, "Error in initNative", t);
         }
+    }
+
+    @Override
+    public boolean onEvaluateFullscreenMode() {
+        // Never take over the screen with Android's legacy ExtractEditText in
+        // landscape; it tears down the editor connection on accidental tilts.
+        return false;
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        boolean layoutChanged = newConfig != null && (
+                newConfig.orientation != lastConfigOrientation
+                || newConfig.screenLayout != lastConfigScreenLayout
+                || newConfig.smallestScreenWidthDp != lastConfigSmallestWidthDp);
+        if (layoutChanged) {
+            lastConfigOrientation = newConfig.orientation;
+            lastConfigScreenLayout = newConfig.screenLayout;
+            lastConfigSmallestWidthDp = newConfig.smallestScreenWidthDp;
+            lastConfigChangeAtMs = SystemClock.uptimeMillis();
+            if (streaming != null) {
+                enterStreamingRotationHold(ROTATION_GRACE_MS);
+            }
+        }
+        super.onConfigurationChanged(newConfig);
+    }
+
+    private boolean isInRotationGrace() {
+        return lastConfigChangeAtMs > 0L
+                && (SystemClock.uptimeMillis() - lastConfigChangeAtMs) <= ROTATION_GRACE_MS;
+    }
+
+    private void enterStreamingRotationHold(long timeoutMs) {
+        streamingRotationHold = true;
+        nextStreamingResult = null;
+        if (mainHandler != null) {
+            mainHandler.removeCallbacks(rotationHoldTimeout);
+            mainHandler.postDelayed(rotationHoldTimeout, timeoutMs);
+        }
+    }
+
+    private void clearStreamingRotationHold() {
+        streamingRotationHold = false;
+        if (mainHandler != null) {
+            mainHandler.removeCallbacks(rotationHoldTimeout);
+        }
+    }
+
+    private void clearBufferedStreaming() {
+        bufferedStreamingText = null;
+        bufferedStreamingSeq = -1;
+        bufferedStreamingFinal = false;
     }
 
     @Override
@@ -358,6 +447,11 @@ public class RustInputMethodService extends InputMethodService {
                 }
             });
 
+            if (isRecording) {
+                view.setKeepScreenOn(true);
+                mainHandler.removeCallbacks(recordingTick);
+                mainHandler.postDelayed(recordingTick, 1000);
+            }
             updateUiState();
             return view;
         } catch (Exception e) {
@@ -659,8 +753,10 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void cancelStreaming(boolean restoreSelection) {
+        clearStreamingRotationHold();
+        clearBufferedStreaming();
         nextStreamingResult = null;
-        if (restoreSelection) streaming.restore();
+        if (restoreSelection && streaming != null) streaming.restore();
         streaming = null;
         cancelRecording();
         invalidateDictation();
@@ -766,9 +862,12 @@ public class RustInputMethodService extends InputMethodService {
         super.onWindowShown();
         boolean wasVisible = windowVisible;
         windowVisible = true;
+        if (mainHandler != null && !streamingRotationHold) {
+            mainHandler.removeCallbacks(rotationHoldTimeout);
+        }
         if (isRecording) {
-            // A background recording is still running (record-in-background
-            // setting): restore the recording UI.
+            // A background recording is still running (or survived rotation):
+            // restore the recording UI.
             updateRecordButtonUI(true);
             return;
         }
@@ -799,7 +898,19 @@ public class RustInputMethodService extends InputMethodService {
         showEmojiRow(false);
         windowVisible = false;
         if (streaming != null) {
+            if (isInRotationGrace()) {
+                enterStreamingRotationHold(ROTATION_GRACE_MS);
+                return;
+            }
             cancelStreaming(true);
+            return;
+        }
+        if (isInRotationGrace() && isStopOnHideEnabled()
+                && (isRecording || awaitingTranscript || postProcessingActive)) {
+            if (mainHandler != null) {
+                mainHandler.removeCallbacks(rotationHoldTimeout);
+                mainHandler.postDelayed(rotationHoldTimeout, ROTATION_GRACE_MS);
+            }
             return;
         }
         if (!isRecording && (awaitingTranscript || postProcessingActive) && isStopOnHideEnabled()) {
@@ -839,13 +950,58 @@ public class RustInputMethodService extends InputMethodService {
         if (letterKeyboard != null) letterKeyboard.leavePanel();
         if (translationPanel != null) translationPanel.close();
         showEmojiRow(false);
-        boolean resumed = streaming != null && restarting && sameStreamingField(attribute)
-                && streaming.reconnect(getCurrentInputConnection());
-        if (!resumed) {
-            if (streaming != null) cancelStreaming(false);
-            inputSession++;
+        boolean inRotation = isInRotationGrace();
+        boolean isEditor = isTextEditor(attribute);
+        boolean resumed = false;
+
+        if (streaming != null) {
+            if (restarting && sameStreamingField(attribute)
+                    && streaming.reconnect(getCurrentInputConnection())) {
+                resumed = true;
+                clearStreamingRotationHold();
+            } else if ((inRotation || streamingRotationHold) && isEditor
+                    && sameFieldForRotation(attribute)
+                    && streaming.reconnectAfterRotation(getCurrentInputConnection())) {
+                resumed = true;
+                clearStreamingRotationHold();
+                if (android.os.Build.VERSION.SDK_INT >= 36 && attribute != null) {
+                    streamingFieldId = attribute.getAutofillId();
+                }
+                if (targetEditor == null) {
+                    targetEditor = EditorTarget.from(attribute);
+                }
+            } else if ((inRotation || streamingRotationHold) && !isEditor) {
+                // Transient placeholder EditorInfo while host activity is rotating; keep holding.
+                resumed = true;
+            } else {
+                cancelStreaming(false);
+            }
         }
-        inputActive = isTextEditor(attribute);
+        if (!resumed) {
+            inputSession++;
+            if (inRotation && isEditor) {
+                // Screen rotation caused the host app to restart input on the same field.
+                // Keep weak-identity fields bound to the active or pending dictation.
+                if ((isRecording || awaitingTranscript || postProcessingActive)
+                        && targetEditor != null && targetEditor.matches(attribute)) {
+                    targetInputSession = inputSession;
+                    if (activeStreamingCommit != null) {
+                        activeStreamingCommit.rebind(getCurrentInputConnection());
+                    }
+                }
+                if (retryAvailable && retryTarget != null && retryTarget.matches(attribute)) {
+                    retrySession = inputSession;
+                    if (retryStreamingText != null) {
+                        retryStreamingText.rebind(getCurrentInputConnection());
+                    }
+                }
+                if (pendingCommitText != null && pendingCommitTarget != null
+                        && pendingCommitTarget.matches(attribute)) {
+                    pendingCommitSession = inputSession;
+                }
+            }
+        }
+        inputActive = isEditor;
 
         // A field change makes both an in-flight clean-up and text deferred for
         // the previous field stale. Drop them instead of pasting into whatever
@@ -865,6 +1021,13 @@ public class RustInputMethodService extends InputMethodService {
             pendingCommitSession = -1;
             showNotice(getString(R.string.ime_field_changed));
         }
+        if (resumed && !streamingRotationHold && isEditor) {
+            flushBufferedStreamingResult();
+        }
+    }
+
+    private boolean sameFieldForRotation(EditorInfo next) {
+        return targetEditor != null && targetEditor.matches(next);
     }
 
     private boolean sameStreamingField(EditorInfo next) {
@@ -901,7 +1064,16 @@ public class RustInputMethodService extends InputMethodService {
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
-        inputActive = true;
+        inputActive = isTextEditor(info);
+        if (streaming != null && streamingRotationHold && inputActive
+                && sameFieldForRotation(info)
+                && streaming.reconnectAfterRotation(getCurrentInputConnection())) {
+            clearStreamingRotationHold();
+            targetInputSession = inputSession;
+            if (android.os.Build.VERSION.SDK_INT >= 36 && info != null) {
+                streamingFieldId = info.getAutofillId();
+            }
+        }
         Haptics.refresh(this);
         // Rebuild the keyboard if the theme preference changed while this
         // (long-lived) keyboard service stayed alive, so it matches the app
@@ -919,6 +1091,9 @@ public class RustInputMethodService extends InputMethodService {
         // Settings can change while the keyboard and its views stay alive.
         updateUiState();
         if (styleController != null && styleController.isOpen()) styleController.refresh();
+        if (streaming != null && !streamingRotationHold && inputActive) {
+            flushBufferedStreamingResult();
+        }
         // A field is focused and the input connection is live again — commit any
         // text that finished transcribing while nothing was focused.
         flushPendingText();
@@ -926,7 +1101,11 @@ public class RustInputMethodService extends InputMethodService {
 
     @Override
     public void onFinishInput() {
-        if (streaming != null) cancelStreaming(true);
+        if (streaming != null) {
+            // Host app may rotate slightly before or after onConfigurationChanged;
+            // hold briefly so rotation can reattach, while genuine exits cancel promptly.
+            enterStreamingRotationHold(isInRotationGrace() ? ROTATION_GRACE_MS : FINISH_INPUT_RACE_MS);
+        }
         super.onFinishInput();
         inputActive = false;
     }
@@ -936,7 +1115,13 @@ public class RustInputMethodService extends InputMethodService {
         stopKeyRepeats();
         if (letterKeyboard != null) letterKeyboard.leavePanel();
         if (translationPanel != null) translationPanel.close();
-        if (streaming != null) cancelStreaming(true);
+        if (streaming != null) {
+            if (isInRotationGrace() || streamingRotationHold || !finishingInput) {
+                enterStreamingRotationHold(isInRotationGrace() ? ROTATION_GRACE_MS : FINISH_INPUT_RACE_MS);
+            } else {
+                cancelStreaming(true);
+            }
+        }
         super.onFinishInputView(finishingInput);
     }
 
@@ -954,7 +1139,7 @@ public class RustInputMethodService extends InputMethodService {
                 && (oldSelStart != newSelStart || oldSelEnd != newSelEnd)) {
             refreshLetterCase(getCurrentInputEditorInfo());
         }
-        if (streaming != null && streaming.selectionMoved(
+        if (streaming != null && !streamingRotationHold && streaming.selectionMoved(
                 oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)) {
             cancelStreaming(candidatesStart >= 0);
         }
@@ -1123,8 +1308,21 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void applyStreamingResult(String text, int captureId, boolean finished, boolean failed) {
-        if (streaming == null || captureId != dictationSeq || !inputActive
-                || targetInputSession != inputSession) return;
+        if (streaming == null || captureId != dictationSeq) return;
+        if (streamingRotationHold) {
+            if (failed) {
+                cancelStreaming(false);
+                showNotice(getString(R.string.ime_recognize_failed));
+                return;
+            }
+            if (finished && captureId != pendingTranscriptSeq) return;
+            if (!finished && !isRecording) return;
+            bufferedStreamingText = text;
+            bufferedStreamingSeq = captureId;
+            bufferedStreamingFinal = bufferedStreamingFinal || finished;
+            return;
+        }
+        if (!inputActive || targetInputSession != inputSession) return;
         if (finished && !failed && captureId != pendingTranscriptSeq) return;
         if (!finished && !isRecording) return;
         if (failed) {
@@ -1177,6 +1375,15 @@ public class RustInputMethodService extends InputMethodService {
         }
         finishDictationUi();
         if (inserted != null) showNotice(getString(R.string.ime_not_configured));
+    }
+
+    private void flushBufferedStreamingResult() {
+        if (bufferedStreamingText == null || streaming == null || streamingRotationHold) return;
+        String text = bufferedStreamingText;
+        int seq = bufferedStreamingSeq;
+        boolean fin = bufferedStreamingFinal;
+        clearBufferedStreaming();
+        applyStreamingResult(text, seq, fin, false);
     }
 
     private void scheduleDraftConfirmation(StreamingComposition owner, int attemptsLeft) {
@@ -1555,6 +1762,7 @@ public class RustInputMethodService extends InputMethodService {
         }
         postProcessingActive = true;
         postProcessingInPlace = replaceInserted != null;
+        activeStreamingCommit = streamingText;
         clearRetry();
         setNotice(NOTICE_NONE, null, 0);
         updateUiState();
@@ -1569,6 +1777,7 @@ public class RustInputMethodService extends InputMethodService {
             postProcessingTask = null;
             postProcessingActive = false;
             postProcessingInPlace = false;
+            activeStreamingCommit = null;
 
             if (streamingText != null && "disabled".equals(error)) {
                 finishDictationUi();
@@ -1825,6 +2034,7 @@ public class RustInputMethodService extends InputMethodService {
         }
         postProcessingActive = false;
         postProcessingInPlace = false;
+        activeStreamingCommit = null;
     }
 
     // Commits transcribed text into the active input connection with context-aware

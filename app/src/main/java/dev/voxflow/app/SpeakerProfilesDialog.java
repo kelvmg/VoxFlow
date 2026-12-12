@@ -175,6 +175,17 @@ final class SpeakerProfilesDialog {
                     });
                     root.addView(toggle, swLp);
 
+                    MaterialSwitch autoMatchToggle = new MaterialSwitch(activity);
+                    autoMatchToggle.setText(R.string.diar_auto_match_label);
+                    autoMatchToggle.setTextColor(onSurface);
+                    autoMatchToggle.setChecked(DiarizationModels.isAutoMatchEnabled(activity));
+                    LinearLayout.LayoutParams amLp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    amLp.topMargin = Math.round(4 * d);
+                    autoMatchToggle.setOnCheckedChangeListener((b, checked) ->
+                            DiarizationModels.setAutoMatchEnabled(activity, checked));
+                    root.addView(autoMatchToggle, amLp);
+
                     // Speaker count hint selector: Auto / 2 / 3 / 4
                     TextView countTitle = new TextView(activity);
                     countTitle.setText(R.string.diar_count_label);

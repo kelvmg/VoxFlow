@@ -11,6 +11,7 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -376,6 +377,201 @@ public class StreamingPostProcessingTest {
         checkAfterManualEdit(500, "{\"error\":\"Test failure\"}", RAW);
     }
 
+    @Test
+    public void streamingDictationSurvivesPortraitLandscapePortraitRotationOnWeakIdField() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        instrumentation.runOnMainSync(() -> {
+            TestIme service = new TestIme(context);
+            service.info.packageName = "org.telegram.messenger";
+            service.info.fieldId = 0; // Weak identity (common in chat/Compose/WebView fields)
+            service.info.inputType = InputType.TYPE_CLASS_TEXT;
+            set(service, "mainHandler", new Handler(Looper.getMainLooper()));
+            set(service, "lastConfigOrientation", Configuration.ORIENTATION_PORTRAIT);
+            set(service, "inputActive", true);
+            set(service, "windowVisible", true);
+            set(service, "isRecording", true);
+            set(service, "dictationSeq", 1);
+            set(service, "targetInputSession", 0);
+            set(service, "targetEditor", EditorTarget.from(service.info));
+            set(service, "streaming", new StreamingComposition(service.editor));
+            set(service, "dictationConfig", PostProcessor.Config.freeze(context));
+
+            assertFalse("Fullscreen landscape takeover must be disabled",
+                    service.onEvaluateFullscreenMode());
+
+            // 1. User speaks before tilting
+            service.onStreamingResult("Привет мир", 1, false, false);
+        });
+        instrumentation.waitForIdleSync();
+
+        // Drive full rotation cycle synchronously on main thread using direct lifecycle calls
+        instrumentation.runOnMainSync(() -> {
+            TestIme service = new TestIme(context);
+            service.info.packageName = "org.telegram.messenger";
+            service.info.fieldId = 0;
+            service.info.inputType = InputType.TYPE_CLASS_TEXT;
+            set(service, "mainHandler", new Handler(Looper.getMainLooper()));
+            set(service, "lastConfigOrientation", Configuration.ORIENTATION_PORTRAIT);
+            set(service, "inputActive", true);
+            set(service, "windowVisible", true);
+            set(service, "isRecording", true);
+            set(service, "dictationSeq", 1);
+            set(service, "targetInputSession", 0);
+            set(service, "targetEditor", EditorTarget.from(service.info));
+            set(service, "streaming", new StreamingComposition(service.editor));
+            set(service, "dictationConfig", PostProcessor.Config.freeze(context));
+
+            // Partial before rotation
+            invokeApplyStreaming(service, "Привет мир", 1, false, false);
+            assertEquals("Привет мир", service.editor.getEditable().toString());
+
+            // Rotate Portrait -> Landscape: host tears down & recreates connection (keeping text)
+            Configuration land = new Configuration(context.getResources().getConfiguration());
+            land.orientation = Configuration.ORIENTATION_LANDSCAPE;
+            service.onConfigurationChanged(land);
+            service.onFinishInputView(false);
+            service.onWindowHidden();
+            service.onFinishInput();
+
+            // Speech continues while rotating -> buffered instead of dropped
+            invokeApplyStreaming(service, "Привет мир как дела", 1, false, false);
+            assertNotNull("Streaming must stay alive during rotation", get(service, "streaming"));
+
+            // Recreated editor in landscape (same text preserved before cursor, new InputConnection)
+            service.editor = new StreamingCompositionTest.TestConnection("Привет мир");
+            service.onStartInput(service.info, false);
+            service.onStartInputView(service.info, false);
+            service.onWindowShown();
+            assertEquals("Привет мир как дела", service.editor.getEditable().toString());
+
+            // Rotate Landscape -> Portrait: host recreates connection AND clears uncommitted composing draft
+            Configuration port = new Configuration(land);
+            port.orientation = Configuration.ORIENTATION_PORTRAIT;
+            service.onConfigurationChanged(port);
+            service.onFinishInputView(false);
+            service.onWindowHidden();
+            service.onFinishInput();
+
+            service.editor = new StreamingCompositionTest.TestConnection("");
+            service.onStartInput(service.info, false);
+            service.onStartInputView(service.info, false);
+            service.onWindowShown();
+
+            // User stops recording -> final text arrives and commits cleanly once
+            set(service, "isRecording", false);
+            set(service, "awaitingTranscript", true);
+            set(service, "pendingTranscriptSeq", 1);
+            invokeApplyStreaming(service, "Привет мир как дела сегодня", 1, true, false);
+            assertEquals("Привет мир как дела сегодня ", service.editor.getEditable().toString());
+        });
+    }
+
+    @Test
+    public void streamingRotationHoldCancelsImmediatelyWhenDifferentFieldFocused() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            TestIme service = new TestIme(context);
+            service.info.packageName = "org.telegram.messenger";
+            service.info.fieldId = 0;
+            service.info.inputType = InputType.TYPE_CLASS_TEXT;
+            set(service, "mainHandler", new Handler(Looper.getMainLooper()));
+            set(service, "lastConfigOrientation", Configuration.ORIENTATION_PORTRAIT);
+            set(service, "inputActive", true);
+            set(service, "windowVisible", true);
+            set(service, "isRecording", true);
+            set(service, "dictationSeq", 2);
+            set(service, "targetInputSession", 0);
+            set(service, "targetEditor", EditorTarget.from(service.info));
+            set(service, "streaming", new StreamingComposition(service.editor));
+            set(service, "dictationConfig", PostProcessor.Config.freeze(context));
+
+            Configuration land = new Configuration(context.getResources().getConfiguration());
+            land.orientation = Configuration.ORIENTATION_LANDSCAPE;
+            service.onConfigurationChanged(land);
+            service.onFinishInputView(false);
+            service.onWindowHidden();
+            service.onFinishInput();
+
+            invokeApplyStreaming(service, "Чужой текст", 2, false, false);
+
+            // User actually switched to another app/field
+            EditorInfo other = new EditorInfo();
+            other.packageName = "com.android.chrome";
+            other.fieldId = 42;
+            other.inputType = InputType.TYPE_CLASS_TEXT;
+            service.editor = new StreamingCompositionTest.TestConnection("");
+            service.onStartInput(other, false);
+
+            assertNull("Switching to a different field must cancel streaming", get(service, "streaming"));
+            assertEquals("", service.editor.getEditable().toString());
+        });
+    }
+
+    @Test
+    public void offlineDictationOnWeakIdFieldDeliversTextAfterRotationCycle() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            TestIme service = new TestIme(context);
+            service.info.packageName = "org.telegram.messenger";
+            service.info.fieldId = 0; // Weak identity
+            service.info.inputType = InputType.TYPE_CLASS_TEXT;
+            set(service, "mainHandler", new Handler(Looper.getMainLooper()));
+            set(service, "lastConfigOrientation", Configuration.ORIENTATION_PORTRAIT);
+            set(service, "inputActive", true);
+            set(service, "windowVisible", true);
+            set(service, "isRecording", true);
+            set(service, "dictationSeq", 3);
+            set(service, "targetInputSession", 0);
+            set(service, "targetEditor", EditorTarget.from(service.info));
+            set(service, "dictationConfig", PostProcessor.Config.freeze(context));
+
+            // Portrait -> Landscape -> Portrait increments inputSession twice
+            Configuration land = new Configuration(context.getResources().getConfiguration());
+            land.orientation = Configuration.ORIENTATION_LANDSCAPE;
+            service.onConfigurationChanged(land);
+            service.onFinishInput();
+            service.editor = new StreamingCompositionTest.TestConnection("");
+            service.onStartInput(service.info, false);
+
+            Configuration port = new Configuration(land);
+            port.orientation = Configuration.ORIENTATION_PORTRAIT;
+            service.onConfigurationChanged(port);
+            service.onFinishInput();
+            service.editor = new StreamingCompositionTest.TestConnection("");
+            service.onStartInput(service.info, false);
+            service.onStartInputView(service.info, false);
+
+            // Offline transcript arrives after rotation
+            set(service, "isRecording", false);
+            set(service, "awaitingTranscript", true);
+            set(service, "pendingTranscriptSeq", 3);
+            try {
+                java.lang.reflect.Method deliver = RustInputMethodService.class.getDeclaredMethod(
+                        "deliverDictationText", String.class, int.class, EditorTarget.class);
+                deliver.setAccessible(true);
+                boolean ok = (Boolean) deliver.invoke(service, "Тест после поворота", 3,
+                        get(service, "targetEditor"));
+                assertTrue("Text must be delivered to the same field after rotation", ok);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+            assertEquals("Тест после поворота ", service.editor.getEditable().toString());
+        });
+    }
+
+    private static void invokeApplyStreaming(
+            TestIme service, String text, int captureId, boolean finished, boolean failed) {
+        try {
+            java.lang.reflect.Method m = RustInputMethodService.class.getDeclaredMethod(
+                    "applyStreamingResult", String.class, int.class, boolean.class, boolean.class);
+            m.setAccessible(true);
+            m.invoke(service, text, captureId, finished, failed);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     private static void checkAfterManualEdit(int status, String body, String finalText)
             throws Exception {
         String typed = "Встреча в 18:30. ";
@@ -444,9 +640,9 @@ public class StreamingPostProcessingTest {
     }
 
     private static final class TestIme extends RustInputMethodService {
-        final StreamingCompositionTest.TestConnection editor =
+        StreamingCompositionTest.TestConnection editor =
                 new StreamingCompositionTest.TestConnection("");
-        private final EditorInfo info = new EditorInfo();
+        final EditorInfo info = new EditorInfo();
 
         TestIme(Context context) {
             attachBaseContext(context);

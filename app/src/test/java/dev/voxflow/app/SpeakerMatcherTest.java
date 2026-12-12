@@ -31,12 +31,12 @@ public class SpeakerMatcherTest {
         SpeakerMatcher.SpeakerProfile anna = new SpeakerMatcher.SpeakerProfile(
                 20L, "Анна", SpeakerMatcher.l2Normalize(new float[]{0f, 1f, 0f, 0f}), 2, 100L);
 
-        // Speaker 0: strong match to Евгений (~0.98)
+        // Speaker 0: strong match to Евгений (~0.98 >= 0.74 -> auto-assigned)
         SpeakerMatcher.RecordingSpeaker s0 = new SpeakerMatcher.RecordingSpeaker(
                 0, "", SpeakerMatcher.l2Normalize(new float[]{0.98f, 0.18f, 0f, 0f}));
-        // Speaker 1: medium match to Анна (~0.50 -> suggestion chip, not auto-renamed)
+        // Speaker 1: medium match to Анна (~0.64 -> suggestion chip, NOT auto-renamed!)
         SpeakerMatcher.RecordingSpeaker s1 = new SpeakerMatcher.RecordingSpeaker(
-                1, "", SpeakerMatcher.l2Normalize(new float[]{0f, 0.50f, 0.866f, 0f}));
+                1, "", SpeakerMatcher.l2Normalize(new float[]{0f, 0.64f, 0.768f, 0f}));
         // Speaker 2: unrelated voice
         SpeakerMatcher.RecordingSpeaker s2 = new SpeakerMatcher.RecordingSpeaker(
                 2, "", SpeakerMatcher.l2Normalize(new float[]{0f, 0f, 0f, 1f}));
@@ -139,5 +139,28 @@ public class SpeakerMatcherTest {
         assertTrue(SpeakerMatcher.recordingHasSpeaker(list, 10L, "Другое Имя")); // linked by confirmed profileId
         assertTrue(SpeakerMatcher.recordingHasSpeaker(list, 999L, "евгений"));   // case-insensitive name match
         assertFalse(SpeakerMatcher.recordingHasSpeaker(list, 20L, "Анна"));      // unconfirmed suggestion must not count
+    }
+
+    @Test
+    public void autoAssignDisabledKeepsGenericNamesAndGenericHelpersWork() {
+        SpeakerMatcher.SpeakerProfile prof = new SpeakerMatcher.SpeakerProfile(
+                10L, "Алексей", SpeakerMatcher.l2Normalize(new float[]{1f, 0f, 0f, 0f}), 3, 100L);
+        SpeakerMatcher.RecordingSpeaker s0 = new SpeakerMatcher.RecordingSpeaker(
+                0, "", SpeakerMatcher.l2Normalize(new float[]{0.99f, 0.10f, 0f, 0f}));
+
+        SpeakerMatcher.matchAndAssign(Collections.singletonList(s0), Collections.singletonList(prof), "Спикер", false);
+        assertEquals("Спикер 1", s0.name);
+        assertFalse(s0.autoMatched);
+        assertEquals("Алексей", s0.suggestedName);
+        assertTrue(s0.matchConfidence > 0.9f);
+
+        assertTrue(SpeakerMatcher.isGenericSpeakerName("Спикер 2"));
+        assertTrue(SpeakerMatcher.isGenericSpeakerName("speaker 12"));
+        assertFalse(SpeakerMatcher.isGenericSpeakerName("Алексей"));
+
+        String next = SpeakerMatcher.nextAvailableGenericName(
+                Collections.singletonList(new SpeakerMatcher.RecordingSpeaker(0, "Спикер 1", new float[0])),
+                Collections.emptyList(), "Спикер", 0);
+        assertEquals("Спикер 2", next);
     }
 }

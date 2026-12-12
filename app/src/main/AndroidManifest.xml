@@ -29,7 +29,7 @@
         <!-- Dashboard -->
         <activity
             android:name=".HomeActivity"
-            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:launchMode="singleTask"
             android:exported="true">
             <intent-filter>
@@ -41,63 +41,67 @@
         <activity
             android:name=".ProcessingActivity"
             android:label="@string/home_processing"
-            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 
         <activity
             android:name=".ConnectionActivity"
             android:label="@string/processing_connection"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
-            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 
         <activity
             android:name=".CommonRulesActivity"
             android:label="@string/common_rules"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 
         <activity
             android:name=".GlossaryActivity"
             android:label="@string/glossary_title"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 
         <activity
             android:name=".GlossaryTermActivity"
             android:label="@string/glossary_title"
             android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 
         <activity
             android:name=".VariantsActivity"
             android:label="@string/variants_title"
-            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 
         <activity
             android:name=".VariantEditActivity"
             android:label="@string/variants_title"
-            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 
         <activity
             android:name=".RecordingSettingsActivity"
             android:label="@string/recording_title"
-            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 
         <!-- Speech model management -->
         <activity
             android:name=".ModelsActivity"
             android:label="@string/models_title"
-            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 
         <!-- Two-way conversational translator -->
         <activity
             android:name=".DialogueActivity"
             android:label="@string/dialogue_title"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 
         <!-- Local journal: notes and saved dialogues -->
@@ -105,31 +109,34 @@
             android:name=".JournalActivity"
             android:label="@string/journal_title"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
-            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 
         <activity
             android:name=".NoteEditorActivity"
             android:label="@string/note_editor_title_edit"
             android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 
         <activity
             android:name=".DialogueDetailActivity"
             android:label="@string/dialogue_detail_title"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 
         <activity
             android:name=".RecorderActivity"
             android:label="@string/recorder_title"
             android:launchMode="singleTop"
-            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 
         <activity
             android:name=".RecordingDetailActivity"
             android:label="@string/recording_detail_title"
             android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 
         <service

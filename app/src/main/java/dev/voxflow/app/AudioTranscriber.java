@@ -150,7 +150,10 @@ final class AudioTranscriber {
                         List<SpeakerMatcher.SpeakerProfile> profiles =
                                 JournalStore.get(appContext).listSpeakerProfiles();
                         SpeakerMatcher.matchAndAssign(
-                                parsed.speakers, profiles, appContext.getString(R.string.diar_speaker_default));
+                                parsed.speakers,
+                                profiles,
+                                appContext.getString(R.string.diar_speaker_default),
+                                DiarizationModels.isAutoMatchEnabled(appContext));
                         List<AudioChunker.Chunk> diarChunks =
                                 AudioChunker.splitByDiarization(pcm, parsed.segments);
                         if (!diarChunks.isEmpty()) {

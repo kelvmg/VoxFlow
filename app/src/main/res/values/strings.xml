@@ -828,6 +828,10 @@
     <string name="diar_reassign_remember_slice">Remember voice from this clip (CAM++ · %1$d s)</string>
     <string name="diar_reassign_voice_learned">Voice of %1$s saved to Voice database</string>
     <string name="diar_reassign_all_done">All turns of %1$s renamed to %2$s</string>
+    <string name="diar_auto_match_label">Auto-assign known voices (≥74%%)</string>
+    <string name="diar_reset_speaker_btn">Reset (%1$s)</string>
+    <string name="diar_reassign_reset_btn">✕ Not %1$s · reset to %2$s</string>
+    <string name="diar_speaker_reset_done">%1$s unlinked and reset to %2$s</string>
     <plurals name="transcript_turns_hint">
         <item quantity="one">%1$d turn · tap to play</item>
         <item quantity="other">%1$d turns · tap to play</item>

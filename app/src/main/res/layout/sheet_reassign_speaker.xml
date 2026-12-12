@@ -170,6 +170,23 @@
                 android:visibility="gone" />
         </LinearLayout>
 
+        <!-- One-tap reject / reset wrong auto-matched or assigned speaker -->
+        <TextView
+            android:id="@+id/btn_reassign_reset"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="9dp"
+            android:gravity="center"
+            android:background="@drawable/bg_dock_pill_btn"
+            android:textSize="12.5sp"
+            android:textStyle="bold"
+            android:textColor="@color/wave_rec_start"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone" />
+
         <!-- Saved voices from Voice Database (only shown when non-empty) -->
         <LinearLayout
             android:id="@+id/reassign_db_section"

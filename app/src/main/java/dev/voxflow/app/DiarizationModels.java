@@ -46,6 +46,7 @@ final class DiarizationModels {
 
     private static final String PREFS = "voxflow_diarization";
     private static final String KEY_ENABLED = "enabled";
+    private static final String KEY_AUTO_MATCH = "auto_match_voices";
     private static final String KEY_SPEAKER_HINT = "speaker_count_hint";
 
     private static final ExecutorService DOWNLOAD_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
@@ -116,6 +117,15 @@ final class DiarizationModels {
 
     static void setEnabled(Context context, boolean enabled) {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply();
+    }
+
+    /** Whether high-confidence voice matches (>=74%) auto-fill speaker names (otherwise suggestions only). */
+    static boolean isAutoMatchEnabled(Context context) {
+        return prefs(context).getBoolean(KEY_AUTO_MATCH, true);
+    }
+
+    static void setAutoMatchEnabled(Context context, boolean enabled) {
+        prefs(context).edit().putBoolean(KEY_AUTO_MATCH, enabled).apply();
     }
 
     /** 0 = Auto, 2..4 = fixed speaker count hint. */

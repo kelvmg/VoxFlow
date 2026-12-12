@@ -733,6 +733,7 @@ public class RecordingDetailActivity extends AppCompatActivity {
         EditText nameInput = content.findViewById(R.id.input_reassign_name);
         TextView applyBtn = content.findViewById(R.id.btn_reassign_apply);
         CheckBox rememberCheck = content.findViewById(R.id.chk_reassign_remember);
+        TextView resetBtn = content.findViewById(R.id.btn_reassign_reset);
         View dbSection = content.findViewById(R.id.reassign_db_section);
         LinearLayout extraChips = content.findViewById(R.id.reassign_extra_chips);
         View participantsLabel = content.findViewById(R.id.lbl_reassign_participants);
@@ -778,24 +779,49 @@ public class RecordingDetailActivity extends AppCompatActivity {
         List<SpeakerMatcher.RecordingSpeaker> recordingSpeakers =
                 SpeakerMatcher.decodeRecordingSpeakers(entry.speakersJson);
         SpeakerMatcher.RecordingSpeaker currentRecSpk = null;
+        int currentRecSpkPos = -1;
         if (turn.hasSpeaker()) {
             String curKey = TranscriptTurns.normalizeSpeakerKey(turn.speakerName);
-            for (SpeakerMatcher.RecordingSpeaker rs : recordingSpeakers) {
+            for (int i = 0; i < recordingSpeakers.size(); i++) {
+                SpeakerMatcher.RecordingSpeaker rs = recordingSpeakers.get(i);
                 if (rs != null && TranscriptTurns.normalizeSpeakerKey(rs.name).equals(curKey)) {
                     currentRecSpk = rs;
+                    currentRecSpkPos = i;
                     break;
                 }
             }
         }
         final SpeakerMatcher.RecordingSpeaker matchedCurrentSpk = currentRecSpk;
+        final int matchedCurrentSpkPos = currentRecSpkPos;
         int sameSpeakerCount = turn.hasSpeaker()
                 ? TranscriptTurns.countTurnsBySpeaker(parsedTurns, turn.speakerName) : 0;
         boolean isUnrecognized = turn.hasSpeaker()
                 && TranscriptTurns.isUnrecognizedSpeaker(currentRecSpk, turn.speakerName);
-
-        // Smart default: if speaker is unrecognized ("Спикер 3"), default to renaming all their turns;
-        // if speaker is already a named person, default to editing only this single turn.
+        // Smart default: if speaker is unrecognized ("Спикер 3") or unconfirmed auto-match,
+        // default to renaming all their turns; if confirmed person, default to editing only this turn.
         final boolean[] scopeAll = {isUnrecognized};
+
+        boolean canResetCurrent = turn.hasSpeaker() && (
+                !SpeakerMatcher.isGenericSpeakerName(turn.speakerName)
+                || (matchedCurrentSpk != null && (matchedCurrentSpk.autoMatched || matchedCurrentSpk.matchedProfileId > 0L)));
+        if (canResetCurrent) {
+            int prefIdx = matchedCurrentSpk != null ? matchedCurrentSpk.index : recordingSpeakers.size();
+            String genericLabel = SpeakerMatcher.nextAvailableGenericName(
+                    recordingSpeakers, parsedTurns, getString(R.string.diar_speaker_default), prefIdx);
+            resetBtn.setVisibility(View.VISIBLE);
+            resetBtn.setText(getString(R.string.diar_reassign_reset_btn, turn.speakerName, genericLabel));
+            resetBtn.setOnClickListener(v -> {
+                Haptics.keyTap(v);
+                sheet.dismiss();
+                if (scopeAll[0] && matchedCurrentSpkPos >= 0) {
+                    resetSpeakerToGeneric(recordingSpeakers, matchedCurrentSpkPos);
+                } else {
+                    applySpeakerAssignment(turn, genericLabel, -1L, false, false);
+                }
+            });
+        } else {
+            resetBtn.setVisibility(View.GONE);
+        }
 
         long turnDurMs = turn.hasTimestamp() ? Math.max(0L, turn.endMs - turn.startMs) : 0L;
         boolean hasWholeSpkEmb = matchedCurrentSpk != null && matchedCurrentSpk.embedding.length > 0;
@@ -1014,6 +1040,8 @@ public class RecordingDetailActivity extends AppCompatActivity {
             boolean rememberVoice) {
         if (entry == null || newSpeakerName == null || newSpeakerName.trim().isEmpty()) return;
         String cleanName = newSpeakerName.trim();
+        boolean isGenericTarget = SpeakerMatcher.isGenericSpeakerName(cleanName);
+        boolean effectiveRemember = rememberVoice && !isGenericTarget;
         String currentTranscript = transcriptInput.getText() == null
                 ? "" : transcriptInput.getText().toString();
         String oldName = turn.hasSpeaker() ? turn.speakerName : "";
@@ -1051,19 +1079,24 @@ public class RecordingDetailActivity extends AppCompatActivity {
                     if (targetProfileId <= 0L && existingTargetSpk.matchedProfileId > 0L) {
                         targetProfileId = existingTargetSpk.matchedProfileId;
                     }
-                    if (rememberVoice && embToSave.length > 0) {
+                    if (effectiveRemember && embToSave.length > 0) {
                         long savedId = store.upsertSpeakerProfile(targetProfileId, cleanName, embToSave);
                         if (savedId > 0L) existingTargetSpk.matchedProfileId = savedId;
                     }
                     speakers.remove(oldSpk);
                 } else {
                     oldSpk.name = cleanName;
-                    oldSpk.confirmed = true;
+                    oldSpk.confirmed = !isGenericTarget;
                     oldSpk.autoMatched = false;
+                    if (isGenericTarget) {
+                        oldSpk.matchedProfileId = -1L;
+                        oldSpk.suggestedName = "";
+                        oldSpk.matchConfidence = 0f;
+                    }
                     if (targetProfileId <= 0L && cleanName.equalsIgnoreCase(oldSpk.suggestedName)) {
                         targetProfileId = oldSpk.matchedProfileId;
                     }
-                    if (rememberVoice) {
+                    if (effectiveRemember) {
                         if (embToSave.length > 0) {
                             long savedId = store.upsertSpeakerProfile(targetProfileId, cleanName, embToSave);
                             if (savedId > 0L) oldSpk.matchedProfileId = savedId;
@@ -1077,10 +1110,10 @@ public class RecordingDetailActivity extends AppCompatActivity {
             } else {
                 SpeakerMatcher.RecordingSpeaker added =
                         new SpeakerMatcher.RecordingSpeaker(speakers.size(), cleanName, new float[0]);
-                added.confirmed = true;
+                added.confirmed = !isGenericTarget;
                 if (targetProfileId > 0L) added.matchedProfileId = targetProfileId;
                 speakers.add(added);
-                if (rememberVoice) needAsyncSliceEmbedding = true;
+                if (effectiveRemember) needAsyncSliceEmbedding = true;
             }
         } else {
             SpeakerMatcher.RecordingSpeaker targetSpk = null;
@@ -1093,16 +1126,18 @@ public class RecordingDetailActivity extends AppCompatActivity {
             if (targetSpk == null) {
                 SpeakerMatcher.RecordingSpeaker added =
                         new SpeakerMatcher.RecordingSpeaker(speakers.size(), cleanName, new float[0]);
-                added.confirmed = true;
+                added.confirmed = !isGenericTarget;
                 if (targetProfileId > 0L) added.matchedProfileId = targetProfileId;
                 speakers.add(added);
             } else {
-                targetSpk.confirmed = true;
+                if (!isGenericTarget) {
+                    targetSpk.confirmed = true;
+                }
                 if (targetProfileId > 0L && targetSpk.matchedProfileId <= 0L) {
                     targetSpk.matchedProfileId = targetProfileId;
                 }
             }
-            if (rememberVoice) {
+            if (effectiveRemember) {
                 needAsyncSliceEmbedding = true;
             }
         }
@@ -1559,7 +1594,9 @@ public class RecordingDetailActivity extends AppCompatActivity {
         cbLp.topMargin = Math.round(10 * d);
         container.addView(rememberVoice, cbLp);
 
-        new MaterialAlertDialogBuilder(this)
+        boolean canReset = spk.autoMatched || spk.confirmed || spk.matchedProfileId > 0L
+                || !SpeakerMatcher.isGenericSpeakerName(spk.name);
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.diar_rename_speaker_title)
                 .setView(container)
                 .setNegativeButton(R.string.variant_cancel, null)
@@ -1569,11 +1606,17 @@ public class RecordingDetailActivity extends AppCompatActivity {
                     String oldName = spk.name;
                     boolean wasConfirmed = spk.confirmed;
                     long prevProfileId = spk.matchedProfileId;
+                    boolean genericTarget = SpeakerMatcher.isGenericSpeakerName(nextName);
                     spk.name = nextName;
-                    spk.confirmed = true;
+                    spk.confirmed = !genericTarget;
                     spk.autoMatched = false;
+                    if (genericTarget) {
+                        spk.matchedProfileId = -1L;
+                        spk.suggestedName = "";
+                        spk.matchConfidence = 0f;
+                    }
 
-                    if (rememberVoice.isChecked() && spk.embedding.length > 0) {
+                    if (rememberVoice.isChecked() && spk.embedding.length > 0 && !genericTarget) {
                         boolean sameAlreadySaved = wasConfirmed && prevProfileId > 0
                                 && nextName.equalsIgnoreCase(oldName);
                         if (!sameAlreadySaved) {
@@ -1599,8 +1642,49 @@ public class RecordingDetailActivity extends AppCompatActivity {
                     updateTranscriptDisplay();
                     bindSpeakers();
                     Snackbar.make(titleView, R.string.diar_speaker_saved, Snackbar.LENGTH_SHORT).show();
-                })
-                .show();
+                });
+        if (canReset) {
+            String genericLabel = SpeakerMatcher.nextAvailableGenericName(
+                    speakers, parsedTurns, getString(R.string.diar_speaker_default), spk.index);
+            builder.setNeutralButton(
+                    getString(R.string.diar_reset_speaker_btn, genericLabel),
+                    (d2, w) -> resetSpeakerToGeneric(speakers, pos));
+        }
+        builder.show();
+    }
+
+    /**
+     * Rejects a wrong automatic match (or clears an assigned speaker name) across the recording,
+     * restoring a clean generic "Спикер N" label and unlinking it from any Voice DB profile.
+     */
+    private void resetSpeakerToGeneric(List<SpeakerMatcher.RecordingSpeaker> speakers, int pos) {
+        if (entry == null || pos < 0 || pos >= speakers.size()) return;
+        SpeakerMatcher.RecordingSpeaker spk = speakers.get(pos);
+        String oldName = spk.name;
+        String genericLabel = SpeakerMatcher.nextAvailableGenericName(
+                speakers, parsedTurns, getString(R.string.diar_speaker_default), spk.index);
+
+        spk.name = genericLabel;
+        spk.confirmed = false;
+        spk.autoMatched = false;
+        spk.matchedProfileId = -1L;
+        spk.suggestedName = "";
+        spk.matchConfidence = 0f;
+
+        String currentTranscript = transcriptInput.getText() == null
+                ? "" : transcriptInput.getText().toString();
+        String updatedTranscript = SpeakerMatcher.renameSpeakerInTranscript(
+                currentTranscript, oldName, genericLabel);
+        transcriptInput.setText(updatedTranscript);
+        lastPersistedTranscript = updatedTranscript;
+        store.updateRecordingTranscript(entryId, null, updatedTranscript, null);
+        store.updateRecordingSpeakers(entryId, SpeakerMatcher.encodeRecordingSpeakers(speakers));
+        entry = store.getById(entryId);
+        updateTranscriptDisplay();
+        bindSpeakers();
+        Snackbar.make(titleView,
+                getString(R.string.diar_speaker_reset_done, oldName, genericLabel),
+                Snackbar.LENGTH_SHORT).show();
     }
 
     private float loadSavedPlaybackSpeed() {

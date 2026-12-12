@@ -340,19 +340,16 @@ final class TranscriptTurns {
     }
 
     /**
-     * Returns true if the speaker looks unnamed / unconfirmed (e.g. "Спикер 3" / "Speaker 2"
-     * or a diarization cluster that was neither auto-matched nor manually confirmed).
+     * Returns true if the speaker is unconfirmed (either an unnamed "Спикер N" cluster
+     * or an unconfirmed automatic voice match that the user may want to fix across the whole recording).
      */
     static boolean isUnrecognizedSpeaker(
             @Nullable SpeakerMatcher.RecordingSpeaker recordingSpeaker,
             @Nullable String speakerName) {
-        if (recordingSpeaker != null) {
-            if (!recordingSpeaker.confirmed && !recordingSpeaker.autoMatched) {
-                return true;
-            }
+        if (recordingSpeaker != null && !recordingSpeaker.confirmed) {
+            return true;
         }
-        String key = normalizeSpeakerKey(speakerName);
-        return key.matches("(спикер|speaker)\\s+\\d+");
+        return SpeakerMatcher.isGenericSpeakerName(speakerName);
     }
 
     /**

@@ -407,6 +407,56 @@ public class RecorderAndDetailTest {
     }
 
     @Test
+    public void oneTapResetUnlinksWrongAutoMatchedSpeakerFromTranscriptAndVoiceDbCount() {
+        JournalStore store = JournalStore.get(context);
+        long alexId = store.upsertSpeakerProfile(
+                -1L, "Алексей Автотест", SpeakerMatcher.l2Normalize(new float[]{1f, 0f, 0f, 0f}));
+        createdProfileIds.add(alexId);
+
+        SpeakerMatcher.RecordingSpeaker spk0 = new SpeakerMatcher.RecordingSpeaker(
+                0, "Алексей Автотест", SpeakerMatcher.l2Normalize(new float[]{0.8f, 0.6f, 0f, 0f}));
+        spk0.matchedProfileId = alexId;
+        spk0.suggestedName = "Алексей Автотест";
+        spk0.matchConfidence = 0.78f;
+        spk0.autoMatched = true;
+        spk0.confirmed = false;
+
+        String body = "[00:00] **Алексей Автотест:** Первая ошибочная фраза.\n\n"
+                + "[00:15] **Алексей Автотест:** Вторая ошибочная фраза.";
+        long recId = store.insertRecording(
+                "Проверка сброса автоспикера", body, null, 0L, 40_000L, "GigaAM v3", "[]");
+        createdSharedIds.add(recId);
+        assertTrue(store.updateRecordingSpeakers(recId,
+                SpeakerMatcher.encodeRecordingSpeakers(Arrays.asList(spk0))));
+
+        // Before reset: auto-matched recording is counted under Алексей Автотест
+        assertEquals(Integer.valueOf(1),
+                store.countRecordingsBySpeakerProfile(store.listSpeakerProfiles()).get(alexId));
+
+        Intent intent = new Intent(context, RecordingDetailActivity.class);
+        intent.putExtra(RecordingDetailActivity.EXTRA_ENTRY_ID, recId);
+        try (ActivityScenario<RecordingDetailActivity> sc = ActivityScenario.launch(intent)) {
+            // Tap speaker badge on turn 0 -> unconfirmed auto-match defaults to scopeAll -> tap one-tap Reset button
+            sc.onActivity(activity -> {
+                android.widget.LinearLayout container = activity.findViewById(R.id.transcript_turns_container);
+                container.getChildAt(0).findViewById(R.id.btn_turn_speaker).performClick();
+            });
+            onView(withId(R.id.btn_reassign_reset)).check(matches(isDisplayed())).perform(click());
+        }
+
+        JournalEntry updated = store.getById(recId);
+        assertNotNull(updated);
+        assertFalse("Wrong auto-matched name must be removed from transcript",
+                updated.body.contains("Алексей Автотест"));
+        String expectedGeneric = context.getString(R.string.diar_speaker_default) + " 1";
+        assertTrue(updated.body.contains("**" + expectedGeneric + ":** Первая ошибочная фраза."));
+        assertTrue(updated.body.contains("**" + expectedGeneric + ":** Вторая ошибочная фраза."));
+        assertEquals("After reset, recording must no longer count under Алексей Автотест",
+                Integer.valueOf(0),
+                store.countRecordingsBySpeakerProfile(store.listSpeakerProfiles()).get(alexId));
+    }
+
+    @Test
     public void nativeOnnxDiarizationSeparatesTwoRealVoicesWhenPresent() throws Exception {
         File seg = new File("/data/local/tmp/diar_test/pyannote-seg-fp32.onnx");
         if (!seg.isFile()) {

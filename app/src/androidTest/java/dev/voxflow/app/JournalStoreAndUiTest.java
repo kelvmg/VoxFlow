@@ -19,6 +19,7 @@ import java.util.List;
 import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.action.ViewActions.click;
 import static androidx.test.espresso.action.ViewActions.replaceText;
+import static androidx.test.espresso.action.ViewActions.scrollTo;
 import static androidx.test.espresso.assertion.ViewAssertions.doesNotExist;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA;
@@ -170,8 +171,8 @@ public class JournalStoreAndUiTest {
 
         try (ActivityScenario<JournalActivity> journal = ActivityScenario.launch(JournalActivity.class)) {
             onView(withText("Тестовая идея 25")).check(matches(isDisplayed()));
-            onView(withId(R.id.chip_filter_dialogues)).perform(click());
-            onView(withId(R.id.chip_filter_notes)).perform(click());
+            onView(withId(R.id.chip_filter_dialogues)).perform(scrollTo(), click());
+            onView(withId(R.id.chip_filter_notes)).perform(scrollTo(), click());
             onView(withText("Тестовая идея 25")).check(matches(isDisplayed()));
             onView(withId(R.id.input_journal_search)).perform(replaceText("фильтр заметок"));
             onView(withText("Тестовая идея 25")).check(matches(isDisplayed()));

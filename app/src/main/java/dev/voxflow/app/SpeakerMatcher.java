@@ -16,9 +16,9 @@ import java.util.regex.Pattern;
  */
 final class SpeakerMatcher {
     /** Cosine similarity threshold for automatic speaker naming (CAM++ 192-dim). */
-    static final float AUTO_MATCH_THRESHOLD = 0.58f;
+    static final float AUTO_MATCH_THRESHOLD = 0.74f;
     /** Cosine similarity threshold for offering a one-tap name suggestion chip. */
-    static final float SUGGEST_MATCH_THRESHOLD = 0.42f;
+    static final float SUGGEST_MATCH_THRESHOLD = 0.50f;
 
     static final class SpeakerProfile {
         final long id;
@@ -147,6 +147,21 @@ final class SpeakerMatcher {
             List<RecordingSpeaker> speakers,
             List<SpeakerProfile> profiles,
             String defaultSpeakerPrefix) {
+        matchAndAssign(speakers, profiles, defaultSpeakerPrefix, true);
+    }
+
+    /**
+     * Matches discovered recording speakers 1-to-1 against saved voice profiles by
+     * highest cosine similarity. When {@code allowAutoAssign} is true, high-confidence
+     * matches ({@code >= 0.74}) auto-name the speaker; medium-confidence matches
+     * ({@code 0.50..0.73}) or all matches when auto-assign is disabled attach a
+     * non-destructive suggestion chip while keeping {@code Speaker N} in the transcript.
+     */
+    static void matchAndAssign(
+            List<RecordingSpeaker> speakers,
+            List<SpeakerProfile> profiles,
+            String defaultSpeakerPrefix,
+            boolean allowAutoAssign) {
         if (speakers == null) return;
         String prefix = (defaultSpeakerPrefix == null || defaultSpeakerPrefix.trim().isEmpty())
                 ? "Speaker" : defaultSpeakerPrefix.trim();
@@ -185,11 +200,54 @@ final class SpeakerMatcher {
             spk.matchedProfileId = prof.id;
             spk.suggestedName = prof.name;
             spk.matchConfidence = c.score;
-            if (c.score >= AUTO_MATCH_THRESHOLD) {
+            if (allowAutoAssign && c.score >= AUTO_MATCH_THRESHOLD) {
                 spk.name = prof.name;
                 spk.autoMatched = true;
             }
         }
+    }
+
+    /** True for default unnamed labels like "Спикер 2" or "Speaker 1" that must never be saved to Voice DB. */
+    static boolean isGenericSpeakerName(String name) {
+        if (name == null) return false;
+        String norm = name.trim().toLowerCase(java.util.Locale.ROOT);
+        return norm.matches("(спикер|speaker)\\s+\\d+");
+    }
+
+    /** Picks a non-colliding generic label such as "Спикер 2" when resetting a wrong auto-match. */
+    static String nextAvailableGenericName(
+            List<RecordingSpeaker> speakers,
+            List<TranscriptTurns.Turn> turns,
+            String defaultSpeakerPrefix,
+            int preferredZeroBasedIndex) {
+        String prefix = (defaultSpeakerPrefix == null || defaultSpeakerPrefix.trim().isEmpty())
+                ? "Speaker" : defaultSpeakerPrefix.trim();
+        java.util.Set<String> used = new java.util.HashSet<>();
+        if (speakers != null) {
+            for (RecordingSpeaker s : speakers) {
+                if (s != null && s.name != null) {
+                    used.add(s.name.trim().toLowerCase(java.util.Locale.ROOT));
+                }
+            }
+        }
+        if (turns != null) {
+            for (TranscriptTurns.Turn t : turns) {
+                if (t != null && t.hasSpeaker()) {
+                    used.add(t.speakerName.trim().toLowerCase(java.util.Locale.ROOT));
+                }
+            }
+        }
+        String preferred = prefix + " " + (Math.max(0, preferredZeroBasedIndex) + 1);
+        if (!used.contains(preferred.toLowerCase(java.util.Locale.ROOT))) {
+            return preferred;
+        }
+        for (int n = 1; n <= 99; n++) {
+            String cand = prefix + " " + n;
+            if (!used.contains(cand.toLowerCase(java.util.Locale.ROOT))) {
+                return cand;
+            }
+        }
+        return preferred;
     }
 
     /**
