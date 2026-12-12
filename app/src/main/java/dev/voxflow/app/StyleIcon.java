@@ -10,18 +10,18 @@ import android.text.style.ReplacementSpan;
 
 /** Names are persisted as stable keys. Drawables follow the surrounding text color and size. */
 enum StyleIcon {
-    TEXT(R.drawable.ic_style_text, R.string.style_icon_text),
-    BRIEFCASE(R.drawable.ic_style_briefcase, R.string.style_icon_briefcase),
-    CAKE(R.drawable.ic_style_cake, R.string.style_icon_cake),
-    LIST(R.drawable.ic_style_list, R.string.style_icon_list),
-    MAIL(R.drawable.ic_style_mail, R.string.style_icon_mail),
-    CHAT(R.drawable.ic_style_chat, R.string.style_icon_chat),
-    HEART(R.drawable.ic_style_heart, R.string.style_icon_heart),
-    HAND(R.drawable.ic_style_hand, R.string.style_icon_hand),
-    NOTEBOOK(R.drawable.ic_style_notebook, R.string.style_icon_notebook),
-    CALENDAR(R.drawable.ic_style_calendar, R.string.style_icon_calendar),
-    FLAG(R.drawable.ic_style_flag, R.string.style_icon_flag),
-    BULB(R.drawable.ic_style_bulb, R.string.style_icon_bulb);
+    TEXT(R.drawable.vf_palette, R.string.style_icon_text),
+    BRIEFCASE(R.drawable.vf_bag, R.string.style_icon_briefcase),
+    CAKE(R.drawable.vf_cake, R.string.style_icon_cake),
+    LIST(R.drawable.vf_list, R.string.style_icon_list),
+    MAIL(R.drawable.vf_mail, R.string.style_icon_mail),
+    CHAT(R.drawable.vf_chat, R.string.style_icon_chat),
+    HEART(R.drawable.vf_heart, R.string.style_icon_heart),
+    HAND(R.drawable.vf_hand, R.string.style_icon_hand),
+    NOTEBOOK(R.drawable.vf_book, R.string.style_icon_notebook),
+    CALENDAR(R.drawable.vf_calendar, R.string.style_icon_calendar),
+    FLAG(R.drawable.vf_flag, R.string.style_icon_flag),
+    BULB(R.drawable.vf_bulb, R.string.style_icon_bulb);
 
     final int drawable;
     final int label;

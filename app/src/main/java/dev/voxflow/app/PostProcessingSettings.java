@@ -23,6 +23,10 @@ final class PostProcessingSettings {
     private static final String KEY_KEY_HOST = "key_host";
     /** Bumped on every change of the processing switch, on and off again. */
     private static final String KEY_CONSENT_EPOCH = "consent_epoch";
+    /** Recipient ("host|model") explicitly approved for text processing from the keyboard. */
+    private static final String KEY_CONSENTED_PROCESSING_RECIPIENT = "consented_processing_recipient";
+    /** Recipient ("host|model") explicitly approved for dictation translation from the keyboard. */
+    private static final String KEY_CONSENTED_TRANSLATION_RECIPIENT = "consented_translation_recipient";
 
     /**
      * A failed removal leaves the in-memory value gone while the disk may
@@ -68,6 +72,52 @@ final class PostProcessingSettings {
      */
     static boolean isConsentCurrent(Context context, long epoch) {
         return isEnabled(context) && getConsentEpoch(context) == epoch;
+    }
+
+    /** Stable recipient identity ("host|model") without keys, credentials, path, or query. */
+    static String recipientKey(Context context) {
+        return recipientKeyFor(getEndpoint(context), getModel(context));
+    }
+
+    static String recipientKeyFor(String endpoint, String model) {
+        String host = hostOf(endpoint);
+        String cleanModel = model == null ? "" : model.trim();
+        if (host.isEmpty() || cleanModel.isEmpty()) return "";
+        return host + "|" + cleanModel;
+    }
+
+    /** Clean host name for UI disclosure, never exposing credentials, paths, or keys. */
+    static String displayHost(Context context) {
+        return hostOf(getEndpoint(context));
+    }
+
+    static boolean hasProcessingConsent(Context context) {
+        String key = recipientKey(context);
+        if (key.isEmpty()) return false;
+        return key.equals(prefs(context).getString(KEY_CONSENTED_PROCESSING_RECIPIENT, ""));
+    }
+
+    static boolean hasTranslationConsent(Context context) {
+        String key = recipientKey(context);
+        if (key.isEmpty()) return false;
+        return key.equals(prefs(context).getString(KEY_CONSENTED_TRANSLATION_RECIPIENT, ""));
+    }
+
+    static void recordProcessingConsent(Context context, String recipient) {
+        if (recipient == null || recipient.isEmpty()) return;
+        prefs(context).edit().putString(KEY_CONSENTED_PROCESSING_RECIPIENT, recipient).apply();
+    }
+
+    static void recordTranslationConsent(Context context, String recipient) {
+        if (recipient == null || recipient.isEmpty()) return;
+        prefs(context).edit().putString(KEY_CONSENTED_TRANSLATION_RECIPIENT, recipient).apply();
+    }
+
+    static void clearKeyboardConsents(Context context) {
+        prefs(context).edit()
+                .remove(KEY_CONSENTED_PROCESSING_RECIPIENT)
+                .remove(KEY_CONSENTED_TRANSLATION_RECIPIENT)
+                .apply();
     }
 
     static String getEndpoint(Context context) {

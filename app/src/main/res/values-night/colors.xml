@@ -28,9 +28,21 @@
     <color name="status_warn">#FFB95C</color>
     <color name="card_bg">@color/md_surface_container_low</color>
     <color name="ime_capsule_bg">@color/card_bg</color>
-    <color name="ime_key_letter_fill">@color/md_surface_container_highest</color>
-    <color name="ime_key_action_fill">@color/md_surface_container</color>
-    <color name="ime_key_quick_fill">@color/md_surface_container</color>
+    <color name="ime_panel_bg">#131518</color>
+    <color name="ime_key_letter_fill">#303339</color>
+    <color name="ime_key_action_fill">#22252A</color>
+    <color name="ime_key_quick_fill">#22252A</color>
+    <color name="ime_text">#F6F7F8</color>
+    <color name="ime_text_secondary">#BAC0C7</color>
+    <color name="ime_accent">#D7FF4F</color>
+    <color name="ime_on_accent">#151909</color>
+    <color name="ime_accent_outline">#00000000</color>
+    <color name="ime_pressed">#41454D</color>
+    <color name="ime_selected">#D7FF4F</color>
+    <color name="ime_selected_bg">#3A412F</color>
+    <color name="ime_warning">#FFB572</color>
+    <color name="ime_recovery_fill">#513618</color>
+    <color name="ime_recovery_ink">#FFCA76</color>
     <color name="privacy_line_bg">#242A1E</color>
 
     <!-- Mirrored Bar Waveform state tokens (Dark theme, brand lime #D7FF4F). -->
@@ -49,11 +61,11 @@
     <color name="pad_loading_end">#3B482B</color>
     <color name="pad_loading_arc">@color/md_primary_container</color>
     <color name="pad_loading_icon">@color/md_primary_container</color>
-    <color name="pad_rec_start">#FF4D3D</color>
+    <color name="pad_rec_start">#E83932</color>
     <color name="pad_rec_end">#E53935</color>
     <color name="pad_rec_icon">#FFFFFF</color>
     <color name="pad_asr_start">#A8511A</color>
-    <color name="pad_asr_end">#D4742C</color>
+    <color name="pad_asr_end">#C4670A</color>
     <color name="pad_asr_arc">#FFE5BE</color>
     <color name="pad_asr_icon">#FFF9F0</color>
     <color name="pad_ai_start">#4F3BA8</color>

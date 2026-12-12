@@ -1,58 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Translation T3 panel shown above the unified bottom bar, matching the style panel. -->
+<!-- Full-height 232dp translation language picker sheet with clean vertical rows. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/ime_panel_translation"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:paddingStart="10dp"
-    android:paddingTop="0dp"
+    android:paddingTop="7dp"
     android:paddingEnd="10dp"
-    android:paddingBottom="8dp"
+    android:paddingBottom="10dp"
+    android:background="@color/ime_panel_bg"
     android:visibility="gone">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="@dimen/ime_top_bar_height"
+        android:layout_height="40dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:baselineAligned="false">
-
-        <ImageView
-            android:id="@+id/translation_back"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:padding="10dp"
-            android:src="@drawable/ic_arrow_back"
-            android:scaleType="fitCenter"
-            android:tint="?attr/colorOnSurface"
-            android:background="@drawable/bg_ime_icon_button"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="@string/ime_style_back_desc" />
 
         <TextView
             android:id="@+id/translation_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginStart="6dp"
+            android:layout_marginStart="5dp"
             android:maxLines="1"
             android:ellipsize="end"
-            android:text="@string/translation_enable"
-            android:textAppearance="?attr/textAppearanceTitleMedium"
-            android:textColor="?attr/colorOnSurface" />
+            android:text="@string/ime_sheet_tr_title"
+            android:textSize="18sp"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="@color/ime_text" />
 
-        <TextView
-            android:id="@+id/translation_status_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_marginEnd="6dp"
-            android:maxLines="1"
-            android:textAppearance="?attr/textAppearanceLabelMedium"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:importantForAccessibility="no" />
+        <ImageView
+            android:id="@+id/translation_back"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:padding="9dp"
+            android:src="@drawable/vf_close"
+            android:scaleType="fitCenter"
+            android:tint="@color/ime_text"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/ime_sheet_close" />
     </LinearLayout>
 
     <LinearLayout
@@ -60,7 +51,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginTop="4dp"
-        android:orientation="horizontal"
+        android:layout_marginTop="6dp"
+        android:orientation="vertical"
         android:baselineAligned="false" />
 </LinearLayout>

@@ -38,9 +38,21 @@
     <!-- Surfaces used through drawables that cannot read theme attributes. -->
     <color name="card_bg">@color/md_surface_container_lowest</color>
     <color name="ime_capsule_bg">@color/card_bg</color>
-    <color name="ime_key_letter_fill">@color/md_surface_container_lowest</color>
-    <color name="ime_key_action_fill">@color/md_surface_container_highest</color>
-    <color name="ime_key_quick_fill">@color/md_surface_container_high</color>
+    <color name="ime_panel_bg">#E6E8E8</color>
+    <color name="ime_key_letter_fill">#FFFFFF</color>
+    <color name="ime_key_action_fill">#D4D7D9</color>
+    <color name="ime_key_quick_fill">#D4D7D9</color>
+    <color name="ime_text">#15191D</color>
+    <color name="ime_text_secondary">#484E54</color>
+    <color name="ime_accent">#D7FF4F</color>
+    <color name="ime_on_accent">#151909</color>
+    <color name="ime_accent_outline">#1A151909</color>
+    <color name="ime_pressed">#B8BFBD</color>
+    <color name="ime_selected">#4D6600</color>
+    <color name="ime_selected_bg">#D4DCC7</color>
+    <color name="ime_warning">#964300</color>
+    <color name="ime_recovery_fill">#FFE0A9</color>
+    <color name="ime_recovery_ink">#713600</color>
     <color name="privacy_line_bg">#E7EBDD</color>
 
     <!-- Mirrored Bar Waveform state tokens (Light theme). -->
@@ -60,10 +72,10 @@
     <color name="pad_loading_arc">#65A30D</color>
     <color name="pad_loading_icon">#365314</color>
     <color name="pad_rec_start">#E11D48</color>
-    <color name="pad_rec_end">#EA580C</color>
+    <color name="pad_rec_end">#DB500B</color>
     <color name="pad_rec_icon">#FFFFFF</color>
     <color name="pad_asr_start">#B85D09</color>
-    <color name="pad_asr_end">#D97706</color>
+    <color name="pad_asr_end">#C4670A</color>
     <color name="pad_asr_arc">#FEF3C7</color>
     <color name="pad_asr_icon">#FFFFFF</color>
     <color name="pad_ai_start">#5B21B6</color>

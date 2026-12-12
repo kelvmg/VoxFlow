@@ -1,205 +1,251 @@
 package dev.voxflow.app;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityEvent;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import com.google.android.material.color.MaterialColors;
-
 /**
- * Variant picker panel shown inside the keyboard above the unified bottom bar.
- *
- * <p>The host owns the surrounding state: when the panel may open and what
- * happens after it closes. This class binds the views, paints the selection
- * and stores the chosen variant.
+ * Full-height 232 dp style picker sheet: 2x2 grid on phones, 4x1 on wide screens.
+ * Preserves user-defined names, all 12 StyleIcon variants, and legacy emoji labels
+ * from {@link VariantStore} without overwriting stored settings.
  */
 final class StylePanelController {
 
-    /** What the host does when the panel asks for it. */
     interface Listener {
-        /** The processing switch was flipped. */
-        void onProcessingChanged();
-
-        /** "Configure variants" asks for the app settings. */
+        void onStyleChosen(int index);
         void onEditRequested();
-
-        /** The panel was closed by the back arrow or by choosing a variant. */
-        void onClosed();
+        void onClosed(View returnFocusTarget);
     }
 
     private final Context context;
     private final View panel;
     private final View mainPanel;
+    private final LinearLayout grid;
     private final Listener listener;
-
-    private final LinearLayout[] tiles;
-    private final TextView[] labels;
-    private final TextView[] names;
-    private final ImeSwitch processingSwitch;
-    private final TextView switchLabel;
-    /** True while a dictation is running and the switch may not change. */
     private boolean processingLocked;
+    private View openerView;
 
     StylePanelController(Context context, View root, View mainPanel, Listener listener) {
         this.context = context;
-        this.listener = listener;
         this.mainPanel = mainPanel;
+        this.listener = listener;
         this.panel = root.findViewById(R.id.ime_panel_style);
+        this.grid = panel.findViewById(R.id.ime_style_grid);
 
-        tiles = new LinearLayout[]{
-                panel.findViewById(R.id.ime_variant_1),
-                panel.findViewById(R.id.ime_variant_2),
-                panel.findViewById(R.id.ime_variant_3),
-                panel.findViewById(R.id.ime_variant_4)
-        };
-        labels = new TextView[]{
-                panel.findViewById(R.id.ime_variant_1_label),
-                panel.findViewById(R.id.ime_variant_2_label),
-                panel.findViewById(R.id.ime_variant_3_label),
-                panel.findViewById(R.id.ime_variant_4_label)
-        };
-        names = new TextView[]{
-                panel.findViewById(R.id.ime_variant_1_name),
-                panel.findViewById(R.id.ime_variant_2_name),
-                panel.findViewById(R.id.ime_variant_3_name),
-                panel.findViewById(R.id.ime_variant_4_name)
-        };
-        processingSwitch = panel.findViewById(R.id.ime_style_switch);
-        switchLabel = panel.findViewById(R.id.ime_style_switch_label);
+        View close = panel.findViewById(R.id.ime_style_back);
+        Haptics.attachKeyTap(close);
+        close.setOnClickListener(v -> close());
 
-        for (int i = 0; i < tiles.length; i++) {
-            final int index = i;
-            Haptics.attachKeyTap(tiles[i]);
-            tiles[i].setOnClickListener(v -> applyVariant(index));
-        }
-        View back = panel.findViewById(R.id.ime_style_back);
-        Haptics.attachKeyTap(back);
-        back.setOnClickListener(v -> close());
         View edit = panel.findViewById(R.id.ime_style_edit);
         Haptics.attachKeyTap(edit);
         edit.setOnClickListener(v -> listener.onEditRequested());
 
-        // Paint the stored state before the switch listener is attached: the
-        // first setChecked would otherwise report a change the host did not ask
-        // for and would rewrite the setting during construction.
-        refresh();
-        processingSwitch.setOnCheckedChangeListener((button, checked) -> {
-            PostProcessingSettings.setEnabled(context, checked);
-            refresh();
-            listener.onProcessingChanged();
-        });
+        TouchDelegateGroup group = new TouchDelegateGroup(panel);
+        group.add((ViewGroup) panel, close, 44);
+        group.add((ViewGroup) panel, edit, 44);
+        group.install(panel);
 
-        installTouchTargets();
+        refresh();
     }
 
     boolean isOpen() {
         return panel.getVisibility() == View.VISIBLE;
     }
 
-    /**
-     * Locks the processing switch while a capture is running. The request uses
-     * the settings frozen at the start of the dictation, so letting the switch
-     * move would show a state that is not the one being used.
-     */
     void setProcessingLocked(boolean locked) {
         if (processingLocked == locked) return;
         processingLocked = locked;
+        if (locked && isOpen()) close();
         refresh();
     }
 
-    /** Shows the variant panel in place of the host panel. */
-    void open() {
+    void open(View opener) {
+        if (processingLocked) return;
+        this.openerView = opener;
+        applyWidePadding();
         refresh();
-        // The invisible main panel still measures the natural height for this host.
         mainPanel.setVisibility(View.INVISIBLE);
-        mainPanel.jumpDrawablesToCurrentState();
         panel.setVisibility(View.VISIBLE);
         panel.jumpDrawablesToCurrentState();
+        View title = panel.findViewById(R.id.ime_style_title);
+        if (title != null) title.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED);
     }
 
-    /** Returns to the host panel; does nothing when the panel is already closed. */
     void close() {
         if (!isOpen()) return;
         panel.setVisibility(View.GONE);
-        panel.jumpDrawablesToCurrentState();
         mainPanel.setVisibility(View.VISIBLE);
         mainPanel.jumpDrawablesToCurrentState();
-        listener.onClosed();
+        View target = openerView;
+        openerView = null;
+        listener.onClosed(target);
     }
 
-    /** Repaints the tiles, the switch and the label for the stored state. */
+    void closeSilently() {
+        if (!isOpen()) return;
+        panel.setVisibility(View.GONE);
+        openerView = null;
+    }
+
+    private void applyWidePadding() {
+        int widthPx = panel.getWidth() > 0 ? panel.getWidth()
+                : context.getResources().getDisplayMetrics().widthPixels;
+        boolean wide = widthPx >= dp(600);
+        int hPad = dp(wide ? 60 : 10);
+        panel.setPadding(hPad, dp(7), hPad, dp(10));
+    }
+
     void refresh() {
+        if (grid == null) return;
+        grid.removeAllViews();
+        int widthPx = panel.getWidth() > 0 ? panel.getWidth()
+                : context.getResources().getDisplayMetrics().widthPixels;
+        boolean wide = widthPx >= dp(600);
+        boolean compact = widthPx < dp(360);
+
         boolean enabled = PostProcessingSettings.isEnabled(context);
         int current = VariantStore.getSelected(context);
-        processingSwitch.setChecked(enabled);
-        processingSwitch.setEnabled(!processingLocked);
-        processingSwitch.setAlpha(processingLocked ? 0.6f : 1f);
-        switchLabel.setAlpha(processingLocked ? 0.6f : 1f);
-        processingSwitch.setContentDescription(context.getString(processingLocked
-                ? R.string.ime_style_processing_locked
-                : R.string.ime_style_processing));
-        // Selection is a container/on-container pair, not lime text on a light
-        // tile: lime is a fill color and has no readable contrast as text.
-        int selectedFill = MaterialColors.getColor(processingSwitch,
-                com.google.android.material.R.attr.colorPrimaryContainer, 0xFFEAF3CF);
-        int selectedInk = MaterialColors.getColor(processingSwitch,
-                com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF2A3600);
-        int onSurface = MaterialColors.getColor(processingSwitch,
-                com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
-        int tileFill = processingSwitch.getContext().getColor(R.color.ime_capsule_bg);
-        for (int i = 0; i < tiles.length; i++) {
-            boolean selected = enabled && i == current;
-            GradientDrawable background = new GradientDrawable();
-            background.setCornerRadius(dp(14));
-            background.setColor(selected ? selectedFill : tileFill);
-            tiles[i].setBackground(background);
-            // While a capture runs the switch is locked, so the selection must
-            // not move either: the request already uses the settings frozen at
-            // its start, and a tile tap would suggest otherwise.
-            tiles[i].setEnabled(!processingLocked);
-            tiles[i].setAlpha(processingLocked ? 0.6f : 1f);
-            String name = VariantStore.getName(context, i);
-            labels[i].setText(VariantStore.shortLabel(context, i));
-            labels[i].setTextColor(selected ? selectedInk : onSurface);
-            labels[i].setAlpha(enabled ? 1f : 0.55f);
-            names[i].setText(name);
-            names[i].setTextColor(selected ? selectedInk : onSurface);
-            names[i].setAlpha(enabled ? 1f : 0.55f);
-            tiles[i].setContentDescription(name);
+
+        if (wide) {
+            LinearLayout row = makeRow(0);
+            for (int i = 0; i < VariantStore.COUNT; i++) {
+                row.addView(buildTile(i, enabled && i == current, compact), tileParams(i > 0));
+            }
+            grid.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        } else {
+            LinearLayout top = makeRow(0);
+            LinearLayout bottom = makeRow(dp(6));
+            top.addView(buildTile(0, enabled && current == 0, compact), tileParams(false));
+            top.addView(buildTile(1, enabled && current == 1, compact), tileParams(true));
+            bottom.addView(buildTile(2, enabled && current == 2, compact), tileParams(false));
+            bottom.addView(buildTile(3, enabled && current == 3, compact), tileParams(true));
+            grid.addView(top, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            grid.addView(bottom, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         }
-        // At large system fonts the title, the label and the switch leave no
-        // room for a visible word, so hide it and let the switch keep its
-        // content description.
-        boolean roomForLabel = context.getResources().getConfiguration().fontScale < 1.15f;
-        switchLabel.setVisibility(roomForLabel ? View.VISIBLE : View.GONE);
     }
 
-    private void applyVariant(int index) {
-        // The switch is locked during a capture; the selection belongs to the
-        // next dictation and must not change behind a locked switch.
-        if (processingLocked) return;
-        VariantStore.setSelected(context, index);
-        // While a capture runs the switch is locked, and the request uses the
-        // settings frozen at its start. A tile must not turn processing on
-        // behind the locked switch and suggest the running dictation uses it.
-        if (!processingLocked) PostProcessingSettings.setEnabled(context, true);
-        refresh();
-        close();
+    private LinearLayout makeRow(int topMargin) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBaselineAligned(false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        lp.topMargin = topMargin;
+        row.setLayoutParams(lp);
+        return row;
     }
 
-    /** Expands the small controls to a 44 dp touch target. */
-    private void installTouchTargets() {
-        TouchDelegateGroup group = new TouchDelegateGroup(panel);
-        group.add((ViewGroup) panel, panel.findViewById(R.id.ime_style_back), 44);
-        group.add((ViewGroup) panel, panel.findViewById(R.id.ime_style_edit), 44);
-        group.add((ViewGroup) panel, processingSwitch, 44);
-        group.install(panel);
+    private LinearLayout.LayoutParams tileParams(boolean marginStart) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        if (marginStart) lp.setMarginStart(dp(6));
+        return lp;
     }
 
-    private int dp(float value) {
-        return (int) (value * context.getResources().getDisplayMetrics().density);
+    private View buildTile(int index, boolean selected, boolean compact) {
+        int bgColor = context.getColor(selected ? R.color.ime_selected_bg : R.color.ime_key_action_fill);
+        int fgColor = context.getColor(selected ? R.color.ime_selected : R.color.ime_text);
+        int rippleColor = context.getColor(R.color.ime_pressed);
+
+        FrameLayout card = new FrameLayout(context);
+        card.setId(tileId(index));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(bgColor);
+        bg.setCornerRadius(dp(13));
+        card.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor), bg, null));
+        card.setClickable(!processingLocked);
+        card.setFocusable(true);
+        card.setSelected(selected);
+
+        LinearLayout center = new LinearLayout(context);
+        center.setOrientation(LinearLayout.VERTICAL);
+        center.setGravity(Gravity.CENTER);
+        center.setPadding(dp(8), dp(6), dp(8), dp(6));
+
+        StyleIcon icon = VariantStore.getIcon(context, index);
+        if (icon != null) {
+            ImageView iv = new ImageView(context);
+            iv.setImageResource(icon.drawable);
+            iv.setImageTintList(ColorStateList.valueOf(fgColor));
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            center.addView(iv, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        } else {
+            TextView legacy = new TextView(context);
+            legacy.setText(VariantStore.shortLabel(context, index));
+            legacy.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
+            legacy.setTextColor(fgColor);
+            legacy.setIncludeFontPadding(false);
+            legacy.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            center.addView(legacy, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        String fullName = VariantStore.getName(context, index);
+        TextView nameView = new TextView(context);
+        nameView.setText(fullName);
+        nameView.setTextColor(fgColor);
+        nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 14f : 15f);
+        nameView.setMaxLines(1);
+        nameView.setEllipsize(TextUtils.TruncateAt.END);
+        nameView.setGravity(Gravity.CENTER);
+        nameView.setTypeface(Typeface.SANS_SERIF);
+        nameView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nameLp.topMargin = dp(6);
+        center.addView(nameView, nameLp);
+
+        card.addView(center, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        if (selected) {
+            ImageView tick = new ImageView(context);
+            tick.setImageResource(R.drawable.vf_check);
+            tick.setImageTintList(ColorStateList.valueOf(fgColor));
+            tick.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            FrameLayout.LayoutParams tickLp = new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.TOP | Gravity.END);
+            tickLp.setMargins(0, dp(8), dp(9), 0);
+            card.addView(tick, tickLp);
+        }
+
+        card.setContentDescription(selected
+                ? context.getString(R.string.variant_selected_desc, fullName)
+                : fullName);
+
+        Haptics.attachKeyTap(card);
+        card.setOnClickListener(v -> {
+            if (processingLocked) return;
+            listener.onStyleChosen(index);
+        });
+        return card;
+    }
+
+    private static int tileId(int index) {
+        switch (index) {
+            case 0: return R.id.ime_variant_1;
+            case 1: return R.id.ime_variant_2;
+            case 2: return R.id.ime_variant_3;
+            default: return R.id.ime_variant_4;
+        }
+    }
+
+    private int dp(int value) {
+        return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 }

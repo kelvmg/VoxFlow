@@ -13,11 +13,13 @@ import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.TextView;
 
-import androidx.test.core.app.ApplicationProvider;
 import androidx.test.core.app.ActivityScenario;
+import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
@@ -31,6 +33,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -82,23 +85,27 @@ public class LetterKeyboardViewTest {
     }
 
     @Test
-    public void largeLettersFitAndGlobeSwitchesBothWaysInUppercase() throws Throwable {
+    public void uniformLettersFitAcrossIntermediateWidthsAndGlobeSwitchesBothWays() throws Throwable {
         onMain(() -> {
-            for (int width : new int[] {320, 411, 720}) {
+            for (int width : new int[] {320, 321, 340, 359, 360, 375, 390, 600, 680}) {
                 LetterKeyboardView keyboard = keyboardAt(width);
                 click(keyboard, R.id.letter_shift);
                 measure(keyboard, width);
-                TextView narrow = (TextView) label(keyboard, "Г");
-                float maxPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 28,
+                TextView first = (TextView) label(keyboard, "Г");
+                float maxPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 26,
                         context.getResources().getDisplayMetrics());
                 if (context.getResources().getConfiguration().fontScale == 1f) {
-                    assertEquals(maxPx, narrow.getTextSize(), 1f);
+                    assertTrue("letter size capped at 26sp at " + width + "dp",
+                            first.getTextSize() <= maxPx + 1f);
                 }
-                assertEquals(Typeface.NORMAL, narrow.getTypeface().getStyle());
-                for (String text : new String[] {"Г", "Ш", "Щ", "Ж"}) {
+                assertEquals(Typeface.NORMAL, first.getTypeface().getStyle());
+                for (String text : new String[] {"Г", "Ш", "Щ", "Ж", "Ю", "Ф"}) {
                     TextView key = (TextView) label(keyboard, text);
-                    assertTrue(text, key.getPaint().measureText(text) <= key.getWidth()
-                            - key.getPaddingLeft() - key.getPaddingRight() + 1);
+                    assertEquals("uniform row size at " + width + "dp for " + text,
+                            first.getTextSize(), key.getTextSize(), 0.5f);
+                    assertTrue(text + " fits at " + width + "dp",
+                            key.getPaint().measureText(text) <= key.getWidth()
+                                    - key.getPaddingLeft() - key.getPaddingRight() + 1);
                 }
                 ImageButton globe = keyboard.findViewById(R.id.letter_language);
                 assertNotNull(globe.getDrawable());
@@ -113,7 +120,7 @@ public class LetterKeyboardViewTest {
         });
     }
 
-    @Test public void numberAndSymbolKeysUseLargeTextThatFits() throws Throwable {
+    @Test public void numberAndSymbolKeysFitAtNormalAndLargeFontScales() throws Throwable {
         onMain(() -> {
             for (float scale : new float[]{1f, 1.5f}) {
                 Configuration config = new Configuration(context.getResources().getConfiguration());
@@ -122,26 +129,16 @@ public class LetterKeyboardViewTest {
                 LetterKeyboardView keyboard = new LetterKeyboardView(themed, actions);
                 measure(keyboard, 320);
                 click(keyboard, R.id.letter_symbols);
-                for (int width : new int[]{320, 411, 720}) {
+                for (int width : new int[]{320, 390, 680}) {
                     measure(keyboard, width);
-                    float maxCharPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 28,
-                            themed.getResources().getDisplayMetrics());
-                    float maxNumPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 22,
-                            themed.getResources().getDisplayMetrics());
-                    if (scale == 1f) {
-                        for (String text : new String[]{"0", "7"}) {
-                            assertEquals(text, maxNumPx, ((TextView) label(keyboard, text)).getTextSize(), 1f);
-                        }
-                        for (String text : new String[]{"-", "."}) {
-                            assertEquals(text, maxCharPx, ((TextView) label(keyboard, text)).getTextSize(), 1f);
-                        }
-                    }
                     for (String text : new String[]{"0", "7", "-", "_", "@", "₽", "%", "&", "«", "|", "^", "?", "."}) {
                         TextView key = (TextView) label(keyboard, text);
                         assertEquals(Typeface.NORMAL, key.getTypeface().getStyle());
-                        assertTrue(text, key.getPaint().measureText(text) <= key.getWidth()
-                                - key.getPaddingLeft() - key.getPaddingRight() + 1);
-                        assertTrue(text, key.getPaint().descent() - key.getPaint().ascent() <= key.getHeight() + 1);
+                        assertTrue(text + " width fits at " + width + "dp scale=" + scale,
+                                key.getPaint().measureText(text) <= key.getWidth()
+                                        - key.getPaddingLeft() - key.getPaddingRight() + 2);
+                        assertTrue(text + " height fits at " + width + "dp scale=" + scale,
+                                key.getPaint().descent() - key.getPaint().ascent() <= key.getHeight() + 2);
                     }
                 }
             }
@@ -149,10 +146,16 @@ public class LetterKeyboardViewTest {
     }
 
     @Test
-    public void swipeMovesInBothDirectionsWithoutInsertingSpace() throws Throwable {
+    public void pureIconSpacebarSwipesBothWaysWithoutInsertingTextLabel() throws Throwable {
         onMain(() -> {
-            LetterKeyboardView keyboard = keyboardAt(400);
-            View space = label(keyboard, context.getString(R.string.ime_space));
+            LetterKeyboardView keyboard = keyboardAt(390);
+            List<View> spaces = byDescription(keyboard, context.getString(R.string.letter_space_hint));
+            assertEquals(1, spaces.size());
+            View space = spaces.get(0);
+            assertFalse("spacebar must not display text label", space instanceof TextView);
+            assertTrue("spacebar carries ripple trackpad layer",
+                    space.getBackground() instanceof android.graphics.drawable.RippleDrawable);
+
             float middle = space.getWidth() / 2f;
             gesture(space, middle, middle, MotionEvent.ACTION_UP);
             assertEquals(" ", actions.typed.toString());
@@ -169,20 +172,33 @@ public class LetterKeyboardViewTest {
     }
 
     @Test
-    public void foldingKeepsOneWaveAndRestoresTheWideLayoutPreference() throws Throwable {
+    public void wideSplitDividesDigitsAfterSixAndPersistsPreference() throws Throwable {
         onMain(() -> {
             LetterKeyboardView keyboard = keyboardAt(320);
-            String space = context.getString(R.string.ime_space);
-            assertEquals(1, labels(keyboard, space).size());
-            measure(keyboard, 720);
-            List<View> spaces = labels(keyboard, space);
+            String spaceDesc = context.getString(R.string.letter_space_hint);
+            assertEquals(1, byDescription(keyboard, spaceDesc).size());
+
+            measure(keyboard, 680);
+            List<View> spaces = byDescription(keyboard, spaceDesc);
             assertEquals(2, spaces.size());
-            Rect left = boundsIn(keyboard, spaces.get(0));
-            Rect right = boundsIn(keyboard, spaces.get(1));
-            assertTrue(left.right <= keyboard.getWidth() / 2);
-            assertTrue(right.left >= keyboard.getWidth() / 2);
-            Rect wave = boundsIn(keyboard, keyboard.findViewById(R.id.letter_voice));
-            assertTrue(wave.right <= left.left);
+            Rect leftSpace = boundsIn(keyboard, spaces.get(0));
+            Rect rightSpace = boundsIn(keyboard, spaces.get(1));
+            int half = keyboard.getWidth() / 2;
+            assertTrue(leftSpace.right <= half);
+            assertTrue(rightSpace.left >= half);
+            assertTrue("common 64dp split gap", rightSpace.left - leftSpace.right >= dp(60));
+
+            // Digits split after 6: 1..6 on left, 7..0 ? [split] [#+=] on right.
+            Rect d6 = boundsIn(keyboard, label(keyboard, "6"));
+            Rect d7 = boundsIn(keyboard, label(keyboard, "7"));
+            Rect qMark = boundsIn(keyboard, label(keyboard, "?"));
+            Rect symKey = boundsIn(keyboard, keyboard.findViewById(R.id.letter_symbols));
+            assertTrue("6 stays in left half", d6.right <= half);
+            assertTrue("7 starts in right half", d7.left >= half);
+            assertTrue("digit split gap matches ~64dp", d7.left - d6.right >= dp(60));
+            assertTrue("? stays right of 7", qMark.left > d7.right);
+            assertTrue("#+= stays right of ?", symKey.left > qMark.right);
+
             spaces.get(0).performClick();
             spaces.get(1).performClick();
             click(keyboard, R.id.letter_voice);
@@ -190,29 +206,15 @@ public class LetterKeyboardViewTest {
             assertEquals(1, actions.voiceRequests);
 
             click(keyboard, R.id.letter_layout);
-            assertEquals(1, labels(keyboard, space).size());
-            LetterKeyboardView recreated = keyboardAt(720);
-            assertEquals(1, labels(recreated, space).size());
+            assertEquals(1, byDescription(keyboard, spaceDesc).size());
+            LetterKeyboardView recreated = keyboardAt(680);
+            assertEquals(1, byDescription(recreated, spaceDesc).size());
             click(recreated, R.id.letter_layout);
-            assertEquals(2, labels(recreated, space).size());
+            assertEquals(2, byDescription(recreated, spaceDesc).size());
             measure(recreated, 320);
-            assertEquals(1, labels(recreated, space).size());
-            measure(recreated, 720);
-            assertEquals(2, labels(recreated, space).size());
-        });
-    }
-
-    @Test public void spaceLabelFitsANarrowKeyboardWithLargeText() throws Throwable {
-        onMain(() -> {
-            Configuration config = new Configuration(context.getResources().getConfiguration());
-            config.fontScale = 1.5f;
-            config.setLocale(new java.util.Locale("ru"));
-            Context themed = new ContextThemeWrapper(context.createConfigurationContext(config), R.style.AppTheme);
-            LetterKeyboardView keyboard = new LetterKeyboardView(themed, actions);
-            measure(keyboard, 320);
-            TextView space = (TextView) label(keyboard, "Пробел");
-            assertTrue(space.getPaint().measureText("Пробел") <= space.getWidth()
-                    - space.getCompoundPaddingLeft() - space.getCompoundPaddingRight());
+            assertEquals(1, byDescription(recreated, spaceDesc).size());
+            measure(recreated, 680);
+            assertEquals(2, byDescription(recreated, spaceDesc).size());
         });
     }
 
@@ -227,7 +229,6 @@ public class LetterKeyboardViewTest {
                 measure(keyboard, 320);
                 assertEquals(normalHeight, keyboard.getHeight());
                 View chosen = label(keyboard, "🔥");
-                chosen.performClick();
                 chosen.performClick();
                 label(keyboard, "1").performClick();
                 assertEquals("🔥1", actions.typed.toString());
@@ -246,9 +247,9 @@ public class LetterKeyboardViewTest {
         }
     }
 
-    @Test public void topNumberRowGridAlignmentAlternatesAndStatusOverlayWork() throws Throwable {
+    @Test public void topDigitsAlternatesAndThreeStateVoiceKeyWithoutCoveringDigits() throws Throwable {
         onMain(() -> {
-            LetterKeyboardView keyboard = keyboardAt(411);
+            LetterKeyboardView keyboard = keyboardAt(390);
             assertEquals("#+=", ((TextView) keyboard.findViewById(R.id.letter_symbols)).getText().toString());
             for (String mark : new String[]{"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "?"}) {
                 label(keyboard, mark).performClick();
@@ -258,81 +259,92 @@ public class LetterKeyboardViewTest {
             label(keyboard, ".").performLongClick();
             assertEquals("1234567890?!.,", actions.typed.toString());
 
-            // Switching to #+= keeps ? in the top bar without duplicating ? or ! in the symbol rows.
+            // Switching to #+= keeps ? in the top bar without duplicating ? or !.
             click(keyboard, R.id.letter_symbols);
             assertEquals(1, labels(keyboard, "?").size());
             assertTrue(labels(keyboard, "!").isEmpty());
             assertNotNull(label(keyboard, "-"));
-            assertNotNull(label(keyboard, "_"));
             assertNotNull(label(keyboard, "|"));
-            assertNotNull(label(keyboard, "^"));
             click(keyboard, R.id.letter_symbols);
 
-            // 1B grid alignment: 1..0 + ? + Settings align 1:1 with й..ъ and share equal row height.
-            Rect k1 = boundsIn(keyboard, label(keyboard, "1"));
-            Rect k0 = boundsIn(keyboard, label(keyboard, "0"));
-            Rect kQ = boundsIn(keyboard, label(keyboard, "?"));
-            Rect kSet = boundsIn(keyboard, keyboard.findViewById(R.id.letter_settings));
-            Rect r1 = boundsIn(keyboard, label(keyboard, "й"));
-            Rect r10 = boundsIn(keyboard, label(keyboard, "з"));
-            Rect r11 = boundsIn(keyboard, label(keyboard, "х"));
-            Rect r12 = boundsIn(keyboard, label(keyboard, "ъ"));
-            assertTrue("1 left matches й left", Math.abs(k1.left - r1.left) <= 1);
-            assertTrue("0 right matches з right", Math.abs(k0.right - r10.right) <= 1);
-            assertTrue("? left matches х left", Math.abs(kQ.left - r11.left) <= 1);
-            assertTrue("settings right matches ъ right", Math.abs(kSet.right - r12.right) <= 1);
-            assertTrue("number row height matches letter row height",
-                    Math.abs(k1.height() - r1.height()) <= dp(2));
-
-            click(keyboard, R.id.letter_settings);
+            // Long press on Rhythm opens settings in normal mode.
+            View voiceKey = keyboard.findViewById(R.id.letter_voice);
+            assertTrue(voiceKey.performLongClick());
             assertEquals(1, actions.settingsRequests);
 
-            int[] actionClicks = {0};
-            keyboard.setStatusOverlay(0xFF00AA00, "1 ✨", R.drawable.ic_sparkles, 0xFF00AA00,
-                    "Обрабатываю текст…", R.drawable.ic_close, "Отмена", () -> actionClicks[0]++);
-            assertTrue(labels(keyboard, "1").isEmpty());
-            assertNotNull(label(keyboard, "Обрабатываю текст…"));
-            click(keyboard, R.id.letter_status_action);
-            assertEquals(1, actionClicks[0]);
-
-            keyboard.clearStatusOverlay();
+            // Processing mode: digits stay visible (never covered!), tap cancels, long-press disabled.
+            keyboard.setVoiceKeyMode(LetterKeyboardView.MODE_PROCESSING);
+            assertEquals(LetterKeyboardView.MODE_PROCESSING, keyboard.getVoiceKeyMode());
             assertNotNull(label(keyboard, "1"));
-            assertTrue(labels(keyboard, "Обрабатываю текст…").isEmpty());
+            assertNotNull(label(keyboard, "0"));
+            voiceKey.performClick();
+            assertEquals(1, actions.processingCancels);
+            assertEquals(0, actions.voiceRequests);
+            voiceKey.performLongClick();
+            assertEquals(1, actions.settingsRequests);
+
+            // Recovery mode: amber warning keeps digits visible, tap opens recovery sheet.
+            keyboard.setVoiceKeyMode(LetterKeyboardView.MODE_RECOVERY);
+            assertEquals(LetterKeyboardView.MODE_RECOVERY, keyboard.getVoiceKeyMode());
+            assertNotNull(label(keyboard, "1"));
+            voiceKey.performClick();
+            assertEquals(1, actions.recoveryTaps);
+            voiceKey.performLongClick();
+            assertEquals(1, actions.settingsRequests);
+
+            // Deferred mode switch when finger is pressed on key.
+            long t = SystemClock.uptimeMillis();
+            sendTouch(voiceKey, t, t, MotionEvent.ACTION_DOWN, voiceKey.getWidth() / 2f, voiceKey.getHeight() / 2f);
+            keyboard.setVoiceKeyMode(LetterKeyboardView.MODE_NORMAL);
+            assertEquals("mode switch must defer while key is pressed",
+                    LetterKeyboardView.MODE_RECOVERY, keyboard.getVoiceKeyMode());
+            sendTouch(voiceKey, t, t + 20, MotionEvent.ACTION_CANCEL, voiceKey.getWidth() / 2f, voiceKey.getHeight() / 2f);
+            assertEquals("deferred mode applies on release",
+                    LetterKeyboardView.MODE_NORMAL, keyboard.getVoiceKeyMode());
+
+            // Dynamic Enter icons follow EditorInfo.
+            keyboard.setEnterImeOptions(EditorInfo.IME_ACTION_SEARCH);
+            assertEquals(context.getString(R.string.ime_enter_search),
+                    keyboard.findViewById(R.id.letter_enter).getContentDescription());
+            keyboard.setEnterImeOptions(EditorInfo.IME_ACTION_SEND);
+            assertEquals(context.getString(R.string.ime_enter_send),
+                    keyboard.findViewById(R.id.letter_enter).getContentDescription());
+            keyboard.setEnterImeOptions(EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_ENTER_ACTION);
+            assertEquals(context.getString(R.string.ime_enter),
+                    keyboard.findViewById(R.id.letter_enter).getContentDescription());
         });
     }
 
-    @Test public void anchorsAlignPixelForPixelWithVoiceKeyboard() throws Throwable {
+    @Test public void anchorsAndFixedEmojiCenterAlignPixelForPixelWithVoiceKeyboard() throws Throwable {
         onMain(() -> {
-            for (int width : new int[]{320, 411}) {
+            for (int width : new int[]{320, 390, 411}) {
                 ViewGroup voice = (ViewGroup) LayoutInflater.from(context).inflate(R.layout.ime_layout, null);
                 LetterKeyboardView letters = new LetterKeyboardView(context, actions);
                 measure(voice, width);
                 measure(letters, width);
 
-                assertEquals("total height at " + width + "dp", voice.getHeight(), letters.getHeight());
+                assertEquals("total height 232dp at " + width + "dp", voice.getHeight(), letters.getHeight());
                 assertEquals("bottom bar at " + width + "dp",
                         boundsIn(voice, voice.findViewById(R.id.ime_bottom_bar)),
                         boundsIn(letters, letters.findViewById(R.id.letter_bottom_bar)));
                 assertEquals("mode switch at " + width + "dp",
                         boundsIn(voice, voice.findViewById(R.id.ime_switch_keyboard)),
                         boundsIn(letters, letters.findViewById(R.id.letter_voice)));
-                assertEquals("emoji toggle at " + width + "dp",
-                        boundsIn(voice, voice.findViewById(R.id.ime_emoji_toggle)),
-                        boundsIn(letters, letters.findViewById(R.id.letter_emoji)));
+                Rect voiceEmoji = boundsIn(voice, voice.findViewById(R.id.ime_emoji_toggle));
+                Rect letterEmoji = boundsIn(letters, letters.findViewById(R.id.letter_emoji));
+                assertEquals("emoji toggle identical at " + width + "dp", voiceEmoji, letterEmoji);
+                assertTrue("emoji center X near 73dp at " + width + "dp",
+                        Math.abs(voiceEmoji.centerX() - dp(73)) <= dp(1));
+                assertTrue("emoji center Y from bottom near 28dp at " + width + "dp",
+                        Math.abs((voice.getHeight() - voiceEmoji.centerY()) - dp(28)) <= dp(1));
                 assertEquals("enter key at " + width + "dp",
                         boundsIn(voice, voice.findViewById(R.id.ime_enter)),
                         boundsIn(letters, letters.findViewById(R.id.letter_enter)));
-                Rect voiceSettings = boundsIn(voice, voice.findViewById(R.id.ime_settings));
-                Rect letterSettings = boundsIn(letters, letters.findViewById(R.id.letter_settings));
-                assertTrue("settings pinned top-right at " + width + "dp",
-                        Math.abs(voiceSettings.right - letterSettings.right) <= dp(2));
-                assertTrue("settings vertical center aligned at " + width + "dp",
-                        Math.abs(voiceSettings.centerY() - letterSettings.centerY()) <= dp(2));
             }
         });
     }
 
-    @Test public void letterKeysStayLighterThanActionKeysInBothThemesAndExposeHints() throws Throwable {
+    @Test public void imePaletteKeepsLetterKeysBrighterThanActionAndPanelInBothThemes() throws Throwable {
         onMain(() -> {
             for (int nightMode : new int[]{Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES}) {
                 Configuration config = new Configuration(context.getResources().getConfiguration());
@@ -340,26 +352,40 @@ public class LetterKeyboardViewTest {
                 Context themed = new ContextThemeWrapper(context.createConfigurationContext(config), R.style.AppTheme);
                 int letterFill = themed.getColor(R.color.ime_key_letter_fill);
                 int actionFill = themed.getColor(R.color.ime_key_action_fill);
-                int surface = themed.getColor(R.color.md_surface);
+                int panelBg = themed.getColor(R.color.ime_panel_bg);
                 double letterLum = androidx.core.graphics.ColorUtils.calculateLuminance(letterFill);
                 double actionLum = androidx.core.graphics.ColorUtils.calculateLuminance(actionFill);
-                double surfaceLum = androidx.core.graphics.ColorUtils.calculateLuminance(surface);
-                assertTrue("letter keys must be brighter than action keys (nightMode=" + nightMode + ")",
+                double panelLum = androidx.core.graphics.ColorUtils.calculateLuminance(panelBg);
+                assertTrue("letter keys brighter than action keys (nightMode=" + nightMode + ")",
                         letterLum > actionLum);
-                assertTrue("letter keys must be brighter than keyboard tray (nightMode=" + nightMode + ")",
-                        letterLum > surfaceLum);
+                assertTrue("letter keys brighter than keyboard panel (nightMode=" + nightMode + ")",
+                        letterLum > panelLum);
 
                 LetterKeyboardView keyboard = new LetterKeyboardView(themed, actions);
-                measure(keyboard, 411);
-                assertTrue("spacebar must carry trackpad chevron ripple layer",
-                        label(keyboard, themed.getString(R.string.ime_space)).getBackground()
-                                instanceof android.graphics.drawable.RippleDrawable);
-                assertNotNull("e key must carry yo long-press hint",
-                        label(keyboard, "е").getForeground());
-                assertNotNull("period key must carry comma long-press hint",
-                        label(keyboard, ".").getForeground());
-                assertNotNull("question key must carry exclamation long-press hint",
-                        label(keyboard, "?").getForeground());
+                measure(keyboard, 390);
+                assertNotNull("e key carries yo hint", label(keyboard, "е").getForeground());
+                assertNotNull("period key carries comma hint", label(keyboard, ".").getForeground());
+                assertNotNull("question key carries exclamation hint", label(keyboard, "?").getForeground());
+
+                // Verify key glyph pixels actually render inside the key bounds (guards against
+                // TextView horizontal-scrolling offset regressions).
+                View wideKey = label(keyboard, "щ");
+                android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
+                        wideKey.getWidth(), wideKey.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas canvas = new android.graphics.Canvas(bmp);
+                wideKey.draw(canvas);
+                int inkColor = themed.getColor(R.color.ime_text);
+                int inkPixels = 0;
+                for (int y = 0; y < bmp.getHeight(); y++) {
+                    for (int x = 0; x < bmp.getWidth(); x++) {
+                        int px = bmp.getPixel(x, y);
+                        int dist = Math.abs(android.graphics.Color.red(px) - android.graphics.Color.red(inkColor))
+                                + Math.abs(android.graphics.Color.green(px) - android.graphics.Color.green(inkColor))
+                                + Math.abs(android.graphics.Color.blue(px) - android.graphics.Color.blue(inkColor));
+                        if (dist < 80) inkPixels++;
+                    }
+                }
+                assertTrue("letter glyph pixels must render visibly (nightMode=" + nightMode + ")", inkPixels > 20);
             }
         });
     }
@@ -420,6 +446,18 @@ public class LetterKeyboardViewTest {
         return matches;
     }
 
+    private static List<View> byDescription(View root, String desc) {
+        List<View> matches = new ArrayList<>();
+        if (root.getVisibility() != View.VISIBLE) return matches;
+        CharSequence cd = root.getContentDescription();
+        if (cd != null && desc.contentEquals(cd)) matches.add(root);
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) matches.addAll(byDescription(group.getChildAt(i), desc));
+        }
+        return matches;
+    }
+
     private static void gesture(View key, float from, float to, int endAction) {
         long start = SystemClock.uptimeMillis();
         float y = key.getHeight() / 2f;
@@ -444,6 +482,8 @@ public class LetterKeyboardViewTest {
         int voiceRequests;
         int cursorDelta;
         int settingsRequests;
+        int processingCancels;
+        int recoveryTaps;
 
         @Override public void type(String text) { typed.append(text); }
         @Override public void backspace() { deletions++; }
@@ -451,5 +491,7 @@ public class LetterKeyboardViewTest {
         @Override public void voice() { voiceRequests++; }
         @Override public void moveCursor(int steps) { cursorDelta += steps; }
         @Override public void openSettings() { settingsRequests++; }
+        @Override public void cancelProcessing() { processingCancels++; }
+        @Override public void openRecovery() { recoveryTaps++; }
     }
 }

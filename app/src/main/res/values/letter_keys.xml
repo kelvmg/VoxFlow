@@ -12,7 +12,10 @@
     <item name="letter_top_bar" type="id" />
     <item name="letter_bottom_bar" type="id" />
     <item name="letter_status_action" type="id" />
+    <item name="letter_space" type="id" />
     <string name="letter_dictate">Open dictation</string>
+    <string name="letter_dictate_hold_settings">Open dictation, hold for settings</string>
+    <string name="letter_close_emoji">Close emoji</string>
     <string name="letter_upper">Uppercase</string>
     <string name="letter_lower">Lowercase</string>
     <string name="letter_to_en">Switch to English</string>

@@ -283,6 +283,12 @@ final class StreamingComposition {
             }
         }
 
+        /** Returns a fresh handle tracking the updated text and length after step-1 replacement. */
+        CommittedText forUpdatedText(String updated) {
+            if (updated == null || updated.isEmpty()) return null;
+            return new CommittedText(connection, start, updated, beforeAnchor, autoSpace);
+        }
+
         boolean matches(InputConnection current) {
             return current == connection && matchesSelection(selection(current));
         }
@@ -314,7 +320,10 @@ final class StreamingComposition {
                     String replacement = DictationSpacing.format(
                             beforeAnchor, cleaned, after, autoSpace);
                     if (current.commitText(replacement, 1)) {
-                        return replacement;
+                        CharSequence landed = current.getTextBeforeCursor(replacement.length(), 0);
+                        if (landed != null && replacement.contentEquals(landed)) {
+                            return replacement;
+                        }
                     }
                 }
                 current.setSelection(previous[0], previous[1]);

@@ -1,13 +1,14 @@
 package dev.voxflow.app;
 
-import android.animation.ValueAnimator;
 import android.inputmethodservice.InputMethodService;
 import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.view.animation.DecelerateInterpolator;
+import android.view.ViewConfiguration;
+import android.view.accessibility.AccessibilityEvent;
 import android.view.inputmethod.InputConnection;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -24,11 +25,10 @@ import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.view.ContextThemeWrapper;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.graphics.Color;
 import java.io.File;
 import java.util.Locale;
-
-import com.google.android.material.color.MaterialColors;
 
 public class RustInputMethodService extends InputMethodService {
     
@@ -47,33 +47,33 @@ public class RustInputMethodService extends InputMethodService {
     private TextView styleChipView;
     private View statusGroup;
     private View stateGroup;
-    private View statusDot;
+    private View timerDotView;
     private ImageView statusIcon;
-    private View statusChevron;
+    private ImageView statusChevron;
+    private ImageView netButton;
     private View actionButton;
     private View settingsButton;
     private RecordPadView recordContainer;
     private ImageView micIcon;
+    private TextView preheatLabel;
     private WaveformView waveform;
-    private View backspaceButton;
+    private ImageView backspaceButton;
     private View spaceButton;
-    private View emojiToggle;
+    private SpaceSwipeController voiceSpaceController;
+    private ImageView emojiToggle;
     private LinearLayout emojiRow;
-    private View enterButton;
-    private View switchKeyboardButton;
+    private ImageView enterButton;
+    private ImageView switchKeyboardButton;
     private View inputView;
     private LinearLayout mainPanel;
     private View voiceRow;
-    private View voiceCapsule;
-    private View recoveryPanel;
-    private TextView recoveryTitle;
-    private TextView recoverySubtitle;
-    private com.google.android.material.button.MaterialButton recoveryButton;
-    private GradientDrawable capsuleBgDrawable;
-    private int capsuleCurrentColor = Color.TRANSPARENT;
-    private ValueAnimator capsuleColorAnimator;
+    private FrameLayout dynamicSheetContainer;
     private StylePanelController styleController;
     private TranslationPanelController translationPanel;
+    private ImeSheetController sheetController;
+    private DictationRangeGuard committedGuard;
+    private boolean recordPendingLoad = false;
+    private String lastErrorReason = null;
     // Night flag the current input view was inflated with, so it can be rebuilt
     // if the theme preference changes while this process stays alive.
     private boolean viewIsNight = false;
@@ -188,6 +188,7 @@ public class RustInputMethodService extends InputMethodService {
     // Bumped when a new dictation starts, so an old "notice" cannot reset the
     // status line over the new state.
     private int noticeToken = 0;
+    private int[] initialDictationSelection = null;
 
     // Rotation / foldable screen-change resilience: keeps live streaming and
     // offline dictation alive across portrait <-> landscape tilts and Z Fold
@@ -321,13 +322,23 @@ public class RustInputMethodService extends InputMethodService {
             styleChipView = view.findViewById(R.id.ime_style_chip);
             statusGroup = view.findViewById(R.id.ime_status_group);
             stateGroup = view.findViewById(R.id.ime_state_group);
-            statusDot = view.findViewById(R.id.ime_status_dot);
+            timerDotView = view.findViewById(R.id.ime_timer_dot);
             statusIcon = view.findViewById(R.id.ime_status_icon);
             statusChevron = view.findViewById(R.id.ime_status_chevron);
+            netButton = view.findViewById(R.id.ime_net_button);
             actionButton = view.findViewById(R.id.ime_action);
             settingsButton = view.findViewById(R.id.ime_settings);
             recordContainer = view.findViewById(R.id.ime_record_container);
+            recordContainer.setCornerRadiusDp(28f);
+            int screenWidthDp = Math.round(themed.getResources().getDisplayMetrics().widthPixels
+                    / themed.getResources().getDisplayMetrics().density);
+            if (screenWidthDp < 360) {
+                android.view.ViewGroup.LayoutParams padLp = recordContainer.getLayoutParams();
+                padLp.width = dp(78);
+                recordContainer.setLayoutParams(padLp);
+            }
             micIcon = view.findViewById(R.id.ime_mic_icon);
+            preheatLabel = view.findViewById(R.id.ime_preheat_label);
             waveform = view.findViewById(R.id.ime_waveform);
             waveform.useKeyboardBars();
             backspaceButton = view.findViewById(R.id.ime_backspace);
@@ -336,52 +347,135 @@ public class RustInputMethodService extends InputMethodService {
             switchKeyboardButton = view.findViewById(R.id.ime_switch_keyboard);
             mainPanel = view.findViewById(R.id.ime_panel_main);
             voiceRow = view.findViewById(R.id.ime_voice_row);
-            voiceCapsule = view.findViewById(R.id.ime_voice_capsule);
-            recoveryPanel = view.findViewById(R.id.ime_recovery_panel);
-            recoveryTitle = view.findViewById(R.id.ime_recovery_title);
-            recoverySubtitle = view.findViewById(R.id.ime_recovery_subtitle);
-            recoveryButton = view.findViewById(R.id.ime_recovery_button);
-            if (recoveryButton != null) {
-                Haptics.attachKeyTap(recoveryButton);
-                recoveryButton.setOnClickListener(v -> onRetryRequested());
-            }
-            if (capsuleColorAnimator != null) {
-                capsuleColorAnimator.cancel();
-                capsuleColorAnimator = null;
-            }
-            capsuleBgDrawable = null;
-            capsuleCurrentColor = Color.TRANSPARENT;
-            styleController = new StylePanelController(this, view, mainPanel,
-                    new StylePanelController.Listener() {
-                        @Override
-                        public void onProcessingChanged() {
-                            updateStatusRow();
-                        }
+            dynamicSheetContainer = view.findViewById(R.id.ime_dynamic_sheet);
 
-                        @Override
-                        public void onEditRequested() {
+            sheetController = new ImeSheetController(themed, dynamicSheetContainer, mainPanel,
+                    new ImeSheetController.Host() {
+                        @Override public void onSheetClosed(View target) {
+                            updateUiState();
+                            restoreFocus(target);
+                        }
+                        @Override public void onSelectLocalOnly() {
+                            PostProcessingSettings.setEnabled(RustInputMethodService.this, false);
+                            TranslationSettings.select(RustInputMethodService.this, TranslationSettings.ORIGINAL);
+                            if (postProcessingActive) {
+                                invalidateDictation();
+                            }
+                            sheetController.close();
+                        }
+                        @Override public void onRequestServerProcessing() {
+                            requestServerProcessing(-1, netButton);
+                        }
+                        @Override public void onOpenStylesFromSettings() {
+                            sheetController.closeSilently();
+                            openStylePanel(settingsButton);
+                        }
+                        @Override public void onOpenTranslationFromSettings() {
+                            sheetController.closeSilently();
+                            translationPanel.open(settingsButton);
+                        }
+                        @Override public void onOpenNetFromSettings() {
+                            sheetController.showNetSheet(settingsButton);
+                        }
+                        @Override public void onOpenAppHome() {
+                            sheetController.close();
+                            openAppSettings();
+                        }
+                        @Override public void onOpenModels() {
+                            sheetController.close();
+                            openModelsActivity();
+                        }
+                        @Override public void onRequestMicPermission() {
+                            sheetController.close();
+                            openAppForMicPermission();
+                        }
+                        @Override public void onOpenServerConfig() {
+                            sheetController.close();
+                            openServerConfig();
+                        }
+                        @Override public void onConsentConfirmed(ImeSheetController.ConsentMode mode,
+                                                                 String expectedRecipient,
+                                                                 int styleIndex, String language) {
+                            handleConsentConfirmed(mode, expectedRecipient, styleIndex, language);
+                        }
+                        @Override public void onSwitchToLetters() {
+                            sheetController.close();
+                            setLettersOpen(true);
+                        }
+                        @Override public void onStartNewRecording() {
+                            sheetController.close();
+                            startCapture();
+                        }
+                        @Override public void onKeepExistingText() {
+                            clearRetry();
+                            recoveryKind = RECOVERY_NONE;
+                            lastErrorReason = null;
+                            sheetController.close();
+                        }
+                        @Override public void onRetryCurrentFailure() {
+                            sheetController.close();
+                            onRetryRequested();
+                        }
+                        @Override public void onCancelDeferredCommit() {
+                            clearPendingCommit();
+                            recoveryKind = RECOVERY_NONE;
+                            sheetController.close();
+                        }
+                    });
+
+            styleController = new StylePanelController(themed, view, mainPanel,
+                    new StylePanelController.Listener() {
+                        @Override public void onStyleChosen(int index) {
+                            handleStyleChosen(index);
+                        }
+                        @Override public void onEditRequested() {
                             openVariantSettings();
                         }
-
-                        @Override
-                        public void onClosed() {
+                        @Override public void onClosed(View target) {
                             updateUiState();
+                            restoreFocus(target);
                         }
                     });
 
             bindEmojiKeys(view);
             translationPanel = new TranslationPanelController(view, mainPanel, () -> {
-                if (styleController.isOpen()) styleController.close();
+                if (styleController.isOpen()) styleController.closeSilently();
+                if (sheetController.isOpen()) sheetController.closeSilently();
                 showEmojiRow(false);
+            }, new TranslationPanelController.Listener() {
+                @Override public void onLanguageChosen(String language) {
+                    handleLanguageChosen(language);
+                }
+                @Override public void onClosed(View target) {
+                    updateUiState();
+                    restoreFocus(target);
+                }
             });
+
             statusGroup.setOnClickListener(v -> {
-                if (!isRecording && !awaitingTranscript && !postProcessingActive) Haptics.keyTap(v);
-                openStylePanel();
+                if (!captureBusy() && !recordPendingLoad) {
+                    Haptics.keyTap(v);
+                    openStylePanel(statusGroup);
+                }
+            });
+            Haptics.attachKeyTap(netButton);
+            netButton.setOnClickListener(v -> {
+                if (!captureBusy() && !recordPendingLoad) {
+                    closeOverlayPanelsSilently();
+                    showEmojiRow(false);
+                    sheetController.showNetSheet(netButton);
+                }
             });
             Haptics.attachKeyTap(actionButton);
             actionButton.setOnClickListener(v -> onActionClicked());
             Haptics.attachKeyTap(settingsButton);
-            settingsButton.setOnClickListener(v -> openAppSettings());
+            settingsButton.setOnClickListener(v -> {
+                if (!captureBusy() && !recordPendingLoad) {
+                    closeOverlayPanelsSilently();
+                    showEmojiRow(false);
+                    sheetController.showSettingsSheet(settingsButton);
+                }
+            });
 
             installTouchTargets(view);
 
@@ -390,6 +484,7 @@ public class RustInputMethodService extends InputMethodService {
                 @Override public void type(String text) {
                     if (!canEditLetters()) return;
                     cancelBatchPostProcessingOnManualEdit();
+                    clearRecoveryAndRetryOnEdit();
                     getCurrentInputConnection().commitText(text, 1);
                 }
                 @Override public void backspace() {
@@ -409,60 +504,97 @@ public class RustInputMethodService extends InputMethodService {
                     setLettersOpen(false);
                 }
                 @Override public void openSettings() {
-                    openAppSettings();
+                    setLettersOpen(false);
+                    if (sheetController != null) {
+                        closeOverlayPanelsSilently();
+                        showEmojiRow(false);
+                        sheetController.showSettingsSheet(settingsButton);
+                    }
+                }
+                @Override public void cancelProcessing() {
+                    cancelCurrent();
+                }
+                @Override public void openRecovery() {
+                    setLettersOpen(false);
+                    openActiveRecoverySheet();
                 }
             });
             ((LinearLayout) view).addView(letterKeyboard, LinearLayout.LayoutParams.MATCH_PARENT,
                     themed.getResources().getDimensionPixelSize(R.dimen.ime_panel_height));
             applyKeyboardMode();
             Haptics.attachKeyTap(switchKeyboardButton);
-            switchKeyboardButton.setOnClickListener(v -> setLettersOpen(true));
+            switchKeyboardButton.setOnClickListener(v -> {
+                if (!isBottomBarLocked()) setLettersOpen(true);
+            });
 
-            // Key repeat runnable for backspace
             backspaceRepeatRunnable = new Runnable() {
                 @Override
                 public void run() {
+                    if (isBottomBarLocked()) {
+                        stopKeyRepeats();
+                        return;
+                    }
                     Haptics.cursorTick(backspaceButton);
                     deleteBackward();
                     mainHandler.postDelayed(this, REPEAT_INTERVAL);
                 }
             };
 
-            // Touch drives the key repeat; the click listeners serve
-            // activation without touch (TalkBack, Switch Access, Voice Access),
-            // which calls performClick and never sends touch events.
+            final int sysLongPress = ViewConfiguration.getLongPressTimeout();
             backspaceButton.setOnTouchListener((v, event) -> {
-                switch (event.getAction()) {
+                if (isBottomBarLocked()) {
+                    stopKeyRepeats();
+                    v.setPressed(false);
+                    return false;
+                }
+                switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
+                        v.setPressed(true);
                         Haptics.keyTap(v);
+                        cancelBatchPostProcessingOnManualEdit();
                         deleteBackward();
-                        mainHandler.postDelayed(backspaceRepeatRunnable, REPEAT_INITIAL_DELAY);
+                        mainHandler.postDelayed(backspaceRepeatRunnable, sysLongPress);
                         return true;
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
+                        v.setPressed(false);
                         mainHandler.removeCallbacks(backspaceRepeatRunnable);
                         return true;
                 }
                 return false;
             });
-            backspaceButton.setOnClickListener(v -> deleteBackward());
+            backspaceButton.setOnClickListener(v -> {
+                if (!isBottomBarLocked()) {
+                    cancelBatchPostProcessingOnManualEdit();
+                    deleteBackward();
+                }
+            });
 
-            SpaceSwipeController.attach(spaceButton, this::insertSpace, this::moveCursorBy);
+            voiceSpaceController = SpaceSwipeController.attach(spaceButton, () -> {
+                if (!isBottomBarLocked()) {
+                    cancelBatchPostProcessingOnManualEdit();
+                    insertSpace();
+                }
+            }, steps -> {
+                if (!isBottomBarLocked()) moveCursorBy(steps);
+            });
 
             Haptics.attachKeyTap(enterButton);
-            enterButton.setOnClickListener(v -> pressEnter());
+            enterButton.setOnClickListener(v -> {
+                if (!isBottomBarLocked()) {
+                    cancelBatchPostProcessingOnManualEdit();
+                    pressEnter();
+                }
+            });
 
             recordContainer.setOnClickListener(v -> {
                 if (!recordContainer.isEnabled()) return;
-
-                // Check microphone permission
                 if (!hasMicPermission()) {
-                    // An IME cannot show the permission dialog itself. Open the
-                    // app, which asks for the microphone right away.
-                    openAppForMicPermission();
+                    closeOverlayPanelsSilently();
+                    showEmojiRow(false);
+                    sheetController.showIssueSheet(ImeSheetController.SheetKind.PERMISSION, recordContainer, null);
                     return;
                 }
-
                 if (isRecording) {
                     finishCapture();
                 } else {
@@ -470,6 +602,7 @@ public class RustInputMethodService extends InputMethodService {
                 }
             });
 
+            updateEnterButtonForEditor(getCurrentInputEditorInfo());
             if (isRecording) {
                 view.setKeepScreenOn(true);
                 mainHandler.removeCallbacks(recordingTick);
@@ -485,12 +618,13 @@ public class RustInputMethodService extends InputMethodService {
         }
     }
 
-    /** Expands the small status and style controls to a 44 dp touch target. */
+    /** Expands the top-bar voice controls to a 44 dp touch target without overlap. */
     private void installTouchTargets(View view) {
         if (mainPanel != null) {
             TouchDelegateGroup main = new TouchDelegateGroup(mainPanel);
             main.add(mainPanel, statusGroup, 44);
             main.add(mainPanel, view.findViewById(R.id.translation_trigger), 44);
+            main.add(mainPanel, netButton, 44);
             main.add(mainPanel, actionButton, 44);
             main.add(mainPanel, settingsButton, 44);
             main.install(mainPanel);
@@ -502,14 +636,19 @@ public class RustInputMethodService extends InputMethodService {
         emojiToggle = root.findViewById(R.id.ime_emoji_toggle);
         Haptics.attachKeyTap(emojiToggle);
         emojiToggle.setOnClickListener(v -> {
-            translationPanel.close();
-            if (styleController.isOpen()) styleController.close();
+            if (isBottomBarLocked() || postProcessingActive) return;
+            closeOverlayPanelsSilently();
             showEmojiRow(!emojiToggle.isSelected());
         });
-        EmojiPalette.populate(emojiRow, emoji -> {
-            if (!inputActive || !emojiToggle.isSelected() || captureBusy()) return;
+        int widthDp = Math.round(root.getContext().getResources().getDisplayMetrics().widthPixels
+                / root.getContext().getResources().getDisplayMetrics().density);
+        EmojiPalette.populate(emojiRow, false, widthDp < 360, emoji -> {
+            if (!inputActive || !emojiToggle.isSelected() || captureBusy() || recordPendingLoad) return;
             InputConnection connection = getCurrentInputConnection();
-            if (connection != null) connection.commitText(emoji, 1);
+            if (connection != null) {
+                clearRecoveryAndRetryOnEdit();
+                connection.commitText(emoji, 1);
+            }
             showEmojiRow(false);
         });
     }
@@ -517,17 +656,205 @@ public class RustInputMethodService extends InputMethodService {
     private void showEmojiRow(boolean open) {
         if (emojiToggle == null || emojiToggle.isSelected() == open) return;
         emojiToggle.setSelected(open);
+        emojiToggle.setContentDescription(getString(open ? R.string.letter_close_emoji : R.string.ime_emojis));
+        paintVoiceEmojiToggle(open);
         emojiRow.setVisibility(open ? View.VISIBLE : View.GONE);
         if (voiceRow != null) voiceRow.setVisibility(open ? View.GONE : View.VISIBLE);
     }
 
+    private void paintVoiceEmojiToggle(boolean open) {
+        if (emojiToggle == null) return;
+        GradientDrawable face = new GradientDrawable();
+        face.setColor(uiColor(R.color.ime_key_action_fill));
+        face.setCornerRadius(dp(11));
+        if (open) {
+            face.setStroke(Math.max(1, dp(1.5f)), uiColor(R.color.ime_selected));
+        }
+        emojiToggle.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(uiColor(R.color.ime_pressed)), face, null));
+        emojiToggle.setImageTintList(ColorStateList.valueOf(
+                uiColor(open ? R.color.ime_selected : R.color.ime_text)));
+    }
+
+    private void closeOverlayPanelsSilently() {
+        if (styleController != null && styleController.isOpen()) styleController.closeSilently();
+        if (translationPanel != null && translationPanel.isOpen()) translationPanel.closeSilently();
+        if (sheetController != null && sheetController.isOpen()) sheetController.closeSilently();
+        if (mainPanel != null) mainPanel.setVisibility(View.VISIBLE);
+    }
+
+    private void restoreFocus(View target) {
+        if (target != null && target.isAttachedToWindow() && target.getVisibility() == View.VISIBLE) {
+            target.requestFocus();
+            target.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED);
+        }
+    }
+
     /** Opens the style panel, but never in the middle of a dictation. */
-    private void openStylePanel() {
+    private void openStylePanel(View opener) {
         if (styleController == null) return;
-        if (isRecording || awaitingTranscript || postProcessingActive) return;
-        translationPanel.close();
+        if (captureBusy() || recordPendingLoad) return;
+        if (translationPanel != null) translationPanel.closeSilently();
+        if (sheetController != null) sheetController.closeSilently();
         showEmojiRow(false);
-        styleController.open();
+        styleController.open(opener);
+    }
+
+    private void handleStyleChosen(int index) {
+        if (!PostProcessingSettings.isConfigured(this)) {
+            styleController.closeSilently();
+            sheetController.showIssueSheet(ImeSheetController.SheetKind.NO_SERVER, statusGroup, null);
+            return;
+        }
+        if (PostProcessingSettings.isEnabled(this)) {
+            VariantStore.setSelected(this, index);
+            styleController.close();
+            return;
+        }
+        styleController.closeSilently();
+        if (PostProcessingSettings.hasProcessingConsent(this)) {
+            VariantStore.setSelected(this, index);
+            PostProcessingSettings.setEnabled(this, true);
+            updateUiState();
+            restoreFocus(statusGroup);
+            return;
+        }
+        sheetController.showConsentSheet(statusGroup,
+                ImeSheetController.ConsentMode.PROCESSING_ONLY, index, TranslationSettings.ORIGINAL);
+    }
+
+    private void requestServerProcessing(int styleIndex, View opener) {
+        if (!PostProcessingSettings.isConfigured(this)) {
+            sheetController.showIssueSheet(ImeSheetController.SheetKind.NO_SERVER, opener, null);
+            return;
+        }
+        if (PostProcessingSettings.isEnabled(this)) {
+            if (styleIndex >= 0) VariantStore.setSelected(this, styleIndex);
+            sheetController.close();
+            return;
+        }
+        if (PostProcessingSettings.hasProcessingConsent(this)) {
+            if (styleIndex >= 0) VariantStore.setSelected(this, styleIndex);
+            PostProcessingSettings.setEnabled(this, true);
+            sheetController.close();
+            return;
+        }
+        sheetController.showConsentSheet(opener,
+                ImeSheetController.ConsentMode.PROCESSING_ONLY, styleIndex, TranslationSettings.ORIGINAL);
+    }
+
+    private void handleLanguageChosen(String language) {
+        if (TranslationSettings.ORIGINAL.equals(language)) {
+            TranslationSettings.select(this, TranslationSettings.ORIGINAL);
+            translationPanel.close();
+            return;
+        }
+        if (!PostProcessingSettings.isConfigured(this)) {
+            translationPanel.closeSilently();
+            sheetController.showIssueSheet(ImeSheetController.SheetKind.NO_SERVER,
+                    inputView != null ? inputView.findViewById(R.id.translation_trigger) : null, null);
+            return;
+        }
+        View triggerView = inputView != null ? inputView.findViewById(R.id.translation_trigger) : null;
+        boolean processingOn = PostProcessingSettings.isEnabled(this);
+        if (!processingOn) {
+            translationPanel.closeSilently();
+            sheetController.showConsentSheet(triggerView,
+                    ImeSheetController.ConsentMode.PROCESSING_AND_TRANSLATION, -1, language);
+            return;
+        }
+        if (!TranslationSettings.featureEnabled(this) || !PostProcessingSettings.hasTranslationConsent(this)) {
+            translationPanel.closeSilently();
+            sheetController.showConsentSheet(triggerView,
+                    ImeSheetController.ConsentMode.TRANSLATION_ONLY, -1, language);
+            return;
+        }
+        TranslationSettings.select(this, language);
+        translationPanel.close();
+    }
+
+    private void handleConsentConfirmed(ImeSheetController.ConsentMode mode, String expectedRecipient,
+                                        int styleIndex, String language) {
+        String currentRecipient = PostProcessingSettings.recipientKey(this);
+        if (currentRecipient.isEmpty() || !currentRecipient.equals(expectedRecipient)) {
+            // Recipient changed while the consent dialog was open: never carry approval across servers.
+            if (currentRecipient.isEmpty()) {
+                sheetController.showIssueSheet(ImeSheetController.SheetKind.NO_SERVER, null, null);
+            } else {
+                sheetController.showConsentSheet(null, mode, styleIndex, language);
+            }
+            return;
+        }
+        if (mode == ImeSheetController.ConsentMode.PROCESSING_ONLY) {
+            PostProcessingSettings.recordProcessingConsent(this, currentRecipient);
+            PostProcessingSettings.setEnabled(this, true);
+            if (styleIndex >= 0) VariantStore.setSelected(this, styleIndex);
+        } else if (mode == ImeSheetController.ConsentMode.TRANSLATION_ONLY) {
+            PostProcessingSettings.recordTranslationConsent(this, currentRecipient);
+            TranslationSettings.setEnabled(this, true);
+            TranslationSettings.select(this, language);
+        } else {
+            PostProcessingSettings.recordProcessingConsent(this, currentRecipient);
+            PostProcessingSettings.recordTranslationConsent(this, currentRecipient);
+            PostProcessingSettings.setEnabled(this, true);
+            TranslationSettings.setEnabled(this, true);
+            TranslationSettings.select(this, language);
+        }
+        sheetController.close();
+    }
+
+    private void openModelsActivity() {
+        try {
+            Intent intent = new Intent(this, ModelsActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "could not open models", e);
+        }
+    }
+
+    private void openServerConfig() {
+        try {
+            Intent intent = new Intent(this, ConnectionActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "could not open connection settings", e);
+        }
+    }
+
+    private void openActiveRecoverySheet() {
+        if (sheetController == null) return;
+        closeOverlayPanelsSilently();
+        showEmojiRow(false);
+        if (recoveryKind == RECOVERY_STYLED_IN_FIELD && retryAvailable && retryKind == RETRY_TRANSLATION) {
+            sheetController.showIssueSheet(ImeSheetController.SheetKind.FAILED, null, null);
+        } else if (recoveryKind == RECOVERY_RAW_IN_FIELD && retryAvailable && retryKind == RETRY_PROCESSING) {
+            sheetController.showIssueSheet(ImeSheetController.SheetKind.ERROR, null, lastErrorReason);
+        } else if (recoveryKind == RECOVERY_DEFERRED && pendingCommitText != null) {
+            sheetController.showIssueSheet(ImeSheetController.SheetKind.DEFERRED, null, null);
+        } else if (recoveryKind == RECOVERY_FIELD_CHANGED) {
+            sheetController.showIssueSheet(ImeSheetController.SheetKind.MOVED, null, null);
+        }
+    }
+
+    private void clearPendingCommit() {
+        pendingCommitText = null;
+        pendingCommitRaw = null;
+        pendingCommitEpoch = -1L;
+        pendingCommitTarget = null;
+        pendingCommitSession = -1;
+    }
+
+    private void updateEnterButtonForEditor(EditorInfo info) {
+        int imeOptions = info != null ? info.imeOptions : 0;
+        if (enterButton != null) {
+            enterButton.setImageResource(LetterKeyboardView.enterIconForOptions(imeOptions));
+            enterButton.setContentDescription(getString(LetterKeyboardView.enterLabelForOptions(imeOptions)));
+        }
+        if (letterKeyboard != null) {
+            letterKeyboard.setEnterImeOptions(imeOptions);
+        }
     }
 
     private void openAppsSettings() {
@@ -576,6 +903,11 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void cancelCurrent() {
+        if (recordPendingLoad) {
+            recordPendingLoad = false;
+            updateUiState();
+            return;
+        }
         if (streaming != null) {
             cancelStreaming(true);
             return;
@@ -604,19 +936,24 @@ public class RustInputMethodService extends InputMethodService {
     private void retryProcessing() {
         if (!retryAvailable || retryKind == RETRY_TRANSLATION || retryRaw == null) return;
         InputConnection ic = getCurrentInputConnection();
+        boolean streamingValid = retryStreamingText != null && retrySession == inputSession
+                && retryStreamingText.matches(ic);
+        boolean batchValid = retryStreamingText == null && committedGuard != null
+                && committedGuard.operationId == dictationSeq && committedGuard.verify(ic);
         if (ic == null || !editorStillSame(retryTarget, retrySession)
-                || (retryStreamingText != null && (retrySession != inputSession
-                || !retryStreamingText.matches(ic)))) {
+                || (!streamingValid && !batchValid)) {
             clearRetry();
+            committedGuard = null;
             recoveryKind = RECOVERY_FIELD_CHANGED;
-            showNotice(getString(R.string.ime_field_changed));
+            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
             return;
         }
         String inserted = committedText;
         if (inserted == null) {
             clearRetry();
+            committedGuard = null;
             recoveryKind = RECOVERY_FIELD_CHANGED;
-            showNotice(getString(R.string.ime_field_changed));
+            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
             return;
         }
         PostProcessor.Config base = retryConfig != null ? retryConfig : dictationConfig;
@@ -626,7 +963,7 @@ public class RustInputMethodService extends InputMethodService {
                 || !base.matchesCurrentServer()) {
             clearRetry();
             recoveryKind = RECOVERY_NONE;
-            showNotice(getString(R.string.ime_not_configured));
+            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.NO_SERVER, null);
             return;
         }
         String raw = retryRaw;
@@ -647,26 +984,31 @@ public class RustInputMethodService extends InputMethodService {
             return;
         }
         InputConnection ic = getCurrentInputConnection();
+        boolean streamingValid = retryStreamingText != null && retrySession == inputSession
+                && retryStreamingText.matches(ic);
+        boolean batchValid = retryStreamingText == null && committedGuard != null
+                && committedGuard.operationId == dictationSeq && committedGuard.verify(ic);
         if (ic == null || !editorStillSame(retryTarget, retrySession)
-                || (retryStreamingText != null && (retrySession != inputSession
-                || !retryStreamingText.matches(ic)))) {
+                || (!streamingValid && !batchValid)) {
             clearRetry();
+            committedGuard = null;
             recoveryKind = RECOVERY_FIELD_CHANGED;
-            showNotice(getString(R.string.ime_field_changed));
+            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
             return;
         }
         String inserted = committedText;
         if (inserted == null) {
             clearRetry();
+            committedGuard = null;
             recoveryKind = RECOVERY_FIELD_CHANGED;
-            showNotice(getString(R.string.ime_field_changed));
+            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
             return;
         }
         PostProcessor.Config trConfig = retryConfig.forTranslationRetry();
         if (trConfig == null) {
             clearRetry();
             recoveryKind = RECOVERY_NONE;
-            showNotice(getString(R.string.translation_failed));
+            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.NO_SERVER, null);
             return;
         }
         String styled = retryRaw;
@@ -697,7 +1039,7 @@ public class RustInputMethodService extends InputMethodService {
                     rememberTranslationRetry(styled, target, streamingText, trConfig);
                     recoveryKind = RECOVERY_STYLED_IN_FIELD;
                 }
-                showNotice(getString(R.string.translation_failed));
+                presentPostProcessingFailure(true, null);
                 return;
             }
             if (trConfig.forTranslationRetry() == null) {
@@ -720,30 +1062,6 @@ public class RustInputMethodService extends InputMethodService {
                 && isSameField(target, info, session);
     }
 
-    /**
-     * Removes the fragment the keyboard inserted right before the cursor and
-     * returns the part that was actually in the field. Editors may drop the
-     * separator space the keyboard added, so the exact match is tried first
-     * and then the same fragment without its edge spaces. Null means nothing
-     * was removed: the cursor is not right after that fragment.
-     */
-    private static String removeInserted(InputConnection ic, String text) {
-        if (ic == null || text == null || text.isEmpty()) return null;
-        // With "select transcription" the inserted fragment is selected, and
-        // getTextBeforeCursor looks before the selection start. A selection is
-        // only safe to delete when it is exactly the inserted fragment;
-        // anything else belongs to the user and must stay untouched.
-        CharSequence selected = ic.getSelectedText(0);
-        if (selected != null && selected.length() > 0) {
-            return text.contentEquals(selected) && ic.commitText("", 1) ? text : null;
-        }
-        CharSequence before = ic.getTextBeforeCursor(text.length(), 0);
-        String matched = InsertedFragment.matchBeforeCursor(before, text);
-        if (matched == null) return null;
-        ic.deleteSurroundingText(matched.length(), 0);
-        return matched;
-    }
-
     private void clearRetry() {
         retryAvailable = false;
         retryKind = RETRY_NONE;
@@ -755,12 +1073,22 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void clearRecoveryAndRetryOnEdit() {
-        if (retryAvailable || recoveryKind != RECOVERY_NONE) {
+        committedGuard = null;
+        if (retryAvailable || recoveryKind != RECOVERY_NONE || lastErrorReason != null) {
             clearRetry();
             recoveryKind = RECOVERY_NONE;
+            lastErrorReason = null;
             if (noticeKind == NOTICE_ERROR) {
                 noticeKind = NOTICE_NONE;
                 noticeText = null;
+            }
+            if (sheetController != null && sheetController.isOpen()) {
+                ImeSheetController.SheetKind k = sheetController.getActiveKind();
+                if (k == ImeSheetController.SheetKind.ERROR
+                        || k == ImeSheetController.SheetKind.FAILED
+                        || k == ImeSheetController.SheetKind.MOVED) {
+                    sheetController.close();
+                }
             }
             updateUiState();
         }
@@ -843,18 +1171,22 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void startCapture() {
+        if (!hasMicPermission()) {
+            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.PERMISSION, null);
+            return;
+        }
         boolean useStreaming = StreamingSettings.enabled(this);
         File model = null;
         String runtime = null;
         if (useStreaming) {
             model = StreamingSettings.modelDirectory(this);
             if (!StreamingSettings.hasModel(this)) {
-                showNotice(getString(R.string.streaming_model_missing));
+                presentIssueSheetOrLetterState(ImeSheetController.SheetKind.STREAM_MISSING, null);
                 return;
             }
             runtime = StreamingSettings.runtimePath(this);
             if (runtime == null) {
-                showNotice(getString(R.string.streaming_runtime_missing));
+                presentIssueSheetOrLetterState(ImeSheetController.SheetKind.STREAM_MISSING, null);
                 return;
             }
             InputConnection connection = getCurrentInputConnection();
@@ -865,10 +1197,21 @@ public class RustInputMethodService extends InputMethodService {
             boolean autoSpace = info == null || DictationSpacing.supportsAutoSpacing(info.inputType);
             streaming = new StreamingComposition(connection, autoSpace);
         } else if (!ModelStore.hasAnyModel(this)) {
+            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.NO_MODEL, null);
+            return;
+        } else if (lastStatus != null && lastStatus.startsWith("Loading")) {
+            // User explicitly tapped record while the model is still warming up:
+            // enter blocking warmup state and start recording once Ready arrives.
+            recordPendingLoad = true;
+            closeOverlayPanelsSilently();
+            showEmojiRow(false);
             updateUiState();
             return;
         }
 
+        recordPendingLoad = false;
+        closeOverlayPanelsSilently();
+        showEmojiRow(false);
         beginDictation();
         if (isPauseAudioEnabled()) {
             audioPauser.request(this);
@@ -926,8 +1269,12 @@ public class RustInputMethodService extends InputMethodService {
         return isRecording || awaitingTranscript || postProcessingActive;
     }
 
+    private boolean isBottomBarLocked() {
+        return recordPendingLoad || isRecording || awaitingTranscript;
+    }
+
     private boolean recordingOrRecognizing() {
-        return isRecording || awaitingTranscript;
+        return recordPendingLoad || isRecording || awaitingTranscript;
     }
 
     private boolean canEditLetters() {
@@ -935,7 +1282,7 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void cancelBatchPostProcessingOnManualEdit() {
-        if (postProcessingActive && !postProcessingInPlace) {
+        if (postProcessingActive) {
             invalidateDictation();
             updateUiState();
         }
@@ -944,8 +1291,7 @@ public class RustInputMethodService extends InputMethodService {
     private void setLettersOpen(boolean open) {
         if (open == lettersOpen || recordingOrRecognizing() || letterKeyboard == null) return;
         if (open) {
-            translationPanel.close();
-            styleController.close();
+            closeOverlayPanelsSilently();
             showEmojiRow(false);
             refreshLetterCase(getCurrentInputEditorInfo());
         } else {
@@ -953,6 +1299,7 @@ public class RustInputMethodService extends InputMethodService {
         }
         lettersOpen = open;
         applyKeyboardMode();
+        updateUiState();
     }
 
     private void refreshLetterCase(EditorInfo editor) {
@@ -1141,7 +1488,9 @@ public class RustInputMethodService extends InputMethodService {
         if (inputActive && retryAvailable && retryTarget != null
                 && !isSameField(retryTarget, attribute, retrySession)) {
             clearRetry();
+            committedGuard = null;
             recoveryKind = RECOVERY_NONE;
+            lastErrorReason = null;
             if (noticeKind == NOTICE_ERROR) {
                 noticeKind = NOTICE_NONE;
                 noticeText = null;
@@ -1151,20 +1500,17 @@ public class RustInputMethodService extends InputMethodService {
                 && !isSameField(targetEditor, attribute, targetInputSession)) {
             cancelPostProcessing();
             clearRetry();
+            committedGuard = null;
             recoveryKind = RECOVERY_FIELD_CHANGED;
-            showNotice(getString(R.string.ime_field_changed));
-            updateUiState();
+            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
         }
         if (inputActive && pendingCommitText != null && pendingCommitTarget != null
                 && !isSameField(pendingCommitTarget, attribute, pendingCommitSession)) {
-            pendingCommitText = null;
-            pendingCommitRaw = null;
-            pendingCommitEpoch = -1L;
-            pendingCommitTarget = null;
-            pendingCommitSession = -1;
+            clearPendingCommit();
             clearRetry();
+            committedGuard = null;
             recoveryKind = RECOVERY_FIELD_CHANGED;
-            showNotice(getString(R.string.ime_field_changed));
+            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
         }
         if (resumed && !streamingRotationHold && isEditor) {
             flushBufferedStreamingResult();
@@ -1233,6 +1579,7 @@ public class RustInputMethodService extends InputMethodService {
             rebuilt.requestApplyInsets();
         }
         if (lettersOpen && letterKeyboard != null) refreshLetterCase(info);
+        updateEnterButtonForEditor(info);
         // Settings can change while the keyboard and its views stay alive.
         updateUiState();
         if (styleController != null && styleController.isOpen()) styleController.refresh();
@@ -1258,8 +1605,17 @@ public class RustInputMethodService extends InputMethodService {
     @Override
     public void onFinishInputView(boolean finishingInput) {
         stopKeyRepeats();
+        if (voiceSpaceController != null) voiceSpaceController.cancelGesture(spaceButton);
         if (letterKeyboard != null) letterKeyboard.leavePanel();
-        if (translationPanel != null) translationPanel.close();
+        if (translationPanel != null) translationPanel.closeSilently();
+        if (styleController != null) styleController.closeSilently();
+        if (sheetController != null && sheetController.isOpen()
+                && sheetController.getActiveKind() != ImeSheetController.SheetKind.DEFERRED) {
+            sheetController.closeSilently();
+        }
+        if (mainPanel != null && (sheetController == null || !sheetController.isOpen())) {
+            mainPanel.setVisibility(View.VISIBLE);
+        }
         if (streaming != null) {
             if (isInRotationGrace() || streamingRotationHold || !finishingInput) {
                 enterStreamingRotationHold(isInRotationGrace() ? ROTATION_GRACE_MS : FINISH_INPUT_RACE_MS);
@@ -1280,13 +1636,31 @@ public class RustInputMethodService extends InputMethodService {
                                   int candidatesStart, int candidatesEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
                 candidatesStart, candidatesEnd);
-        if (lettersOpen && inputActive && letterKeyboard != null
-                && (oldSelStart != newSelStart || oldSelEnd != newSelEnd)) {
+        boolean selectionChanged = oldSelStart != newSelStart || oldSelEnd != newSelEnd;
+        if (lettersOpen && inputActive && letterKeyboard != null && selectionChanged) {
             refreshLetterCase(getCurrentInputEditorInfo());
         }
         if (streaming != null && !streamingRotationHold && streaming.selectionMoved(
                 oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)) {
             cancelStreaming(candidatesStart >= 0);
+        }
+        if (selectionChanged && !isRecording && !awaitingTranscript) {
+            boolean ownUpdate = committedGuard != null
+                    && committedGuard.consumeExpectedSelfSelection(newSelStart, newSelEnd);
+            if (!ownUpdate && (retryAvailable || postProcessingActive
+                    || postProcessingInPlace || committedGuard != null)) {
+                // User manually moved cursor or edited the field: cancel pending
+                // processing/replacement and invalidate retry so manual edits are never overwritten.
+                boolean hadPendingInsert = postProcessingActive && !postProcessingInPlace;
+                if (postProcessingActive) {
+                    invalidateDictation();
+                }
+                clearRecoveryAndRetryOnEdit();
+                if (hadPendingInsert) {
+                    recoveryKind = RECOVERY_FIELD_CHANGED;
+                    presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
+                }
+            }
         }
     }
 
@@ -1346,6 +1720,8 @@ public class RustInputMethodService extends InputMethodService {
         boolean modelLoading = !StreamingSettings.enabled(this)
                 && lastStatus != null
                 && lastStatus.startsWith("Loading");
+        boolean backgroundPrep = modelLoading && !recordPendingLoad
+                && !isRecording && !awaitingTranscript && !postProcessingActive;
         WaveformView.WaveState waveState;
         if (isRecording) {
             waveState = WaveformView.WaveState.RECORDING;
@@ -1353,12 +1729,19 @@ public class RustInputMethodService extends InputMethodService {
             waveState = WaveformView.WaveState.POST_PROCESSING;
         } else if (awaitingTranscript) {
             waveState = WaveformView.WaveState.TRANSCRIBING;
-        } else if (modelLoading) {
+        } else if (modelLoading || recordPendingLoad) {
             waveState = WaveformView.WaveState.LOADING;
         } else {
             waveState = WaveformView.WaveState.IDLE;
         }
+        if (preheatLabel != null) {
+            preheatLabel.setVisibility(backgroundPrep ? View.VISIBLE : View.GONE);
+            recordContainer.setVisibility(backgroundPrep ? View.GONE : View.VISIBLE);
+        }
         boolean micGranted = hasMicPermission();
+        boolean isTranslating = postProcessingActive && dictationConfig != null
+                && dictationConfig.targetLanguage != null && !dictationConfig.targetLanguage.isEmpty();
+        recordContainer.setTranslating(isTranslating);
         recordContainer.setContentDescription(getString(
                 isRecording ? R.string.ime_tap_to_stop
                         : micGranted ? R.string.ime_tap_to_record
@@ -1367,58 +1750,11 @@ public class RustInputMethodService extends InputMethodService {
         if (waveform != null) {
             waveform.setWaveState(waveState);
         }
-        updateCapsuleTint(waveState);
-    }
-
-    private void updateCapsuleTint(WaveformView.WaveState waveState) {
-        if (voiceCapsule == null) return;
-        int capsuleBase = uiColor(R.color.ime_capsule_bg);
-        int targetFill = capsuleBase;
-        if (waveState == WaveformView.WaveState.RECORDING) {
-            targetFill = blendColor(capsuleBase, uiColor(R.color.wave_rec_start), viewIsNight ? 0.12f : 0.06f);
-        } else if (waveState == WaveformView.WaveState.TRANSCRIBING) {
-            targetFill = blendColor(capsuleBase, uiColor(R.color.wave_asr_start), viewIsNight ? 0.12f : 0.06f);
-        } else if (waveState == WaveformView.WaveState.POST_PROCESSING) {
-            targetFill = blendColor(capsuleBase, uiColor(R.color.wave_ai_start), viewIsNight ? 0.13f : 0.07f);
-        }
-        if (capsuleBgDrawable == null) {
-            capsuleBgDrawable = new GradientDrawable();
-            capsuleBgDrawable.setCornerRadius(dp(14));
-            capsuleCurrentColor = targetFill;
-            capsuleBgDrawable.setColor(targetFill);
-            voiceCapsule.setBackground(capsuleBgDrawable);
-            return;
-        }
-        if (capsuleCurrentColor == targetFill) return;
-        if (capsuleColorAnimator != null) {
-            capsuleColorAnimator.cancel();
-            capsuleColorAnimator = null;
-        }
-        if (!ValueAnimator.areAnimatorsEnabled() || !voiceCapsule.isAttachedToWindow()) {
-            capsuleCurrentColor = targetFill;
-            capsuleBgDrawable.setColor(targetFill);
-            return;
-        }
-        final int startColor = capsuleCurrentColor;
-        final int endColor = targetFill;
-        capsuleColorAnimator = ValueAnimator.ofFloat(0f, 1f);
-        capsuleColorAnimator.setDuration(420L);
-        capsuleColorAnimator.setInterpolator(new DecelerateInterpolator(1.25f));
-        capsuleColorAnimator.addUpdateListener(anim -> {
-            float f = (float) anim.getAnimatedValue();
-            capsuleCurrentColor = blendColor(startColor, endColor, f);
-            capsuleBgDrawable.setColor(capsuleCurrentColor);
-        });
-        capsuleColorAnimator.start();
     }
 
     @Override
     public void onDestroy() {
         stopKeyRepeats();
-        if (capsuleColorAnimator != null) {
-            capsuleColorAnimator.cancel();
-            capsuleColorAnimator = null;
-        }
         micSilenceMonitor.stop();
         micSilenceMonitor.resetCapture();
         if (streaming != null) cancelStreaming(inputActive);
@@ -1511,7 +1847,8 @@ public class RustInputMethodService extends InputMethodService {
         streaming = null;
         pendingTranscriptSeq = -1;
         committedText = committed;
-        selectCommittedText(connection, committed);
+        boolean selectAfter = new File(getFilesDir(), "select_transcription").exists();
+        committedGuard = DictationRangeGuard.captureAfterCommit(captureId, connection, committed, selectAfter);
         if (inserted != null && config.isConfigured()) {
             // Keep the original editor attached until processing finishes.
             awaitingTranscript = false;
@@ -1555,18 +1892,20 @@ public class RustInputMethodService extends InputMethodService {
             lastStatus = status;
             boolean failed = status != null && status.startsWith("Error")
                     && !ModelStore.NO_MODEL_STATUS.equals(status);
-            // No pending state is cleared here: a status can arrive late from
-            // an aborted dictation. Completion of the capture that is actually
-            // awaited comes through onTextTranscribed or
-            // onTranscriptionFinished, both carrying its dictation number.
             if (failed) {
-                // Native errors are English diagnostics. The row shows a
-                // short Russian phrase instead of the raw message.
-                showNotice(getString(R.string.ime_recognize_failed));
+                recordPendingLoad = false;
                 releaseAudioFocus();
-            } else {
-                updateUiState();
+                presentIssueSheetOrLetterState(ImeSheetController.SheetKind.SPEECH, null);
+                return;
             }
+            if (recordPendingLoad && status != null && !status.startsWith("Loading")) {
+                recordPendingLoad = false;
+                if (inputActive && hasMicPermission() && !isRecording && !awaitingTranscript) {
+                    startCapture();
+                    return;
+                }
+            }
+            updateUiState();
         });
     }
 
@@ -1574,284 +1913,187 @@ public class RustInputMethodService extends InputMethodService {
         if (statusView == null) return;
         updateStatusRow();
         updateRecordVisual();
-        updateRecoveryPanel();
-        // Disable only while busy. After an error the button stays usable:
-        // most errors are transient (no audio, storage was full while
-        // extracting the model, mic busy), and the next attempt retries.
-        boolean busy = awaitingTranscript || postProcessingActive;
+
+        boolean locked = isBottomBarLocked();
+        boolean busy = recordPendingLoad || awaitingTranscript || postProcessingActive;
+        if (locked) {
+            stopKeyRepeats();
+            if (voiceSpaceController != null) voiceSpaceController.cancelGesture(spaceButton);
+        }
         if (translationPanel != null) {
             translationPanel.update((isRecording || busy) && dictationConfig != null
                     ? dictationConfig.targetLanguage : null);
         }
+        if (styleController != null) {
+            styleController.setProcessingLocked(isRecording || busy);
+        }
         if (emojiToggle != null) {
-            boolean available = !busy && !isRecording;
+            boolean available = !locked && !postProcessingActive;
             if (!available) showEmojiRow(false);
             emojiToggle.setEnabled(available);
-            emojiToggle.setAlpha(available ? 1f : 0.5f);
+            emojiToggle.setAlpha(available ? 1f : 0.48f);
         }
         if (switchKeyboardButton != null) {
-            boolean allowLetters = !recordingOrRecognizing();
+            boolean allowLetters = !locked;
             switchKeyboardButton.setEnabled(allowLetters);
-            switchKeyboardButton.setAlpha(allowLetters ? 1f : 0.5f);
+            switchKeyboardButton.setAlpha(allowLetters ? 1f : 0.48f);
+            switchKeyboardButton.setBackgroundResource(allowLetters
+                    ? R.drawable.bg_ime_key_accent : R.drawable.bg_ime_key);
+            switchKeyboardButton.setImageTintList(ColorStateList.valueOf(uiColor(
+                    allowLetters ? R.color.ime_on_accent : R.color.ime_text_secondary)));
+        }
+        if (spaceButton != null) {
+            spaceButton.setEnabled(!locked);
+            spaceButton.setAlpha(locked ? 0.48f : 1f);
+            spaceButton.invalidate();
+        }
+        if (backspaceButton != null) {
+            backspaceButton.setEnabled(!locked);
+            backspaceButton.setAlpha(locked ? 0.48f : 1f);
+        }
+        if (enterButton != null) {
+            enterButton.setEnabled(!locked);
+            enterButton.setAlpha(locked ? 0.48f : 1f);
         }
         if (recordContainer != null) {
             recordContainer.setEnabled(!busy);
         }
     }
 
-    /**
-     * One line above the wave. The style chip is always the leftmost element,
-     * so the chosen variant stays visible while recording and while the text
-     * is recognized or processed. The state (timer, icon, message) follows it;
-     * action and settings stay on the right.
-     */
     private void updateStatusRow() {
         if (statusView == null || styleChipView == null) return;
-        boolean streamingEnabled = StreamingSettings.enabled(this);
         boolean enabled = PostProcessingSettings.isEnabled(this);
-        boolean noModel = !isRecording && (streamingEnabled
-                ? !StreamingSettings.hasModel(this)
-                : !ModelStore.hasAnyModel(this));
+        boolean busy = recordPendingLoad || isRecording || awaitingTranscript || postProcessingActive;
+        boolean serverVisual = enabled || postProcessingActive;
+
         CharSequence chip = VariantStore.shortLabel(this, VariantStore.getSelected(this));
-        int dot;
-        if (noModel || (enabled && !PostProcessingSettings.isConfigured(this))) {
-            dot = uiColor(R.color.status_warn);
-        } else if (!enabled) {
-            dot = MaterialColors.getColor(statusView,
-                    com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
-        } else {
-            dot = uiColor(R.color.status_ok);
-        }
-        int icon = 0;
-        int iconColor = dot;
-        int textColor = MaterialColors.getColor(statusView,
-                com.google.android.material.R.attr.colorOnSurface, 0xFF17181C);
-        int pillColor = Color.TRANSPARENT;
-        String text = "";
-        boolean chevron = false;
-        int action = ACTION_NONE;
-        int actionIcon = 0;
-        String actionDesc = null;
-        String stateDescription = null;
-
-        if (isRecording) {
-            if (micSilenceMonitor.isCurrentlySilenced()) {
-                text = getString(R.string.voice_mic_busy);
-                icon = R.drawable.ic_error;
-                iconColor = uiColor(R.color.status_warn);
-                textColor = iconColor;
-                pillColor = withAlpha(iconColor, 0.16f);
-                action = ACTION_CANCEL;
-                actionIcon = R.drawable.ic_close;
-                actionDesc = getString(R.string.ime_cancel);
-                stateDescription = text;
-            } else {
-                long elapsed = Math.max(0, SystemClock.elapsedRealtime() - recordingStartedAt) / 1000;
-                text = getString(R.string.ime_listening_timer,
-                        String.format(Locale.getDefault(), "%d:%02d", elapsed / 60, elapsed % 60));
-                icon = R.drawable.ic_mic;
-                iconColor = uiColor(R.color.wave_rec_start);
-                pillColor = withAlpha(iconColor, 0.16f);
-                action = ACTION_CANCEL;
-                actionIcon = R.drawable.ic_close;
-                actionDesc = getString(R.string.ime_cancel);
-                stateDescription = getString(R.string.ime_status_recording, text);
-            }
-        } else if (postProcessingActive) {
-            text = getString(R.string.ime_processing_short);
-            icon = R.drawable.ic_sparkles;
-            iconColor = uiColor(R.color.wave_ai_start);
-            textColor = iconColor;
-            pillColor = withAlpha(iconColor, viewIsNight ? 0.18f : 0.13f);
-            action = ACTION_CANCEL;
-            actionIcon = R.drawable.ic_close;
-            actionDesc = getString(R.string.ime_cancel);
-            stateDescription = getString(R.string.ime_processing_text);
-        } else if (awaitingTranscript) {
-            text = getString(R.string.ime_recognizing);
-            icon = R.drawable.ic_waveform;
-            iconColor = uiColor(R.color.wave_asr_start);
-            textColor = iconColor;
-            pillColor = withAlpha(iconColor, viewIsNight ? 0.18f : 0.13f);
-            action = ACTION_CANCEL;
-            actionIcon = R.drawable.ic_close;
-            actionDesc = getString(R.string.ime_cancel);
-            stateDescription = text;
-        } else if (noticeKind == NOTICE_SUCCESS) {
-            text = getString(R.string.ime_done_short);
-            icon = R.drawable.ic_check_circle;
-            iconColor = uiColor(R.color.status_ok);
-            textColor = iconColor;
-            pillColor = withAlpha(iconColor, 0.15f);
-            chevron = true;
-            stateDescription = getString(R.string.ime_done);
-        } else if (noticeKind == NOTICE_ERROR) {
-            text = noticeText != null ? noticeText : getString(R.string.ime_failed);
-            icon = R.drawable.ic_error;
-            iconColor = uiColor(R.color.status_warn);
-            textColor = iconColor;
-            pillColor = withAlpha(iconColor, 0.16f);
-            chevron = true;
-            if (retryAvailable) {
-                action = ACTION_RETRY;
-                actionIcon = R.drawable.ic_refresh;
-                actionDesc = getString(retryKind == RETRY_TRANSLATION
-                        ? R.string.ime_retry_translation : R.string.ime_retry);
-            }
-            stateDescription = text;
-        } else if (noticeKind == NOTICE_INFO) {
-            text = noticeText != null ? noticeText : getString(R.string.ime_done);
-            pillColor = MaterialColors.getColor(statusView,
-                    com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFFEFEFE9);
-            chevron = true;
-            stateDescription = text;
-        } else if (noModel) {
-            text = getString(R.string.no_model_title);
-            icon = R.drawable.ic_error;
-            iconColor = uiColor(R.color.status_warn);
-            textColor = iconColor;
-            pillColor = withAlpha(iconColor, 0.16f);
-            chevron = true;
-            stateDescription = text;
-        } else if (!hasMicPermission()) {
-            text = getString(R.string.ime_need_mic);
-            icon = R.drawable.ic_error;
-            iconColor = uiColor(R.color.status_warn);
-            textColor = iconColor;
-            pillColor = withAlpha(iconColor, 0.16f);
-            chevron = true;
-            stateDescription = text;
-        } else {
-            chevron = true;
-            if (enabled && !PostProcessingSettings.isConfigured(this)) {
-                text = getString(R.string.ime_mode_unconfigured);
-                icon = R.drawable.ic_error;
-                iconColor = uiColor(R.color.status_warn);
-                textColor = iconColor;
-                pillColor = withAlpha(iconColor, 0.16f);
-                stateDescription = text;
-            }
-        }
-
-        boolean stateVisible = icon != 0 || !text.isEmpty();
         styleChipView.setText(chip);
-        statusView.setText(text);
-        statusView.setTextColor(textColor);
-        statusView.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
-        if (statusDot != null) {
-            // The dot belongs to the chip and always answers "will this text
-            // be processed, and is the server ready?".
-            statusDot.setVisibility(View.VISIBLE);
-            statusDot.setBackgroundTintList(ColorStateList.valueOf(dot));
-        }
-        if (statusIcon != null) {
-            statusIcon.setVisibility(icon == 0 ? View.GONE : View.VISIBLE);
-            if (icon != 0) {
-                statusIcon.setImageResource(icon);
-                statusIcon.setColorFilter(iconColor);
-            }
-        }
-        if (stateGroup != null) {
-            stateGroup.setVisibility(stateVisible ? View.VISIBLE : View.GONE);
-            stateGroup.setContentDescription(stateDescription);
-            if (stateVisible && pillColor != Color.TRANSPARENT) {
-                GradientDrawable pill = new GradientDrawable();
-                pill.setCornerRadius(dp(99));
-                pill.setColor(pillColor);
-                stateGroup.setBackground(pill);
-                stateGroup.setPadding(dp(9), 0, dp(10), 0);
-            } else {
-                stateGroup.setBackground(null);
-                stateGroup.setPadding(dp(4), 0, dp(4), 0);
-            }
-        }
+
+        int styleFg = uiColor(serverVisual ? R.color.ime_selected : R.color.ime_text_secondary);
+        styleChipView.setTextColor(styleFg);
         if (statusChevron != null) {
-            statusChevron.setVisibility(chevron ? View.VISIBLE : View.GONE);
+            statusChevron.setVisibility(View.VISIBLE);
+            statusChevron.setImageTintList(ColorStateList.valueOf(styleFg));
         }
         if (statusGroup != null) {
-            // The chip opens the style panel whenever the chevron promises
-            // it. Recording, recognition and processing lock the style, so the
-            // chip stays readable but does not react to a tap. After insertion,
-            // a failure or a message the list is available again.
-            statusGroup.setClickable(chevron);
+            GradientDrawable styleBg = new GradientDrawable();
+            styleBg.setCornerRadius(dp(11));
+            styleBg.setColor(serverVisual ? uiColor(R.color.ime_key_action_fill) : Color.TRANSPARENT);
+            GradientDrawable mask = new GradientDrawable();
+            mask.setCornerRadius(dp(11));
+            mask.setColor(Color.WHITE);
+            statusGroup.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf(uiColor(R.color.ime_pressed)),
+                    serverVisual ? styleBg : null, mask));
+            statusGroup.setClickable(!busy);
+            statusGroup.setEnabled(!busy);
+            statusGroup.setAlpha(busy ? 0.72f : 1f);
             statusGroup.setContentDescription(chipDescription());
         }
-        actionKind = action;
-        if (actionButton != null) {
-            actionButton.setVisibility(action == ACTION_NONE ? View.GONE : View.VISIBLE);
-            if (actionIcon != 0) {
-                ((ImageView) actionButton).setImageResource(actionIcon);
-                actionButton.setContentDescription(actionDesc);
-            }
+
+        if (netButton != null) {
+            netButton.setImageResource(serverVisual ? R.drawable.vf_cloud : R.drawable.vf_local);
+            netButton.setImageTintList(ColorStateList.valueOf(uiColor(R.color.ime_selected)));
+            GradientDrawable netBg = new GradientDrawable();
+            netBg.setCornerRadius(dp(11));
+            netBg.setColor(uiColor(R.color.ime_key_action_fill));
+            netButton.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf(uiColor(R.color.ime_pressed)), netBg, null));
+            netButton.setContentDescription(getString(
+                    serverVisual ? R.string.ime_mode_server_short : R.string.ime_mode_local_only));
+            netButton.setEnabled(!busy);
+            netButton.setClickable(!busy);
+            netButton.setAlpha(busy ? 0.72f : 1f);
         }
+
+        // Right side: Timer (recording) or brief "Готово" (confirmed insert) + Cancel (busy) or Settings (idle)
+        if (isRecording) {
+            long elapsed = Math.max(0, SystemClock.elapsedRealtime() - recordingStartedAt) / 1000;
+            String timeText = String.format(Locale.getDefault(), "%d:%02d", elapsed / 60, elapsed % 60);
+            if (stateGroup != null) {
+                stateGroup.setVisibility(View.VISIBLE);
+                stateGroup.setContentDescription(getString(R.string.ime_status_recording, timeText));
+            }
+            if (timerDotView != null) timerDotView.setVisibility(View.VISIBLE);
+            if (statusIcon != null) statusIcon.setVisibility(View.GONE);
+            statusView.setText(micSilenceMonitor.isCurrentlySilenced()
+                    ? getString(R.string.ime_err_mic_busy_title) : timeText);
+            statusView.setTextColor(uiColor(micSilenceMonitor.isCurrentlySilenced()
+                    ? R.color.ime_warning : R.color.ime_text));
+            statusView.setVisibility(View.VISIBLE);
+        } else if (noticeKind == NOTICE_SUCCESS && !busy) {
+            if (stateGroup != null) {
+                stateGroup.setVisibility(View.VISIBLE);
+                stateGroup.setContentDescription(getString(R.string.ime_done));
+            }
+            if (timerDotView != null) timerDotView.setVisibility(View.GONE);
+            if (statusIcon != null) {
+                statusIcon.setVisibility(View.VISIBLE);
+                statusIcon.setImageResource(R.drawable.vf_check);
+                statusIcon.setImageTintList(ColorStateList.valueOf(uiColor(R.color.ime_selected)));
+            }
+            statusView.setText(R.string.ime_done_short);
+            statusView.setTextColor(uiColor(R.color.ime_selected));
+            statusView.setVisibility(View.VISIBLE);
+        } else {
+            if (stateGroup != null) stateGroup.setVisibility(View.GONE);
+            if (timerDotView != null) timerDotView.setVisibility(View.GONE);
+            if (statusIcon != null) statusIcon.setVisibility(View.GONE);
+        }
+
+        actionKind = busy ? ACTION_CANCEL : ACTION_NONE;
+        if (actionButton != null) {
+            actionButton.setVisibility(busy ? View.VISIBLE : View.GONE);
+        }
+        if (settingsButton != null) {
+            settingsButton.setVisibility(busy ? View.GONE : View.VISIBLE);
+        }
+
+        // Sync letter keyboard bottom-left mode key WITHOUT ever covering digits.
         if (letterKeyboard != null) {
-            boolean showOnLetters = postProcessingActive
-                    || noticeKind == NOTICE_ERROR
-                    || noticeKind == NOTICE_SUCCESS
-                    || noticeKind == NOTICE_INFO;
-            if (showOnLetters) {
-                String letterStatusText = text.isEmpty() && postProcessingActive
-                        ? getString(R.string.ime_processing_short)
-                        : text;
-                letterKeyboard.setStatusOverlay(dot, chip, icon, iconColor, letterStatusText,
-                        pillColor, textColor,
-                        actionIcon, actionDesc, action == ACTION_NONE ? null : this::onActionClicked);
+            if (postProcessingActive) {
+                letterKeyboard.setVoiceKeyMode(LetterKeyboardView.MODE_PROCESSING);
+            } else if (retryAvailable
+                    && (recoveryKind == RECOVERY_RAW_IN_FIELD || recoveryKind == RECOVERY_STYLED_IN_FIELD)) {
+                letterKeyboard.setVoiceKeyMode(LetterKeyboardView.MODE_RECOVERY);
             } else {
-                letterKeyboard.clearStatusOverlay();
+                letterKeyboard.setVoiceKeyMode(LetterKeyboardView.MODE_NORMAL);
             }
         }
     }
 
-    private void updateRecoveryPanel() {
-        if (recoveryPanel == null || waveform == null) return;
-        boolean busy = isRecording || awaitingTranscript || postProcessingActive;
-        if (busy) {
-            recoveryPanel.setVisibility(View.GONE);
-            waveform.setVisibility(View.VISIBLE);
+    private void presentIssueSheetOrLetterState(ImeSheetController.SheetKind kind, String customReason) {
+        updateUiState();
+        if (lettersOpen) {
+            if ((kind == ImeSheetController.SheetKind.ERROR || kind == ImeSheetController.SheetKind.FAILED)
+                    && retryAvailable && letterKeyboard != null) {
+                letterKeyboard.setVoiceKeyMode(LetterKeyboardView.MODE_RECOVERY);
+                letterKeyboard.announceForAccessibility(getString(
+                        kind == ImeSheetController.SheetKind.FAILED
+                                ? R.string.ime_err_translate_title : R.string.ime_err_server_title)
+                        + ". " + getString(R.string.ime_open_recovery_options));
+                return;
+            }
+            // Non-retry issues while on letters stay quiet until user switches back to voice.
             return;
         }
-        boolean streamingEnabled = StreamingSettings.enabled(this);
-        boolean noModel = streamingEnabled
-                ? !StreamingSettings.hasModel(this) : !ModelStore.hasAnyModel(this);
-        boolean unconfiguredIdle = recoveryKind == RECOVERY_NONE
-                && noticeKind == NOTICE_NONE
-                && !noModel && hasMicPermission()
-                && PostProcessingSettings.isEnabled(this)
-                && !PostProcessingSettings.isConfigured(this);
-
-        if (recoveryKind == RECOVERY_NONE && !unconfiguredIdle) {
-            recoveryPanel.setVisibility(View.GONE);
-            waveform.setVisibility(View.VISIBLE);
-            return;
+        if (sheetController != null) {
+            closeOverlayPanelsSilently();
+            showEmojiRow(false);
+            sheetController.showIssueSheet(kind, null, customReason);
         }
+    }
 
-        waveform.setVisibility(View.GONE);
-        recoveryPanel.setVisibility(View.VISIBLE);
-        if (recoveryKind == RECOVERY_RAW_IN_FIELD && retryAvailable && retryKind == RETRY_PROCESSING) {
-            recoveryTitle.setText(R.string.ime_recovery_raw_title);
-            recoverySubtitle.setVisibility(View.GONE);
-            recoveryButton.setVisibility(View.VISIBLE);
-            recoveryButton.setText(R.string.ime_retry);
-        } else if (recoveryKind == RECOVERY_STYLED_IN_FIELD && retryAvailable && retryKind == RETRY_TRANSLATION) {
-            recoveryTitle.setText(R.string.ime_recovery_styled_title);
-            recoverySubtitle.setVisibility(View.GONE);
-            recoveryButton.setVisibility(View.VISIBLE);
-            recoveryButton.setText(R.string.ime_retry_translation);
-        } else if (recoveryKind == RECOVERY_FIELD_CHANGED) {
-            recoveryTitle.setText(R.string.ime_recovery_moved_title);
-            recoverySubtitle.setText(R.string.ime_recovery_moved_sub);
-            recoverySubtitle.setVisibility(View.VISIBLE);
-            recoveryButton.setVisibility(View.GONE);
-        } else if (recoveryKind == RECOVERY_DEFERRED) {
-            recoveryTitle.setText(R.string.ime_recovery_deferred_title);
-            recoverySubtitle.setText(R.string.ime_recovery_deferred_sub);
-            recoverySubtitle.setVisibility(View.VISIBLE);
-            recoveryButton.setVisibility(View.GONE);
+    private void presentPostProcessingFailure(boolean translationFailed, String reason) {
+        lastErrorReason = reason;
+        ImeSheetController.SheetKind kind = translationFailed
+                ? ImeSheetController.SheetKind.FAILED : ImeSheetController.SheetKind.ERROR;
+        if (retryAvailable && (recoveryKind == RECOVERY_RAW_IN_FIELD || recoveryKind == RECOVERY_STYLED_IN_FIELD)) {
+            presentIssueSheetOrLetterState(kind, reason);
+        } else if (recoveryKind == RECOVERY_DEFERRED && pendingCommitText != null) {
+            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.DEFERRED, null);
         } else {
-            recoveryTitle.setText(R.string.ime_recovery_unconfigured_title);
-            recoverySubtitle.setText(R.string.ime_recovery_unconfigured_sub);
-            recoverySubtitle.setVisibility(View.VISIBLE);
-            recoveryButton.setVisibility(View.GONE);
+            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
         }
     }
 
@@ -2003,8 +2245,8 @@ public class RustInputMethodService extends InputMethodService {
                 if (confirmedInField) {
                     rememberRetry(rawText, target, streamingText, config);
                     recoveryKind = RECOVERY_RAW_IN_FIELD;
-                    showNotice(postProcessingFailure(error, config.timeoutMs));
                 }
+                presentPostProcessingFailure(false, postProcessingFailure(error, config.timeoutMs));
                 return;
             }
             // Some models answer "эээ, ммм" with the same filler sounds
@@ -2019,15 +2261,15 @@ public class RustInputMethodService extends InputMethodService {
                         rememberRetry(rawText, target, streamingText, config);
                         recoveryKind = RECOVERY_RAW_IN_FIELD;
                     }
-                    showNotice(getString(R.string.ime_empty));
+                    presentPostProcessingFailure(false, getString(R.string.ime_empty));
                 } else if (PostProcessingLogic.isFillerOnly(rawText)) {
                     handleNoSpeech();
                 } else {
                     if (deliverDictationText(rawText, seq, target)) {
                         rememberRetry(rawText, target, streamingText, config);
                         recoveryKind = RECOVERY_RAW_IN_FIELD;
-                        showNotice(getString(R.string.ime_empty));
                     }
+                    presentPostProcessingFailure(false, getString(R.string.ime_empty));
                 }
                 return;
             }
@@ -2041,14 +2283,16 @@ public class RustInputMethodService extends InputMethodService {
                     setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
                 } else {
                     if (editorStillSame(target, targetInputSession) && config.forTranslationRetry() != null) {
-                        rememberTranslationRetry(cleaned, target, streamingText, config);
+                        StreamingComposition.CommittedText updatedStreaming = streamingText != null
+                                ? streamingText.forUpdatedText(committedText) : null;
+                        rememberTranslationRetry(cleaned, target, updatedStreaming, config);
                         recoveryKind = RECOVERY_STYLED_IN_FIELD;
                     }
                     if (!windowVisible) {
                         android.widget.Toast.makeText(getApplicationContext(), R.string.translation_failed,
                                 android.widget.Toast.LENGTH_LONG).show();
                     } else {
-                        showNotice(getString(R.string.translation_failed));
+                        presentPostProcessingFailure(true, null);
                     }
                 }
             }
@@ -2081,16 +2325,23 @@ public class RustInputMethodService extends InputMethodService {
         EditorInfo info = getCurrentInputEditorInfo();
         boolean editorActive = inputActive && ic != null && isTextEditor(info);
         if (editorActive && isSameField(target, info, targetInputSession)) {
-            if (streamingText == null && removeInserted(ic, inserted) != null) {
-                commitTranscribedText(ic, info, text);
-                finishDictationUi();
-                return true;
+            boolean selectAfter = new File(getFilesDir(), "select_transcription").exists();
+            if (streamingText == null && committedGuard != null && committedGuard.operationId == seq) {
+                String trimmed = text == null ? "" : text.trim();
+                String replacement = preserveEdgeSpaces(committedGuard.expectedText, trimmed);
+                DictationRangeGuard updated = committedGuard.replaceSafely(ic, replacement, selectAfter);
+                if (updated != null) {
+                    committedGuard = updated;
+                    committedText = updated.expectedText;
+                    finishDictationUi();
+                    return true;
+                }
             }
             if (streamingText != null && targetInputSession == inputSession) {
                 String replacement = streamingText.replace(ic, text);
                 if (replacement != null) {
                     committedText = replacement;
-                    selectCommittedText(ic, replacement);
+                    committedGuard = DictationRangeGuard.captureAfterCommit(seq, ic, replacement, selectAfter);
                     finishDictationUi();
                     return true;
                 }
@@ -2098,9 +2349,17 @@ public class RustInputMethodService extends InputMethodService {
         }
         finishDictationUi();
         clearRetry();
+        committedGuard = null;
         recoveryKind = RECOVERY_FIELD_CHANGED;
-        showNotice(getString(R.string.ime_field_changed));
+        presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
         return false;
+    }
+
+    private static String preserveEdgeSpaces(String originalFragment, String nextTrimmed) {
+        if (originalFragment == null || originalFragment.isEmpty()) return nextTrimmed;
+        boolean leadSpace = originalFragment.startsWith(" ");
+        boolean trailSpace = originalFragment.endsWith(" ");
+        return (leadSpace ? " " : "") + nextTrimmed + (trailSpace ? " " : "");
     }
 
     private void rememberRetry(String raw, EditorTarget target,
@@ -2155,22 +2414,37 @@ public class RustInputMethodService extends InputMethodService {
         boolean editorActive = inputActive && ic != null && isTextEditor(info);
 
         if (editorActive && isSameField(target, info, targetInputSession)) {
-            commitTranscribedText(ic, info, text);
+            int[] liveSel = DictationRangeGuard.captureLiveSelection(ic);
+            if (!DictationRangeGuard.liveSelectionMatches(initialDictationSelection, liveSel)) {
+                finishDictationUi();
+                clearRetry();
+                committedGuard = null;
+                recoveryKind = RECOVERY_FIELD_CHANGED;
+                presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
+                return false;
+            }
+            boolean committed = commitTranscribedText(ic, info, text, seq);
             finishDictationUi();
+            if (!committed) {
+                clearRetry();
+                committedGuard = null;
+                recoveryKind = RECOVERY_FIELD_CHANGED;
+                presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
+                return false;
+            }
             return true;
         }
 
-        if (editorActive) {
+        if (editorActive || target == null || !target.hasStrongIdentity()) {
             finishDictationUi();
             clearRetry();
+            committedGuard = null;
             recoveryKind = RECOVERY_FIELD_CHANGED;
-            showNotice(getString(R.string.ime_field_changed));
+            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
             return false;
         }
 
-        // No editor is focused right now (common on long transcribes where a
-        // web field in Firefox/Gemini dropped focus while we processed audio).
-        // Hold the text for the same field instead of losing it.
+        // No editor is focused right now: hold the text for the same field if identifiable.
         pendingCommitText = text;
         pendingCommitRaw = rawFallback;
         pendingCommitEpoch = PostProcessingSettings.getConsentEpoch(this);
@@ -2178,8 +2452,9 @@ public class RustInputMethodService extends InputMethodService {
         pendingCommitSession = targetInputSession;
         finishDictationUi();
         clearRetry();
+        committedGuard = null;
         recoveryKind = RECOVERY_DEFERRED;
-        showNotice(getString(R.string.ime_deferred));
+        presentIssueSheetOrLetterState(ImeSheetController.SheetKind.DEFERRED, null);
         return false;
     }
 
@@ -2191,7 +2466,9 @@ public class RustInputMethodService extends InputMethodService {
         lastStatus = "Ready";
         releaseAudioFocus();
         updateRecordButtonUI(false);
-        showNotice(getString(micBusy ? R.string.voice_mic_busy : R.string.voice_no_speech));
+        presentIssueSheetOrLetterState(
+                micBusy ? ImeSheetController.SheetKind.MIC_BUSY : ImeSheetController.SheetKind.SPEECH,
+                null);
     }
 
     private void finishDictationUi() {
@@ -2255,6 +2532,7 @@ public class RustInputMethodService extends InputMethodService {
         cancelPostProcessing();
         targetEditor = EditorTarget.from(getCurrentInputEditorInfo());
         targetInputSession = inputSession;
+        initialDictationSelection = DictationRangeGuard.captureLiveSelection(getCurrentInputConnection());
         // The variant and the server settings belong to this dictation. A
         // change made in the panel while it runs must not rewrite the request.
         dictationConfig = PostProcessor.Config.freeze(this);
@@ -2271,6 +2549,8 @@ public class RustInputMethodService extends InputMethodService {
         noticeKind = NOTICE_NONE;
         noticeText = null;
         committedText = null;
+        committedGuard = null;
+        initialDictationSelection = null;
         recoveryKind = RECOVERY_NONE;
         clearRetry();
         cancelPostProcessing();
@@ -2286,70 +2566,51 @@ public class RustInputMethodService extends InputMethodService {
         activeStreamingCommit = null;
     }
 
-    // Commits transcribed text into the active input connection with context-aware
-    // boundary spacing, optionally selecting it afterwards (select_transcription).
-    private void commitTranscribedText(InputConnection ic, EditorInfo info, String rawText) {
+    private boolean commitTranscribedText(InputConnection ic, EditorInfo info, String rawText, int seq) {
         String trimmed = rawText == null ? "" : rawText.trim();
         CharSequence before = ic.getTextBeforeCursor(1, 0);
         CharSequence after = ic.getTextAfterCursor(1, 0);
         boolean autoSpace = info == null || DictationSpacing.supportsAutoSpacing(info.inputType);
         String committed = DictationSpacing.format(before, trimmed, after, autoSpace);
-        ic.commitText(committed, 1);
-        committedText = committed;
-        selectCommittedText(ic, committed);
-    }
-
-    private void selectCommittedText(InputConnection ic, String committed) {
-        if (new File(getFilesDir(), "select_transcription").exists()) {
-            android.view.inputmethod.ExtractedText et = ic.getExtractedText(
-                new android.view.inputmethod.ExtractedTextRequest(), 0);
-            if (et != null) {
-                int end = et.startOffset + et.selectionStart;
-                int start = end - committed.length();
-                if (start >= 0) {
-                    ic.setSelection(start, end);
-                }
-            }
+        if (!ic.commitText(committed, 1)) {
+            return false;
         }
+        committedText = committed;
+        boolean selectAfter = new File(getFilesDir(), "select_transcription").exists();
+        committedGuard = DictationRangeGuard.captureAfterCommit(seq, ic, committed, selectAfter);
+        return true;
     }
 
-    // Commits text that finished transcribing while no field was focused. Called
-    // from onStartInputView when an editor (and a live input connection) is
-    // available again. Only the field the dictation started in may receive it.
     private void flushPendingText() {
         if (pendingCommitText == null) return;
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
 
         EditorInfo info = getCurrentInputEditorInfo();
-        if (!isSameField(pendingCommitTarget, info, pendingCommitSession)) {
-            pendingCommitText = null;
-            pendingCommitRaw = null;
-            pendingCommitEpoch = -1L;
-            pendingCommitTarget = null;
-            pendingCommitSession = -1;
-            showNotice(getString(R.string.ime_field_changed));
+        // Weak-identity fields (e.g., WebViews with fieldId == 0) cannot be distinguished
+        // across focus drops, so only flush when strong identity matches or same session persisted.
+        if (pendingCommitTarget == null || !isSameField(pendingCommitTarget, info, pendingCommitSession)) {
+            clearPendingCommit();
+            recoveryKind = RECOVERY_FIELD_CHANGED;
+            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
             return;
         }
-        // Consent may have changed while the text waited for the field, also
-        // off and back on. In that case the raw transcript is inserted, not
-        // the answer.
         String text = pendingCommitRaw != null
                 && !PostProcessingSettings.isConsentCurrent(this, pendingCommitEpoch)
                 ? pendingCommitRaw : pendingCommitText;
-        commitTranscribedText(ic, info, text);
-        pendingCommitText = null;
-        pendingCommitRaw = null;
-        pendingCommitEpoch = -1L;
-        pendingCommitTarget = null;
-        pendingCommitSession = -1;
+        boolean ok = commitTranscribedText(ic, info, text, dictationSeq);
+        clearPendingCommit();
+        if (sheetController != null && sheetController.getActiveKind() == ImeSheetController.SheetKind.DEFERRED) {
+            sheetController.close();
+        }
         if (recoveryKind == RECOVERY_DEFERRED) {
             recoveryKind = RECOVERY_NONE;
-            if (noticeKind == NOTICE_ERROR) {
-                noticeKind = NOTICE_NONE;
-                noticeText = null;
-            }
-            updateUiState();
+        }
+        if (ok) {
+            setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
+        } else {
+            recoveryKind = RECOVERY_FIELD_CHANGED;
+            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
         }
     }
 

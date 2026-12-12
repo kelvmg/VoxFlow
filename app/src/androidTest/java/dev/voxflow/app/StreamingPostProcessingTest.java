@@ -350,6 +350,8 @@ public class StreamingPostProcessingTest {
                 set(service, "targetInputSession", 0);
                 set(service, "retryAvailable", true);
                 set(service, "committedText", RAW);
+                set(service, "committedGuard",
+                        DictationRangeGuard.captureAfterCommit(0, service.editor, RAW, false));
                 set(service, "retryRaw", RAW);
                 set(service, "dictationConfig", original);
                 try {

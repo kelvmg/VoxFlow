@@ -1,5 +1,6 @@
 package dev.voxflow.app;
 
+import android.text.InputType;
 import android.text.TextUtils;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -49,7 +50,24 @@ final class EditorTarget {
      * an unchanged input session.
      */
     boolean hasStrongIdentity() {
-        return isStrongFieldId(fieldId) || !fieldName.isEmpty();
+        if (!fieldName.isEmpty()) return true;
+        if (isWebInputType(inputType)) return false;
+        return isStrongFieldId(fieldId);
+    }
+
+    /**
+     * WebView and browser inputs often share the container's Android view id
+     * across separate HTML inputs, so a view id alone is not a reliable field
+     * identity without an explicit field name.
+     */
+    static boolean isWebInputType(int inputType) {
+        if ((inputType & InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) {
+            return false;
+        }
+        int variation = inputType & InputType.TYPE_MASK_VARIATION;
+        return variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
+                || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+                || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD;
     }
 
     /**

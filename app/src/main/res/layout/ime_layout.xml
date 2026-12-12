@@ -4,373 +4,309 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="?attr/colorSurface">
+    android:background="@color/ime_panel_bg">
 
-    <LinearLayout
+    <FrameLayout
         android:id="@+id/ime_dictation_panel"
         android:layout_width="match_parent"
         android:layout_height="@dimen/ime_panel_height"
         android:layoutDirection="ltr"
-        android:orientation="vertical">
+        android:background="@color/ime_panel_bg">
 
-        <!-- Shared 178dp top area: main voice view, style panel, or translation T3 panel -->
-        <FrameLayout
+        <LinearLayout
+            android:id="@+id/ime_panel_main"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1">
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:paddingStart="6dp"
+            android:paddingTop="5dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="6dp">
 
+            <!-- M2 40dp top bar: [Style v] [Translate] [Local/Cloud] ... [Timer|Done] [Cancel|Settings] -->
             <LinearLayout
-                android:id="@+id/ime_panel_main"
+                android:id="@+id/ime_status_row"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="vertical">
+                android:layout_height="@dimen/ime_top_bar_height"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:baselineAligned="false">
 
-                <!-- Contextual 40dp top bar with tactile 32dp chips and right-pinned Settings anchor -->
                 <LinearLayout
-                    android:id="@+id/ime_status_row"
+                    android:id="@+id/ime_status_group"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:minWidth="56dp"
+                    android:layout_marginEnd="5dp"
+                    android:orientation="horizontal"
+                    android:gravity="center"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="8dp"
+                    android:background="@drawable/bg_ime_key"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <TextView
+                        android:id="@+id/ime_style_chip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:maxLines="1"
+                        android:includeFontPadding="false"
+                        android:textSize="20sp"
+                        android:textColor="@color/ime_text_secondary"
+                        android:importantForAccessibility="no" />
+
+                    <ImageView
+                        android:id="@+id/ime_status_chevron"
+                        android:layout_width="15dp"
+                        android:layout_height="15dp"
+                        android:layout_marginStart="3dp"
+                        android:src="@drawable/vf_down"
+                        android:scaleType="centerInside"
+                        android:tint="@color/ime_text_secondary"
+                        android:importantForAccessibility="no" />
+                </LinearLayout>
+
+                <include layout="@layout/translation_trigger" />
+
+                <ImageView
+                    android:id="@+id/ime_net_button"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="5dp"
+                    android:padding="9dp"
+                    android:src="@drawable/vf_local"
+                    android:scaleType="fitCenter"
+                    android:tint="@color/ime_selected"
+                    android:background="@drawable/bg_ime_key"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/ime_mode_local_only" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <LinearLayout
+                    android:id="@+id/ime_state_group"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="6dp"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:visibility="gone">
+
+                    <View
+                        android:id="@+id/ime_timer_dot"
+                        android:layout_width="8dp"
+                        android:layout_height="8dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_ime_record"
+                        android:backgroundTint="@color/wave_rec_start"
+                        android:visibility="gone" />
+
+                    <ImageView
+                        android:id="@+id/ime_status_icon"
+                        android:layout_width="17dp"
+                        android:layout_height="17dp"
+                        android:layout_marginEnd="4dp"
+                        android:src="@drawable/vf_check"
+                        android:scaleType="fitCenter"
+                        android:tint="@color/ime_selected"
+                        android:importantForAccessibility="no"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/ime_status_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:fontFeatureSettings="tnum"
+                        android:textSize="15sp"
+                        android:textColor="@color/ime_text"
+                        android:importantForAccessibility="no" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/ime_action"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:padding="9dp"
+                    android:src="@drawable/vf_close"
+                    android:scaleType="fitCenter"
+                    android:tint="@color/ime_text"
+                    android:background="@drawable/bg_ime_key"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/ime_cancel"
+                    android:visibility="gone" />
+
+                <ImageView
+                    android:id="@+id/ime_settings"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:padding="9dp"
+                    android:src="@drawable/vf_settings"
+                    android:scaleType="fitCenter"
+                    android:tint="@color/ime_text_secondary"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/ime_settings" />
+            </LinearLayout>
+
+            <!-- M2 middle slot: open waveform + 88x104dp rounded-28 pad OR 2x6 emoji tray -->
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginBottom="4dp">
+
+                <LinearLayout
+                    android:id="@+id/ime_voice_row"
                     android:layout_width="match_parent"
-                    android:layout_height="@dimen/ime_top_bar_height"
+                    android:layout_height="match_parent"
                     android:paddingStart="4dp"
-                    android:paddingEnd="4dp"
+                    android:paddingEnd="6dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
                     android:baselineAligned="false">
 
-                    <!-- The style chip never moves: it stays left of the state, so
-                         the chosen variant is visible even while recording. -->
-                    <LinearLayout
-                        android:id="@+id/ime_status_group"
-                        android:layout_width="wrap_content"
-                        android:layout_height="32dp"
-                        android:layout_marginEnd="4dp"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:paddingStart="9dp"
-                        android:paddingEnd="7dp"
-                        android:background="@drawable/bg_ime_chip"
-                        android:clickable="true"
-                        android:focusable="true">
-
-                        <View
-                            android:id="@+id/ime_status_dot"
-                            android:layout_width="7dp"
-                            android:layout_height="7dp"
-                            android:layout_marginEnd="6dp"
-                            android:background="@drawable/bg_ime_record"
-                            android:backgroundTint="?attr/colorOnSurfaceVariant" />
-
-                        <TextView
-                            android:id="@+id/ime_style_chip"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:maxLines="1"
-                            android:includeFontPadding="false"
-                            android:textAppearance="?attr/textAppearanceLabelLarge"
-                            android:textSize="16sp"
-                            android:textColor="?attr/colorOnSurface"
-                            android:importantForAccessibility="no" />
-
-                        <ImageView
-                            android:id="@+id/ime_status_chevron"
-                            android:layout_width="14dp"
-                            android:layout_height="14dp"
-                            android:layout_marginStart="4dp"
-                            android:src="@drawable/ic_chevron_down"
-                            android:scaleType="centerInside"
-                            android:tint="?attr/colorOnSurfaceVariant" />
-                    </LinearLayout>
-
-                    <include layout="@layout/translation_trigger" />
-
-                    <FrameLayout
+                    <dev.voxflow.app.WaveformView
+                        android:id="@+id/ime_waveform"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
-                        android:layout_weight="1">
+                        android:layout_weight="1"
+                        android:layout_marginEnd="10dp" />
 
-                        <LinearLayout
-                            android:id="@+id/ime_state_group"
-                            android:layout_width="wrap_content"
-                            android:layout_height="28dp"
-                            android:layout_gravity="center_vertical"
-                            android:layout_marginStart="6dp"
-                            android:paddingStart="6dp"
-                            android:paddingEnd="6dp"
-                            android:orientation="horizontal"
-                            android:gravity="center_vertical"
-                            android:visibility="gone">
-
-                            <ImageView
-                                android:id="@+id/ime_status_icon"
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
-                                android:src="@drawable/ic_mic"
-                                android:scaleType="fitCenter"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:id="@+id/ime_status_text"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="5dp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:autoSizeTextType="uniform"
-                                android:autoSizeMinTextSize="11sp"
-                                android:autoSizeMaxTextSize="15sp"
-                                android:autoSizeStepGranularity="1sp"
-                                android:textAppearance="?attr/textAppearanceLabelLarge"
-                                android:textColor="?attr/colorOnSurface"
-                                android:importantForAccessibility="no" />
-                        </LinearLayout>
-                    </FrameLayout>
-
-                    <ImageView
-                        android:id="@+id/ime_action"
-                        android:layout_width="34dp"
-                        android:layout_height="32dp"
-                        android:layout_marginEnd="4dp"
-                        android:padding="7dp"
-                        android:src="@drawable/ic_close"
-                        android:scaleType="fitCenter"
-                        android:tint="?attr/colorOnSurfaceVariant"
-                        android:background="@drawable/bg_ime_chip"
-                        android:clickable="true"
-                        android:focusable="true"
+                    <TextView
+                        android:id="@+id/ime_preheat_label"
+                        android:layout_width="92dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:text="@string/ime_preheat_label"
+                        android:textSize="14sp"
+                        android:textColor="@color/ime_text_secondary"
                         android:visibility="gone" />
 
-                    <ImageView
-                        android:id="@+id/ime_settings"
-                        android:layout_width="38dp"
-                        android:layout_height="32dp"
-                        android:padding="7dp"
-                        android:src="@drawable/ic_settings"
-                        android:scaleType="fitCenter"
-                        android:tint="?attr/colorOnSurface"
-                        android:background="@drawable/bg_ime_chip"
+                    <dev.voxflow.app.RecordPadView
+                        android:id="@+id/ime_record_container"
+                        android:layout_width="88dp"
+                        android:layout_height="104dp"
+                        android:foreground="@drawable/bg_ime_record_pad"
                         android:clickable="true"
                         android:focusable="true"
-                        android:contentDescription="@string/ime_settings" />
+                        android:contentDescription="@string/ime_tap_to_record">
+
+                        <ImageView
+                            android:id="@+id/ime_mic_icon"
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:layout_gravity="center"
+                            android:src="@drawable/vf_record"
+                            android:scaleType="fitCenter"
+                            android:tint="@color/ime_on_accent"
+                            android:importantForAccessibility="no" />
+                    </dev.voxflow.app.RecordPadView>
                 </LinearLayout>
 
-                <!-- 138dp middle slot: M1 full-grid capsule OR 2x6 emoji grid -->
-                <FrameLayout
+                <LinearLayout
+                    android:id="@+id/ime_emoji_row"
                     android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1">
+                    android:layout_height="match_parent"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical"
+                    android:visibility="gone" />
+            </FrameLayout>
 
-                    <FrameLayout
-                        android:id="@+id/ime_voice_row"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:paddingStart="4dp"
-                        android:paddingTop="2dp"
-                        android:paddingEnd="4dp"
-                        android:paddingBottom="2dp">
+            <!-- Unified 44dp bottom bar: [Keys 44] [Emoji 38 @ x=73] [Space] [Del 44] [Enter 44], radius 11dp -->
+            <LinearLayout
+                android:id="@+id/ime_bottom_bar"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/ime_bottom_bar_height"
+                android:orientation="horizontal"
+                android:baselineAligned="false">
 
-                        <LinearLayout
-                            android:id="@+id/ime_voice_capsule"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:paddingStart="14dp"
-                            android:paddingTop="10dp"
-                            android:paddingEnd="10dp"
-                            android:paddingBottom="10dp"
-                            android:background="@drawable/bg_ime_capsule"
-                            android:orientation="horizontal"
-                            android:gravity="center_vertical"
-                            android:baselineAligned="false">
+                <ImageView
+                    android:id="@+id/ime_switch_keyboard"
+                    android:layout_width="44dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="4dp"
+                    android:padding="10dp"
+                    android:src="@drawable/vf_keys"
+                    android:scaleType="fitCenter"
+                    android:background="@drawable/bg_ime_key_accent"
+                    android:tint="@color/ime_on_accent"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/ime_open_letters" />
 
-                            <FrameLayout
-                                android:layout_width="0dp"
-                                android:layout_height="match_parent"
-                                android:layout_weight="1">
+                <ImageView
+                    android:id="@+id/ime_emoji_toggle"
+                    android:layout_width="38dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="4dp"
+                    android:padding="7dp"
+                    android:src="@drawable/vf_emoji"
+                    android:background="@drawable/bg_ime_key"
+                    android:tint="@color/ime_text"
+                    android:scaleType="fitCenter"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/ime_emojis" />
 
-                                <dev.voxflow.app.WaveformView
-                                    android:id="@+id/ime_waveform"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="match_parent" />
+                <View
+                    android:id="@+id/ime_space"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="4dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/letter_space_hint" />
 
-                                <LinearLayout
-                                    android:id="@+id/ime_recovery_panel"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="match_parent"
-                                    android:orientation="vertical"
-                                    android:gravity="center"
-                                    android:paddingHorizontal="4dp"
-                                    android:visibility="gone">
+                <ImageView
+                    android:id="@+id/ime_backspace"
+                    android:layout_width="44dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="4dp"
+                    android:padding="10dp"
+                    android:src="@drawable/vf_erase"
+                    android:scaleType="fitCenter"
+                    android:background="@drawable/bg_ime_key"
+                    android:tint="@color/ime_text"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/ime_backspace" />
 
-                                    <TextView
-                                        android:id="@+id/ime_recovery_title"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:gravity="center"
-                                        android:maxLines="2"
-                                        android:ellipsize="end"
-                                        android:textAppearance="?attr/textAppearanceTitleSmall"
-                                        android:textColor="?attr/colorOnSurface" />
-
-                                    <TextView
-                                        android:id="@+id/ime_recovery_subtitle"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="3dp"
-                                        android:gravity="center"
-                                        android:maxLines="2"
-                                        android:ellipsize="end"
-                                        android:textAppearance="?attr/textAppearanceBodySmall"
-                                        android:textColor="?attr/colorOnSurfaceVariant"
-                                        android:visibility="gone" />
-
-                                    <com.google.android.material.button.MaterialButton
-                                        android:id="@+id/ime_recovery_button"
-                                        style="@style/Widget.Material3.Button.TonalButton"
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="6dp"
-                                        android:minHeight="48dp"
-                                        android:maxLines="1"
-                                        android:ellipsize="end"
-                                        android:paddingHorizontal="14dp"
-                                        android:textSize="13sp"
-                                        android:visibility="gone"
-                                        xmlns:app="http://schemas.android.com/apk/res-auto"
-                                        app:cornerRadius="16dp"
-                                        app:icon="@drawable/ic_refresh"
-                                        app:iconSize="17dp"
-                                        app:iconPadding="6dp" />
-                                </LinearLayout>
-                            </FrameLayout>
-
-                            <dev.voxflow.app.RecordPadView
-                                android:id="@+id/ime_record_container"
-                                android:layout_width="84dp"
-                                android:layout_height="match_parent"
-                                android:layout_marginStart="12dp"
-                                android:foreground="@drawable/bg_ime_record_pad"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:contentDescription="@string/ime_tap_to_record">
-
-                                <ImageView
-                                    android:id="@+id/ime_mic_icon"
-                                    android:layout_width="32dp"
-                                    android:layout_height="32dp"
-                                    android:layout_gravity="center"
-                                    android:src="@drawable/ic_mic"
-                                    android:scaleType="fitCenter"
-                                    android:tint="?attr/colorOnPrimaryContainer"
-                                    android:importantForAccessibility="no" />
-                            </dev.voxflow.app.RecordPadView>
-                        </LinearLayout>
-                    </FrameLayout>
-
-                    <LinearLayout
-                        android:id="@+id/ime_emoji_row"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:paddingHorizontal="4dp"
-                        android:orientation="vertical"
-                        android:visibility="gone" />
-                </FrameLayout>
+                <ImageView
+                    android:id="@+id/ime_enter"
+                    android:layout_width="44dp"
+                    android:layout_height="match_parent"
+                    android:padding="10dp"
+                    android:src="@drawable/vf_return"
+                    android:scaleType="fitCenter"
+                    android:background="@drawable/bg_ime_key"
+                    android:tint="@color/ime_text"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="@string/ime_enter" />
             </LinearLayout>
-
-            <!-- Style panel: replaces main panel above the unified bottom bar -->
-            <include layout="@layout/style_panel" />
-
-            <!-- Translation T3 panel: replaces main panel above the unified bottom bar -->
-            <include layout="@layout/translation_panel" />
-        </FrameLayout>
-
-        <!-- Unified 46dp bottom bar: [Mode 48] [Emoji 42] [Space] [Backspace 44] [Enter 48] -->
-        <LinearLayout
-            android:id="@+id/ime_bottom_bar"
-            android:layout_width="match_parent"
-            android:layout_height="@dimen/ime_bottom_bar_height"
-            android:paddingStart="4dp"
-            android:paddingTop="3dp"
-            android:paddingEnd="4dp"
-            android:paddingBottom="4dp"
-            android:orientation="horizontal"
-            android:baselineAligned="false">
-
-            <ImageView
-                android:id="@+id/ime_switch_keyboard"
-                android:layout_width="48dp"
-                android:layout_height="match_parent"
-                android:padding="8dp"
-                android:src="@drawable/ic_keyboard_switch"
-                android:backgroundTint="?attr/colorPrimaryContainer"
-                android:scaleType="centerInside"
-                android:background="@drawable/bg_ime_key"
-                android:tint="?attr/colorOnPrimaryContainer"
-                android:clickable="true"
-                android:focusable="true"
-                android:layout_marginEnd="3dp"
-                android:contentDescription="@string/ime_open_letters" />
-
-            <ImageView
-                android:id="@+id/ime_emoji_toggle"
-                android:layout_width="42dp"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="3dp"
-                android:padding="8dp"
-                android:src="@drawable/ic_emoji"
-                android:background="@drawable/bg_ime_key"
-                android:backgroundTint="@color/ime_emoji_key_fill"
-                android:tint="@color/ime_emoji_key_ink"
-                android:scaleType="centerInside"
-                android:clickable="true"
-                android:focusable="true"
-                android:contentDescription="@string/ime_emojis" />
-
-            <Button
-                android:id="@+id/ime_space"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:padding="0dp"
-                android:text="@string/ime_space"
-                android:textSize="14sp"
-                android:textAllCaps="false"
-                android:fontFamily="sans-serif"
-                android:letterSpacing="0"
-                android:gravity="center"
-                android:singleLine="true"
-                android:stateListAnimator="@null"
-                android:textColor="?attr/colorOnSurface"
-                android:background="@drawable/bg_ime_key"
-                android:backgroundTint="@color/ime_key_letter_fill"
-                android:clickable="true"
-                android:focusable="true"
-                android:layout_marginEnd="3dp"
-                android:contentDescription="@string/letter_space_hint" />
-
-            <ImageView
-                android:id="@+id/ime_backspace"
-                android:layout_width="44dp"
-                android:layout_height="match_parent"
-                android:padding="8dp"
-                android:src="@drawable/ic_backspace"
-                android:scaleType="centerInside"
-                android:background="@drawable/bg_ime_key"
-                android:tint="?attr/colorOnSurface"
-                android:clickable="true"
-                android:focusable="true"
-                android:layout_marginEnd="3dp"
-                android:contentDescription="@string/ime_backspace" />
-
-            <ImageView
-                android:id="@+id/ime_enter"
-                android:layout_width="48dp"
-                android:layout_height="match_parent"
-                android:padding="8dp"
-                android:src="@drawable/ic_enter"
-                android:scaleType="centerInside"
-                android:background="@drawable/bg_ime_key"
-                android:tint="?attr/colorOnSurface"
-                android:clickable="true"
-                android:focusable="true"
-                android:contentDescription="@string/ime_enter" />
         </LinearLayout>
-    </LinearLayout>
+
+        <!-- Full-height 232dp inline sheets (replace panel cleanly on the same height) -->
+        <include layout="@layout/style_panel" />
+        <include layout="@layout/translation_panel" />
+
+        <FrameLayout
+            android:id="@+id/ime_dynamic_sheet"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/ime_panel_bg"
+            android:visibility="gone" />
+    </FrameLayout>
 </LinearLayout>

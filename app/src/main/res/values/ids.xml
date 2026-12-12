@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="tag_markdown_source" type="id" />
+    <item name="ime_variant_1" type="id" />
+    <item name="ime_variant_2" type="id" />
+    <item name="ime_variant_3" type="id" />
+    <item name="ime_variant_4" type="id" />
 </resources>

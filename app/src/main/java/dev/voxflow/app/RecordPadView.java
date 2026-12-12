@@ -38,6 +38,7 @@ public class RecordPadView extends FrameLayout {
     private static final float ARC_LAPS_PER_SEC = 0.56f;
 
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint outlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint arcPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF fillRect = new RectF();
@@ -53,9 +54,11 @@ public class RecordPadView extends FrameLayout {
     // Theme tokens resolved once from this view's themed context.
     private int idleFillColor;
     private int idleIconColor;
+    private int idleOutlineColor;
     private int secondaryIdleFillColor;
     private int secondaryIdleIconColor;
     private boolean secondaryIdleStyle = false;
+    private boolean translating = false;
     private int noMicFillColor;
     private int noMicIconColor;
     private int loadingStartColor;
@@ -145,16 +148,13 @@ public class RecordPadView extends FrameLayout {
         cornerRadius = dp(CORNER_RADIUS_DP);
         arcStrokeWidth = dp(ARC_STROKE_DP);
 
-        idleFillColor = MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorPrimaryContainer, 0xFFD7FF4F);
-        idleIconColor = MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF14161A);
+        idleFillColor = context.getColor(R.color.ime_accent);
+        idleIconColor = context.getColor(R.color.ime_on_accent);
+        idleOutlineColor = context.getColor(R.color.ime_accent_outline);
         secondaryIdleFillColor = context.getColor(R.color.ime_key_letter_fill);
-        secondaryIdleIconColor = MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
+        secondaryIdleIconColor = context.getColor(R.color.ime_text);
         noMicFillColor = context.getColor(R.color.ime_key_action_fill);
-        noMicIconColor = MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5C5F66);
+        noMicIconColor = context.getColor(R.color.ime_text_secondary);
 
         loadingStartColor = context.getColor(R.color.pad_loading_start);
         loadingEndColor = context.getColor(R.color.pad_loading_end);
@@ -182,6 +182,8 @@ public class RecordPadView extends FrameLayout {
         currentArcAlpha = 0f;
 
         fillPaint.setStyle(Paint.Style.FILL);
+        outlinePaint.setStyle(Paint.Style.STROKE);
+        outlinePaint.setStrokeWidth(dp(1f));
         trackPaint.setStyle(Paint.Style.STROKE);
         trackPaint.setStrokeWidth(arcStrokeWidth * 0.85f);
         arcPaint.setStyle(Paint.Style.STROKE);
@@ -200,6 +202,20 @@ public class RecordPadView extends FrameLayout {
 
     public boolean isShowingProgressArc() {
         return currentArcAlpha > 0.05f || toArcAlpha > 0.05f;
+    }
+
+    /** Sets a custom corner radius in dp (e.g. 28 dp for the M2 voice keyboard pad). */
+    public void setCornerRadiusDp(float radiusDp) {
+        cornerRadius = dp(radiusDp);
+        if (getWidth() > 0 && getHeight() > 0) {
+            onSizeChanged(getWidth(), getHeight(), getWidth(), getHeight());
+        }
+        invalidate();
+    }
+
+    /** When true, POST_PROCESSING shows vf_translate instead of vf_spark. */
+    public void setTranslating(boolean translating) {
+        this.translating = translating;
     }
 
     /** Uses a calm studio surface fill in IDLE (for the secondary speaker pad in Dialogue). */
@@ -258,7 +274,7 @@ public class RecordPadView extends FrameLayout {
                 targetIconTint = recIconColor;
                 targetArcTint = currentArcColor;
                 targetArcVis = 0f;
-                targetIconRes = R.drawable.ic_stop;
+                targetIconRes = R.drawable.vf_stop;
                 break;
             case TRANSCRIBING:
                 targetStart = asrStartColor;
@@ -266,7 +282,7 @@ public class RecordPadView extends FrameLayout {
                 targetIconTint = asrIconColor;
                 targetArcTint = asrArcColor;
                 targetArcVis = 1f;
-                targetIconRes = R.drawable.ic_waveform;
+                targetIconRes = R.drawable.vf_bars;
                 break;
             case POST_PROCESSING:
                 targetStart = aiStartColor;
@@ -274,7 +290,7 @@ public class RecordPadView extends FrameLayout {
                 targetIconTint = aiIconColor;
                 targetArcTint = aiArcColor;
                 targetArcVis = 1f;
-                targetIconRes = R.drawable.ic_sparkles;
+                targetIconRes = translating ? R.drawable.vf_translate : R.drawable.vf_spark;
                 break;
             case LOADING:
                 targetStart = loadingStartColor;
@@ -282,7 +298,7 @@ public class RecordPadView extends FrameLayout {
                 targetIconTint = loadingIconColor;
                 targetArcTint = loadingArcColor;
                 targetArcVis = 1f;
-                targetIconRes = R.drawable.ic_waveform;
+                targetIconRes = R.drawable.vf_bars;
                 break;
             case IDLE:
             default:
@@ -295,12 +311,12 @@ public class RecordPadView extends FrameLayout {
                     targetStart = secondaryIdleFillColor;
                     targetEnd = secondaryIdleFillColor;
                     targetIconTint = secondaryIdleIconColor;
-                    targetIconRes = R.drawable.ic_mic;
+                    targetIconRes = R.drawable.vf_record;
                 } else {
                     targetStart = idleFillColor;
                     targetEnd = idleFillColor;
                     targetIconTint = idleIconColor;
-                    targetIconRes = R.drawable.ic_mic;
+                    targetIconRes = R.drawable.vf_record;
                 }
                 targetArcTint = currentArcColor;
                 targetArcVis = 0f;
@@ -436,6 +452,14 @@ public class RecordPadView extends FrameLayout {
             fillPaint.setColor(currentStartColor);
         }
         canvas.drawRoundRect(fillRect, cornerRadius, cornerRadius, fillPaint);
+
+        if (state == WaveformView.WaveState.IDLE && hasMicPermission && !secondaryIdleStyle
+                && Color.alpha(idleOutlineColor) > 0) {
+            outlinePaint.setColor(idleOutlineColor);
+            float half = outlinePaint.getStrokeWidth() / 2f;
+            canvas.drawRoundRect(half, half, getWidth() - half, getHeight() - half,
+                    Math.max(0f, cornerRadius - half), Math.max(0f, cornerRadius - half), outlinePaint);
+        }
 
         if (currentArcAlpha > 0.01f && perimeterLength > 0f) {
             int arcRgb = currentArcColor & 0x00FFFFFF;
