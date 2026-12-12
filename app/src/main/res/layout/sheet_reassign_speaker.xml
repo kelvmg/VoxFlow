@@ -1,109 +1,226 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:paddingStart="18dp"
-    android:paddingEnd="18dp"
-    android:paddingTop="10dp"
-    android:paddingBottom="24dp">
+    android:fillViewport="true">
 
-    <!-- Sheet grab handle -->
-    <View
-        android:layout_width="38dp"
-        android:layout_height="4dp"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginBottom="14dp"
-        android:background="@drawable/bg_sheet_handle" />
-
-    <!-- Header: "Кто говорит в 02:19?" + "▶ Прослушать" -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:baselineAligned="false">
+        android:orientation="vertical"
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="24dp">
 
-        <TextView
-            android:id="@+id/txt_reassign_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:textAppearance="?attr/textAppearanceTitleMedium"
-            android:textColor="?attr/colorOnSurface" />
+        <!-- Sheet grab handle -->
+        <View
+            android:layout_width="38dp"
+            android:layout_height="4dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_sheet_handle" />
 
-        <TextView
-            android:id="@+id/btn_reassign_preview"
-            android:layout_width="wrap_content"
+        <!-- Header: "Кто говорит в 02:19?" + "▶ Прослушать" -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:paddingTop="7dp"
-            android:paddingBottom="7dp"
-            android:background="@drawable/bg_pill_lime"
-            android:text="@string/diar_reassign_listen"
-            android:textSize="12.5sp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:baselineAligned="false">
+
+            <TextView
+                android:id="@+id/txt_reassign_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:textColor="?attr/colorOnSurface" />
+
+            <TextView
+                android:id="@+id/btn_reassign_preview"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="7dp"
+                android:paddingBottom="7dp"
+                android:background="@drawable/bg_pill_lime"
+                android:text="@string/diar_reassign_listen"
+                android:textSize="12.5sp"
+                android:textStyle="bold"
+                android:textColor="@color/md_on_primary_container"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+        <!-- Quoted replica excerpt -->
+        <TextView
+            android:id="@+id/txt_reassign_excerpt"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="9dp"
+            android:padding="11dp"
+            android:maxLines="2"
+            android:ellipsize="end"
+            android:background="@drawable/bg_group"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
+        <!-- Scope segmented switch: Only this turn vs All turns of current speaker -->
+        <LinearLayout
+            android:id="@+id/scope_reassign_track"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:layout_marginTop="11dp"
+            android:padding="3dp"
+            android:orientation="horizontal"
+            android:background="@drawable/bg_segment_track"
+            android:baselineAligned="false"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/btn_reassign_scope_one"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:paddingHorizontal="6dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/btn_reassign_scope_all"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:paddingHorizontal="6dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+        <!-- Always-visible inline new speaker / rename box -->
+        <LinearLayout
+            android:id="@+id/box_reassign_input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="11dp"
+            android:padding="11dp"
+            android:orientation="vertical"
+            android:background="@drawable/bg_turn_card">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:baselineAligned="false">
+
+                <EditText
+                    android:id="@+id/input_reassign_name"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:paddingHorizontal="11dp"
+                    android:background="@drawable/bg_dock_pill_btn"
+                    android:hint="@string/diar_reassign_name_hint"
+                    android:singleLine="true"
+                    android:imeOptions="actionDone"
+                    android:inputType="textPersonName|textCapWords"
+                    android:textSize="14sp"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textColorHint="?attr/colorOnSurfaceVariant"
+                    android:autofillHints="" />
+
+                <TextView
+                    android:id="@+id/btn_reassign_apply"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:paddingHorizontal="14dp"
+                    android:gravity="center"
+                    android:background="@drawable/bg_pill_lime"
+                    android:text="@string/diar_reassign_assign"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/md_on_primary_container"
+                    android:clickable="true"
+                    android:focusable="true" />
+            </LinearLayout>
+
+            <CheckBox
+                android:id="@+id/chk_reassign_remember"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:minHeight="36dp"
+                android:text="@string/diar_remember_voice"
+                android:textSize="12.5sp"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Saved voices from Voice Database (only shown when non-empty) -->
+        <LinearLayout
+            android:id="@+id/reassign_db_section"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="7dp"
+                android:text="@string/diar_reassign_from_db_only"
+                android:textAllCaps="true"
+                android:letterSpacing="0.06"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/reassign_extra_chips"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+        </LinearLayout>
+
+        <!-- Recording participants section -->
+        <TextView
+            android:id="@+id/lbl_reassign_participants"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:layout_marginBottom="7dp"
+            android:text="@string/diar_reassign_in_recording"
+            android:textAllCaps="true"
+            android:letterSpacing="0.06"
+            android:textSize="11sp"
             android:textStyle="bold"
-            android:textColor="@color/md_on_primary_container"
-            android:clickable="true"
-            android:focusable="true" />
-    </LinearLayout>
-
-    <!-- Quoted replica excerpt -->
-    <TextView
-        android:id="@+id/txt_reassign_excerpt"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:padding="12dp"
-        android:maxLines="3"
-        android:ellipsize="end"
-        android:background="@drawable/bg_group"
-        android:textAppearance="?attr/textAppearanceBodyMedium"
-        android:textColor="?attr/colorOnSurfaceVariant" />
-
-    <!-- Recording participants section -->
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
-        android:layout_marginBottom="8dp"
-        android:text="@string/diar_reassign_in_recording"
-        android:textAllCaps="true"
-        android:letterSpacing="0.06"
-        android:textSize="11sp"
-        android:textStyle="bold"
-        android:textColor="?attr/colorOnSurfaceVariant" />
-
-    <LinearLayout
-        android:id="@+id/reassign_recording_speakers"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical" />
-
-    <!-- Voice DB + New speaker section -->
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:layout_marginBottom="8dp"
-        android:text="@string/diar_reassign_from_db"
-        android:textAllCaps="true"
-        android:letterSpacing="0.06"
-        android:textSize="11sp"
-        android:textStyle="bold"
-        android:textColor="?attr/colorOnSurfaceVariant" />
-
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:scrollbars="none">
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <LinearLayout
-            android:id="@+id/reassign_extra_chips"
-            android:layout_width="wrap_content"
+            android:id="@+id/reassign_recording_speakers"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
-</LinearLayout>
+            android:orientation="vertical" />
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

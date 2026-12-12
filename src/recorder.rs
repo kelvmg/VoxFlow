@@ -225,3 +225,38 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_AudioTranscriber_diarizeNativ
         Err(err) => to_jstring(&mut env, &format!("ERR:{err}")),
     }
 }
+
+/// Extracts a single 192-dim L2-normalized `CAM++` voiceprint from a 16 kHz mono
+/// audio slice (for saving a brand-new speaker directly from one transcript turn).
+#[no_mangle]
+pub unsafe extern "system" fn Java_dev_voxflow_app_AudioTranscriber_extractSpeakerEmbeddingNative(
+    mut env: JNIEnv,
+    _class: JClass,
+    samples: JFloatArray,
+    emb_model_path: JString,
+    library_path: JString,
+) -> jstring {
+    let emb_path = match env.get_string(&emb_model_path) {
+        Ok(s) => PathBuf::from(String::from(s)),
+        Err(e) => return to_jstring(&mut env, &format!("ERR:invalid embedding path: {e}")),
+    };
+    let lib_path = match env.get_string(&library_path) {
+        Ok(s) => PathBuf::from(String::from(s)),
+        Err(e) => return to_jstring(&mut env, &format!("ERR:invalid runtime library: {e}")),
+    };
+    let pcm = match read_pcm_f32(&env, &samples) {
+        Ok(v) => v,
+        Err(e) => return to_jstring(&mut env, &format!("ERR:{e}")),
+    };
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        diarization::extract_embedding(&pcm, &emb_path, &lib_path)
+            .map_err(|e| format!("{e:#}"))
+    }))
+    .unwrap_or_else(|_| Err("Embedding extraction panicked".to_string()));
+
+    match result {
+        Ok(emb) => to_jstring(&mut env, &format!("OK:{}", diarization::embedding_to_json(&emb))),
+        Err(err) => to_jstring(&mut env, &format!("ERR:{err}")),
+    }
+}

@@ -85,7 +85,99 @@ struct DiarizationSessions {
     fbank: KaldiFbank,
 }
 
+struct EmbeddingOnlySession {
+    emb_path: PathBuf,
+    emb_session: Session,
+    fbank: KaldiFbank,
+}
+
 static DIARIZATION_CACHE: Lazy<Mutex<Option<DiarizationSessions>>> = Lazy::new(|| Mutex::new(None));
+static EMB_ONLY_CACHE: Lazy<Mutex<Option<EmbeddingOnlySession>>> = Lazy::new(|| Mutex::new(None));
+
+const SINGLE_EMB_MIN_SAMPLES: usize = 16_000; // 1.0 s minimum for a reliable single-turn voiceprint
+const SINGLE_EMB_MAX_SAMPLES: usize = 20 * SAMPLE_RATE; // cap at 20 s to stay <150 ms
+
+/// Extracts a single L2-normalized 192-dim `CAM++` voiceprint from a 16 kHz mono PCM slice.
+/// Reuses the cached diarization embedding session if already loaded, otherwise caches
+/// a standalone `CAM++` session so we never load `pyannote` unnecessarily.
+pub fn extract_embedding(pcm: &[f32], emb_path: &Path, library: &Path) -> Result<Vec<f32>> {
+    ensure!(
+        pcm.len() >= SINGLE_EMB_MIN_SAMPLES,
+        "Audio slice too short for voiceprint ({:.2}s < 1.00s)",
+        pcm.len() as f32 / SAMPLE_RATE as f32
+    );
+    let capped = if pcm.len() > SINGLE_EMB_MAX_SAMPLES {
+        &pcm[..SINGLE_EMB_MAX_SAMPLES]
+    } else {
+        pcm
+    };
+
+    // Fast path: reuse already-loaded CAM++ session from DIARIZATION_CACHE if same model path.
+    if let Ok(mut guard) = DIARIZATION_CACHE.lock() {
+        if let Some(sessions) = guard.as_mut() {
+            if sessions.emb_path == emb_path {
+                return run_campp_on_slice(capped, &mut sessions.emb_session, &sessions.fbank);
+            }
+        }
+    }
+
+    // Standalone lightweight CAM++ cache (no pyannote loaded).
+    let mut guard = EMB_ONLY_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let needs_load = guard
+        .as_ref()
+        .map(|s| s.emb_path != emb_path)
+        .unwrap_or(true);
+    if needs_load {
+        let environment = ort_runtime::environment(library)?;
+        let mut builder = Session::builder(environment)?
+            .with_intra_threads(2)
+            .and_then(|b| b.with_inter_threads(1))
+            .and_then(|b| b.with_optimization_level(GraphOptimizationLevel::Level3))
+            .map_err(|e| anyhow::anyhow!("configure CAM++ session: {e}"))?;
+        let emb_session = builder
+            .commit_from_file(emb_path)
+            .with_context(|| format!("load CAM++ from {}", emb_path.display()))?;
+        *guard = Some(EmbeddingOnlySession {
+            emb_path: emb_path.to_path_buf(),
+            emb_session,
+            fbank: KaldiFbank::new(),
+        });
+    }
+    let state = guard.as_mut().expect("CAM++ session cached");
+    run_campp_on_slice(capped, &mut state.emb_session, &state.fbank)
+}
+
+fn run_campp_on_slice(pcm: &[f32], emb_session: &mut Session, fbank: &KaldiFbank) -> Result<Vec<f32>> {
+    let (n_frames, feats) = fbank.compute_normalized(pcm);
+    ensure!(n_frames >= 5, "Too few acoustic frames for CAM++ ({n_frames})");
+    let feat_tensor = Tensor::<f32>::from_array(([1i64, n_frames as i64, FBANK_MELS as i64], feats))
+        .map_err(|e| anyhow::anyhow!("create fbank tensor: {e}"))?;
+    let out = emb_session
+        .run(ort::inputs![feat_tensor])
+        .map_err(|e| anyhow::anyhow!("run CAM++ embedding: {e}"))?;
+    let (_, emb_slice) = out[0]
+        .try_extract_tensor::<f32>()
+        .map_err(|e| anyhow::anyhow!("extract CAM++ embedding: {e}"))?;
+    let norm = l2_normalize(emb_slice);
+    ensure!(!norm.is_empty(), "Empty CAM++ embedding");
+    Ok(norm)
+}
+
+pub fn embedding_to_json(embedding: &[f32]) -> String {
+    let mut out = String::with_capacity(embedding.len() * 10 + 2);
+    out.push('[');
+    for (i, &v) in embedding.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        let clean = if v.is_finite() { v } else { 0.0 };
+        let _ = std::fmt::Write::write_fmt(&mut out, format_args!("{clean:.6}"));
+    }
+    out.push(']');
+    out
+}
 
 impl DiarizationSessions {
     fn load(seg_path: &Path, emb_path: &Path, library: &Path) -> Result<Self> {
@@ -1346,5 +1438,14 @@ mod tests {
         ];
         let path = viterbi_decode_windows(&windows, 2);
         assert_eq!(path, vec![0, 0, 0, 0, 0, 1, 1, 0, 0]);
+    }
+
+    #[test]
+    fn embedding_json_roundtrip_and_short_slice_rejection() {
+        let json = embedding_to_json(&[0.5, -0.25, f32::NAN]);
+        assert_eq!(json, "[0.500000,-0.250000,0.000000]");
+        let short = vec![0.0f32; 8_000]; // 0.5 s < 1.0 s minimum
+        let err = extract_embedding(&short, Path::new("missing.onnx"), Path::new("missing.so"));
+        assert!(err.is_err());
     }
 }

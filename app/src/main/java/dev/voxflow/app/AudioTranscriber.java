@@ -32,6 +32,15 @@ final class AudioTranscriber {
         t.setDaemon(true);
         return t;
     });
+    private static final ExecutorService EMBED_WORKER = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "voxflow-speaker-embed");
+        t.setDaemon(true);
+        return t;
+    });
+
+    interface EmbeddingCallback {
+        void onResult(float[] embedding);
+    }
 
     static {
         try {
@@ -351,6 +360,181 @@ final class AudioTranscriber {
         }
     }
 
+    /**
+     * Decodes a specific {@code [startMs, endMs]} slice of an audio file to 16 kHz mono PCM
+     * and extracts a 192-dim {@code CAM++} voiceprint on a background thread.
+     */
+    static void extractSpeakerEmbeddingAsync(
+            Context context,
+            File audioFile,
+            long startMs,
+            long endMs,
+            EmbeddingCallback callback) {
+        Context appContext = context.getApplicationContext();
+        Handler main = new Handler(Looper.getMainLooper());
+        EMBED_WORKER.execute(() -> {
+            float[] result = new float[0];
+            try {
+                String runtimePath = StreamingSettings.runtimePath(appContext);
+                File embFile = DiarizationModels.embFile(appContext);
+                if (audioFile != null && audioFile.exists() && audioFile.length() > 0L
+                        && runtimePath != null && embFile.exists() && embFile.length() > 0L) {
+                    long clampedEnd = Math.min(Math.max(endMs, startMs + 1_500L), startMs + 20_000L);
+                    float[] slice = decodeSliceTo16kMono(audioFile, Math.max(0L, startMs), clampedEnd);
+                    if (slice.length >= AudioChunker.SAMPLE_RATE) {
+                        String raw = extractSpeakerEmbeddingNative(
+                                slice, embFile.getAbsolutePath(), runtimePath);
+                        if (raw != null && raw.startsWith("OK:")) {
+                            result = SpeakerMatcher.decodeEmbedding(raw.substring(3));
+                        } else {
+                            Log.w(TAG, "Single-segment embedding failed: " + raw);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Cannot extract single-segment speaker embedding", e);
+            }
+            final float[] finalResult = result;
+            main.post(() -> {
+                if (callback != null) {
+                    callback.onResult(finalResult);
+                }
+            });
+        });
+    }
+
+    /**
+     * Seeks near {@code startMs} and decodes only the {@code [startMs, endMs]} window
+     * to 16 kHz mono PCM so voiceprint extraction on long recordings completes in ~50-150 ms.
+     */
+    static float[] decodeSliceTo16kMono(File file, long startMs, long endMs) throws IOException {
+        if (endMs <= startMs) return new float[0];
+        long startUs = Math.max(0L, startMs) * 1000L;
+        long endUs = endMs * 1000L;
+        long seekUs = Math.max(0L, startUs - 400_000L);
+
+        MediaExtractor extractor = new MediaExtractor();
+        MediaCodec codec = null;
+        try {
+            extractor.setDataSource(file.getAbsolutePath());
+            int trackIndex = -1;
+            MediaFormat format = null;
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat f = extractor.getTrackFormat(i);
+                String mime = f.getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("audio/")) {
+                    trackIndex = i;
+                    format = f;
+                    break;
+                }
+            }
+            if (trackIndex < 0 || format == null) {
+                throw new IOException("No audio track found in " + file.getName());
+            }
+            extractor.selectTrack(trackIndex);
+            extractor.seekTo(seekUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+
+            String mime = format.getString(MediaFormat.KEY_MIME);
+            int sampleRate = format.containsKey(MediaFormat.KEY_SAMPLE_RATE)
+                    ? format.getInteger(MediaFormat.KEY_SAMPLE_RATE) : AudioChunker.SAMPLE_RATE;
+            int channels = format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
+                    ? format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 1;
+
+            codec = MediaCodec.createDecoderByType(mime);
+            codec.configure(format, null, null, 0);
+            codec.start();
+
+            FloatBufferList mono = new FloatBufferList();
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            boolean inputDone = false;
+            boolean outputDone = false;
+
+            while (!outputDone) {
+                if (!inputDone) {
+                    int inIndex = codec.dequeueInputBuffer(10_000L);
+                    if (inIndex >= 0) {
+                        ByteBuffer inBuf = codec.getInputBuffer(inIndex);
+                        if (inBuf != null) {
+                            int sampleSize = extractor.readSampleData(inBuf, 0);
+                            long sampleTimeUs = extractor.getSampleTime();
+                            if (sampleSize < 0 || sampleTimeUs > endUs + 300_000L) {
+                                codec.queueInputBuffer(inIndex, 0, 0, 0L,
+                                        MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                                inputDone = true;
+                            } else {
+                                codec.queueInputBuffer(inIndex, 0, sampleSize, sampleTimeUs, 0);
+                                extractor.advance();
+                            }
+                        }
+                    }
+                }
+
+                int outIndex = codec.dequeueOutputBuffer(info, 10_000L);
+                if (outIndex >= 0) {
+                    ByteBuffer outBuf = codec.getOutputBuffer(outIndex);
+                    if (outBuf != null && info.size > 0) {
+                        long framePtsUs = info.presentationTimeUs;
+                        int shorts = info.size / 2;
+                        int frameCount = channels <= 1 ? shorts : shorts / channels;
+                        long bufDurUs = sampleRate > 0 ? (frameCount * 1_000_000L) / sampleRate : 0L;
+                        if (framePtsUs + bufDurUs >= startUs && framePtsUs <= endUs) {
+                            outBuf.position(info.offset);
+                            outBuf.limit(info.offset + info.size);
+                            ByteBuffer le = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN);
+                            for (int f = 0; f < frameCount; f++) {
+                                long samplePts = framePtsUs + (f * 1_000_000L) / Math.max(1, sampleRate);
+                                float sampleVal;
+                                if (channels <= 1) {
+                                    sampleVal = le.getShort() / 32768f;
+                                } else {
+                                    float sum = 0f;
+                                    for (int c = 0; c < channels; c++) {
+                                        sum += le.getShort() / 32768f;
+                                    }
+                                    sampleVal = sum / channels;
+                                }
+                                if (samplePts >= startUs && samplePts <= endUs) {
+                                    mono.add(sampleVal);
+                                }
+                            }
+                        }
+                    }
+                    codec.releaseOutputBuffer(outIndex, false);
+                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                            || info.presentationTimeUs > endUs + 200_000L) {
+                        outputDone = true;
+                    }
+                } else if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    MediaFormat outFmt = codec.getOutputFormat();
+                    if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                        sampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                    }
+                    if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                        channels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                    }
+                }
+            }
+
+            float[] raw = mono.toArray();
+            if (sampleRate == AudioChunker.SAMPLE_RATE || raw.length == 0) {
+                return raw;
+            }
+            return AudioChunker.resampleLinear(raw, sampleRate, AudioChunker.SAMPLE_RATE);
+        } finally {
+            if (codec != null) {
+                try {
+                    codec.stop();
+                } catch (RuntimeException ignored) {
+                }
+                try {
+                    codec.release();
+                } catch (RuntimeException ignored) {
+                }
+            }
+            extractor.release();
+        }
+    }
+
     private static native void resetCancelNative();
     private static native void cancelNative();
     private static native String transcribeOfflineChunkNative(
@@ -359,4 +543,6 @@ final class AudioTranscriber {
             Context context, float[] samples16k, String directory, String library);
     static native String diarizeNative(
             float[] samples16k, String segModelPath, String embModelPath, String libraryPath, int numSpeakersHint);
+    static native String extractSpeakerEmbeddingNative(
+            float[] samples16k, String embModelPath, String libraryPath);
 }

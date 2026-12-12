@@ -823,6 +823,14 @@
     <string name="diar_reassign_new_speaker">+ Новый спикер…</string>
     <string name="diar_reassign_new_title">Имя нового спикера</string>
     <string name="diar_reassign_done">Спикер в %1$s изменён на %2$s</string>
+    <string name="diar_reassign_scope_one">Только %1$s</string>
+    <string name="diar_reassign_scope_all">Все «%1$s» (%2$d)</string>
+    <string name="diar_reassign_name_hint">Имя нового спикера…</string>
+    <string name="diar_reassign_from_db_only">Из базы голосов</string>
+    <string name="diar_reassign_rename_hint">Назвать</string>
+    <string name="diar_reassign_remember_slice">Запомнить голос по этому отрезку (CAM++ · %1$d с)</string>
+    <string name="diar_reassign_voice_learned">Голос «%1$s» сохранён в «Базу голосов»</string>
+    <string name="diar_reassign_all_done">Все реплики «%1$s» переименованы в «%2$s»</string>
     <plurals name="transcript_turns_hint">
         <item quantity="one">%1$d реплика · тап для воспроизведения</item>
         <item quantity="few">%1$d реплики · тап для воспроизведения</item>

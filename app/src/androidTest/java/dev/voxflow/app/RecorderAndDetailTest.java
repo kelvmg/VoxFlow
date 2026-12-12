@@ -331,7 +331,7 @@ public class RecorderAndDetailTest {
                 container.getChildAt(1).findViewById(R.id.btn_turn_speaker).performClick();
             });
 
-            onView(withText(containsString("02:19"))).check(matches(isDisplayed()));
+            onView(withId(R.id.txt_reassign_title)).check(matches(withText(containsString("02:19"))));
             onView(allOf(isDescendantOfA(withId(R.id.reassign_recording_speakers)),
                     withText("Игорь"))).perform(click());
         }
@@ -342,6 +342,68 @@ public class RecorderAndDetailTest {
         assertTrue(updated.body.contains("[02:19] **Игорь:** По серверу прогнали нагрузку."));
         assertTrue("Later turn by Мария must remain unchanged",
                 updated.body.contains("[04:45] **Мария:** Эта реплика Марии останется."));
+    }
+
+    @Test
+    public void inlineNewSpeakerCreationAndUnrecognizedSpeakerAllTurnsRenameWork() {
+        JournalStore store = JournalStore.get(context);
+        SpeakerMatcher.RecordingSpeaker s0 = new SpeakerMatcher.RecordingSpeaker(
+                0, "Алексей", SpeakerMatcher.l2Normalize(new float[]{1f, 0f, 0f, 0f}));
+        s0.confirmed = true;
+        SpeakerMatcher.RecordingSpeaker s1 = new SpeakerMatcher.RecordingSpeaker(
+                1, "Спикер 2", SpeakerMatcher.l2Normalize(new float[]{0f, 1f, 0f, 0f}));
+        // Unconfirmed unrecognized speaker with voiceprint embedding
+
+        String body = "[00:05] **Алексей:** Начнём созвон.\n\n"
+                + "[00:25] **Спикер 2:** Первая реплика неизвестного.\n\n"
+                + "[00:50] **Спикер 2:** Вторая реплика неизвестного.\n\n"
+                + "[01:20] **Алексей:** Вставка нового участника.";
+
+        long recId = store.insertRecording(
+                "Проверка нового спикера",
+                body,
+                null, 0L, 120_000L, "GigaAM v3", "[]");
+        createdSharedIds.add(recId);
+        assertTrue(store.updateRecordingSpeakers(recId,
+                SpeakerMatcher.encodeRecordingSpeakers(Arrays.asList(s0, s1))));
+
+        Intent intent = new Intent(context, RecordingDetailActivity.class);
+        intent.putExtra(RecordingDetailActivity.EXTRA_ENTRY_ID, recId);
+        try (ActivityScenario<RecordingDetailActivity> sc = ActivityScenario.launch(intent)) {
+            // 1) Tap unrecognized "Спикер 2" on turn 1 -> scope defaults to All ("Все «Спикер 2» (2)") + remember voice
+            sc.onActivity(activity -> {
+                android.widget.LinearLayout container = activity.findViewById(R.id.transcript_turns_container);
+                container.getChildAt(1).findViewById(R.id.btn_turn_speaker).performClick();
+            });
+            onView(withId(R.id.input_reassign_name)).perform(replaceText("Олег Тест"));
+            onView(withId(R.id.btn_reassign_apply)).perform(click());
+
+            // 2) Tap confirmed "Алексей" on turn 3 -> scope defaults to single turn ("Только 01:20") -> create brand-new "Дарья Тест"
+            sc.onActivity(activity -> {
+                android.widget.LinearLayout container = activity.findViewById(R.id.transcript_turns_container);
+                container.getChildAt(3).findViewById(R.id.btn_turn_speaker).performClick();
+            });
+            onView(withId(R.id.input_reassign_name)).perform(replaceText("Дарья Тест"));
+            onView(withId(R.id.btn_reassign_apply)).perform(click());
+        }
+
+        JournalEntry updated = store.getById(recId);
+        assertNotNull(updated);
+        assertTrue("Turn 0 must stay Алексей", updated.body.contains("[00:05] **Алексей:** Начнём созвон."));
+        assertTrue("Turn 1 must become Олег Тест", updated.body.contains("[00:25] **Олег Тест:** Первая реплика неизвестного."));
+        assertTrue("Turn 2 must also become Олег Тест", updated.body.contains("[00:50] **Олег Тест:** Вторая реплика неизвестного."));
+        assertTrue("Turn 3 must become brand-new Дарья Тест", updated.body.contains("[01:20] **Дарья Тест:** Вставка нового участника."));
+
+        // Олег Тест's voiceprint from Спикер 2 must be saved in Voice Database!
+        boolean foundOlegProfile = false;
+        for (SpeakerMatcher.SpeakerProfile p : store.listSpeakerProfiles()) {
+            if ("Олег Тест".equals(p.name)) {
+                foundOlegProfile = true;
+                createdProfileIds.add(p.id);
+                assertEquals(4, p.embedding.length);
+            }
+        }
+        assertTrue("Unrecognized speaker's voiceprint must be saved when remember checkbox is checked", foundOlegProfile);
     }
 
     @Test
@@ -382,5 +444,15 @@ public class RecorderAndDetailTest {
             }
         }
         assertTrue("Middle turn (spk2_a) must be assigned to a different speaker", sawOther);
+
+        // Verify fast single-slice decoding + standalone CAM++ embedding extraction
+        float[] slice = AudioTranscriber.decodeSliceTo16kMono(wav, 500L, 3_500L);
+        assertTrue("3-second slice should contain ~48k samples, got " + slice.length, slice.length >= 24_000);
+        String singleRaw = AudioTranscriber.extractSpeakerEmbeddingNative(
+                slice, emb.getAbsolutePath(), runtimePath);
+        assertNotNull(singleRaw);
+        assertTrue("Expected OK: from single-segment CAM++, got: " + singleRaw, singleRaw.startsWith("OK:"));
+        float[] singleEmb = SpeakerMatcher.decodeEmbedding(singleRaw.substring(3));
+        assertEquals("Single-segment CAM++ embedding dim must be 192", 192, singleEmb.length);
     }
 }

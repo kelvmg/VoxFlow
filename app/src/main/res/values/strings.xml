@@ -820,6 +820,14 @@
     <string name="diar_reassign_new_speaker">+ New speaker…</string>
     <string name="diar_reassign_new_title">New speaker name</string>
     <string name="diar_reassign_done">Speaker at %1$s changed to %2$s</string>
+    <string name="diar_reassign_scope_one">Only %1$s</string>
+    <string name="diar_reassign_scope_all">All “%1$s” (%2$d)</string>
+    <string name="diar_reassign_name_hint">New speaker name…</string>
+    <string name="diar_reassign_from_db_only">From voice database</string>
+    <string name="diar_reassign_rename_hint">Rename</string>
+    <string name="diar_reassign_remember_slice">Remember voice from this clip (CAM++ · %1$d s)</string>
+    <string name="diar_reassign_voice_learned">Voice of %1$s saved to Voice database</string>
+    <string name="diar_reassign_all_done">All turns of %1$s renamed to %2$s</string>
     <plurals name="transcript_turns_hint">
         <item quantity="one">%1$d turn · tap to play</item>
         <item quantity="other">%1$d turns · tap to play</item>

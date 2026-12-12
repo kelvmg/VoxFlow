@@ -16,6 +16,8 @@ import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -29,6 +31,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
@@ -718,12 +721,22 @@ public class RecordingDetailActivity extends AppCompatActivity {
         BottomSheetDialog sheet = new BottomSheetDialog(this);
         View content = LayoutInflater.from(this).inflate(R.layout.sheet_reassign_speaker, null, false);
         sheet.setContentView(content);
+        sheet.getBehavior().setSkipCollapsed(true);
+        sheet.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
 
         TextView sheetTitle = content.findViewById(R.id.txt_reassign_title);
         TextView previewBtn = content.findViewById(R.id.btn_reassign_preview);
         TextView excerptView = content.findViewById(R.id.txt_reassign_excerpt);
-        LinearLayout recordingList = content.findViewById(R.id.reassign_recording_speakers);
+        View scopeTrack = content.findViewById(R.id.scope_reassign_track);
+        TextView scopeOneBtn = content.findViewById(R.id.btn_reassign_scope_one);
+        TextView scopeAllBtn = content.findViewById(R.id.btn_reassign_scope_all);
+        EditText nameInput = content.findViewById(R.id.input_reassign_name);
+        TextView applyBtn = content.findViewById(R.id.btn_reassign_apply);
+        CheckBox rememberCheck = content.findViewById(R.id.chk_reassign_remember);
+        View dbSection = content.findViewById(R.id.reassign_db_section);
         LinearLayout extraChips = content.findViewById(R.id.reassign_extra_chips);
+        View participantsLabel = content.findViewById(R.id.lbl_reassign_participants);
+        LinearLayout recordingList = content.findViewById(R.id.reassign_recording_speakers);
 
         String tsLabel = turn.hasTimestamp() ? turn.timestampLabel : "#" + (turn.index + 1);
         sheetTitle.setText(getString(R.string.diar_reassign_title, tsLabel));
@@ -764,6 +777,117 @@ public class RecordingDetailActivity extends AppCompatActivity {
 
         List<SpeakerMatcher.RecordingSpeaker> recordingSpeakers =
                 SpeakerMatcher.decodeRecordingSpeakers(entry.speakersJson);
+        SpeakerMatcher.RecordingSpeaker currentRecSpk = null;
+        if (turn.hasSpeaker()) {
+            String curKey = TranscriptTurns.normalizeSpeakerKey(turn.speakerName);
+            for (SpeakerMatcher.RecordingSpeaker rs : recordingSpeakers) {
+                if (rs != null && TranscriptTurns.normalizeSpeakerKey(rs.name).equals(curKey)) {
+                    currentRecSpk = rs;
+                    break;
+                }
+            }
+        }
+        final SpeakerMatcher.RecordingSpeaker matchedCurrentSpk = currentRecSpk;
+        int sameSpeakerCount = turn.hasSpeaker()
+                ? TranscriptTurns.countTurnsBySpeaker(parsedTurns, turn.speakerName) : 0;
+        boolean isUnrecognized = turn.hasSpeaker()
+                && TranscriptTurns.isUnrecognizedSpeaker(currentRecSpk, turn.speakerName);
+
+        // Smart default: if speaker is unrecognized ("Спикер 3"), default to renaming all their turns;
+        // if speaker is already a named person, default to editing only this single turn.
+        final boolean[] scopeAll = {isUnrecognized};
+
+        long turnDurMs = turn.hasTimestamp() ? Math.max(0L, turn.endMs - turn.startMs) : 0L;
+        boolean hasWholeSpkEmb = matchedCurrentSpk != null && matchedCurrentSpk.embedding.length > 0;
+        boolean canExtractSlice = hasAudioFile()
+                && DiarizationModels.isInstalled(this)
+                && turn.hasTimestamp()
+                && turnDurMs >= 1_500L;
+
+        int onSurface = MaterialColors.getColor(
+                content, com.google.android.material.R.attr.colorOnSurface, 0xFFEAECEF);
+        int muted = MaterialColors.getColor(
+                content, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+        int primary = getColor(R.color.md_primary);
+        int onPrimaryContainer = getColor(R.color.md_on_primary_container);
+
+        Runnable syncRememberCheck = () -> {
+            if (scopeAll[0] && hasWholeSpkEmb) {
+                rememberCheck.setVisibility(View.VISIBLE);
+                rememberCheck.setText(R.string.diar_remember_voice);
+                rememberCheck.setChecked(isUnrecognized);
+            } else if (canExtractSlice) {
+                int secs = Math.max(2, Math.round(turnDurMs / 1000f));
+                rememberCheck.setVisibility(View.VISIBLE);
+                rememberCheck.setText(getString(R.string.diar_reassign_remember_slice, secs));
+                rememberCheck.setChecked(true);
+            } else {
+                rememberCheck.setVisibility(View.GONE);
+                rememberCheck.setChecked(false);
+            }
+        };
+
+        Runnable syncScopeUi = () -> {
+            if (scopeAll[0]) {
+                scopeAllBtn.setBackgroundResource(R.drawable.bg_segment_selected);
+                scopeAllBtn.setTextColor(onPrimaryContainer);
+                scopeOneBtn.setBackground(null);
+                scopeOneBtn.setTextColor(muted);
+            } else {
+                scopeOneBtn.setBackgroundResource(R.drawable.bg_segment_selected);
+                scopeOneBtn.setTextColor(onPrimaryContainer);
+                scopeAllBtn.setBackground(null);
+                scopeAllBtn.setTextColor(muted);
+            }
+            syncRememberCheck.run();
+        };
+
+        if (turn.hasSpeaker() && sameSpeakerCount >= 2) {
+            scopeTrack.setVisibility(View.VISIBLE);
+            scopeOneBtn.setText(getString(R.string.diar_reassign_scope_one, tsLabel));
+            scopeAllBtn.setText(getString(R.string.diar_reassign_scope_all, turn.speakerName, sameSpeakerCount));
+            scopeOneBtn.setOnClickListener(v -> {
+                Haptics.keyTap(v);
+                scopeAll[0] = false;
+                syncScopeUi.run();
+            });
+            scopeAllBtn.setOnClickListener(v -> {
+                Haptics.keyTap(v);
+                scopeAll[0] = true;
+                syncScopeUi.run();
+            });
+        } else {
+            scopeTrack.setVisibility(View.GONE);
+        }
+        syncScopeUi.run();
+
+        Runnable submitTypedName = () -> {
+            String typed = nameInput.getText() == null ? "" : nameInput.getText().toString().trim();
+            if (typed.isEmpty()) {
+                nameInput.requestFocus();
+                InputMethodManager imm = getSystemService(InputMethodManager.class);
+                if (imm != null) {
+                    imm.showSoftInput(nameInput, InputMethodManager.SHOW_IMPLICIT);
+                }
+                return;
+            }
+            boolean remember = rememberCheck.getVisibility() == View.VISIBLE && rememberCheck.isChecked();
+            sheet.dismiss();
+            applySpeakerAssignment(turn, typed, -1L, scopeAll[0], remember);
+        };
+
+        applyBtn.setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            submitTypedName.run();
+        });
+        nameInput.setOnEditorActionListener((tv, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                submitTypedName.run();
+                return true;
+            }
+            return false;
+        });
+
         List<String> participants = TranscriptTurns.collectDistinctSpeakers(recordingSpeakers, parsedTurns);
         Set<String> participantKeys = new HashSet<>();
         for (String name : participants) {
@@ -771,14 +895,44 @@ public class RecordingDetailActivity extends AppCompatActivity {
         }
 
         float d = getResources().getDisplayMetrics().density;
+        int chipPadH = Math.round(12 * d);
+        int chipPadV = Math.round(7 * d);
+        int chipGap = Math.round(8 * d);
+
+        // Saved voice profiles from Voice DB (not yet listed among recording participants)
+        List<SpeakerMatcher.SpeakerProfile> profiles = store.listSpeakerProfiles();
+        int dbCount = 0;
+        for (SpeakerMatcher.SpeakerProfile prof : profiles) {
+            if (prof == null || prof.name.isEmpty()) continue;
+            if (participantKeys.contains(TranscriptTurns.normalizeSpeakerKey(prof.name))) continue;
+            dbCount++;
+            TextView chip = new TextView(this);
+            chip.setText("+ " + prof.name);
+            chip.setTextSize(12.5f);
+            chip.setTextColor(onSurface);
+            chip.setBackgroundResource(R.drawable.bg_filter_chip);
+            chip.setPadding(chipPadH, chipPadV, chipPadH, chipPadV);
+            chip.setClickable(true);
+            chip.setFocusable(true);
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            cLp.setMarginEnd(chipGap);
+            chip.setLayoutParams(cLp);
+            chip.setOnClickListener(v -> {
+                Haptics.keyTap(v);
+                boolean remember = rememberCheck.getVisibility() == View.VISIBLE && rememberCheck.isChecked();
+                sheet.dismiss();
+                applySpeakerAssignment(turn, prof.name, prof.id, scopeAll[0], remember);
+            });
+            extraChips.addView(chip);
+        }
+        dbSection.setVisibility(dbCount > 0 ? View.VISIBLE : View.GONE);
+
+        // Recording participants list
         int rowPadH = Math.round(12 * d);
-        int rowPadV = Math.round(11 * d);
+        int rowPadV = Math.round(10 * d);
         int gap = Math.round(7 * d);
-        int onSurface = MaterialColors.getColor(
-                content, com.google.android.material.R.attr.colorOnSurface, 0xFFEAECEF);
-        int muted = MaterialColors.getColor(
-                content, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
-        int primary = getColor(R.color.md_primary);
+        participantsLabel.setVisibility(participants.isEmpty() ? View.GONE : View.VISIBLE);
 
         for (String name : participants) {
             boolean isCurrent = turn.hasSpeaker()
@@ -814,134 +968,199 @@ public class RecordingDetailActivity extends AppCompatActivity {
             row.addView(nameView, nameLp);
 
             TextView badge = new TextView(this);
-            badge.setText(isCurrent ? R.string.diar_reassign_selected : R.string.diar_reassign_assign);
+            if (isCurrent) {
+                badge.setText(isUnrecognized ? R.string.diar_reassign_rename_hint : R.string.diar_reassign_selected);
+                badge.setTextColor(primary);
+            } else {
+                badge.setText(R.string.diar_reassign_assign);
+                badge.setTextColor(muted);
+            }
             badge.setTextSize(12f);
             badge.setTypeface(null, android.graphics.Typeface.BOLD);
-            badge.setTextColor(isCurrent ? primary : muted);
             row.addView(badge);
 
             row.setOnClickListener(v -> {
                 Haptics.keyTap(v);
-                sheet.dismiss();
-                if (!isCurrent) {
-                    applyPerTurnSpeakerChange(turn, name, -1L);
+                if (isCurrent) {
+                    // Focus inline input so tapping an unrecognized "Спикер 3" immediately lets you name it.
+                    if (!isUnrecognized) {
+                        nameInput.setText(name);
+                        nameInput.setSelection(name.length());
+                    }
+                    nameInput.requestFocus();
+                    InputMethodManager imm = getSystemService(InputMethodManager.class);
+                    if (imm != null) {
+                        imm.showSoftInput(nameInput, InputMethodManager.SHOW_IMPLICIT);
+                    }
+                } else {
+                    boolean remember = scopeAll[0]
+                            && rememberCheck.getVisibility() == View.VISIBLE
+                            && rememberCheck.isChecked();
+                    sheet.dismiss();
+                    applySpeakerAssignment(turn, name, -1L, scopeAll[0], remember);
                 }
             });
             recordingList.addView(row);
         }
 
-        // Extra chips: saved voice profiles not yet in this recording + "+ New speaker..."
-        int chipPadH = Math.round(12 * d);
-        int chipPadV = Math.round(7 * d);
-        int chipGap = Math.round(8 * d);
-        List<SpeakerMatcher.SpeakerProfile> profiles = store.listSpeakerProfiles();
-        for (SpeakerMatcher.SpeakerProfile prof : profiles) {
-            if (prof == null || prof.name.isEmpty()) continue;
-            if (participantKeys.contains(TranscriptTurns.normalizeSpeakerKey(prof.name))) continue;
-            TextView chip = new TextView(this);
-            chip.setText("+ " + prof.name);
-            chip.setTextSize(12.5f);
-            chip.setTextColor(onSurface);
-            chip.setBackgroundResource(R.drawable.bg_filter_chip);
-            chip.setPadding(chipPadH, chipPadV, chipPadH, chipPadV);
-            chip.setClickable(true);
-            chip.setFocusable(true);
-            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            cLp.setMarginEnd(chipGap);
-            chip.setLayoutParams(cLp);
-            chip.setOnClickListener(v -> {
-                Haptics.keyTap(v);
-                sheet.dismiss();
-                applyPerTurnSpeakerChange(turn, prof.name, prof.id);
-            });
-            extraChips.addView(chip);
-        }
-
-        TextView newChip = new TextView(this);
-        newChip.setText(R.string.diar_reassign_new_speaker);
-        newChip.setTextSize(12.5f);
-        newChip.setTextColor(primary);
-        newChip.setBackgroundResource(R.drawable.bg_filter_chip);
-        newChip.setPadding(chipPadH, chipPadV, chipPadH, chipPadV);
-        newChip.setClickable(true);
-        newChip.setFocusable(true);
-        newChip.setOnClickListener(v -> {
-            Haptics.keyTap(v);
-            sheet.dismiss();
-            promptNewSpeakerForTurn(turn);
-        });
-        extraChips.addView(newChip);
-
         sheet.show();
     }
 
-    private void promptNewSpeakerForTurn(TranscriptTurns.Turn turn) {
-        EditText input = new EditText(this);
-        input.setSingleLine(true);
-        input.setHint(R.string.diar_rename_speaker_hint);
-
-        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
-        FrameLayout wrap = new FrameLayout(this);
-        wrap.setPadding(pad, pad / 2, pad, 0);
-        wrap.addView(input);
-
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.diar_reassign_new_title)
-                .setView(wrap)
-                .setNegativeButton(R.string.variant_cancel, null)
-                .setPositiveButton(R.string.note_save, (d, w) -> {
-                    String name = input.getText() == null ? "" : input.getText().toString().trim();
-                    if (!name.isEmpty()) {
-                        applyPerTurnSpeakerChange(turn, name, -1L);
-                    }
-                })
-                .show();
-    }
-
-    private void applyPerTurnSpeakerChange(
-            TranscriptTurns.Turn turn, String newSpeakerName, long matchedProfileId) {
+    private void applySpeakerAssignment(
+            TranscriptTurns.Turn turn,
+            String newSpeakerName,
+            long matchedProfileId,
+            boolean applyToAllOfOldSpeaker,
+            boolean rememberVoice) {
         if (entry == null || newSpeakerName == null || newSpeakerName.trim().isEmpty()) return;
         String cleanName = newSpeakerName.trim();
         String currentTranscript = transcriptInput.getText() == null
                 ? "" : transcriptInput.getText().toString();
-        String updatedTranscript = TranscriptTurns.replaceTurnSpeaker(
-                currentTranscript, turn.index, cleanName);
+        String oldName = turn.hasSpeaker() ? turn.speakerName : "";
+        boolean canRenameAll = applyToAllOfOldSpeaker && !oldName.isEmpty();
+
+        String updatedTranscript = canRenameAll
+                ? SpeakerMatcher.renameSpeakerInTranscript(currentTranscript, oldName, cleanName)
+                : TranscriptTurns.replaceTurnSpeaker(currentTranscript, turn.index, cleanName);
         if (updatedTranscript.equals(currentTranscript)) return;
 
         transcriptInput.setText(updatedTranscript);
         lastPersistedTranscript = updatedTranscript;
         store.updateRecordingTranscript(entryId, null, updatedTranscript, null);
 
-        // Keep speakersJson in sync if a newly introduced speaker was assigned
         List<SpeakerMatcher.RecordingSpeaker> speakers =
                 SpeakerMatcher.decodeRecordingSpeakers(entry.speakersJson);
-        boolean exists = false;
+        String normOld = TranscriptTurns.normalizeSpeakerKey(oldName);
         String normNew = TranscriptTurns.normalizeSpeakerKey(cleanName);
-        for (SpeakerMatcher.RecordingSpeaker s : speakers) {
-            if (s != null && TranscriptTurns.normalizeSpeakerKey(s.name).equals(normNew)) {
-                exists = true;
-                break;
+        boolean needAsyncSliceEmbedding = false;
+        long targetProfileId = matchedProfileId;
+
+        if (canRenameAll) {
+            SpeakerMatcher.RecordingSpeaker oldSpk = null;
+            SpeakerMatcher.RecordingSpeaker existingTargetSpk = null;
+            for (SpeakerMatcher.RecordingSpeaker s : speakers) {
+                if (s == null) continue;
+                String k = TranscriptTurns.normalizeSpeakerKey(s.name);
+                if (k.equals(normOld)) oldSpk = s;
+                if (k.equals(normNew)) existingTargetSpk = s;
             }
-        }
-        if (!exists) {
-            SpeakerMatcher.RecordingSpeaker added =
-                    new SpeakerMatcher.RecordingSpeaker(speakers.size(), cleanName, new float[0]);
-            added.confirmed = true;
-            if (matchedProfileId > 0L) {
-                added.matchedProfileId = matchedProfileId;
+            if (oldSpk != null) {
+                float[] embToSave = oldSpk.embedding;
+                if (existingTargetSpk != null && existingTargetSpk != oldSpk) {
+                    // Merging old speaker cluster into an existing recording speaker
+                    if (targetProfileId <= 0L && existingTargetSpk.matchedProfileId > 0L) {
+                        targetProfileId = existingTargetSpk.matchedProfileId;
+                    }
+                    if (rememberVoice && embToSave.length > 0) {
+                        long savedId = store.upsertSpeakerProfile(targetProfileId, cleanName, embToSave);
+                        if (savedId > 0L) existingTargetSpk.matchedProfileId = savedId;
+                    }
+                    speakers.remove(oldSpk);
+                } else {
+                    oldSpk.name = cleanName;
+                    oldSpk.confirmed = true;
+                    oldSpk.autoMatched = false;
+                    if (targetProfileId <= 0L && cleanName.equalsIgnoreCase(oldSpk.suggestedName)) {
+                        targetProfileId = oldSpk.matchedProfileId;
+                    }
+                    if (rememberVoice) {
+                        if (embToSave.length > 0) {
+                            long savedId = store.upsertSpeakerProfile(targetProfileId, cleanName, embToSave);
+                            if (savedId > 0L) oldSpk.matchedProfileId = savedId;
+                        } else {
+                            needAsyncSliceEmbedding = true;
+                        }
+                    } else if (targetProfileId > 0L) {
+                        oldSpk.matchedProfileId = targetProfileId;
+                    }
+                }
+            } else {
+                SpeakerMatcher.RecordingSpeaker added =
+                        new SpeakerMatcher.RecordingSpeaker(speakers.size(), cleanName, new float[0]);
+                added.confirmed = true;
+                if (targetProfileId > 0L) added.matchedProfileId = targetProfileId;
+                speakers.add(added);
+                if (rememberVoice) needAsyncSliceEmbedding = true;
             }
-            speakers.add(added);
-            store.updateRecordingSpeakers(entryId, SpeakerMatcher.encodeRecordingSpeakers(speakers));
+        } else {
+            SpeakerMatcher.RecordingSpeaker targetSpk = null;
+            for (SpeakerMatcher.RecordingSpeaker s : speakers) {
+                if (s != null && TranscriptTurns.normalizeSpeakerKey(s.name).equals(normNew)) {
+                    targetSpk = s;
+                    break;
+                }
+            }
+            if (targetSpk == null) {
+                SpeakerMatcher.RecordingSpeaker added =
+                        new SpeakerMatcher.RecordingSpeaker(speakers.size(), cleanName, new float[0]);
+                added.confirmed = true;
+                if (targetProfileId > 0L) added.matchedProfileId = targetProfileId;
+                speakers.add(added);
+            } else {
+                targetSpk.confirmed = true;
+                if (targetProfileId > 0L && targetSpk.matchedProfileId <= 0L) {
+                    targetSpk.matchedProfileId = targetProfileId;
+                }
+            }
+            if (rememberVoice) {
+                needAsyncSliceEmbedding = true;
+            }
         }
 
+        store.updateRecordingSpeakers(entryId, SpeakerMatcher.encodeRecordingSpeakers(speakers));
         entry = store.getById(entryId);
         updateTranscriptDisplay();
         bindSpeakers();
+
         String tsLabel = turn.hasTimestamp() ? turn.timestampLabel : "#" + (turn.index + 1);
-        Snackbar.make(titleView,
-                getString(R.string.diar_reassign_done, tsLabel, cleanName),
-                Snackbar.LENGTH_SHORT).show();
+        String msg = canRenameAll
+                ? getString(R.string.diar_reassign_all_done, oldName, cleanName)
+                : getString(R.string.diar_reassign_done, tsLabel, cleanName);
+        Snackbar.make(titleView, msg, Snackbar.LENGTH_SHORT).show();
+
+        if (needAsyncSliceEmbedding && turn.hasTimestamp() && hasAudioFile()
+                && DiarizationModels.isInstalled(this)) {
+            extractAndSaveSliceVoiceprint(entryId, cleanName, targetProfileId, turn.startMs, turn.endMs);
+        }
+    }
+
+    private void extractAndSaveSliceVoiceprint(
+            long targetEntryId, String speakerName, long profileIdHint, long startMs, long endMs) {
+        if (entry == null) return;
+        File audioFile = store.audioFileFor(entry);
+        if (audioFile == null || !audioFile.exists()) return;
+        AudioTranscriber.extractSpeakerEmbeddingAsync(this, audioFile, startMs, endMs, embedding -> {
+            if (isFinishing() || deleted || embedding == null || embedding.length == 0) return;
+            long savedProfileId = store.upsertSpeakerProfile(profileIdHint, speakerName, embedding);
+            JournalEntry latest = store.getById(targetEntryId);
+            if (latest == null) return;
+            List<SpeakerMatcher.RecordingSpeaker> list =
+                    SpeakerMatcher.decodeRecordingSpeakers(latest.speakersJson);
+            String key = TranscriptTurns.normalizeSpeakerKey(speakerName);
+            boolean updatedAny = false;
+            for (int i = 0; i < list.size(); i++) {
+                SpeakerMatcher.RecordingSpeaker s = list.get(i);
+                if (s != null && TranscriptTurns.normalizeSpeakerKey(s.name).equals(key)) {
+                    SpeakerMatcher.RecordingSpeaker enriched = new SpeakerMatcher.RecordingSpeaker(
+                            s.index, s.name, s.embedding.length > 0 ? s.embedding : embedding);
+                    enriched.confirmed = true;
+                    enriched.matchedProfileId = savedProfileId > 0L ? savedProfileId : s.matchedProfileId;
+                    enriched.suggestedName = s.suggestedName;
+                    enriched.matchConfidence = s.matchConfidence;
+                    list.set(i, enriched);
+                    updatedAny = true;
+                    break;
+                }
+            }
+            if (updatedAny) {
+                store.updateRecordingSpeakers(targetEntryId, SpeakerMatcher.encodeRecordingSpeakers(list));
+                entry = store.getById(targetEntryId);
+                bindSpeakers();
+            }
+            Snackbar.make(titleView,
+                    getString(R.string.diar_reassign_voice_learned, speakerName),
+                    Snackbar.LENGTH_SHORT).show();
+        });
     }
 
     private void switchTab(boolean summaryTab) {

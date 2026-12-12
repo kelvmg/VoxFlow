@@ -116,4 +116,22 @@ public class TranscriptTurnsTest {
         assertTrue(JournalAiTemplates.byId(JournalAiTemplates.ID_BRIEF).instruction.contains("[MM:SS]"));
         assertFalse(JournalAiTemplates.byId(JournalAiTemplates.ID_CLEAN).instruction.contains("[MM:SS]"));
     }
+
+    @Test
+    public void countTurnsAndUnrecognizedSpeakerDetectionWork() {
+        String md = "[00:00] **Спикер 3:** Раз.\n\n[00:15] **Алексей:** Два.\n\n[00:30] **спикер 3:** Три.";
+        List<TranscriptTurns.Turn> turns = TranscriptTurns.parse(md, 60_000L);
+        assertEquals(2, TranscriptTurns.countTurnsBySpeaker(turns, "Спикер 3"));
+        assertEquals(1, TranscriptTurns.countTurnsBySpeaker(turns, "Алексей"));
+
+        SpeakerMatcher.RecordingSpeaker unconfirmed = new SpeakerMatcher.RecordingSpeaker(2, "Спикер 3", new float[0]);
+        assertTrue(TranscriptTurns.isUnrecognizedSpeaker(unconfirmed, "Спикер 3"));
+
+        SpeakerMatcher.RecordingSpeaker confirmed = new SpeakerMatcher.RecordingSpeaker(0, "Алексей", new float[0]);
+        confirmed.confirmed = true;
+        assertFalse(TranscriptTurns.isUnrecognizedSpeaker(confirmed, "Алексей"));
+
+        assertTrue(TranscriptTurns.isUnrecognizedSpeaker(null, "Speaker 2"));
+        assertFalse(TranscriptTurns.isUnrecognizedSpeaker(null, "Мария"));
+    }
 }

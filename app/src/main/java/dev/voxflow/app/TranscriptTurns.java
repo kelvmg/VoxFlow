@@ -325,6 +325,36 @@ final class TranscriptTurns {
         return name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
     }
 
+    /** Counts how many parsed turns currently belong to {@code speakerName} (case-insensitive). */
+    static int countTurnsBySpeaker(@Nullable List<Turn> turns, @Nullable String speakerName) {
+        if (turns == null || speakerName == null) return 0;
+        String key = normalizeSpeakerKey(speakerName);
+        if (key.isEmpty()) return 0;
+        int count = 0;
+        for (Turn t : turns) {
+            if (t != null && t.hasSpeaker() && normalizeSpeakerKey(t.speakerName).equals(key)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Returns true if the speaker looks unnamed / unconfirmed (e.g. "Спикер 3" / "Speaker 2"
+     * or a diarization cluster that was neither auto-matched nor manually confirmed).
+     */
+    static boolean isUnrecognizedSpeaker(
+            @Nullable SpeakerMatcher.RecordingSpeaker recordingSpeaker,
+            @Nullable String speakerName) {
+        if (recordingSpeaker != null) {
+            if (!recordingSpeaker.confirmed && !recordingSpeaker.autoMatched) {
+                return true;
+            }
+        }
+        String key = normalizeSpeakerKey(speakerName);
+        return key.matches("(спикер|speaker)\\s+\\d+");
+    }
+
     /**
      * Collects all distinct speaker names present in this recording (from both
      * {@code recordingSpeakers} metadata and parsed {@code turns}), preserving order.
