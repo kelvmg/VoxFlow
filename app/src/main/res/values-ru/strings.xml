@@ -740,7 +740,8 @@
 
     <string name="note_editor_title_new">Новая заметка</string>
     <string name="note_editor_title_edit">Заметка</string>
-    <string name="note_title_hint">Заголовок (необязательно)</string>
+    <string name="note_title_hint">Заголовок</string>
+    <string name="note_title_cd">Заголовок заметки (необязательно)</string>
     <string name="note_body_hint">Текст заметки</string>
     <string name="note_save">Сохранить</string>
     <string name="note_saved">Заметка сохранена</string>

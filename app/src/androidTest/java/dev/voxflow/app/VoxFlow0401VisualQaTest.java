@@ -577,6 +577,133 @@ public class VoxFlow0401VisualQaTest {
         }
     }
 
+    @Test
+    public void captureRound3TargetedFixesForCurrentViewport() throws Exception {
+        int prevTheme = ThemePrefs.getMode(context);
+        String prevEndpoint = PostProcessingSettings.getEndpoint(context);
+        String prevAiModel = PostProcessingSettings.getModel(context);
+        JournalStore store = JournalStore.get(context);
+        long recId = -1L;
+        File tempAudio = null;
+        String tag = viewportTag();
+
+        try {
+            File outDir = new File(context.getExternalFilesDir(null), "qa_0401_round3");
+            //noinspection ResultOfMethodCallIgnored
+            outDir.mkdirs();
+            setThemeSync(AppCompatDelegate.MODE_NIGHT_YES);
+
+            // 1) Settings scrolled to Appearance (Theme) -> single-line full labels >= 48dp each
+            try (ActivityScenario<HomeActivity> sc = ActivityScenario.launch(
+                    new Intent(context, HomeActivity.class).putExtra(HomeActivity.EXTRA_TAB, HomeActivity.TAB_SETTINGS))) {
+                Thread.sleep(350);
+                sc.onActivity(act -> {
+                    android.widget.ScrollView sv = act.findViewById(R.id.tab_page_settings);
+                    if (sv != null) sv.fullScroll(View.FOCUS_DOWN);
+                });
+                Thread.sleep(300);
+                sc.onActivity(act -> {
+                    float d = act.getResources().getDisplayMetrics().density;
+                    int minPx = Math.round(47.5f * d);
+                    int[] segIds = { R.id.seg_theme_system, R.id.seg_theme_light, R.id.seg_theme_dark };
+                    for (int id : segIds) {
+                        android.widget.TextView tv = act.findViewById(id);
+                        assertTrue("Theme option height must be >= 48dp", tv.getHeight() >= minPx);
+                        if (tv.getLayout() != null) {
+                            assertEquals("Theme label must fit on 1 line without trailing letter wrap: " + tv.getText(),
+                                    1, tv.getLayout().getLineCount());
+                            assertEquals("Theme label must not ellipsize", 0, tv.getLayout().getEllipsisCount(0));
+                        }
+                    }
+                });
+                saveShot(outDir, "settings_theme_" + tag);
+            }
+
+            // 2) New Note Editor -> short "Заголовок" / "Title" hint with full accessible description
+            try (ActivityScenario<NoteEditorActivity> sc = ActivityScenario.launch(
+                    new Intent(context, NoteEditorActivity.class))) {
+                Thread.sleep(350);
+                androidx.test.espresso.Espresso.closeSoftKeyboard();
+                Thread.sleep(200);
+                sc.onActivity(act -> {
+                    android.widget.ScrollView sv = act.findViewById(R.id.note_content_scroll);
+                    if (sv != null) sv.scrollTo(0, 0);
+                    android.widget.EditText titleInput = act.findViewById(R.id.input_note_title);
+                    assertEquals(act.getString(R.string.note_title_hint), String.valueOf(titleInput.getHint()));
+                    assertEquals(act.getString(R.string.note_title_cd), String.valueOf(titleInput.getContentDescription()));
+                    if (titleInput.getLayout() != null) {
+                        assertEquals("Title hint must fit on 1 line", 1, titleInput.getLayout().getLineCount());
+                    }
+                });
+                Thread.sleep(150);
+                saveShot(outDir, "note_new_title_" + tag);
+            }
+
+            // 3) Recording Summary -> template meta not crushed, summary visible above player, menu has Update summary
+            PostProcessingSettings.setEndpoint(context, "https://demo.example/v1");
+            PostProcessingSettings.setModel(context, "synthetic-model");
+            File audioDir = new File(context.getFilesDir(), "recordings");
+            //noinspection ResultOfMethodCallIgnored
+            audioDir.mkdirs();
+            tempAudio = new File(audioDir, "rec_r3_qa_1.m4a");
+            try (FileOutputStream fos = new FileOutputStream(tempAudio)) {
+                fos.write(new byte[4096]);
+            }
+            List<RecorderMark> marks = Arrays.asList(
+                    new RecorderMark(4_000L, "Дата запуска"),
+                    new RecorderMark(18_000L, "Решение"));
+            recId = store.insertRecording(
+                    "Запуск сайта",
+                    "[00:04] **Анна:** Показ готовим к пятнице на 11:00.\n\n[00:18] **Борис:** Договорились, проверим макеты в четверг.",
+                    tempAudio.getName(), tempAudio.length(), 138_000L, "GigaAM v4",
+                    RecorderMark.encodeList(marks), "");
+            String summary = "## Итоги\n- Показ сайта назначен на пятницу в **11:00**.\n- Макеты проверим в четверг утром.\n\n## Задачи\n- [x] [00:04] Подтвердить время показа\n- [ ] [00:18] Проверить макеты в четверг";
+            List<RecordingTasks.TaskItem> tasks = RecordingTasks.parseFromMarkdown(summary, 138_000L, null);
+            store.updateSummaryWithTasks(recId, summary, "Итоги встречи", RecordingTasks.encode(tasks));
+
+            try (ActivityScenario<RecordingDetailActivity> sc = ActivityScenario.launch(
+                    new Intent(context, RecordingDetailActivity.class).putExtra(RecordingDetailActivity.EXTRA_ENTRY_ID, recId))) {
+                Thread.sleep(450);
+                sc.onActivity(act -> {
+                    float d = act.getResources().getDisplayMetrics().density;
+                    android.widget.TextView meta = act.findViewById(R.id.txt_summary_template_meta);
+                    android.widget.TextView preview = act.findViewById(R.id.txt_recording_summary_preview);
+                    View player = act.findViewById(R.id.card_recording_player);
+                    assertTrue("Template meta width must be >= 140dp, got " + meta.getWidth(),
+                            meta.getWidth() >= Math.round(140 * d));
+                    assertTrue("Template meta height must stay compact (< 96dp), got " + meta.getHeight(),
+                            meta.getHeight() < Math.round(96 * d));
+                    int[] prevLoc = new int[2];
+                    int[] playerLoc = new int[2];
+                    preview.getLocationOnScreen(prevLoc);
+                    player.getLocationOnScreen(playerLoc);
+                    assertTrue("Summary preview must start well above player dock",
+                            prevLoc[1] + Math.round(80 * d) < playerLoc[1]);
+                });
+                saveShot(outDir, "recording_summary_" + tag);
+
+                // Verify Update summary is accessible in overflow menu on all viewports
+                onView(withId(R.id.btn_recording_more)).perform(click());
+                Thread.sleep(250);
+                onView(androidx.test.espresso.matcher.ViewMatchers.withText(R.string.ai_btn_regenerate))
+                        .check(matches(isDisplayed()));
+            }
+        } finally {
+            if (recId > 0) {
+                try { store.deleteEntry(recId); } catch (RuntimeException ignored) {}
+            }
+            if (tempAudio != null) {
+                try { if (tempAudio.exists()) tempAudio.delete(); } catch (RuntimeException ignored) {}
+            }
+            try {
+                PostProcessingSettings.revokeConsentsAndDisable(context);
+                PostProcessingSettings.setEndpoint(context, prevEndpoint);
+                PostProcessingSettings.setModel(context, prevAiModel);
+            } catch (RuntimeException ignored) {}
+            try { setThemeSync(prevTheme); } catch (RuntimeException ignored) {}
+        }
+    }
+
     private String viewportTag() {
         android.content.res.Configuration cfg = context.getResources().getConfiguration();
         String lang = cfg.getLocales().isEmpty() ? "ru" : cfg.getLocales().get(0).getLanguage();

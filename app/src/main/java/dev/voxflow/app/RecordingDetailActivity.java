@@ -1903,7 +1903,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         menu.getMenu().add(0, ID_COPY, 1, R.string.journal_copy);
         String curSummary = summaryInput != null && summaryInput.getText() != null
                 ? summaryInput.getText().toString().trim() : "";
-        if (!curSummary.isEmpty() && aiTask == null && PostProcessingSettings.isConfigured(this)) {
+        if (!curSummary.isEmpty() && aiTask == null) {
             menu.getMenu().add(0, ID_UPDATE_SUMMARY, 2, R.string.ai_btn_regenerate);
         }
         if (hasAudioFile() && activeJobId == null && transcribeHandle == null) {
@@ -1925,7 +1925,11 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 copyActiveText();
                 return true;
             } else if (id == ID_UPDATE_SUMMARY) {
-                showAiTemplatePickerDialog();
+                if (!PostProcessingSettings.isConfigured(this)) {
+                    startActivity(new Intent(this, ConnectionActivity.class));
+                } else {
+                    showAiTemplatePickerDialog();
+                }
                 return true;
             } else if (id == ID_RETRANSCRIBE) {
                 showModelPickerAndTranscribe();
@@ -1942,6 +1946,11 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         menu.show();
     }
 
+    private boolean isNarrowOrLargeFont() {
+        android.content.res.Configuration cfg = getResources().getConfiguration();
+        return cfg.screenWidthDp < 360 || cfg.fontScale >= 1.25f;
+    }
+
     private void updateAiRunButtonLabel() {
         String currentSummary = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
         boolean hasSummary = !currentSummary.isEmpty();
@@ -1950,7 +1959,10 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             aiRunButton.setVisibility(hasSummary ? View.GONE : View.VISIBLE);
         }
         if (summaryRegenerateCompact != null) {
-            summaryRegenerateCompact.setVisibility(hasSummary && aiTask == null ? View.VISIBLE : View.GONE);
+            // On narrow/large-font viewports, keep "Update summary" in the overflow menu so
+            // template meta + "Edit" stay crisp and summary content stays visible above the player.
+            boolean showInline = hasSummary && aiTask == null && !isNarrowOrLargeFont();
+            summaryRegenerateCompact.setVisibility(showInline ? View.VISIBLE : View.GONE);
         }
     }
 

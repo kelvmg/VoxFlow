@@ -458,6 +458,26 @@ public class HomeActivity extends AppCompatActivity
                 ilp.setMarginStart(0);
                 btnImport.setLayoutParams(ilp);
             }
+            LinearLayout themeRow = findViewById(R.id.row_theme);
+            if (themeRow != null && segThemeSystem != null && segThemeLight != null && segThemeDark != null) {
+                float d = getResources().getDisplayMetrics().density;
+                int padH = Math.round(14 * d);
+                int padV = Math.round(10 * d);
+                int gap = Math.round(4 * d);
+                int minH = Math.round(48 * d);
+                themeRow.setOrientation(LinearLayout.VERTICAL);
+                TextView[] segs = { segThemeSystem, segThemeLight, segThemeDark };
+                for (int i = 0; i < segs.length; i++) {
+                    TextView seg = segs[i];
+                    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    slp.topMargin = i > 0 ? gap : 0;
+                    seg.setLayoutParams(slp);
+                    seg.setMinimumHeight(minH);
+                    seg.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+                    seg.setPadding(padH, padV, padH, padV);
+                }
+            }
             if (cfg.screenWidthDp < 360) {
                 float d = getResources().getDisplayMetrics().density;
                 int pad12 = Math.round(12 * d);

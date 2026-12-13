@@ -733,7 +733,8 @@
 
     <string name="note_editor_title_new">New note</string>
     <string name="note_editor_title_edit">Note</string>
-    <string name="note_title_hint">Title (optional)</string>
+    <string name="note_title_hint">Title</string>
+    <string name="note_title_cd">Note title (optional)</string>
     <string name="note_body_hint">Note text</string>
     <string name="note_save">Save</string>
     <string name="note_saved">Note saved</string>
