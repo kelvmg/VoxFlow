@@ -280,15 +280,26 @@ public class VoxFlow040DeviceTest {
             captureThemeSuite(outDir, "dark", AppCompatDelegate.MODE_NIGHT_YES, recId, noteId, dlgId);
             captureThemeSuite(outDir, "light", AppCompatDelegate.MODE_NIGHT_NO, recId, noteId, dlgId);
         } finally {
-            try {
-                if (recId > 0) store.deleteEntry(recId);
-                if (noteId > 0) store.deleteEntry(noteId);
-                if (dlgId > 0) store.deleteEntry(dlgId);
-                if (synthAudio != null) {
-                    //noinspection ResultOfMethodCallIgnored
-                    synthAudio.delete();
+            StringBuilder cleanupProblems = new StringBuilder();
+            long[] createdIds = { recId, noteId, dlgId };
+            for (long id : createdIds) {
+                if (id <= 0) continue;
+                try {
+                    if (!store.deleteEntry(id)) {
+                        cleanupProblems.append("deleteEntry(").append(id).append(") returned false; ");
+                    }
+                } catch (RuntimeException e) {
+                    cleanupProblems.append("deleteEntry(").append(id).append("): ").append(e).append("; ");
                 }
-            } catch (RuntimeException ignored) {
+            }
+            if (synthAudio != null && synthAudio.exists()) {
+                try {
+                    if (!synthAudio.delete()) {
+                        cleanupProblems.append("synthAudio.delete() returned false; ");
+                    }
+                } catch (RuntimeException e) {
+                    cleanupProblems.append("synthAudio.delete(): ").append(e).append("; ");
+                }
             }
             android.content.SharedPreferences.Editor me = mirrorPrefs.edit();
             if (prevMirrorUri == null) me.remove("tree_uri"); else me.putString("tree_uri", prevMirrorUri);
@@ -319,6 +330,9 @@ public class VoxFlow040DeviceTest {
             DialogueSettings.setFaceToFace(context, prevFaceToFace);
             InstrumentationRegistry.getInstrumentation().runOnMainSync(
                     () -> ThemePrefs.setMode(context, prevTheme));
+            if (cleanupProblems.length() > 0) {
+                throw new AssertionError("Synthetic QA cleanup incomplete: " + cleanupProblems);
+            }
         }
     }
 

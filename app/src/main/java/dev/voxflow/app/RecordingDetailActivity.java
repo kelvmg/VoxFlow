@@ -824,16 +824,18 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private void stepSearchHit(int delta) {
         if (searchHits.isEmpty()) return;
         Haptics.keyTap(searchNextButton);
-        activeSearchHitIndex = (activeSearchHitIndex + delta + searchHits.size()) % searchHits.size();
-        navigateToSearchHit(activeSearchHitIndex);
-        updateSearchCountsBanner();
+        int nextIndex = (activeSearchHitIndex + delta + searchHits.size()) % searchHits.size();
+        if (navigateToSearchHit(nextIndex)) {
+            activeSearchHitIndex = nextIndex;
+            updateSearchCountsBanner();
+        }
     }
 
-    private void navigateToSearchHit(int index) {
-        if (index < 0 || index >= searchHits.size()) return;
+    private boolean navigateToSearchHit(int index) {
+        if (index < 0 || index >= searchHits.size()) return false;
         RecordingSearchHit hit = searchHits.get(index);
-        if (activeTab != hit.tab) {
-            switchTab(hit.tab);
+        if (activeTab != hit.tab && !switchTab(hit.tab)) {
+            return false;
         }
         detailScroll.post(() -> {
             if (isFinishing() || detailScroll.getChildCount() == 0) return;
@@ -870,6 +872,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 }
             }
         });
+        return true;
     }
 
     private void jumpToTimecode(long timeMs) {
@@ -1816,11 +1819,11 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         });
     }
 
-    private void switchTab(int tab) {
+    private boolean switchTab(int tab) {
         if (tab == TAB_TASKS) {
             if (!persistSummaryEditsOnly()) {
                 Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
-                return;
+                return false;
             }
             if (editingSummary) {
                 String current = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
@@ -1852,6 +1855,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             tasksPane.setVisibility(tab == TAB_TASKS ? View.VISIBLE : View.GONE);
         }
         updateAiRunButtonLabel();
+        return true;
     }
 
     private void showRecordingOverflowMenu(View anchor) {
@@ -3236,7 +3240,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private boolean persistSummaryEditsOnly() {
-        if (deleted || entryId <= 0 || aiTask != null) return true;
+        if (deleted || entryId <= 0) return true;
         String currentSummary = summaryInput.getText() == null ? "" : summaryInput.getText().toString();
         if (!currentSummary.equals(lastPersistedSummary)) {
             String encodedTasks = syncTasksJsonForSummary(currentSummary);
@@ -3263,16 +3267,14 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 changed = true;
             }
         }
-        if (aiTask == null) {
-            String currentSummary = summaryInput.getText() == null ? "" : summaryInput.getText().toString();
-            if (!currentSummary.equals(lastPersistedSummary)) {
-                String encodedTasks = syncTasksJsonForSummary(currentSummary);
-                if (!store.updateSummaryWithTasks(entryId, currentSummary, null, encodedTasks)) {
-                    return false;
-                }
-                lastPersistedSummary = currentSummary;
-                changed = true;
+        String currentSummary = summaryInput.getText() == null ? "" : summaryInput.getText().toString();
+        if (!currentSummary.equals(lastPersistedSummary)) {
+            String encodedTasks = syncTasksJsonForSummary(currentSummary);
+            if (!store.updateSummaryWithTasks(entryId, currentSummary, null, encodedTasks)) {
+                return false;
             }
+            lastPersistedSummary = currentSummary;
+            changed = true;
         }
         if (changed) {
             entry = store.getById(entryId);
