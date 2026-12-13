@@ -217,11 +217,14 @@ public class VoxFlow0401VisualQaTest {
 
             // 6) Active recording & pause from list + Play dimming & restoration after cancel (Designer note #1)
             setThemeSync(AppCompatDelegate.MODE_NIGHT_YES);
-            RecorderService.startNewRecording(context, "GigaAM v4");
-            Thread.sleep(900);
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .grantRuntimePermission(context.getPackageName(), android.Manifest.permission.RECORD_AUDIO);
             try (ActivityScenario<HomeActivity> sc = ActivityScenario.launch(
                     new Intent(context, HomeActivity.class).putExtra(HomeActivity.EXTRA_TAB, HomeActivity.TAB_RECORDINGS))) {
-                Thread.sleep(450);
+                Thread.sleep(350);
+                // Launch RecorderService while app is in foreground to satisfy Android 16 FGS microphone rules.
+                RecorderService.startNewRecording(context, "GigaAM v4");
+                Thread.sleep(900);
                 saveShot(outDir, "11_home_live_recording_dark");
                 sc.onActivity(act -> {
                     View list = act.findViewById(R.id.list_recordings_container);
