@@ -40,14 +40,17 @@ final class NoteOutlineHelper {
 
     static final class Section {
         final int index;
-        @Nullable final String h2Title; // null for preamble before first H2
+        @Nullable final String h2Title; // raw title after "## ", null for preamble before first H2
+        @Nullable final String h2RawLine; // full original ATX heading line (e.g. "## 1. План ##")
         final String bodyMarkdown;
         final int startLine;
         final int endLine; // exclusive
 
-        Section(int index, @Nullable String h2Title, String bodyMarkdown, int startLine, int endLine) {
+        Section(int index, @Nullable String h2Title, @Nullable String h2RawLine,
+                String bodyMarkdown, int startLine, int endLine) {
             this.index = index;
             this.h2Title = h2Title;
+            this.h2RawLine = h2RawLine;
             this.bodyMarkdown = bodyMarkdown == null ? "" : bodyMarkdown;
             this.startLine = startLine;
             this.endLine = endLine;
@@ -65,7 +68,7 @@ final class NoteOutlineHelper {
             if (query == null || query.trim().isEmpty()) return false;
             VisibleTextExtractor ex = extractor == null ? NoteOutlineHelper::visibleText : extractor;
             String needle = query.trim().toLowerCase(Locale.ROOT);
-            if (h2Title != null && ex.extract(h2Title).toLowerCase(Locale.ROOT).contains(needle)) return true;
+            if (h2RawLine != null && ex.extract(h2RawLine).toLowerCase(Locale.ROOT).contains(needle)) return true;
             return ex.extract(bodyMarkdown).toLowerCase(Locale.ROOT).contains(needle);
         }
     }
@@ -99,6 +102,7 @@ final class NoteOutlineHelper {
         java.util.Map<String, Integer> sectionOccurrences = new java.util.HashMap<>();
 
         String currentH2 = null;
+        String currentH2RawLine = null;
         int currentStartLine = 0;
         StringBuilder currentBody = new StringBuilder();
         boolean inFence = false;
@@ -116,14 +120,17 @@ final class NoteOutlineHelper {
                 int level = headingLevel(trimmed);
                 if (level == 2) {
                     if (currentH2 != null || currentBody.length() > 0) {
-                        sections.add(new Section(sections.size(), currentH2, currentBody.toString(),
-                                currentStartLine, i));
+                        sections.add(new Section(sections.size(), currentH2, currentH2RawLine,
+                                currentBody.toString(), currentStartLine, i));
                         currentBody.setLength(0);
                     }
                     hasH2 = true;
                     currentH2 = trimmed.substring(2).trim();
+                    currentH2RawLine = trimmed;
                     currentStartLine = i;
-                    String vis = ex.extract(currentH2).trim();
+                    // Preserve full ATX heading context (e.g. "## 1. План ##") so Markwon does not
+                    // misparse numbered headings as ordered lists or keep closing '#' tokens.
+                    String vis = ex.extract(trimmed).trim();
                     String key = level + ":" + vis.toLowerCase(Locale.ROOT);
                     int occ = headingOccurrences.containsKey(key) ? headingOccurrences.get(key) + 1 : 0;
                     headingOccurrences.put(key, occ);
@@ -133,7 +140,7 @@ final class NoteOutlineHelper {
                 } else if (level == 1 || level == 3) {
                     String title = trimmed.substring(level).trim();
                     if (!title.isEmpty()) {
-                        String vis = ex.extract(title).trim();
+                        String vis = ex.extract(trimmed).trim();
                         String key = level + ":" + vis.toLowerCase(Locale.ROOT);
                         int occ = headingOccurrences.containsKey(key) ? headingOccurrences.get(key) + 1 : 0;
                         headingOccurrences.put(key, occ);
@@ -147,8 +154,8 @@ final class NoteOutlineHelper {
         }
 
         if (currentH2 != null || currentBody.length() > 0 || sections.isEmpty()) {
-            sections.add(new Section(sections.size(), currentH2, currentBody.toString(),
-                    currentStartLine, lines.length));
+            sections.add(new Section(sections.size(), currentH2, currentH2RawLine,
+                    currentBody.toString(), currentStartLine, lines.length));
         }
 
         return new Document(sections, headings, hasH2);
@@ -163,7 +170,7 @@ final class NoteOutlineHelper {
             Section s = doc.sections.get(i);
             if (out.length() > 0) out.append('\n');
             if (s.h2Title != null) {
-                out.append("## ").append(s.h2Title);
+                out.append(s.h2RawLine != null ? s.h2RawLine : "## " + s.h2Title);
                 String body = (i == sectionIndex) ? (updatedBody == null ? "" : updatedBody) : s.bodyMarkdown;
                 if (!body.isEmpty()) {
                     out.append('\n').append(body);
@@ -214,11 +221,17 @@ final class NoteOutlineHelper {
                 out.append(line);
                 continue;
             }
-            String clean = line
-                    .replaceFirst("^\\s*#{1,6}\\s+", "")
-                    .replaceFirst("^\\s*>\\s?", "")
-                    .replaceFirst("^\\s*[-*+]\\s+\\[[ xX]\\]\\s+", "")
-                    .replaceFirst("^\\s*[-*+]\\s+", "");
+            String clean;
+            if (line.matches("^\\s*#{1,6}\\s+.*")) {
+                clean = line
+                        .replaceFirst("^\\s*#{1,6}\\s+", "")
+                        .replaceFirst("\\s+#+\\s*$", "");
+            } else {
+                clean = line
+                        .replaceFirst("^\\s*>\\s?", "")
+                        .replaceFirst("^\\s*[-*+]\\s+\\[[ xX]\\]\\s+", "")
+                        .replaceFirst("^\\s*[-*+]\\s+", "");
+            }
             out.append(stripInlinePreservingCode(clean));
         }
         return out.toString();

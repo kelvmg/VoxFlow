@@ -208,6 +208,14 @@ public class VoxFlow040LogicTest {
         assertTrue(updated.contains("## Задачи\n- [x] Проверить сборку"));
         assertTrue(updated.contains("## Решения\nАня, не переноси встречу на 15 мая."));
 
+        // Numbered headings and ATX closing hashes retain exact visible title text
+        NoteOutlineHelper.Document atxDoc = NoteOutlineHelper.parse(
+                "## 1. План ##\nТекст раздела\n### 2. Детали ###\n### План ###");
+        assertEquals(3, atxDoc.headings.size());
+        assertEquals("1. План", atxDoc.headings.get(0).visibleTitle);
+        assertEquals("2. Детали", atxDoc.headings.get(1).visibleTitle);
+        assertEquals("План", atxDoc.headings.get(2).visibleTitle);
+
         // Visible text search matches across bold, underscore italic, and preserves inline code literals
         String formatted = "**важная** встреча и _срочная_ правка `a*b` 15 мая";
         assertEquals(1, NoteOutlineHelper.countMatches(formatted, "важная встреча"));

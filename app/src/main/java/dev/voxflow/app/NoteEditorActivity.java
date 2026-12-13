@@ -500,7 +500,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                     TextView h2View = new TextView(this);
                     h2View.setLayoutParams(new LinearLayout.LayoutParams(
                             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-                    String h2Visible = extractor.extract(sec.h2Title).trim();
+                    String h2Visible = extractor.extract(sec.h2RawLine != null ? sec.h2RawLine : "## " + sec.h2Title).trim();
                     CharSequence h2Text = !noteSearchQuery.isEmpty()
                             ? JournalSearchMatch.highlightMatch(h2Visible, noteSearchQuery, highlightBg, highlightInk)
                             : h2Visible;
