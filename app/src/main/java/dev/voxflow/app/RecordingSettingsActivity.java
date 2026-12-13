@@ -8,20 +8,24 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
 import android.widget.CompoundButton;
+import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 /**
- * Recording options that used to live only on the legacy all-in-one screen.
- *
- * <p>Every switch is a marker file read by the keyboard service and the native
- * capture code, so this screen and a running dictation always agree.
+ * Dictation settings (Variant C): two situational choices (microphone start and
+ * keyboard-hide behavior preserving STOP_ON_HIDE semantics), three crisp toggles,
+ * conditional mic permission banner, and bottom dictation test entry.
  */
 public class RecordingSettingsActivity extends AppCompatActivity {
 
     private static final int REQUEST_MIC = 42;
 
     private View micBanner;
+    private TextView autoRecordValue;
+    private TextView onHideValue;
     private boolean askedMic;
 
     @Override
@@ -33,8 +37,12 @@ public class RecordingSettingsActivity extends AppCompatActivity {
         micBanner = findViewById(R.id.banner_mic_permission);
         findViewById(R.id.btn_grant_mic).setOnClickListener(v -> requestMicPermission());
 
-        bind(R.id.row_auto_record, R.id.switch_auto_record, MarkerPrefs.AUTO_RECORD, false);
-        bind(R.id.row_record_background, R.id.switch_record_background, MarkerPrefs.STOP_ON_HIDE, true);
+        autoRecordValue = findViewById(R.id.txt_auto_record_value);
+        onHideValue = findViewById(R.id.txt_on_hide_value);
+
+        findViewById(R.id.row_auto_record).setOnClickListener(v -> showMicStartChoice());
+        findViewById(R.id.row_record_background).setOnClickListener(v -> showOnHideChoice());
+
         bind(R.id.row_pause_audio, R.id.switch_pause_audio, MarkerPrefs.PAUSE_AUDIO, false);
         bind(R.id.row_select_transcription, R.id.switch_select_transcription,
                 MarkerPrefs.SELECT_TRANSCRIPTION, false);
@@ -46,12 +54,20 @@ public class RecordingSettingsActivity extends AppCompatActivity {
             if (checked) Haptics.keyTap(button);
         });
         findViewById(R.id.row_haptics).setOnClickListener(v -> hapticsSwitch.toggle());
+
+        findViewById(R.id.btn_dictation_test).setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            openDictationTest();
+        });
+
+        refreshChoiceLabels();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         refreshMicBanner();
+        refreshChoiceLabels();
     }
 
     @Override
@@ -60,6 +76,63 @@ public class RecordingSettingsActivity extends AppCompatActivity {
         if (requestCode == REQUEST_MIC) {
             refreshMicBanner();
         }
+    }
+
+    private void refreshChoiceLabels() {
+        boolean autoStart = MarkerPrefs.isEnabled(this, MarkerPrefs.AUTO_RECORD, false);
+        autoRecordValue.setText(autoStart
+                ? R.string.dictation_mic_start_auto
+                : R.string.dictation_mic_start_tap);
+
+        // STOP_ON_HIDE marker present means stop recording when keyboard hides;
+        // marker absent means keep recording in background. Never invert this meaning.
+        boolean stopOnHide = MarkerPrefs.isEnabled(this, MarkerPrefs.STOP_ON_HIDE, false);
+        onHideValue.setText(stopOnHide
+                ? R.string.dictation_on_hide_stop
+                : R.string.dictation_on_hide_keep);
+    }
+
+    private void showMicStartChoice() {
+        boolean autoStart = MarkerPrefs.isEnabled(this, MarkerPrefs.AUTO_RECORD, false);
+        CharSequence[] items = {
+                getString(R.string.dictation_mic_start_tap),
+                getString(R.string.dictation_mic_start_auto)
+        };
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.dictation_mic_start_label)
+                .setSingleChoiceItems(items, autoStart ? 1 : 0, (dialog, which) -> {
+                    MarkerPrefs.setEnabled(this, MarkerPrefs.AUTO_RECORD, false, which == 1);
+                    refreshChoiceLabels();
+                    dialog.dismiss();
+                })
+                .setNegativeButton(R.string.variant_cancel, null)
+                .show();
+    }
+
+    private void showOnHideChoice() {
+        boolean stopOnHide = MarkerPrefs.isEnabled(this, MarkerPrefs.STOP_ON_HIDE, false);
+        CharSequence[] items = {
+                getString(R.string.dictation_on_hide_keep),
+                getString(R.string.dictation_on_hide_stop)
+        };
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.dictation_on_hide_label)
+                .setSingleChoiceItems(items, stopOnHide ? 1 : 0, (dialog, which) -> {
+                    // which == 1 -> STOP_ON_HIDE marker exists; which == 0 -> marker absent.
+                    MarkerPrefs.setEnabled(this, MarkerPrefs.STOP_ON_HIDE, false, which == 1);
+                    refreshChoiceLabels();
+                    dialog.dismiss();
+                })
+                .setNegativeButton(R.string.variant_cancel, null)
+                .show();
+    }
+
+    private void openDictationTest() {
+        boolean streaming = StreamingSettings.enabled(this) && StreamingSettings.hasModel(this);
+        String name = streaming ? getString(R.string.model_gigaam_v4) : ModelStore.ordinaryModelName(this);
+        if (name == null) name = getString(R.string.home_model_missing);
+        String mode = getString(streaming ? R.string.models_badge_streaming : R.string.models_badge_ordinary);
+        DictationTestSheet.create(name, mode).show(getSupportFragmentManager(), "dictation_test");
     }
 
     private void refreshMicBanner() {

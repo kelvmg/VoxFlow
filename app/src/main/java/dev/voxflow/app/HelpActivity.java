@@ -143,56 +143,137 @@ public class HelpActivity extends AppCompatActivity {
         TypedValue ripple = new TypedValue();
         getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
 
-        for (int i = 0; i < matches.size(); i++) {
-            HelpArticles.Article article = matches.get(i);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(Math.round(56 * d));
-            row.setPadding(Math.round(16 * d), Math.round(12 * d), Math.round(16 * d), Math.round(12 * d));
-            row.setClickable(true);
-            row.setFocusable(true);
-            if (ripple.resourceId != 0) row.setBackgroundResource(ripple.resourceId);
+        boolean searching = query != null && !query.trim().isEmpty();
+        if (searching) {
+            LinearLayout card = makeHelpGroupCard(d, false);
+            for (int i = 0; i < matches.size(); i++) {
+                card.addView(buildArticleRow(matches.get(i), d, onSurface, muted, ripple.resourceId));
+                if (i + 1 < matches.size()) {
+                    card.addView(makeHelpDivider(d, dividerColor));
+                }
+            }
+            articlesContainer.addView(card);
+        } else {
+            int[] groupTitles = {
+                    R.string.help_group_start,
+                    R.string.help_group_work,
+                    R.string.help_group_privacy
+            };
+            String[][] groupIds = {
+                    {"quickstart", "dictation", "models"},
+                    {"recordings", "notes", "dialogues"},
+                    {"processing", "privacy", "troubleshooting"}
+            };
+            for (int g = 0; g < groupTitles.length; g++) {
+                List<HelpArticles.Article> groupItems = new java.util.ArrayList<>();
+                for (String id : groupIds[g]) {
+                    for (HelpArticles.Article a : matches) {
+                        if (id.equals(a.id)) {
+                            groupItems.add(a);
+                            break;
+                        }
+                    }
+                }
+                if (groupItems.isEmpty()) continue;
 
-            ImageView icon = new ImageView(this);
-            icon.setLayoutParams(new LinearLayout.LayoutParams(Math.round(22 * d), Math.round(22 * d)));
-            icon.setImageResource(R.drawable.vf_book);
-            icon.setColorFilter(onSurface);
-            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            row.addView(icon);
+                TextView header = new TextView(this);
+                LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                hlp.topMargin = Math.round((g == 0 ? 2 : 14) * d);
+                hlp.bottomMargin = Math.round(6 * d);
+                hlp.setMarginStart(Math.round(4 * d));
+                header.setLayoutParams(hlp);
+                header.setText(groupTitles[g]);
+                header.setTextColor(muted);
+                header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                header.setTypeface(null, android.graphics.Typeface.BOLD);
+                articlesContainer.addView(header);
 
-            TextView label = new TextView(this);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            lp.setMarginStart(Math.round(14 * d));
-            label.setLayoutParams(lp);
-            label.setText(article.title(russian));
-            label.setTextColor(onSurface);
-            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-            row.addView(label);
-
-            ImageView chevron = new ImageView(this);
-            chevron.setLayoutParams(new LinearLayout.LayoutParams(Math.round(18 * d), Math.round(18 * d)));
-            chevron.setImageResource(R.drawable.vf_right);
-            chevron.setColorFilter(muted);
-            chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            row.addView(chevron);
-
-            row.setOnClickListener(v -> {
-                Haptics.keyTap(v);
-                openArticle(article);
-            });
-            articlesContainer.addView(row);
-
-            if (i + 1 < matches.size()) {
-                View divider = new View(this);
-                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(d)));
-                dlp.setMargins(Math.round(16 * d), 0, Math.round(16 * d), 0);
-                divider.setLayoutParams(dlp);
-                divider.setBackgroundColor(dividerColor);
-                articlesContainer.addView(divider);
+                LinearLayout card = makeHelpGroupCard(d, false);
+                for (int i = 0; i < groupItems.size(); i++) {
+                    card.addView(buildArticleRow(groupItems.get(i), d, onSurface, muted, ripple.resourceId));
+                    if (i + 1 < groupItems.size()) {
+                        card.addView(makeHelpDivider(d, dividerColor));
+                    }
+                }
+                articlesContainer.addView(card);
             }
         }
+    }
+
+    private LinearLayout makeHelpGroupCard(float d, boolean marginBottom) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.bg_group_card);
+        card.setClipToOutline(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        if (marginBottom) lp.bottomMargin = Math.round(10 * d);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private View makeHelpDivider(float d, int dividerColor) {
+        View divider = new View(this);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(d)));
+        dlp.setMargins(Math.round(16 * d), 0, Math.round(16 * d), 0);
+        divider.setLayoutParams(dlp);
+        divider.setBackgroundColor(dividerColor);
+        return divider;
+    }
+
+    private View buildArticleRow(HelpArticles.Article article, float d, int onSurface, int muted, int rippleRes) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(Math.round(56 * d));
+        row.setPadding(Math.round(16 * d), Math.round(12 * d), Math.round(16 * d), Math.round(12 * d));
+        row.setClickable(true);
+        row.setFocusable(true);
+        if (rippleRes != 0) row.setBackgroundResource(rippleRes);
+
+        ImageView icon = new ImageView(this);
+        icon.setLayoutParams(new LinearLayout.LayoutParams(Math.round(22 * d), Math.round(22 * d)));
+        icon.setImageResource(iconForArticle(article.id));
+        icon.setColorFilter(onSurface);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(icon);
+
+        TextView label = new TextView(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMarginStart(Math.round(14 * d));
+        label.setLayoutParams(lp);
+        label.setText(article.title(russian));
+        label.setTextColor(onSurface);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        row.addView(label);
+
+        ImageView chevron = new ImageView(this);
+        chevron.setLayoutParams(new LinearLayout.LayoutParams(Math.round(18 * d), Math.round(18 * d)));
+        chevron.setImageResource(R.drawable.vf_right);
+        chevron.setColorFilter(muted);
+        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(chevron);
+
+        row.setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            openArticle(article);
+        });
+        return row;
+    }
+
+    private int iconForArticle(String id) {
+        if ("quickstart".equals(id)) return R.drawable.vf_list;
+        if ("dictation".equals(id)) return R.drawable.vf_keys;
+        if ("models".equals(id)) return R.drawable.ic_model;
+        if ("recordings".equals(id)) return R.drawable.vf_contour_recordings;
+        if ("notes".equals(id)) return R.drawable.vf_contour_notes;
+        if ("dialogues".equals(id)) return R.drawable.vf_contour_dialogs;
+        if ("processing".equals(id)) return R.drawable.vf_spark;
+        if ("privacy".equals(id)) return R.drawable.ic_shield;
+        if ("troubleshooting".equals(id)) return R.drawable.vf_warn;
+        return R.drawable.vf_book;
     }
 
     private void openArticle(HelpArticles.Article article) {
@@ -217,6 +298,6 @@ public class HelpActivity extends AppCompatActivity {
             }
         } catch (Exception ignored) {
         }
-        return "0.40.0";
+        return "0.40.1";
     }
 }

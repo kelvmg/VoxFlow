@@ -164,7 +164,9 @@ public class RecorderAndDetailTest {
             onView(withText(containsString(".m4a"))).check(matches(isDisplayed()));
             pressBack();
 
-            onView(withId(R.id.btn_delete_audio_only)).perform(click());
+            // Audit #13: destructive "Delete audio" is moved out of transcript body into overflow menu.
+            onView(withId(R.id.btn_recording_more)).perform(click());
+            onView(withText(R.string.recording_detail_delete_audio)).perform(click());
             onView(withText(R.string.journal_delete)).perform(click());
 
             onView(withId(R.id.txt_audio_removed_banner)).check(matches(isDisplayed()));

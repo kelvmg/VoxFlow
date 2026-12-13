@@ -82,4 +82,12 @@
     <color name="speaker_color_5">#2DD4BF</color>
     <color name="turn_active_bg">#222B16</color>
     <color name="turn_active_stroke">#D7FF4F</color>
+
+    <!-- Root screen surfaces and list visualization tokens (Dark theme). -->
+    <color name="theme_seg_track_bg">#1B1E23</color>
+    <color name="theme_seg_selected_bg">#2E333B</color>
+    <color name="play_circle_bg">#262A31</color>
+    <color name="wave_bar_muted">#747972</color>
+    <color name="wave_track_bg">#33373E</color>
+    <color name="note_progress_track">#2E333B</color>
 </resources>

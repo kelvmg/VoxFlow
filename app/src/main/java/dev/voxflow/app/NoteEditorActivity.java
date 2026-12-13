@@ -181,7 +181,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                     initialTitle = stored.title;
                     initialBody = stored.body;
                     if (baseRevision <= 0) baseRevision = stored.revision;
-                    screenTitle.setText(R.string.note_editor_title_edit);
+                    screenTitle.setText("");
                 }
             }
             noteSearchQuery = savedInstanceState.getString("note_search_query", "");
@@ -320,7 +320,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                     if (stored != null) {
                         initialTitle = stored.title;
                         initialBody = stored.body;
-                        screenTitle.setText(R.string.note_editor_title_edit);
+                        screenTitle.setText("");
                     }
                 }
                 editMode = true;
@@ -338,7 +338,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                 initialBody = entry.body;
                 baseRevision = entry.revision;
                 hasExplicitTitle = entry.hasExplicitTitle;
-                screenTitle.setText(R.string.note_editor_title_edit);
+                screenTitle.setText("");
 
                 JournalStore.NoteDraft existingDraft = store.getDraftByEntryId(entryId);
                 if (existingDraft != null
@@ -460,8 +460,10 @@ public class NoteEditorActivity extends AppCompatActivity {
     private void applyModeUi(boolean adjustKeyboard) {
         if (editMode) {
             previewContainer.setVisibility(View.GONE);
+            if (outlineButton != null) outlineButton.setVisibility(View.GONE);
             if (noteSearchRow != null) noteSearchRow.setVisibility(View.GONE);
             if (noteSearchToggleBtn != null) noteSearchToggleBtn.setVisibility(View.GONE);
+            screenTitle.setText(entryId <= 0 ? getString(R.string.note_editor_title_new) : "");
             editContainer.setVisibility(View.VISIBLE);
             mdToolbar.setVisibility(View.VISIBLE);
             saveButton.setText(R.string.note_save);
@@ -478,6 +480,7 @@ public class NoteEditorActivity extends AppCompatActivity {
             editContainer.setVisibility(View.GONE);
             mdToolbar.setVisibility(View.GONE);
             previewContainer.setVisibility(View.VISIBLE);
+            screenTitle.setText("");
             if (noteSearchToggleBtn != null) noteSearchToggleBtn.setVisibility(View.VISIBLE);
             saveButton.setText(R.string.md_mode_edit);
             renderPreview();
@@ -936,7 +939,7 @@ public class NoteEditorActivity extends AppCompatActivity {
             ok = id > 0;
             if (ok) {
                 entryId = id;
-                screenTitle.setText(R.string.note_editor_title_edit);
+                screenTitle.setText("");
             }
         }
         if (ok) {

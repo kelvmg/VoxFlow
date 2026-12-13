@@ -37,13 +37,16 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
     private TextView badgeView;
     private TextView timerView;
     private WaveformView waveformView;
+    private View modelRow;
+    private View modelChevron;
     private MaterialButton addMarkButton;
     private TextView modelText;
     private TextView marksHeader;
     private LinearLayout marksContainer;
     private MaterialButton startButton;
     private View activeControls;
-    private ImageView pauseButton;
+    private View cancelButton;
+    private MaterialButton pauseButton;
     private MaterialButton stopButton;
 
     private List<DialogueSettings.InstalledModel> installedModels = new ArrayList<>();
@@ -58,17 +61,20 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
         badgeView = findViewById(R.id.txt_recorder_badge);
         timerView = findViewById(R.id.txt_recorder_timer);
         waveformView = findViewById(R.id.recorder_waveform);
+        modelRow = findViewById(R.id.row_recorder_model);
+        modelChevron = findViewById(R.id.icon_recorder_model_chevron);
         addMarkButton = findViewById(R.id.btn_recorder_add_mark);
         modelText = findViewById(R.id.txt_recorder_model);
         marksHeader = findViewById(R.id.txt_recorder_marks_header);
         marksContainer = findViewById(R.id.recorder_marks_container);
         startButton = findViewById(R.id.btn_recorder_start);
         activeControls = findViewById(R.id.recorder_active_controls);
+        cancelButton = findViewById(R.id.btn_recorder_cancel);
         pauseButton = findViewById(R.id.btn_recorder_pause);
         stopButton = findViewById(R.id.btn_recorder_stop);
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
-        findViewById(R.id.row_recorder_model).setOnClickListener(v -> showModelPicker());
+        modelRow.setOnClickListener(v -> showModelPicker());
         startButton.setOnClickListener(v -> requestAndStart());
         addMarkButton.setOnClickListener(v -> onAddMark());
         pauseButton.setOnClickListener(v -> {
@@ -82,7 +88,7 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
                     selectedModel == null ? "" : selectedModel.name,
                     selectedModel == null ? "" : selectedModel.key);
         });
-        findViewById(R.id.btn_recorder_cancel).setOnClickListener(v -> confirmDiscard());
+        cancelButton.setOnClickListener(v -> confirmDiscard());
     }
 
     @Override
@@ -127,17 +133,14 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
             selectedModel = defaultActiveModel(installedModels);
         }
 
-        View modelRow = findViewById(R.id.row_recorder_model);
-        View audioOnlyCard = findViewById(R.id.card_recorder_audio_only);
-        View chooseModelBtn = findViewById(R.id.btn_recorder_choose_model);
-        if (chooseModelBtn != null) {
-            chooseModelBtn.setOnClickListener(v -> startActivity(new Intent(this, ModelsActivity.class)));
+        boolean active = RecorderService.isActive();
+        if (modelRow != null) {
+            modelRow.setVisibility(active ? View.GONE : View.VISIBLE);
         }
         if (selectedModel != null) {
-            if (modelRow != null) modelRow.setVisibility(View.VISIBLE);
-            if (audioOnlyCard != null) audioOnlyCard.setVisibility(View.GONE);
             modelText.setText(selectedModel.name);
             modelText.setTextColor(getColor(R.color.md_primary));
+            if (modelChevron != null) modelChevron.setVisibility(View.VISIBLE);
             stopButton.setText(R.string.recorder_stop_transcribe);
             stopButton.setOnLongClickListener(v -> {
                 Haptics.recordStop(v);
@@ -145,11 +148,10 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
                 return true;
             });
         } else {
-            if (modelRow != null) modelRow.setVisibility(View.GONE);
-            if (audioOnlyCard != null) audioOnlyCard.setVisibility(View.VISIBLE);
             modelText.setText(R.string.recorder_audio_only_mode);
             modelText.setTextColor(MaterialColors.getColor(modelText,
                     com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96));
+            if (modelChevron != null) modelChevron.setVisibility(View.GONE);
             stopButton.setText(R.string.recorder_stop_save);
             stopButton.setOnLongClickListener(null);
         }
@@ -266,19 +268,24 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
     private void renderState(boolean active, boolean paused, long elapsedMs) {
         String timeText = RecorderMark.formatTime(elapsedMs);
         timerView.setText(timeText);
-        addMarkButton.setText(getString(R.string.recorder_add_mark, timeText));
+        if (modelRow != null) {
+            modelRow.setVisibility(active ? View.GONE : View.VISIBLE);
+        }
+        if (cancelButton != null) {
+            cancelButton.setVisibility(active ? View.VISIBLE : View.GONE);
+        }
 
         int muted = MaterialColors.getColor(badgeView,
                 com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
         if (active && !paused) {
             badgeView.setText(R.string.recorder_bg_badge_active);
             badgeView.setBackgroundResource(R.drawable.bg_error_banner);
-            badgeView.setTextColor(getColor(R.color.wave_rec_start));
+            badgeView.setTextColor(getColor(R.color.md_on_error_container));
             waveformView.setWaveState(WaveformView.WaveState.RECORDING);
-            addMarkButton.setVisibility(View.VISIBLE);
             startButton.setVisibility(View.GONE);
             activeControls.setVisibility(View.VISIBLE);
-            pauseButton.setImageResource(R.drawable.ic_pause);
+            pauseButton.setText(R.string.recorder_pause);
+            pauseButton.setIconResource(R.drawable.ic_pause);
             pauseButton.setContentDescription(getString(R.string.recorder_pause));
         } else if (active) {
             badgeView.setText(RecorderService.isPausedAfterCall()
@@ -287,10 +294,10 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
             badgeView.setBackgroundResource(R.drawable.bg_warn_banner);
             badgeView.setTextColor(getColor(R.color.status_warn));
             waveformView.setWaveState(WaveformView.WaveState.IDLE);
-            addMarkButton.setVisibility(View.VISIBLE);
             startButton.setVisibility(View.GONE);
             activeControls.setVisibility(View.VISIBLE);
-            pauseButton.setImageResource(R.drawable.ic_play);
+            pauseButton.setText(R.string.recorder_resume);
+            pauseButton.setIconResource(R.drawable.vf_contour_record);
             pauseButton.setContentDescription(getString(R.string.recorder_resume));
         } else {
             badgeView.setText(R.string.recorder_bg_badge_idle);
@@ -298,7 +305,6 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
             badgeView.setTextColor(muted);
             waveformView.setWaveState(WaveformView.WaveState.IDLE);
             waveformView.setLevel(0f);
-            addMarkButton.setVisibility(View.GONE);
             startButton.setVisibility(View.VISIBLE);
             activeControls.setVisibility(View.GONE);
         }

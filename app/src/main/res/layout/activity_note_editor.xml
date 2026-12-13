@@ -259,23 +259,6 @@
                     android:layout_marginBottom="10dp"
                     android:background="?attr/colorOutlineVariant" />
 
-                <!-- Reading mode Outline (TOC) chip, shown only when note has headings -->
-                <TextView
-                    android:id="@+id/btn_note_outline"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:layout_marginBottom="10dp"
-                    android:background="@drawable/bg_filter_chip"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:paddingHorizontal="14dp"
-                    android:text="@string/note_toc_title"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="13.5sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
-
                 <!-- Collapsible H2 sections container (used when note contains ## headings) -->
                 <LinearLayout
                     android:id="@+id/note_preview_sections_container"
@@ -351,35 +334,60 @@
         android:id="@+id/note_md_toolbar"
         layout="@layout/view_markdown_toolbar" />
 
-    <!-- Bottom meta & primary action bar -->
+    <!-- Bottom action bar: Sections (when headings exist in reading mode) + Edit / Save -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
+        android:baselineAligned="false"
         android:gravity="center_vertical"
+        android:orientation="horizontal"
         android:paddingStart="16dp"
+        android:paddingTop="8dp"
         android:paddingEnd="16dp"
-        android:paddingTop="6dp"
-        android:paddingBottom="14dp"
-        android:baselineAligned="false">
+        android:paddingBottom="14dp">
 
         <TextView
             android:id="@+id/txt_note_stats"
             android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_note_outline"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="10dp"
             android:layout_weight="1"
-            android:textAppearance="?attr/textAppearanceLabelMedium"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minHeight="52dp"
+            android:text="@string/note_sections_btn"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            app:backgroundTint="@color/play_circle_bg"
+            app:cornerRadius="16dp"
+            app:icon="@drawable/vf_list"
+            app:iconGravity="textStart"
+            app:iconPadding="6dp"
+            app:iconSize="18dp"
+            app:iconTint="?attr/colorOnSurface" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_note_save"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:paddingHorizontal="20dp"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1.2"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minHeight="52dp"
             android:text="@string/note_save"
             android:textColor="@color/md_on_primary_container"
+            android:textSize="15sp"
+            android:textStyle="bold"
             app:backgroundTint="@color/md_primary_container"
-            app:cornerRadius="12dp" />
+            app:cornerRadius="16dp" />
     </LinearLayout>
 </LinearLayout>

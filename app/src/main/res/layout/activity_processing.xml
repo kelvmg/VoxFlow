@@ -417,29 +417,12 @@
                         android:tint="?attr/colorOnSurfaceVariant"
                         android:importantForAccessibility="no" />
                 </LinearLayout>
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_test_processing"
-                    style="@style/Widget.Material3.Button.TonalButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginStart="16dp"
-                    android:layout_marginTop="2dp"
-                    android:layout_marginEnd="16dp"
-                    android:layout_marginBottom="14dp"
-                    android:text="@string/processing_test_action"
-                    android:textColor="?attr/colorOnSurface"
-                    app:backgroundTint="?attr/colorSurfaceContainerHigh"
-                    app:cornerRadius="12dp"
-                    app:icon="@drawable/ic_play"
-                    app:iconGravity="textStart"
-                    app:iconTint="?attr/colorOnSurface" />
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="14dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:paddingStart="12dp"
@@ -465,6 +448,28 @@
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
+
+            <!-- Bottom standalone verification action ("Проверить обработку") -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_test_processing"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minHeight="52dp"
+                android:text="@string/processing_test_action"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                app:backgroundTint="@color/play_circle_bg"
+                app:cornerRadius="16dp"
+                app:icon="@drawable/vf_contour_play"
+                app:iconGravity="textStart"
+                app:iconPadding="8dp"
+                app:iconSize="18dp"
+                app:iconTint="?attr/colorOnSurface" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

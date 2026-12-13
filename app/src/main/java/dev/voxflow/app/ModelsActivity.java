@@ -479,6 +479,10 @@ public class ModelsActivity extends AppCompatActivity {
             }
         }
         boolean hasInstalled = modelList.getChildCount() > 0;
+        View downloadedCard = findViewById(R.id.card_downloaded_models);
+        if (downloadedCard != null) {
+            downloadedCard.setVisibility(hasInstalled ? View.VISIBLE : View.GONE);
+        }
         findViewById(R.id.no_model_area).setVisibility(hasInstalled ? View.GONE : View.VISIBLE);
         refreshFirstRunGuide(hasInstalled, hasRuntime);
         testDictationButton.setVisibility(hasInstalled ? View.VISIBLE : View.GONE);

@@ -8,13 +8,149 @@
     android:fitsSystemWindows="true"
     android:orientation="vertical">
 
+    <!-- Shared root header across all 4 tabs (64 dp height, Rhythm mark + title + search) -->
+    <FrameLayout
+        android:id="@+id/root_header_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="64dp">
+
+        <LinearLayout
+            android:id="@+id/root_header_normal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="8dp">
+
+            <FrameLayout
+                android:id="@+id/root_header_logo"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_rhythm_circle"
+                android:clickable="false"
+                android:focusable="false"
+                android:importantForAccessibility="noHideDescendants">
+
+                <ImageView
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_ime_rhythm"
+                    app:tint="@color/md_on_primary_container" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/root_header_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:text="@string/nav_recordings"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/btn_root_search"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/root_search_cd"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/vf_contour_search"
+                app:tint="?attr/colorOnSurfaceVariant" />
+        </LinearLayout>
+
+        <!-- Collapsible in-header search bar (replaces normal header in-place) -->
+        <LinearLayout
+            android:id="@+id/root_header_search"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="8dp"
+            android:visibility="gone">
+
+            <ImageButton
+                android:id="@+id/btn_root_search_back"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/root_search_close_cd"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/vf_left"
+                app:tint="?attr/colorOnSurface" />
+
+            <EditText
+                android:id="@+id/input_root_search"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@null"
+                android:hint="@string/journal_search_hint_recordings"
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:maxLines="1"
+                android:minHeight="48dp"
+                android:paddingHorizontal="6dp"
+                android:textColor="?attr/colorOnSurface"
+                android:textColorHint="?attr/colorOnSurfaceVariant"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/txt_root_search_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="6dp"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <ImageButton
+                android:id="@+id/btn_root_search_speakers"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/diar_cd"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_people"
+                android:visibility="gone"
+                app:tint="?attr/colorOnSurfaceVariant" />
+
+            <ImageButton
+                android:id="@+id/btn_root_search_clear"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/journal_search_clear"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/vf_close"
+                android:visibility="gone"
+                app:tint="?attr/colorOnSurfaceVariant" />
+        </LinearLayout>
+    </FrameLayout>
+
     <!-- Live recorder banner visible on every tab while recording or paused -->
     <LinearLayout
         android:id="@+id/banner_home_recording"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginBottom="8dp"
         android:background="@drawable/bg_error_banner"
         android:clickable="true"
         android:focusable="true"
@@ -65,95 +201,6 @@
             android:orientation="vertical">
 
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:minHeight="56dp"
-                android:orientation="horizontal"
-                android:paddingStart="16dp"
-                android:paddingTop="12dp"
-                android:paddingEnd="8dp"
-                android:paddingBottom="6dp">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/nav_recordings"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="22sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/txt_rec_subtitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="13sp" />
-                </LinearLayout>
-
-                <ImageButton
-                    android:id="@+id/btn_rec_voices"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/diar_cd"
-                    android:padding="12dp"
-                    android:src="@drawable/ic_people"
-                    android:tint="?attr/colorOnSurfaceVariant" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginHorizontal="16dp"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/bg_search_field"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp">
-
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/vf_contour_search"
-                    android:tint="?attr/colorOnSurfaceVariant" />
-
-                <EditText
-                    android:id="@+id/input_search_recordings"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@null"
-                    android:hint="@string/journal_search_hint_recordings"
-                    android:imeOptions="actionSearch"
-                    android:inputType="text"
-                    android:maxLines="1"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textColorHint="?attr/colorOnSurfaceVariant"
-                    android:textSize="15sp" />
-
-                <ImageButton
-                    android:id="@+id/btn_clear_search_recordings"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/journal_search_clear"
-                    android:padding="10dp"
-                    android:src="@drawable/ic_close"
-                    android:tint="?attr/colorOnSurfaceVariant"
-                    android:visibility="gone" />
-            </LinearLayout>
-
-            <LinearLayout
                 android:id="@+id/rec_speaker_filter_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -168,8 +215,8 @@
                     android:background="@drawable/bg_model_capability"
                     android:clickable="true"
                     android:focusable="true"
-                    android:minHeight="36dp"
                     android:gravity="center_vertical"
+                    android:minHeight="36dp"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="6dp"
                     android:textColor="?attr/colorPrimary"
@@ -184,7 +231,7 @@
                 android:layout_weight="1"
                 android:clipToPadding="false"
                 android:paddingHorizontal="16dp"
-                android:paddingTop="4dp"
+                android:paddingTop="2dp"
                 android:paddingBottom="12dp">
 
                 <LinearLayout
@@ -197,7 +244,7 @@
                         android:id="@+id/card_rec_quickstart"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="10dp"
+                        android:layout_marginBottom="12dp"
                         android:background="@drawable/bg_group_card"
                         android:clickable="true"
                         android:focusable="true"
@@ -214,7 +261,7 @@
                             android:layout_height="22dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_list"
-                            android:tint="?attr/colorPrimary" />
+                            app:tint="?attr/colorPrimary" />
 
                         <LinearLayout
                             android:layout_width="0dp"
@@ -246,7 +293,7 @@
                             android:layout_height="18dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_right"
-                            android:tint="?attr/colorOnSurfaceVariant" />
+                            app:tint="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
 
                     <!-- Active / interrupted background transcription jobs -->
@@ -268,7 +315,7 @@
                         android:layout_height="wrap_content"
                         android:gravity="center"
                         android:orientation="vertical"
-                        android:padding="28dp"
+                        android:padding="32dp"
                         android:visibility="gone">
 
                         <ImageView
@@ -276,7 +323,7 @@
                             android:layout_height="40dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_contour_recordings"
-                            android:tint="?attr/colorOnSurfaceVariant" />
+                            app:tint="?attr/colorOnSurfaceVariant" />
 
                         <TextView
                             android:id="@+id/txt_empty_recordings_title"
@@ -295,9 +342,27 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
                             android:gravity="center"
-                            android:text="@string/journal_empty_recordings_body"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="14sp"
+                            android:visibility="gone" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_rec_search_all"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/journal_empty_search_all"
+                            android:visibility="gone" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_empty_rec_voices"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:minHeight="48dp"
+                            android:text="@string/voice_bank_button"
                             android:visibility="gone" />
                     </LinearLayout>
                 </LinearLayout>
@@ -309,31 +374,51 @@
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:paddingHorizontal="16dp"
-                android:paddingTop="6dp"
+                android:paddingTop="8dp"
                 android:paddingBottom="10dp">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_tab_record"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
-                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1.35"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="54dp"
                     android:text="@string/home_tile_record"
-                    android:textSize="15sp"
-                    app:cornerRadius="16dp"
+                    android:textColor="@color/md_on_primary_container"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/md_primary_container"
+                    app:cornerRadius="18dp"
                     app:icon="@drawable/vf_contour_record"
-                    app:iconGravity="textStart" />
+                    app:iconGravity="textStart"
+                    app:iconPadding="8dp"
+                    app:iconSize="20dp"
+                    app:iconTint="@color/md_on_primary_container" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_tab_import_audio"
                     style="@style/Widget.Material3.Button.TonalButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="50dp"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginStart="10dp"
-                    android:text="@string/recorder_import_btn"
+                    android:layout_weight="1"
+                    android:contentDescription="@string/recorder_import_btn"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="54dp"
+                    android:text="@string/recorder_import_short"
                     android:textColor="?attr/colorOnSurface"
-                    android:textSize="14sp"
-                    app:backgroundTint="?attr/colorSurfaceContainerHigh"
-                    app:cornerRadius="16dp" />
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/play_circle_bg"
+                    app:cornerRadius="18dp"
+                    app:icon="@drawable/ic_folder"
+                    app:iconGravity="textStart"
+                    app:iconPadding="8dp"
+                    app:iconSize="20dp"
+                    app:iconTint="?attr/colorOnSurface" />
             </LinearLayout>
         </LinearLayout>
 
@@ -345,77 +430,6 @@
             android:orientation="vertical"
             android:visibility="gone">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:minHeight="56dp"
-                android:orientation="vertical"
-                android:paddingHorizontal="16dp"
-                android:paddingTop="12dp"
-                android:paddingBottom="6dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/nav_notes"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/txt_notes_subtitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginHorizontal="16dp"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/bg_search_field"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp">
-
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/vf_contour_search"
-                    android:tint="?attr/colorOnSurfaceVariant" />
-
-                <EditText
-                    android:id="@+id/input_search_notes"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@null"
-                    android:hint="@string/journal_search_hint_notes"
-                    android:imeOptions="actionSearch"
-                    android:inputType="text"
-                    android:maxLines="1"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textColorHint="?attr/colorOnSurfaceVariant"
-                    android:textSize="15sp" />
-
-                <ImageButton
-                    android:id="@+id/btn_clear_search_notes"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/journal_search_clear"
-                    android:padding="10dp"
-                    android:src="@drawable/ic_close"
-                    android:tint="?attr/colorOnSurfaceVariant"
-                    android:visibility="gone" />
-            </LinearLayout>
-
             <ScrollView
                 android:id="@+id/scroll_notes"
                 android:layout_width="match_parent"
@@ -423,7 +437,7 @@
                 android:layout_weight="1"
                 android:clipToPadding="false"
                 android:paddingHorizontal="16dp"
-                android:paddingTop="4dp"
+                android:paddingTop="2dp"
                 android:paddingBottom="12dp">
 
                 <LinearLayout
@@ -449,7 +463,7 @@
                         android:layout_height="wrap_content"
                         android:gravity="center"
                         android:orientation="vertical"
-                        android:padding="28dp"
+                        android:padding="32dp"
                         android:visibility="gone">
 
                         <ImageView
@@ -457,9 +471,10 @@
                             android:layout_height="40dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_contour_notes"
-                            android:tint="?attr/colorOnSurfaceVariant" />
+                            app:tint="?attr/colorOnSurfaceVariant" />
 
                         <TextView
+                            android:id="@+id/txt_empty_notes_title"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
@@ -469,14 +484,14 @@
                             android:textSize="17sp"
                             android:textStyle="bold" />
 
-                        <TextView
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_notes_search_all"
+                            style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:gravity="center"
-                            android:text="@string/journal_empty_notes_body"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="14sp" />
+                            android:layout_marginTop="8dp"
+                            android:text="@string/journal_empty_search_all"
+                            android:visibility="gone" />
                     </LinearLayout>
                 </LinearLayout>
             </ScrollView>
@@ -485,18 +500,27 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:paddingHorizontal="16dp"
-                android:paddingTop="6dp"
+                android:paddingTop="8dp"
                 android:paddingBottom="10dp">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_tab_new_note"
                     android:layout_width="match_parent"
-                    android:layout_height="50dp"
+                    android:layout_height="wrap_content"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="54dp"
                     android:text="@string/note_editor_title_new"
-                    android:textSize="15sp"
-                    app:cornerRadius="16dp"
-                    app:icon="@drawable/vf_contour_compose"
-                    app:iconGravity="textStart" />
+                    android:textColor="@color/md_on_primary_container"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/md_primary_container"
+                    app:cornerRadius="18dp"
+                    app:icon="@drawable/ic_add"
+                    app:iconGravity="textStart"
+                    app:iconPadding="8dp"
+                    app:iconSize="20dp"
+                    app:iconTint="@color/md_on_primary_container" />
             </LinearLayout>
         </LinearLayout>
 
@@ -508,77 +532,6 @@
             android:orientation="vertical"
             android:visibility="gone">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:minHeight="56dp"
-                android:orientation="vertical"
-                android:paddingHorizontal="16dp"
-                android:paddingTop="12dp"
-                android:paddingBottom="6dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/nav_dialogues"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/txt_dialogues_subtitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginHorizontal="16dp"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/bg_search_field"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp">
-
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/vf_contour_search"
-                    android:tint="?attr/colorOnSurfaceVariant" />
-
-                <EditText
-                    android:id="@+id/input_search_dialogues"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@null"
-                    android:hint="@string/journal_search_hint_dialogues"
-                    android:imeOptions="actionSearch"
-                    android:inputType="text"
-                    android:maxLines="1"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textColorHint="?attr/colorOnSurfaceVariant"
-                    android:textSize="15sp" />
-
-                <ImageButton
-                    android:id="@+id/btn_clear_search_dialogues"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/journal_search_clear"
-                    android:padding="10dp"
-                    android:src="@drawable/ic_close"
-                    android:tint="?attr/colorOnSurfaceVariant"
-                    android:visibility="gone" />
-            </LinearLayout>
-
             <ScrollView
                 android:id="@+id/scroll_dialogues"
                 android:layout_width="match_parent"
@@ -586,7 +539,7 @@
                 android:layout_weight="1"
                 android:clipToPadding="false"
                 android:paddingHorizontal="16dp"
-                android:paddingTop="4dp"
+                android:paddingTop="2dp"
                 android:paddingBottom="12dp">
 
                 <LinearLayout
@@ -606,7 +559,7 @@
                         android:layout_height="wrap_content"
                         android:gravity="center"
                         android:orientation="vertical"
-                        android:padding="28dp"
+                        android:padding="32dp"
                         android:visibility="gone">
 
                         <ImageView
@@ -614,9 +567,10 @@
                             android:layout_height="40dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_contour_dialogs"
-                            android:tint="?attr/colorOnSurfaceVariant" />
+                            app:tint="?attr/colorOnSurfaceVariant" />
 
                         <TextView
+                            android:id="@+id/txt_empty_dialogues_title"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
@@ -627,6 +581,7 @@
                             android:textStyle="bold" />
 
                         <TextView
+                            android:id="@+id/txt_empty_dialogues_body"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
@@ -634,6 +589,15 @@
                             android:text="@string/journal_empty_dialogues_body"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="14sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_dialogues_search_all"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/journal_empty_search_all"
+                            android:visibility="gone" />
                     </LinearLayout>
                 </LinearLayout>
             </ScrollView>
@@ -642,29 +606,38 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:paddingHorizontal="16dp"
-                android:paddingTop="6dp"
+                android:paddingTop="8dp"
                 android:paddingBottom="10dp">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_tab_new_dialogue"
                     android:layout_width="match_parent"
-                    android:layout_height="50dp"
+                    android:layout_height="wrap_content"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="54dp"
                     android:text="@string/dialogue_new_cta"
-                    android:textSize="15sp"
-                    app:cornerRadius="16dp"
-                    app:icon="@drawable/vf_contour_dialogs"
-                    app:iconGravity="textStart" />
+                    android:textColor="@color/md_on_primary_container"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/md_primary_container"
+                    app:cornerRadius="18dp"
+                    app:icon="@drawable/vf_contour_translate"
+                    app:iconGravity="textStart"
+                    app:iconPadding="8dp"
+                    app:iconSize="20dp"
+                    app:iconTint="@color/md_on_primary_container" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- TAB 3: SETTINGS (matches overviewDark.png & setupDark.png) -->
+        <!-- TAB 3: SETTINGS (uses shared root header, no duplicate title) -->
         <ScrollView
             android:id="@+id/tab_page_settings"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
             android:paddingHorizontal="16dp"
-            android:paddingTop="12dp"
+            android:paddingTop="4dp"
             android:paddingBottom="20dp"
             android:visibility="gone">
 
@@ -672,15 +645,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="14dp"
-                    android:text="@string/settings_title"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
 
                 <!-- Quick start card (auto-hides once all 4 steps are done) -->
                 <LinearLayout
@@ -704,16 +668,16 @@
                         android:layout_height="22dp"
                         android:importantForAccessibility="no"
                         android:src="@drawable/vf_list"
-                        android:tint="?attr/colorOnSurface" />
+                        app:tint="?attr/colorOnSurface" />
 
                     <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
+                        android:layout_marginStart="14dp"
                         android:layout_weight="1"
                         android:text="@string/settings_quick_start"
                         android:textColor="?attr/colorOnSurface"
-                        android:textSize="15sp"
+                        android:textSize="16sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -723,14 +687,14 @@
                         android:layout_marginStart="8dp"
                         android:layout_marginEnd="6dp"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="13sp" />
+                        android:textSize="14sp" />
 
                     <ImageView
                         android:layout_width="18dp"
                         android:layout_height="18dp"
                         android:importantForAccessibility="no"
                         android:src="@drawable/vf_right"
-                        android:tint="?attr/colorOnSurfaceVariant" />
+                        app:tint="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
 
                 <!-- Group 1: Keyboard, Speech model, Dictation, Processing & translation -->
@@ -751,23 +715,24 @@
                         android:minHeight="56dp"
                         android:orientation="horizontal"
                         android:paddingHorizontal="16dp"
-                        android:paddingVertical="12dp">
+                        android:paddingVertical="14dp">
 
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_keys"
-                            android:tint="?attr/colorOnSurface" />
+                            app:tint="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
+                            android:layout_marginStart="14dp"
                             android:layout_weight="1"
+                            android:fontFamily="sans-serif-medium"
                             android:text="@string/settings_keyboard"
                             android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp" />
+                            android:textSize="16sp" />
 
                         <TextView
                             android:id="@+id/text_keyboard_status"
@@ -776,14 +741,14 @@
                             android:layout_marginStart="8dp"
                             android:layout_marginEnd="6dp"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="13sp" />
+                            android:textSize="14sp" />
 
                         <ImageView
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_right"
-                            android:tint="?attr/colorOnSurfaceVariant" />
+                            app:tint="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
 
                     <View
@@ -803,23 +768,24 @@
                         android:minHeight="56dp"
                         android:orientation="horizontal"
                         android:paddingHorizontal="16dp"
-                        android:paddingVertical="12dp">
+                        android:paddingVertical="14dp">
 
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_model"
-                            android:tint="?attr/colorOnSurface" />
+                            app:tint="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
+                            android:layout_marginStart="14dp"
                             android:layout_weight="1"
+                            android:fontFamily="sans-serif-medium"
                             android:text="@string/settings_speech_model"
                             android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp" />
+                            android:textSize="16sp" />
 
                         <TextView
                             android:id="@+id/text_model_status"
@@ -830,14 +796,14 @@
                             android:ellipsize="end"
                             android:maxLines="1"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="13sp" />
+                            android:textSize="14sp" />
 
                         <ImageView
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_right"
-                            android:tint="?attr/colorOnSurfaceVariant" />
+                            app:tint="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
 
                     <View
@@ -857,23 +823,24 @@
                         android:minHeight="56dp"
                         android:orientation="horizontal"
                         android:paddingHorizontal="16dp"
-                        android:paddingVertical="12dp">
+                        android:paddingVertical="14dp">
 
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_record"
-                            android:tint="?attr/colorOnSurface" />
+                            app:tint="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
+                            android:layout_marginStart="14dp"
                             android:layout_weight="1"
+                            android:fontFamily="sans-serif-medium"
                             android:text="@string/settings_dictation"
                             android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp" />
+                            android:textSize="16sp" />
 
                         <TextView
                             android:id="@+id/text_recording_status"
@@ -882,7 +849,7 @@
                             android:layout_marginStart="8dp"
                             android:layout_marginEnd="6dp"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="13sp"
+                            android:textSize="14sp"
                             android:visibility="gone" />
 
                         <ImageView
@@ -890,7 +857,7 @@
                             android:layout_height="18dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_right"
-                            android:tint="?attr/colorOnSurfaceVariant" />
+                            app:tint="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
 
                     <View
@@ -910,23 +877,24 @@
                         android:minHeight="56dp"
                         android:orientation="horizontal"
                         android:paddingHorizontal="16dp"
-                        android:paddingVertical="12dp">
+                        android:paddingVertical="14dp">
 
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_spark"
-                            android:tint="?attr/colorOnSurface" />
+                            app:tint="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
+                            android:layout_marginStart="14dp"
                             android:layout_weight="1"
+                            android:fontFamily="sans-serif-medium"
                             android:text="@string/settings_processing"
                             android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp" />
+                            android:textSize="16sp" />
 
                         <TextView
                             android:id="@+id/text_processing_status"
@@ -935,14 +903,14 @@
                             android:layout_marginStart="8dp"
                             android:layout_marginEnd="6dp"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="13sp" />
+                            android:textSize="14sp" />
 
                         <ImageView
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_right"
-                            android:tint="?attr/colorOnSurfaceVariant" />
+                            app:tint="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
                 </LinearLayout>
 
@@ -950,7 +918,7 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="14dp"
                     android:background="@drawable/bg_group_card"
                     android:orientation="vertical">
 
@@ -965,23 +933,24 @@
                         android:minHeight="56dp"
                         android:orientation="horizontal"
                         android:paddingHorizontal="16dp"
-                        android:paddingVertical="12dp">
+                        android:paddingVertical="14dp">
 
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_cloud"
-                            android:tint="?attr/colorOnSurface" />
+                            app:tint="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
+                            android:layout_marginStart="14dp"
                             android:layout_weight="1"
+                            android:fontFamily="sans-serif-medium"
                             android:text="@string/settings_ai_server"
                             android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp" />
+                            android:textSize="16sp" />
 
                         <TextView
                             android:id="@+id/text_ai_server_status"
@@ -990,14 +959,14 @@
                             android:layout_marginStart="8dp"
                             android:layout_marginEnd="6dp"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="13sp" />
+                            android:textSize="14sp" />
 
                         <ImageView
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_right"
-                            android:tint="?attr/colorOnSurfaceVariant" />
+                            app:tint="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
 
                     <View
@@ -1017,23 +986,24 @@
                         android:minHeight="56dp"
                         android:orientation="horizontal"
                         android:paddingHorizontal="16dp"
-                        android:paddingVertical="12dp">
+                        android:paddingVertical="14dp">
 
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_folder"
-                            android:tint="?attr/colorOnSurface" />
+                            app:tint="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
+                            android:layout_marginStart="14dp"
                             android:layout_weight="1"
+                            android:fontFamily="sans-serif-medium"
                             android:text="@string/settings_markdown_copies"
                             android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp" />
+                            android:textSize="16sp" />
 
                         <TextView
                             android:id="@+id/text_markdown_mirror_status"
@@ -1042,14 +1012,14 @@
                             android:layout_marginStart="8dp"
                             android:layout_marginEnd="6dp"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="13sp" />
+                            android:textSize="14sp" />
 
                         <ImageView
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_right"
-                            android:tint="?attr/colorOnSurfaceVariant" />
+                            app:tint="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
                 </LinearLayout>
 
@@ -1058,7 +1028,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
-                    android:layout_marginTop="16dp"
+                    android:layout_marginTop="18dp"
                     android:layout_marginBottom="8dp"
                     android:text="@string/settings_appearance"
                     android:textColor="?attr/colorOnSurfaceVariant"
@@ -1068,8 +1038,9 @@
                 <LinearLayout
                     android:id="@+id/row_theme"
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:background="@drawable/bg_segment_track"
+                    android:layout_height="wrap_content"
+                    android:minHeight="56dp"
+                    android:background="@drawable/bg_theme_segment_track"
                     android:orientation="horizontal"
                     android:padding="4dp">
 
@@ -1081,6 +1052,9 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
+                        android:minHeight="48dp"
+                        android:paddingHorizontal="6dp"
+                        android:paddingVertical="8dp"
                         android:text="@string/home_theme_system_short"
                         android:textSize="14sp" />
 
@@ -1092,6 +1066,9 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
+                        android:minHeight="48dp"
+                        android:paddingHorizontal="6dp"
+                        android:paddingVertical="8dp"
                         android:text="@string/home_theme_light"
                         android:textSize="14sp" />
 
@@ -1103,6 +1080,9 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
+                        android:minHeight="48dp"
+                        android:paddingHorizontal="6dp"
+                        android:paddingVertical="8dp"
                         android:text="@string/home_theme_dark"
                         android:textSize="14sp" />
                 </LinearLayout>
@@ -1126,20 +1106,21 @@
                         android:minHeight="56dp"
                         android:orientation="horizontal"
                         android:paddingHorizontal="16dp"
-                        android:paddingVertical="12dp">
+                        android:paddingVertical="14dp">
 
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_book"
-                            android:tint="?attr/colorOnSurface" />
+                            app:tint="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="14dp"
                             android:layout_weight="1"
+                            android:fontFamily="sans-serif-medium"
                             android:text="@string/settings_help"
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="16sp" />
@@ -1149,7 +1130,7 @@
                             android:layout_height="18dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_right"
-                            android:tint="?attr/colorOnSurfaceVariant" />
+                            app:tint="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
 
                     <View
@@ -1169,20 +1150,21 @@
                         android:minHeight="56dp"
                         android:orientation="horizontal"
                         android:paddingHorizontal="16dp"
-                        android:paddingVertical="12dp">
+                        android:paddingVertical="14dp">
 
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_shield"
-                            android:tint="?attr/colorOnSurface" />
+                            app:tint="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="14dp"
                             android:layout_weight="1"
+                            android:fontFamily="sans-serif-medium"
                             android:text="@string/settings_data_transfer"
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="16sp" />
@@ -1192,7 +1174,7 @@
                             android:layout_height="18dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/vf_right"
-                            android:tint="?attr/colorOnSurfaceVariant" />
+                            app:tint="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
                 </LinearLayout>
 
@@ -1208,18 +1190,12 @@
         </ScrollView>
     </FrameLayout>
 
-    <!-- Hairline divider above bottom bar -->
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="?attr/colorOutlineVariant" />
-
-    <!-- 4-tab bottom navigation bar -->
+    <!-- 4-tab bottom navigation bar (4 equal zones, bright lime active pill, wrap-safe labels) -->
     <LinearLayout
         android:id="@+id/bottom_nav_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/card_bg"
+        android:background="?attr/colorSurface"
         android:minHeight="64dp"
         android:orientation="horizontal"
         android:paddingHorizontal="4dp"
@@ -1233,13 +1209,14 @@
             android:layout_weight="1"
             android:clickable="true"
             android:focusable="true"
-            android:gravity="center"
-            android:minHeight="48dp"
-            android:orientation="vertical">
+            android:gravity="center_horizontal|top"
+            android:minHeight="52dp"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
 
             <FrameLayout
                 android:id="@+id/nav_pill_recordings"
-                android:layout_width="56dp"
+                android:layout_width="52dp"
                 android:layout_height="30dp"
                 android:gravity="center">
 
@@ -1254,11 +1231,13 @@
 
             <TextView
                 android:id="@+id/nav_label_recordings"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:maxLines="1"
+                android:layout_marginTop="3dp"
+                android:breakStrategy="balanced"
+                android:gravity="center_horizontal"
+                android:hyphenationFrequency="full"
+                android:maxLines="2"
                 android:text="@string/nav_recordings"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -1270,13 +1249,14 @@
             android:layout_weight="1"
             android:clickable="true"
             android:focusable="true"
-            android:gravity="center"
-            android:minHeight="48dp"
-            android:orientation="vertical">
+            android:gravity="center_horizontal|top"
+            android:minHeight="52dp"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
 
             <FrameLayout
                 android:id="@+id/nav_pill_notes"
-                android:layout_width="56dp"
+                android:layout_width="52dp"
                 android:layout_height="30dp"
                 android:gravity="center">
 
@@ -1291,11 +1271,13 @@
 
             <TextView
                 android:id="@+id/nav_label_notes"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:maxLines="1"
+                android:layout_marginTop="3dp"
+                android:breakStrategy="balanced"
+                android:gravity="center_horizontal"
+                android:hyphenationFrequency="full"
+                android:maxLines="2"
                 android:text="@string/nav_notes"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -1307,13 +1289,14 @@
             android:layout_weight="1"
             android:clickable="true"
             android:focusable="true"
-            android:gravity="center"
-            android:minHeight="48dp"
-            android:orientation="vertical">
+            android:gravity="center_horizontal|top"
+            android:minHeight="52dp"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
 
             <FrameLayout
                 android:id="@+id/nav_pill_dialogues"
-                android:layout_width="56dp"
+                android:layout_width="52dp"
                 android:layout_height="30dp"
                 android:gravity="center">
 
@@ -1328,11 +1311,13 @@
 
             <TextView
                 android:id="@+id/nav_label_dialogues"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:maxLines="1"
+                android:layout_marginTop="3dp"
+                android:breakStrategy="balanced"
+                android:gravity="center_horizontal"
+                android:hyphenationFrequency="full"
+                android:maxLines="2"
                 android:text="@string/nav_dialogues"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -1344,13 +1329,14 @@
             android:layout_weight="1"
             android:clickable="true"
             android:focusable="true"
-            android:gravity="center"
-            android:minHeight="48dp"
-            android:orientation="vertical">
+            android:gravity="center_horizontal|top"
+            android:minHeight="52dp"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
 
             <FrameLayout
                 android:id="@+id/nav_pill_settings"
-                android:layout_width="56dp"
+                android:layout_width="52dp"
                 android:layout_height="30dp"
                 android:gravity="center">
 
@@ -1365,11 +1351,13 @@
 
             <TextView
                 android:id="@+id/nav_label_settings"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:maxLines="1"
+                android:layout_marginTop="3dp"
+                android:breakStrategy="balanced"
+                android:gravity="center_horizontal"
+                android:hyphenationFrequency="full"
+                android:maxLines="2"
                 android:text="@string/nav_settings"
                 android:textSize="12sp" />
         </LinearLayout>

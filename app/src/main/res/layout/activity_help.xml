@@ -100,7 +100,6 @@
                     android:id="@+id/help_articles_container"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_group_card"
                     android:orientation="vertical" />
 
                 <TextView

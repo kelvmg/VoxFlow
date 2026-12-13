@@ -131,6 +131,7 @@ public class DialogueActivity extends AppCompatActivity
     private View splitChipAutoSpeak;
     private ImageView splitIconAutoSpeak;
     private TextView splitTxtAutoSpeak;
+    private TextView splitLangPairText;
     private TextView splitTextAPrimary;
     private TextView splitTextASecondary;
     private RecordPadView splitPadA;
@@ -367,6 +368,19 @@ public class DialogueActivity extends AppCompatActivity
         splitChipAutoSpeak = findViewById(R.id.split_chip_auto_speak);
         splitIconAutoSpeak = findViewById(R.id.split_icon_auto_speak);
         splitTxtAutoSpeak = findViewById(R.id.split_txt_auto_speak);
+        splitLangPairText = findViewById(R.id.txt_split_lang_pair);
+        if (splitLangPairText != null) {
+            splitLangPairText.setOnClickListener(v -> {
+                if (recording || awaitingTranscript) return;
+                Haptics.keyTap(v);
+                String oldA = DialogueSettings.getLangA(this);
+                String oldB = DialogueSettings.getLangB(this);
+                DialogueSettings.setLangA(this, oldB);
+                DialogueSettings.setLangB(this, oldA);
+                reloadPreferencesAndModels(true);
+                updateVisualState();
+            });
+        }
         splitTextAPrimary = findViewById(R.id.split_text_a_primary);
         splitTextASecondary = findViewById(R.id.split_text_a_secondary);
         splitPadA = findViewById(R.id.split_pad_a);
@@ -457,6 +471,9 @@ public class DialogueActivity extends AppCompatActivity
         String pair = DialogueSettings.shortCode(langA) + " \u21C4 " + DialogueSettings.shortCode(langB);
         String summary = DialogueSettings.pairSummary(modelA, modelB);
         modelsSummaryText.setText(summary.isEmpty() ? pair : pair + " · " + summary);
+        if (splitLangPairText != null) {
+            splitLangPairText.setText(pair);
+        }
         updateAutoSpeakChips();
         updateWarningBanner();
         updateSplitTexts();
@@ -476,7 +493,7 @@ public class DialogueActivity extends AppCompatActivity
         styleAutoSpeakChip(chipAutoSpeak, iconAutoSpeak, txtAutoSpeak, auto,
                 R.string.dialogue_speak_mode_auto, R.string.dialogue_speak_mode_manual);
         styleAutoSpeakChip(splitChipAutoSpeak, splitIconAutoSpeak, splitTxtAutoSpeak, auto,
-                R.string.dialogue_speak_mode_auto_short, R.string.dialogue_speak_mode_manual_short);
+                R.string.dialogue_auto_speak_short, R.string.dialogue_auto_speak_short);
     }
 
     private void styleAutoSpeakChip(View chip, ImageView icon, TextView label,
@@ -1199,7 +1216,9 @@ public class DialogueActivity extends AppCompatActivity
         updateEmptyStateView();
         int maxBubbleWidth = Math.round(getResources().getDisplayMetrics().widthPixels * 0.84f);
 
-        for (DialogueTurn turn : turns) {
+        for (int idx = 0; idx < turns.size(); idx++) {
+            DialogueTurn turn = turns.get(idx);
+            boolean isLatest = (idx == turns.size() - 1);
             View row = getLayoutInflater().inflate(R.layout.item_dialogue_turn, turnsContainer, false);
             LinearLayout rowRoot = (LinearLayout) row;
             rowRoot.setGravity(turn.fromSideA ? Gravity.END : Gravity.START);
@@ -1217,6 +1236,8 @@ public class DialogueActivity extends AppCompatActivity
 
             original.setMaxWidth(maxBubbleWidth);
             translated.setMaxWidth(maxBubbleWidth);
+            original.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, isLatest ? 15f : 13.5f);
+            translated.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, isLatest ? 21f : 16f);
             original.setText(turn.originalText);
 
             if (turn.hasTranslation()) {

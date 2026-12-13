@@ -659,30 +659,45 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Center waveform divider + exit 180° button -->
+        <!-- Center control bar: language pair (tap to swap) + waveform + explicit Auto toggle + exit split icon -->
         <LinearLayout
             android:id="@+id/split_center_bar"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="54dp"
             android:layout_marginVertical="10dp"
-            android:paddingStart="12dp"
+            android:paddingStart="10dp"
             android:paddingEnd="8dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:background="@drawable/bg_ime_capsule"
             android:baselineAligned="false">
 
+            <TextView
+                android:id="@+id/txt_split_lang_pair"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:background="@drawable/bg_filter_chip"
+                android:textColor="@color/md_primary"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/dialogue_models_settings" />
+
             <dev.voxflow.app.WaveformView
                 android:id="@+id/split_waveform"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
+                android:layout_marginHorizontal="6dp"
                 android:layout_weight="1" />
 
             <TextView
                 android:id="@+id/split_status_pill"
                 android:layout_width="wrap_content"
                 android:layout_height="28dp"
-                android:layout_marginStart="8dp"
+                android:layout_marginEnd="6dp"
                 android:gravity="center"
                 android:paddingHorizontal="9dp"
                 android:textAppearance="?attr/textAppearanceLabelMedium"
@@ -690,9 +705,9 @@
 
             <ImageView
                 android:id="@+id/split_btn_cancel"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:layout_marginStart="6dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
                 android:padding="7dp"
                 android:src="@drawable/ic_close"
                 android:scaleType="fitCenter"
@@ -706,8 +721,7 @@
             <LinearLayout
                 android:id="@+id/split_chip_auto_speak"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginStart="6dp"
+                android:layout_height="36dp"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:paddingStart="9dp"
@@ -719,8 +733,8 @@
 
                 <ImageView
                     android:id="@+id/split_icon_auto_speak"
-                    android:layout_width="15dp"
-                    android:layout_height="15dp"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
                     android:src="@drawable/ic_volume_off"
                     android:scaleType="fitCenter"
                     android:tint="?attr/colorOnSurfaceVariant"
@@ -730,24 +744,24 @@
                     android:id="@+id/split_txt_auto_speak"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:text="@string/dialogue_speak_mode_manual_short"
-                    android:textAppearance="?attr/textAppearanceLabelMedium"
+                    android:layout_marginStart="5dp"
+                    android:text="@string/dialogue_auto_speak_short"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:singleLine="true" />
             </LinearLayout>
 
-            <TextView
+            <ImageView
                 android:id="@+id/btn_exit_split"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginStart="8dp"
-                android:gravity="center"
-                android:paddingHorizontal="12dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:padding="9dp"
+                android:src="@drawable/ic_split_flip"
+                android:scaleType="fitCenter"
+                android:tint="@color/md_on_primary_container"
                 android:background="@drawable/bg_pill_lime"
-                android:text="180°"
-                android:textAppearance="?attr/textAppearanceLabelLarge"
-                android:textColor="@color/md_on_primary_container"
                 android:clickable="true"
                 android:focusable="true"
                 android:contentDescription="@string/dialogue_face_to_face" />

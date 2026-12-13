@@ -160,6 +160,10 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private android.widget.ProgressBar tasksProgressBar;
     private View tasksEmptyCard;
     private LinearLayout templateChipsContainer;
+    private View templateChipsScroll;
+    private View tabIndicatorTranscript;
+    private View tabIndicatorSummary;
+    private View tabIndicatorTasks;
     private View aiSetupCard;
     private View aiProgressCard;
     private WaveformView aiWaveform;
@@ -284,6 +288,10 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             });
         }
         templateChipsContainer = findViewById(R.id.ai_template_chips);
+        templateChipsScroll = findViewById(R.id.ai_template_chips_scroll);
+        tabIndicatorTranscript = findViewById(R.id.tab_indicator_transcript);
+        tabIndicatorSummary = findViewById(R.id.tab_indicator_summary);
+        tabIndicatorTasks = findViewById(R.id.tab_indicator_tasks);
         aiSetupCard = findViewById(R.id.card_ai_setup_needed);
         aiProgressCard = findViewById(R.id.card_ai_progress);
         aiWaveform = findViewById(R.id.ai_waveform);
@@ -373,7 +381,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         rewindButton.setOnClickListener(v -> seekByDelta(-SEEK_STEP_MS));
         forwardButton.setOnClickListener(v -> seekByDelta(SEEK_STEP_MS));
         speedButton.setOnClickListener(v -> cyclePlaybackSpeed());
-        aiRunButton.setOnClickListener(v -> runSelectedTemplate());
+        aiRunButton.setOnClickListener(v -> showAiTemplatePickerDialog());
 
         tabTranscript.setOnClickListener(v -> switchTab(TAB_TEXT));
         tabSummary.setOnClickListener(v -> switchTab(TAB_SUMMARY));
@@ -696,6 +704,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         if (!hasText) {
             editingSummary = true;
         }
+        if (templateChipsScroll != null) {
+            templateChipsScroll.setVisibility(!editingSummary && hasText ? View.GONE : View.VISIBLE);
+        }
         if (editingSummary) {
             summaryPreview.setVisibility(View.GONE);
             summaryInput.setVisibility(View.VISIBLE);
@@ -708,14 +719,16 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             summaryPreview.setVisibility(View.VISIBLE);
             summaryModeToggle.setVisibility(View.VISIBLE);
             summaryModeToggle.setText(R.string.md_mode_edit);
+            String renderedText = summaryForStructuredPreview(text);
             if (!activeSearchQuery.isEmpty()) {
                 summaryPreview.setText(JournalSearchMatch.highlightMatch(
-                        text,
+                        renderedText,
                         activeSearchQuery,
                         getColor(R.color.md_primary_container),
                         getColor(R.color.md_on_primary_container)));
             } else {
-                VoxFlowMarkdown.render(markwon, summaryPreview, text, updated -> {
+                VoxFlowMarkdown.render(markwon, summaryPreview, renderedText, updated -> {
+                    // Only fires when preview contains checkboxes (e.g., unstructured checklist-only summary).
                     summaryInput.setText(updated);
                     long dur = entry == null ? 0L : entry.durationMs;
                     List<RecordingTasks.TaskItem> syncedTasks =
@@ -1296,7 +1309,12 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
         if (prevIndex >= 0 && prevIndex < turnCards.size() && prevIndex != nextIndex) {
             TurnCardHolder prev = turnCards.get(prevIndex);
-            prev.root.setBackgroundResource(R.drawable.bg_turn_card);
+            android.util.TypedValue sel = new android.util.TypedValue();
+            if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, sel, true)) {
+                prev.root.setBackgroundResource(sel.resourceId);
+            } else {
+                prev.root.setBackground(null);
+            }
             prev.stateView.setText(audioAvailable && prev.turn.hasTimestamp() ? "\u25B6" : "");
             prev.stateView.setTextColor(mutedColor);
         }
@@ -1836,17 +1854,27 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         activeTab = tab;
         int muted = MaterialColors.getColor(tabSummary,
                 com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
-        int selectedInk = getColor(R.color.md_on_primary_container);
+        int activeInk = MaterialColors.getColor(tabSummary,
+                com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
 
-        tabTranscript.setBackgroundResource(tab == TAB_TEXT ? R.drawable.bg_segment_selected : 0);
-        tabTranscript.setTextColor(tab == TAB_TEXT ? selectedInk : muted);
+        tabTranscript.setTextColor(tab == TAB_TEXT ? activeInk : muted);
+        tabTranscript.setTypeface(null, tab == TAB_TEXT ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        if (tabIndicatorTranscript != null) {
+            tabIndicatorTranscript.setVisibility(tab == TAB_TEXT ? View.VISIBLE : View.INVISIBLE);
+        }
 
-        tabSummary.setBackgroundResource(tab == TAB_SUMMARY ? R.drawable.bg_pill_ai : 0);
-        tabSummary.setTextColor(tab == TAB_SUMMARY ? 0xFFFFFFFF : muted);
+        tabSummary.setTextColor(tab == TAB_SUMMARY ? activeInk : muted);
+        tabSummary.setTypeface(null, tab == TAB_SUMMARY ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        if (tabIndicatorSummary != null) {
+            tabIndicatorSummary.setVisibility(tab == TAB_SUMMARY ? View.VISIBLE : View.INVISIBLE);
+        }
 
         if (tabTasks != null) {
-            tabTasks.setBackgroundResource(tab == TAB_TASKS ? R.drawable.bg_segment_selected : 0);
-            tabTasks.setTextColor(tab == TAB_TASKS ? selectedInk : muted);
+            tabTasks.setTextColor(tab == TAB_TASKS ? activeInk : muted);
+            tabTasks.setTypeface(null, tab == TAB_TASKS ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        }
+        if (tabIndicatorTasks != null) {
+            tabIndicatorTasks.setVisibility(tab == TAB_TASKS ? View.VISIBLE : View.INVISIBLE);
         }
 
         transcriptPane.setVisibility(tab == TAB_TEXT ? View.VISIBLE : View.GONE);
@@ -1968,6 +1996,50 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         customChip.setFocusable(true);
         customChip.setOnClickListener(v -> promptCustomAiInstruction());
         templateChipsContainer.addView(customChip);
+    }
+
+    private String summaryForStructuredPreview(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "";
+        long dur = entry == null ? 0L : entry.durationMs;
+        List<RecordingTasks.TaskItem> tasks = RecordingTasks.parseFromMarkdown(raw, dur, null);
+        if (tasks.isEmpty()) return raw;
+        String stripped = stripChecklistFromSummary(raw).trim();
+        // Preserve unstructured or checklist-only summaries (e.g. only headings left) without losing text.
+        return hasNonHeadingContent(stripped) ? stripped : raw;
+    }
+
+    private static boolean hasNonHeadingContent(String text) {
+        if (text == null || text.isEmpty()) return false;
+        for (String line : text.split("\\r?\\n")) {
+            String trimmed = line.trim();
+            if (!trimmed.isEmpty() && !trimmed.startsWith("#")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void showAiTemplatePickerDialog() {
+        List<JournalAiTemplates.Template> templates = JournalAiTemplates.BUILTIN;
+        String[] items = new String[templates.size() + 1];
+        for (int i = 0; i < templates.size(); i++) {
+            items[i] = getString(templates.get(i).labelRes);
+        }
+        items[templates.size()] = getString(R.string.ai_tpl_custom);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.ai_btn_regenerate)
+                .setItems(items, (dialog, which) -> {
+                    if (which < templates.size()) {
+                        JournalAiTemplates.Template tpl = templates.get(which);
+                        selectedTemplateId = tpl.id;
+                        renderTemplateChips();
+                        runAiSummary(getString(tpl.labelRes), tpl.instruction);
+                    } else {
+                        promptCustomAiInstruction();
+                    }
+                })
+                .setNegativeButton(R.string.variant_cancel, null)
+                .show();
     }
 
     private void runSelectedTemplate() {

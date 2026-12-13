@@ -62,8 +62,21 @@ public class DesignWaveUiTest {
 
     @Test
     public void homeFourTabNavHas48dpTargetsAndSearchField() {
+        long synthId = JournalStore.get(context).insertRecording(
+                "Синтетическая запись для поиска",
+                "Проверка раскрываемого поиска в шапке",
+                "", 0L, 12_000L, "GigaAM v4", "");
+        createdIds.add(synthId);
         try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
-            onView(withId(R.id.input_search_recordings)).check(matches(isDisplayed()));
+            onView(withId(R.id.root_header_logo)).check(matches(isDisplayed()));
+            onView(withId(R.id.root_header_title)).check(matches(isDisplayed()));
+            onView(withId(R.id.btn_root_search)).check(matches(isDisplayed()));
+            onView(withId(R.id.btn_root_search)).perform(
+                    androidx.test.espresso.action.ViewActions.click());
+            onView(withId(R.id.input_root_search)).check(matches(isDisplayed()));
+            onView(withId(R.id.btn_root_search_back)).perform(
+                    androidx.test.espresso.action.ViewActions.click());
+            onView(withId(R.id.root_header_logo)).check(matches(isDisplayed()));
             onView(withId(R.id.btn_tab_record)).check(matches(isDisplayed()));
             onView(withId(R.id.nav_tab_recordings)).check(matches(isDisplayed()));
             onView(withId(R.id.nav_tab_notes)).check(matches(isDisplayed()));
