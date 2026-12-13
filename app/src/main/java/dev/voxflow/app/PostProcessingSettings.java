@@ -21,12 +21,30 @@ final class PostProcessingSettings {
     private static final String KEY_PROVIDER = "provider";
     /** The host the stored key was entered for; a key never moves to another host. */
     private static final String KEY_KEY_HOST = "key_host";
-    /** Bumped on every change of the processing switch, on and off again. */
+    /** Bumped on every change of the processing switch, consent reset, or recipient change. */
     private static final String KEY_CONSENT_EPOCH = "consent_epoch";
+    /** Bumped on explicit consent reset or recipient change (also revokes in-flight dialogue/journal tasks). */
+    private static final String KEY_GLOBAL_REVOCATION_EPOCH = "global_revocation_epoch";
     /** Recipient ("host|model") explicitly approved for text processing from the keyboard. */
     private static final String KEY_CONSENTED_PROCESSING_RECIPIENT = "consented_processing_recipient";
     /** Recipient ("host|model") explicitly approved for dictation translation from the keyboard. */
     private static final String KEY_CONSENTED_TRANSLATION_RECIPIENT = "consented_translation_recipient";
+
+    /** Summary of what a consent reset actually disabled and cleared. */
+    static final class RevocationReport {
+        final boolean processingDisabled;
+        final boolean translationDisabled;
+        final int clearedConsents;
+        final long revocationEpoch;
+
+        RevocationReport(boolean processingDisabled, boolean translationDisabled,
+                         int clearedConsents, long revocationEpoch) {
+            this.processingDisabled = processingDisabled;
+            this.translationDisabled = translationDisabled;
+            this.clearedConsents = clearedConsents;
+            this.revocationEpoch = revocationEpoch;
+        }
+    }
 
     /**
      * A failed removal leaves the in-memory value gone while the disk may
@@ -43,21 +61,28 @@ final class PostProcessingSettings {
     }
 
     static boolean isEnabled(Context context) {
-        return prefs(context).getBoolean(KEY_ENABLED, false);
+        return prefs(context).getBoolean(KEY_ENABLED, false) && hasProcessingConsent(context);
     }
 
     static void setEnabled(Context context, boolean enabled) {
+        if (enabled && !hasProcessingConsent(context)) {
+            return;
+        }
         SharedPreferences prefs = prefs(context);
+        boolean wasEnabled = prefs.getBoolean(KEY_ENABLED, false);
         SharedPreferences.Editor editor = prefs.edit().putBoolean(KEY_ENABLED, enabled);
         // Every change of the switch starts a new consent period, including
         // off and back on. A request that began in the previous period must
         // not deliver its answer, otherwise a quick toggle would hide the
         // withdrawal from a check that only reads the current value.
-        if (prefs.getBoolean(KEY_ENABLED, false) != enabled) {
+        if (wasEnabled != enabled || !enabled) {
             editor.putLong(KEY_CONSENT_EPOCH,
                     prefs.getLong(KEY_CONSENT_EPOCH, 0L) + 1L);
         }
-        editor.apply();
+        editor.commit();
+        if (!enabled) {
+            TranslationSettings.revokeAndDisable(context);
+        }
     }
 
     /** The consent period this switch change belongs to. */
@@ -65,10 +90,15 @@ final class PostProcessingSettings {
         return prefs(context).getLong(KEY_CONSENT_EPOCH, 0L);
     }
 
+    /** Epoch bumped on explicit consent reset or recipient (host/model) change. */
+    static long getGlobalRevocationEpoch(Context context) {
+        return prefs(context).getLong(KEY_GLOBAL_REVOCATION_EPOCH, 0L);
+    }
+
     /**
-     * True while processing is on and the switch has not been changed since
-     * {@code epoch}. A toggle off and back on counts as a change: the user
-     * withdrew consent for work already in flight.
+     * True while processing is on, recipient consent is still valid, and the
+     * switch has not been changed since {@code epoch}. A toggle off and back on
+     * counts as a change: the user withdrew consent for work already in flight.
      */
     static boolean isConsentCurrent(Context context, long epoch) {
         return isEnabled(context) && getConsentEpoch(context) == epoch;
@@ -97,27 +127,114 @@ final class PostProcessingSettings {
         return key.equals(prefs(context).getString(KEY_CONSENTED_PROCESSING_RECIPIENT, ""));
     }
 
+    static boolean hasProcessingConsentFor(Context context, String expectedRecipient) {
+        if (expectedRecipient == null || expectedRecipient.isEmpty()) return false;
+        return expectedRecipient.equals(recipientKey(context))
+                && expectedRecipient.equals(prefs(context).getString(KEY_CONSENTED_PROCESSING_RECIPIENT, ""));
+    }
+
     static boolean hasTranslationConsent(Context context) {
         String key = recipientKey(context);
         if (key.isEmpty()) return false;
         return key.equals(prefs(context).getString(KEY_CONSENTED_TRANSLATION_RECIPIENT, ""));
     }
 
+    static boolean hasTranslationConsentFor(Context context, String expectedRecipient) {
+        if (expectedRecipient == null || expectedRecipient.isEmpty()) return false;
+        return expectedRecipient.equals(recipientKey(context))
+                && expectedRecipient.equals(prefs(context).getString(KEY_CONSENTED_TRANSLATION_RECIPIENT, ""));
+    }
+
+    static boolean isConsentedProcessingActive(Context context, long consentEpoch, String expectedRecipient) {
+        return isConsentCurrent(context, consentEpoch)
+                && hasProcessingConsentFor(context, expectedRecipient);
+    }
+
+    static boolean isConsentedTranslationActive(Context context, long consentEpoch,
+                                                long translationEpoch, String expectedRecipient) {
+        return isConsentedProcessingActive(context, consentEpoch, expectedRecipient)
+                && TranslationSettings.featureEnabled(context)
+                && TranslationSettings.epoch(context) == translationEpoch
+                && hasTranslationConsentFor(context, expectedRecipient);
+    }
+
     static void recordProcessingConsent(Context context, String recipient) {
         if (recipient == null || recipient.isEmpty()) return;
-        prefs(context).edit().putString(KEY_CONSENTED_PROCESSING_RECIPIENT, recipient).apply();
+        prefs(context).edit().putString(KEY_CONSENTED_PROCESSING_RECIPIENT, recipient).commit();
     }
 
     static void recordTranslationConsent(Context context, String recipient) {
         if (recipient == null || recipient.isEmpty()) return;
-        prefs(context).edit().putString(KEY_CONSENTED_TRANSLATION_RECIPIENT, recipient).apply();
+        prefs(context).edit().putString(KEY_CONSENTED_TRANSLATION_RECIPIENT, recipient).commit();
+    }
+
+    /** Unified transition to local-only mode (no server processing, no dictation translation). */
+    static void setLocalMode(Context context) {
+        setEnabled(context, false);
+    }
+
+    /**
+     * Unified transition to "Style" mode after explicit consent for {@code expectedRecipient}.
+     * Disables dictation translation so only text styling stays active.
+     */
+    static boolean enableProcessingMode(Context context, String expectedRecipient) {
+        String current = recipientKey(context);
+        if (current.isEmpty() || !current.equals(expectedRecipient)) return false;
+        recordProcessingConsent(context, current);
+        setEnabled(context, true);
+        if (TranslationSettings.featureEnabled(context)) {
+            TranslationSettings.revokeAndDisable(context);
+        }
+        return isEnabled(context);
+    }
+
+    /**
+     * Unified transition to "Translate" mode after explicit consent for {@code expectedRecipient}
+     * and an explicitly selected target language.
+     */
+    static boolean enableTranslationMode(Context context, String expectedRecipient, String language) {
+        String current = recipientKey(context);
+        if (current.isEmpty() || !current.equals(expectedRecipient)) return false;
+        if (!TranslationSettings.ENGLISH.equals(language)
+                && !TranslationSettings.CHINESE.equals(language)) {
+            return false;
+        }
+        recordProcessingConsent(context, current);
+        recordTranslationConsent(context, current);
+        setEnabled(context, true);
+        TranslationSettings.setEnabled(context, true);
+        TranslationSettings.select(context, language);
+        return TranslationSettings.available(context) && language.equals(TranslationSettings.selected(context));
+    }
+
+    /**
+     * Revokes all saved server consents, turns off automatic text processing and
+     * dictation translation, and unconditionally bumps both consent and global
+     * revocation epochs so any in-flight request is disconnected and its late
+     * answer is dropped.
+     */
+    static RevocationReport revokeConsentsAndDisable(Context context) {
+        SharedPreferences p = prefs(context);
+        boolean wasProcessing = p.getBoolean(KEY_ENABLED, false);
+        boolean wasTranslation = TranslationSettings.featureEnabled(context);
+        int cleared = 0;
+        if (!p.getString(KEY_CONSENTED_PROCESSING_RECIPIENT, "").isEmpty()) cleared++;
+        if (!p.getString(KEY_CONSENTED_TRANSLATION_RECIPIENT, "").isEmpty()) cleared++;
+        long nextConsentEpoch = p.getLong(KEY_CONSENT_EPOCH, 0L) + 1L;
+        long nextRevocationEpoch = p.getLong(KEY_GLOBAL_REVOCATION_EPOCH, 0L) + 1L;
+        p.edit()
+                .remove(KEY_CONSENTED_PROCESSING_RECIPIENT)
+                .remove(KEY_CONSENTED_TRANSLATION_RECIPIENT)
+                .putBoolean(KEY_ENABLED, false)
+                .putLong(KEY_CONSENT_EPOCH, nextConsentEpoch)
+                .putLong(KEY_GLOBAL_REVOCATION_EPOCH, nextRevocationEpoch)
+                .commit();
+        TranslationSettings.revokeAndDisable(context);
+        return new RevocationReport(wasProcessing, wasTranslation, cleared, nextRevocationEpoch);
     }
 
     static void clearKeyboardConsents(Context context) {
-        prefs(context).edit()
-                .remove(KEY_CONSENTED_PROCESSING_RECIPIENT)
-                .remove(KEY_CONSENTED_TRANSLATION_RECIPIENT)
-                .apply();
+        revokeConsentsAndDisable(context);
     }
 
     static String getEndpoint(Context context) {
@@ -133,18 +250,21 @@ final class PostProcessingSettings {
         String next = endpoint == null ? "" : endpoint.trim();
         String previousHost = hostOf(getEndpoint(context));
         String nextHost = hostOf(next);
+        boolean hostChanged = !nextHost.equals(previousHost);
         // A key inherited from 0.5.0 has no host. Settle it before the new
         // address is stored, so a failed save cannot leave the key unbound
         // while the app already points at another server. Every screen that
         // changes the address goes through this method.
-        if (!nextHost.equals(previousHost)) {
+        if (hostChanged) {
             // A removal that may not have reached the disk would block this
             // change forever: retry it first, then move the address.
             if (!retryKeyRemoval(context)) return false;
             if (!settleInheritedKey(context, previousHost)) return false;
-            clearKeyboardConsents(context);
         }
-        prefs(context).edit().putString(KEY_ENDPOINT, next).apply();
+        prefs(context).edit().putString(KEY_ENDPOINT, next).commit();
+        if (hostChanged) {
+            revokeConsentsAndDisable(context);
+        }
         return true;
     }
 
@@ -164,10 +284,11 @@ final class PostProcessingSettings {
     static void setModel(Context context, String model) {
         String next = model == null ? "" : model.trim();
         String prev = getModel(context);
-        if (!next.equals(prev)) {
-            clearKeyboardConsents(context);
+        boolean changed = !next.equals(prev);
+        prefs(context).edit().putString(KEY_MODEL, next).commit();
+        if (changed) {
+            revokeConsentsAndDisable(context);
         }
-        prefs(context).edit().putString(KEY_MODEL, next).apply();
     }
 
     /**

@@ -51,6 +51,9 @@ public class CommonRulesActivityTest {
 
     @Test public void opensFromProcessingAndProtectsUnsavedChanges() {
         try (ActivityScenario<ProcessingActivity> screen = ActivityScenario.launch(ProcessingActivity.class)) {
+            if (!PostProcessingSettings.isEnabled(context)) {
+                onView(withId(R.id.row_text_settings_toggle)).perform(scrollTo(), click());
+            }
             onView(withId(R.id.row_common_rules)).perform(scrollTo(), click());
             onView(withId(R.id.rules_input)).perform(replaceText("Keep sample units."), closeSoftKeyboard());
             onView(withId(R.id.btn_back)).perform(click());

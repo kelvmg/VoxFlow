@@ -199,7 +199,6 @@ public class VoxFlow040DeviceTest {
             onView(withText(R.string.data_transfer_reset_consents)).check(matches(isDisplayed()));
         }
         try (ActivityScenario<MarkdownMirrorActivity> s4 = ActivityScenario.launch(MarkdownMirrorActivity.class)) {
-            onView(withId(R.id.txt_mirror_folder_name)).check(matches(isDisplayed()));
             onView(withId(R.id.btn_mirror_primary)).check(matches(isDisplayed()));
         }
     }
@@ -207,30 +206,70 @@ public class VoxFlow040DeviceTest {
     @Test
     public void captureVisualQaScreenshotsLightAndDark() throws Exception {
         int prevTheme = ThemePrefs.getMode(context);
+        String prevEndpoint = PostProcessingSettings.getEndpoint(context);
+        String prevModel = PostProcessingSettings.getModel(context);
+        boolean prevFaceToFace = DialogueSettings.isFaceToFace(context);
+
         JournalStore store = JournalStore.get(context);
+        // Remove any leftover entries from prior test runs so captures show clean single synthetic data.
+        for (JournalEntry old : store.list(null, "")) {
+            store.deleteEntry(old.id);
+        }
+        // Create a real synthetic non-empty audio file on disk so RecordingDetailActivity shows sticky player + delete-audio + .m4a export!
+        File audioDir = new File(context.getFilesDir(), "recordings");
+        //noinspection ResultOfMethodCallIgnored
+        audioDir.mkdirs();
+        File synthAudio = new File(audioDir, "rec_qa_synth_040.m4a");
+        try (FileOutputStream fos = new FileOutputStream(synthAudio)) {
+            byte[] stub = new byte[4096];
+            fos.write(stub);
+        }
+
+        List<RecorderMark> marks = java.util.Arrays.asList(
+                new RecorderMark(4_000L, "Дата встречи"),
+                new RecorderMark(18_000L, "Решение"));
         long recId = store.insertRecording(
                 "Синтетическая встреча 15 мая",
                 "[00:04] **Анна:** Аня, не переноси встречу на 15 мая.\n\n[00:18] **Борис:** Договорились, оставляем 15 мая в 11:00.",
-                null, 0L, 125_000L, "GigaAM v4", "");
+                synthAudio.getAbsolutePath(), synthAudio.length(), 125_000L, "GigaAM v4",
+                RecorderMark.encodeList(marks));
+        String synthSummary = "## Итоги\n- Встреча остаётся на **15 мая** в 11:00.\n\n## Задачи\n- [x] [00:04] Подтвердить дату 15 мая\n- [ ] [00:18] Отправить повестку команде";
+        List<RecordingTasks.TaskItem> synthTasks = RecordingTasks.parseFromMarkdown(synthSummary, 125_000L, null);
+        store.updateSummaryWithTasks(recId, synthSummary, "Итоги встречи", RecordingTasks.encode(synthTasks));
+
         long noteId = store.insertNote(
                 "План демо-встречи",
                 true,
-                "- [x] Проверить офлайн-распознавание\n- [ ] Согласовать дату 15 мая\n\nАня, не переноси встречу на 15 мая.");
+                "## Подготовка\n- [x] Проверить офлайн-распознавание\n- [ ] Согласовать дату 15 мая\n\nАня, не переноси встречу на 15 мая.\n\n## Итоги и шаги\n### Проверка 15 мая\nПодготовить краткий отчёт по тестам.");
+
         DialogueTurn t1 = new DialogueTurn(1, true, "ru-RU", "en-US", "Аня, не переноси встречу на 15 мая.");
         t1.translatedText = "Anya, do not move the meeting to May 15.";
-        long dlgId = store.saveDialogue(0L, "Встреча · RU · EN", "ru-RU", "en-US", Collections.singletonList(t1));
+        DialogueTurn t2 = new DialogueTurn(2, false, "en-US", "zh-CN", "Confirmed, May 15 at 11:00 works.");
+        t2.translatedText = "确认，5月15日11点可以。";
+        long dlgId = store.saveDialogue(0L, "Встреча по релизу", "ru-RU", "en-US", java.util.Arrays.asList(t1, t2));
 
-        File outDir = new File(context.getExternalFilesDir(null), "qa_040");
+        File outDir = new File(context.getExternalFilesDir(null), "qa_040_c2");
         //noinspection ResultOfMethodCallIgnored
         outDir.mkdirs();
 
         try {
+            PostProcessingSettings.setEndpoint(context, "https://example.invalid/v1");
+            PostProcessingSettings.setModel(context, "synthetic-model");
+            PostProcessingSettings.revokeConsentsAndDisable(context);
+
             captureThemeSuite(outDir, "dark", AppCompatDelegate.MODE_NIGHT_YES, recId, noteId, dlgId);
             captureThemeSuite(outDir, "light", AppCompatDelegate.MODE_NIGHT_NO, recId, noteId, dlgId);
         } finally {
             if (recId > 0) store.deleteEntry(recId);
             if (noteId > 0) store.deleteEntry(noteId);
             if (dlgId > 0) store.deleteEntry(dlgId);
+            //noinspection ResultOfMethodCallIgnored
+            synthAudio.delete();
+            MarkdownMirror.disable(context);
+            PostProcessingSettings.revokeConsentsAndDisable(context);
+            PostProcessingSettings.setEndpoint(context, prevEndpoint);
+            PostProcessingSettings.setModel(context, prevModel);
+            DialogueSettings.setFaceToFace(context, prevFaceToFace);
             InstrumentationRegistry.getInstrumentation().runOnMainSync(
                     () -> ThemePrefs.setMode(context, prevTheme));
         }
@@ -242,6 +281,7 @@ public class VoxFlow040DeviceTest {
                 () -> ThemePrefs.setMode(context, nightMode));
         Thread.sleep(350);
 
+        // 1. Home 4 tabs
         captureActivity(outDir, "home_recordings_" + suffix,
                 new Intent(context, HomeActivity.class).putExtra(HomeActivity.EXTRA_TAB, HomeActivity.TAB_RECORDINGS));
         captureActivity(outDir, "home_notes_" + suffix,
@@ -250,32 +290,334 @@ public class VoxFlow040DeviceTest {
                 new Intent(context, HomeActivity.class).putExtra(HomeActivity.EXTRA_TAB, HomeActivity.TAB_DIALOGUES));
         captureActivity(outDir, "home_settings_" + suffix,
                 new Intent(context, HomeActivity.class).putExtra(HomeActivity.EXTRA_TAB, HomeActivity.TAB_SETTINGS));
-        captureActivity(outDir, "recording_detail_" + suffix,
-                new Intent(context, RecordingDetailActivity.class)
-                        .putExtra(RecordingDetailActivity.EXTRA_ENTRY_ID, recId));
-        captureActivity(outDir, "note_editor_" + suffix,
-                new Intent(context, NoteEditorActivity.class)
-                        .putExtra(NoteEditorActivity.EXTRA_ENTRY_ID, noteId));
+
+        // 2. Processing: Raw, Style, Translate (ZH), and Consent dialog
+        PostProcessingSettings.revokeConsentsAndDisable(context);
+        captureActivity(outDir, "processing_raw_" + suffix, new Intent(context, ProcessingActivity.class));
+
+        try (ActivityScenario<ProcessingActivity> sc = ActivityScenario.launch(ProcessingActivity.class)) {
+            Thread.sleep(350);
+            sc.onActivity(a -> a.findViewById(R.id.mode_card_style).performClick());
+            Thread.sleep(350);
+            snap(outDir, "processing_consent_" + suffix);
+        }
+
+        String recipient = PostProcessingSettings.recipientKey(context);
+        PostProcessingSettings.enableProcessingMode(context, recipient);
+        captureActivity(outDir, "processing_style_" + suffix, new Intent(context, ProcessingActivity.class));
+
+        PostProcessingSettings.enableTranslationMode(context, recipient, TranslationSettings.CHINESE);
+        captureActivity(outDir, "processing_translate_zh_" + suffix, new Intent(context, ProcessingActivity.class));
+        PostProcessingSettings.revokeConsentsAndDisable(context);
+
+        // 3. Recording Detail: Text (with audio), Summary, Tasks, Search nav, Selective Export, Progress+Cancel
+        Intent recIntent = new Intent(context, RecordingDetailActivity.class)
+                .putExtra(RecordingDetailActivity.EXTRA_ENTRY_ID, recId);
+        try (ActivityScenario<RecordingDetailActivity> sc = ActivityScenario.launch(recIntent)) {
+            Thread.sleep(450);
+            snap(outDir, "recording_detail_summary_" + suffix);
+
+            sc.onActivity(a -> a.findViewById(R.id.tab_recording_transcript).performClick());
+            Thread.sleep(350);
+            snap(outDir, "recording_detail_text_" + suffix);
+
+            sc.onActivity(a -> a.findViewById(R.id.tab_recording_tasks).performClick());
+            Thread.sleep(350);
+            snap(outDir, "recording_detail_tasks_" + suffix);
+
+            sc.onActivity(a -> {
+                a.findViewById(R.id.btn_recording_search).performClick();
+                ((android.widget.EditText) a.findViewById(R.id.input_recording_search)).setText("15 мая");
+            });
+            Thread.sleep(350);
+            snap(outDir, "recording_detail_search_" + suffix);
+
+            sc.onActivity(a -> {
+                a.findViewById(R.id.btn_recording_search).performClick();
+                android.view.View progressCard = a.findViewById(R.id.card_transcribe_progress);
+                progressCard.setVisibility(android.view.View.VISIBLE);
+                ((android.widget.TextView) a.findViewById(R.id.txt_transcribe_status))
+                        .setText(a.getString(R.string.transcribe_notif_progress, 48));
+                ((WaveformView) a.findViewById(R.id.transcribe_waveform))
+                        .setWaveState(WaveformView.WaveState.TRANSCRIBING);
+            });
+            Thread.sleep(350);
+            snap(outDir, "recording_detail_progress_" + suffix);
+
+            sc.onActivity(a -> {
+                a.findViewById(R.id.card_transcribe_progress).setVisibility(android.view.View.GONE);
+                try {
+                    java.lang.reflect.Method m = RecordingDetailActivity.class.getDeclaredMethod("showSelectiveExportDialog");
+                    m.setAccessible(true);
+                    m.invoke(a);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+            Thread.sleep(400);
+            snap(outDir, "recording_detail_export_" + suffix);
+        }
+
+        // 4. Note Editor: Reading with H2 + Outline, Search with Prev/Next, Edit + Markdown toolbar, AI Picker, Conflict
+        Intent noteIntent = new Intent(context, NoteEditorActivity.class)
+                .putExtra(NoteEditorActivity.EXTRA_ENTRY_ID, noteId);
+        try (ActivityScenario<NoteEditorActivity> sc = ActivityScenario.launch(noteIntent)) {
+            Thread.sleep(450);
+            snap(outDir, "note_editor_h2_" + suffix);
+
+            sc.onActivity(a -> {
+                a.findViewById(R.id.btn_note_search).performClick();
+                ((android.widget.EditText) a.findViewById(R.id.input_note_search)).setText("15 мая");
+            });
+            Thread.sleep(350);
+            snap(outDir, "note_editor_search_" + suffix);
+
+            sc.onActivity(a -> {
+                a.findViewById(R.id.btn_note_search).performClick();
+                a.findViewById(R.id.btn_note_save).performClick();
+            });
+            Thread.sleep(350);
+            snap(outDir, "note_editor_edit_" + suffix);
+
+            sc.onActivity(a -> a.findViewById(R.id.btn_note_ai).performClick());
+            Thread.sleep(400);
+            snap(outDir, "note_editor_ai_picker_" + suffix);
+        }
+        try (ActivityScenario<NoteEditorActivity> sc = ActivityScenario.launch(noteIntent)) {
+            Thread.sleep(350);
+            sc.onActivity(a -> {
+                ((android.widget.EditText) a.findViewById(R.id.input_note_body))
+                        .setText("## Подготовка\nАня, переносим встречу на 16 мая (новая ручная правка).");
+                a.showAiResultDialog("Кратко", "Сделай кратко",
+                        "## Подготовка\nАня, не переноси встречу на 15 мая.", 1,
+                        "Итог: встреча 15 мая.");
+            });
+            Thread.sleep(400);
+            snap(outDir, "note_editor_conflict_" + suffix);
+        }
+        // Clean up any auto-saved draft from the conflict preview so light-theme search sees original H2 text!
+        JournalStore.NoteDraft staleDraft = JournalStore.get(context).getDraftByEntryId(noteId);
+        if (staleDraft != null) {
+            JournalStore.get(context).deleteDraft(staleDraft.draftUuid);
+        }
+
+        // 5. Dialogues: Detail, Live Dialogue, Face-to-Face both sides
         captureActivity(outDir, "dialogue_detail_" + suffix,
                 new Intent(context, DialogueDetailActivity.class)
                         .putExtra(DialogueDetailActivity.EXTRA_ENTRY_ID, dlgId));
-        captureActivity(outDir, "processing_" + suffix, new Intent(context, ProcessingActivity.class));
-        captureActivity(outDir, "markdown_mirror_" + suffix, new Intent(context, MarkdownMirrorActivity.class));
+        DialogueSettings.setFaceToFace(context, false);
+        captureActivity(outDir, "dialogue_live_" + suffix,
+                new Intent(context, DialogueActivity.class)
+                        .putExtra(DialogueActivity.EXTRA_ENTRY_ID, dlgId));
+        DialogueSettings.setFaceToFace(context, true);
+        captureActivity(outDir, "dialogue_face_to_face_" + suffix,
+                new Intent(context, DialogueActivity.class)
+                        .putExtra(DialogueActivity.EXTRA_ENTRY_ID, dlgId));
+        DialogueSettings.setFaceToFace(context, false);
+
+        // 6. Recorder: Ready, Recording, Paused
+        try (ActivityScenario<RecorderActivity> sc = ActivityScenario.launch(RecorderActivity.class)) {
+            Thread.sleep(400);
+            snap(outDir, "recorder_ready_" + suffix);
+            sc.onActivity(a -> invokeRenderState(a, true, false, 78_000L));
+            Thread.sleep(350);
+            snap(outDir, "recorder_recording_" + suffix);
+            sc.onActivity(a -> invokeRenderState(a, true, true, 102_000L));
+            Thread.sleep(350);
+            snap(outDir, "recorder_paused_" + suffix);
+        }
+
+        // 7. Keyboard (Letters, Voice wave Recording, Voice wave AI, Consent sheet, Error sheet)
+        captureKeyboardStates(outDir, suffix);
+
+        // 8. Models, Dictation/Recording settings, Connection, Data Transfer, Markdown Copies (off / access lost / partial error), Help, What's New
+        captureActivity(outDir, "models_" + suffix, new Intent(context, ModelsActivity.class));
+        captureActivity(outDir, "recording_settings_" + suffix, new Intent(context, RecordingSettingsActivity.class));
+        captureActivity(outDir, "connection_" + suffix, new Intent(context, ConnectionActivity.class));
+
+        PostProcessingSettings.setEndpoint(context, "");
+        PostProcessingSettings.setModel(context, "");
         captureActivity(outDir, "data_transfer_" + suffix, new Intent(context, DataTransferActivity.class));
+        PostProcessingSettings.setEndpoint(context, "https://example.invalid/v1");
+        PostProcessingSettings.setModel(context, "synthetic-model");
+
+        MarkdownMirror.disable(context);
+        captureActivity(outDir, "markdown_mirror_off_" + suffix, new Intent(context, MarkdownMirrorActivity.class));
+
+        try (ActivityScenario<MarkdownMirrorActivity> sc = ActivityScenario.launch(MarkdownMirrorActivity.class)) {
+            Thread.sleep(300);
+            sc.onActivity(a -> a.renderState(true, true, "Documents/VoxFlow", ""));
+            Thread.sleep(250);
+            snap(outDir, "markdown_mirror_access_lost_" + suffix);
+
+            sc.onActivity(a -> a.renderState(true, false, "Documents/VoxFlow",
+                    a.getString(R.string.mirror_partial_failure, 3, 1)));
+            Thread.sleep(250);
+            snap(outDir, "markdown_mirror_partial_err_" + suffix);
+        }
+        MarkdownMirror.disable(context);
+
         captureActivity(outDir, "help_" + suffix, new Intent(context, HelpActivity.class));
         captureActivity(outDir, "whats_new_" + suffix, new Intent(context, WhatsNewActivity.class));
+    }
+
+    private void invokeRenderState(RecorderActivity a, boolean active, boolean paused, long elapsedMs) {
+        try {
+            java.lang.reflect.Method m = RecorderActivity.class.getDeclaredMethod(
+                    "renderState", boolean.class, boolean.class, long.class);
+            m.setAccessible(true);
+            m.invoke(a, active, paused, elapsedMs);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private void captureKeyboardStates(File outDir, String suffix) throws Exception {
+        try (ActivityScenario<HomeActivity> sc = ActivityScenario.launch(HomeActivity.class)) {
+            Thread.sleep(350);
+            final android.view.View[] rootRef = {null};
+            final ImeSheetController[] sheetRef = {null};
+            final LetterKeyboardView[] lettersRef = {null};
+            sc.onActivity(activity -> {
+                android.widget.LinearLayout host = new android.widget.LinearLayout(activity);
+                host.setOrientation(android.widget.LinearLayout.VERTICAL);
+                host.setGravity(android.view.Gravity.BOTTOM);
+                android.view.View ime = activity.getLayoutInflater().inflate(R.layout.ime_layout, host, false);
+                host.addView(ime);
+                LetterKeyboardView letters = new LetterKeyboardView(activity, new LetterKeyboardView.Listener() {
+                    @Override public void type(String text) {}
+                    @Override public void backspace() {}
+                    @Override public void enter() {}
+                    @Override public void voice() {}
+                    @Override public void moveCursor(int steps) {}
+                });
+                letters.setVisibility(android.view.View.GONE);
+                ((android.widget.LinearLayout) ime).addView(letters,
+                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                        activity.getResources().getDimensionPixelSize(R.dimen.ime_panel_height));
+                activity.setContentView(host);
+                rootRef[0] = ime;
+                lettersRef[0] = letters;
+                android.view.View mainPanel = ime.findViewById(R.id.ime_panel_main);
+                android.widget.FrameLayout sheetBox = ime.findViewById(R.id.ime_dynamic_sheet);
+                sheetRef[0] = new ImeSheetController(activity, sheetBox, mainPanel, new ImeSheetController.Host() {
+                    @Override public void onSheetClosed(android.view.View target) {}
+                    @Override public void onSelectLocalOnly() {}
+                    @Override public void onRequestServerProcessing() {}
+                    @Override public void onOpenStylesFromSettings() {}
+                    @Override public void onOpenTranslationFromSettings() {}
+                    @Override public void onOpenNetFromSettings() {}
+                    @Override public void onOpenAppHome() {}
+                    @Override public void onOpenModels() {}
+                    @Override public void onRequestMicPermission() {}
+                    @Override public void onOpenServerConfig() {}
+                    @Override public void onConsentConfirmed(ImeSheetController.ConsentMode m, String r, int s, String l) {}
+                    @Override public void onSwitchToLetters() {}
+                    @Override public void onStartNewRecording() {}
+                    @Override public void onKeepExistingText() {}
+                    @Override public void onRetryCurrentFailure() {}
+                    @Override public void onCancelDeferredCommit() {}
+                });
+                WaveformView wf = ime.findViewById(R.id.ime_waveform);
+                wf.setWaveState(WaveformView.WaveState.RECORDING);
+                RecordPadView pad = ime.findViewById(R.id.ime_record_container);
+                android.widget.ImageView recIcon = ime.findViewById(R.id.ime_mic_icon);
+                if (pad != null) pad.setPadState(WaveformView.WaveState.RECORDING, true, recIcon);
+                for (int k = 0; k < 12; k++) {
+                    wf.setLevel(0.45f + 0.45f * ((k % 3) / 2f));
+                }
+            });
+            Thread.sleep(120);
+            sc.onActivity(activity -> {
+                WaveformView wf = rootRef[0].findViewById(R.id.ime_waveform);
+                wf.setLevel(0.88f);
+            });
+            Thread.sleep(60);
+            snap(outDir, "keyboard_voice_wave_recording_" + suffix);
+
+            sc.onActivity(activity -> {
+                WaveformView wf = rootRef[0].findViewById(R.id.ime_waveform);
+                wf.setWaveState(WaveformView.WaveState.TRANSCRIBING);
+                RecordPadView pad = rootRef[0].findViewById(R.id.ime_record_container);
+                android.widget.ImageView recIcon = rootRef[0].findViewById(R.id.ime_mic_icon);
+                if (pad != null) pad.setPadState(WaveformView.WaveState.TRANSCRIBING, true, recIcon);
+            });
+            Thread.sleep(350);
+            snap(outDir, "keyboard_voice_wave_transcribing_" + suffix);
+
+            sc.onActivity(activity -> {
+                WaveformView wf = rootRef[0].findViewById(R.id.ime_waveform);
+                wf.setWaveState(WaveformView.WaveState.POST_PROCESSING);
+                RecordPadView pad = rootRef[0].findViewById(R.id.ime_record_container);
+                android.widget.ImageView recIcon = rootRef[0].findViewById(R.id.ime_mic_icon);
+                if (pad != null) pad.setPadState(WaveformView.WaveState.POST_PROCESSING, true, recIcon);
+            });
+            Thread.sleep(350);
+            snap(outDir, "keyboard_voice_wave_ai_" + suffix);
+
+            sc.onActivity(activity -> {
+                rootRef[0].findViewById(R.id.ime_panel_main).setVisibility(android.view.View.GONE);
+                lettersRef[0].setVisibility(android.view.View.VISIBLE);
+            });
+            Thread.sleep(350);
+            snap(outDir, "keyboard_letters_" + suffix);
+
+            sc.onActivity(activity -> {
+                lettersRef[0].setVisibility(android.view.View.GONE);
+                rootRef[0].findViewById(R.id.ime_panel_main).setVisibility(android.view.View.VISIBLE);
+                sheetRef[0].showConsentSheet(null,
+                        ImeSheetController.ConsentMode.PROCESSING_AND_TRANSLATION, -1, TranslationSettings.ENGLISH);
+            });
+            Thread.sleep(350);
+            snap(outDir, "keyboard_consent_" + suffix);
+
+            sc.onActivity(activity -> {
+                sheetRef[0].closeSilently();
+                sheetRef[0].showIssueSheet(ImeSheetController.SheetKind.ERROR, null,
+                        activity.getString(R.string.ime_failed));
+            });
+            Thread.sleep(350);
+            snap(outDir, "keyboard_error_" + suffix);
+        }
     }
 
     private void captureActivity(File outDir, String name, Intent intent) throws Exception {
         try (ActivityScenario<?> scenario = ActivityScenario.launch(intent)) {
             Thread.sleep(500);
-            Bitmap bmp = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
-            assertNotNull("Screenshot failed for " + name, bmp);
-            File target = new File(outDir, name + ".png");
-            try (FileOutputStream fos = new FileOutputStream(target)) {
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, fos);
-            }
-            bmp.recycle();
+            snap(outDir, name);
+        }
+    }
+
+    private void snap(File outDir, String name) throws Exception {
+        Bitmap bmp = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
+        assertNotNull("Screenshot failed for " + name, bmp);
+        File target = new File(outDir, name + ".png");
+        try (FileOutputStream fos = new FileOutputStream(target)) {
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, fos);
+        }
+        bmp.recycle();
+    }
+
+    @Test
+    public void captureEmptyRecordingsViewportCheck() throws Exception {
+        String tag = InstrumentationRegistry.getArguments().getString("qa_tag", "empty_320dp");
+        int prevTheme = ThemePrefs.getMode(context);
+        JournalStore store = JournalStore.get(context);
+        for (JournalEntry old : store.list(null, "")) {
+            store.deleteEntry(old.id);
+        }
+        File outDir = new File(context.getExternalFilesDir(null), "qa_040_c2");
+        //noinspection ResultOfMethodCallIgnored
+        outDir.mkdirs();
+        try {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                    ThemePrefs.setMode(context, AppCompatDelegate.MODE_NIGHT_NO));
+            Thread.sleep(350);
+            captureActivity(outDir, tag,
+                    new Intent(context, HomeActivity.class).putExtra(HomeActivity.EXTRA_TAB, HomeActivity.TAB_RECORDINGS));
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                    ThemePrefs.setMode(context, prevTheme));
         }
     }
 }

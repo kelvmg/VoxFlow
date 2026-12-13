@@ -216,24 +216,30 @@
                             android:src="@drawable/vf_list"
                             android:tint="?attr/colorPrimary" />
 
-                        <TextView
+                        <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="12dp"
-                            android:layout_weight="1"
-                            android:text="@string/settings_quick_start"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="16sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/txt_rec_quickstart_step"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp"
                             android:layout_marginEnd="6dp"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="13sp" />
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/settings_quick_start"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="16sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/txt_rec_quickstart_step"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:textSize="13sp" />
+                        </LinearLayout>
 
                         <ImageView
                             android:layout_width="18dp"
@@ -291,7 +297,8 @@
                             android:gravity="center"
                             android:text="@string/journal_empty_recordings_body"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="14sp" />
+                            android:textSize="14sp"
+                            android:visibility="gone" />
                     </LinearLayout>
                 </LinearLayout>
             </ScrollView>
@@ -642,7 +649,7 @@
                     android:id="@+id/btn_tab_new_dialogue"
                     android:layout_width="match_parent"
                     android:layout_height="50dp"
-                    android:text="@string/journal_start_dialogue"
+                    android:text="@string/dialogue_new_cta"
                     android:textSize="15sp"
                     app:cornerRadius="16dp"
                     app:icon="@drawable/vf_contour_dialogs"

@@ -158,8 +158,9 @@ public class RecorderAndDetailTest {
             assertNotNull(audioUri);
             assertTrue(audioUri.toString().contains(".m4a"));
 
-            // Share dialog includes Audio file (.m4a) option while audio exists
-            onView(withId(R.id.btn_recording_share)).perform(click());
+            // Export dialog from overflow menu includes Audio file (.m4a) option while audio exists
+            onView(withId(R.id.btn_recording_more)).perform(click());
+            onView(withText(R.string.recording_export_title)).perform(click());
             onView(withText(containsString(".m4a"))).check(matches(isDisplayed()));
             pressBack();
 
@@ -170,8 +171,9 @@ public class RecorderAndDetailTest {
             onView(withId(R.id.transcript_turns_container))
                     .check(matches(hasDescendant(withText(containsString("Приняли ключевое решение")))));
 
-            // Once audio is deleted, share dialog omits the .m4a option
-            onView(withId(R.id.btn_recording_share)).perform(click());
+            // Once audio is deleted, export dialog omits the .m4a option
+            onView(withId(R.id.btn_recording_more)).perform(click());
+            onView(withText(R.string.recording_export_title)).perform(click());
             onView(withText(containsString(".m4a"))).check(doesNotExist());
             pressBack();
         }

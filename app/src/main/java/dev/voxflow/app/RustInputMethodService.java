@@ -155,6 +155,7 @@ public class RustInputMethodService extends InputMethodService {
     // off and back on before the field returns ends that period, so the answer
     // must not be inserted any more.
     private long pendingCommitEpoch = -1L;
+    private String pendingCommitRecipient = "";
     private EditorTarget pendingCommitTarget = null;
     private int pendingCommitSession = -1;
 
@@ -356,8 +357,7 @@ public class RustInputMethodService extends InputMethodService {
                             restoreFocus(target);
                         }
                         @Override public void onSelectLocalOnly() {
-                            PostProcessingSettings.setEnabled(RustInputMethodService.this, false);
-                            TranslationSettings.select(RustInputMethodService.this, TranslationSettings.ORIGINAL);
+                            PostProcessingSettings.setLocalMode(RustInputMethodService.this);
                             if (postProcessingActive) {
                                 invalidateDictation();
                             }
@@ -714,7 +714,7 @@ public class RustInputMethodService extends InputMethodService {
         styleController.closeSilently();
         if (PostProcessingSettings.hasProcessingConsent(this)) {
             VariantStore.setSelected(this, index);
-            PostProcessingSettings.setEnabled(this, true);
+            PostProcessingSettings.enableProcessingMode(this, PostProcessingSettings.recipientKey(this));
             updateUiState();
             restoreFocus(statusGroup);
             return;
@@ -735,7 +735,7 @@ public class RustInputMethodService extends InputMethodService {
         }
         if (PostProcessingSettings.hasProcessingConsent(this)) {
             if (styleIndex >= 0) VariantStore.setSelected(this, styleIndex);
-            PostProcessingSettings.setEnabled(this, true);
+            PostProcessingSettings.enableProcessingMode(this, PostProcessingSettings.recipientKey(this));
             sheetController.close();
             return;
         }
@@ -786,19 +786,12 @@ public class RustInputMethodService extends InputMethodService {
             return;
         }
         if (mode == ImeSheetController.ConsentMode.PROCESSING_ONLY) {
-            PostProcessingSettings.recordProcessingConsent(this, currentRecipient);
-            PostProcessingSettings.setEnabled(this, true);
+            PostProcessingSettings.enableProcessingMode(this, currentRecipient);
             if (styleIndex >= 0) VariantStore.setSelected(this, styleIndex);
         } else if (mode == ImeSheetController.ConsentMode.TRANSLATION_ONLY) {
-            PostProcessingSettings.recordTranslationConsent(this, currentRecipient);
-            TranslationSettings.setEnabled(this, true);
-            TranslationSettings.select(this, language);
+            PostProcessingSettings.enableTranslationMode(this, currentRecipient, language);
         } else {
-            PostProcessingSettings.recordProcessingConsent(this, currentRecipient);
-            PostProcessingSettings.recordTranslationConsent(this, currentRecipient);
-            PostProcessingSettings.setEnabled(this, true);
-            TranslationSettings.setEnabled(this, true);
-            TranslationSettings.select(this, language);
+            PostProcessingSettings.enableTranslationMode(this, currentRecipient, language);
         }
         sheetController.close();
     }
@@ -842,6 +835,7 @@ public class RustInputMethodService extends InputMethodService {
         pendingCommitText = null;
         pendingCommitRaw = null;
         pendingCommitEpoch = -1L;
+        pendingCommitRecipient = "";
         pendingCommitTarget = null;
         pendingCommitSession = -1;
     }
@@ -957,8 +951,9 @@ public class RustInputMethodService extends InputMethodService {
             return;
         }
         PostProcessor.Config base = retryConfig != null ? retryConfig : dictationConfig;
-        if (base == null || !PostProcessingSettings.isEnabled(this)
-                || !PostProcessingSettings.isConsentCurrent(this, base.consentEpoch)
+        if (base == null
+                || !PostProcessingSettings.isConsentedProcessingActive(this, base.consentEpoch, base.recipientKey)
+                || PostProcessingSettings.getGlobalRevocationEpoch(this) != base.revocationEpoch
                 || !PostProcessingSettings.isConfigured(this)
                 || !base.matchesCurrentServer()) {
             clearRetry();
@@ -2146,9 +2141,12 @@ public class RustInputMethodService extends InputMethodService {
 
             PostProcessor.Config config = dictationConfig != null
                     ? dictationConfig : PostProcessor.Config.freeze(this);
-            // The switch is locked during a capture; this also covers a change
-            // made from another screen while the text was being recognised.
-            if (!config.enabled || !PostProcessingSettings.isEnabled(this)) {
+            // The switch is locked during a capture; this also covers a change,
+            // reset, or host/model change made while text was being recognised.
+            if (!config.enabled
+                    || !PostProcessingSettings.isConsentedProcessingActive(
+                            this, config.consentEpoch, config.recipientKey)
+                    || PostProcessingSettings.getGlobalRevocationEpoch(this) != config.revocationEpoch) {
                 deliverDictationText(text, seq, targetEditor);
                 return;
             }
@@ -2213,7 +2211,7 @@ public class RustInputMethodService extends InputMethodService {
                                      String replaceInserted, PostProcessor.Config config,
                                      StreamingComposition.CommittedText streamingText) {
         if (!config.enabled
-                || !PostProcessingSettings.isConsentCurrent(this, config.consentEpoch)) {
+                || PostProcessor.isConsentWithdrawn(config)) {
             // Consent was withdrawn before the request started, even if the
             // switch was turned back on: keep the raw transcript and never
             // open a connection.
@@ -2466,6 +2464,7 @@ public class RustInputMethodService extends InputMethodService {
         pendingCommitText = text;
         pendingCommitRaw = rawFallback;
         pendingCommitEpoch = PostProcessingSettings.getConsentEpoch(this);
+        pendingCommitRecipient = PostProcessingSettings.recipientKey(this);
         pendingCommitTarget = target;
         pendingCommitSession = targetInputSession;
         finishDictationUi();
@@ -2614,7 +2613,8 @@ public class RustInputMethodService extends InputMethodService {
             return;
         }
         String text = pendingCommitRaw != null
-                && !PostProcessingSettings.isConsentCurrent(this, pendingCommitEpoch)
+                && !PostProcessingSettings.isConsentedProcessingActive(
+                        this, pendingCommitEpoch, pendingCommitRecipient)
                 ? pendingCommitRaw : pendingCommitText;
         boolean ok = commitTranscribedText(ic, info, text, dictationSeq);
         clearPendingCommit();

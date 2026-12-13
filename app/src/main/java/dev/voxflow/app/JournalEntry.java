@@ -178,29 +178,45 @@ final class JournalEntry {
     }
 
     /**
-     * Builds a short preview snippet for the journal list card.
-     * Returns an empty string if the body only duplicates the title.
+     * Builds a clean, non-glued preview snippet for the journal list card.
+     * Keeps prose separated from checklist items so tasks and paragraphs never
+     * merge into one flat line. Returns empty if the body only duplicates title.
      */
     static String buildSnippet(String title, String body) {
         String text = body == null ? "" : body.trim();
         if (text.isEmpty()) return "";
-        String normalized = JournalMarkdownFormatter.stripForPreview(text);
-        if (normalized.isEmpty()) return "";
         String trimmedTitle = JournalMarkdownFormatter.stripForPreview(title == null ? "" : title).trim();
-        if (!trimmedTitle.isEmpty()) {
-            if (normalized.equalsIgnoreCase(trimmedTitle)) {
-                return "";
+        List<String> proseLines = new ArrayList<>();
+        List<String> taskLines = new ArrayList<>();
+        for (String rawLine : text.split("\\r?\\n")) {
+            String trimmed = rawLine.trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("```")) continue;
+            boolean isTask = trimmed.matches("^[-*+]\\s+\\[[ xX]\\]\\s+.*");
+            String clean = JournalMarkdownFormatter.stripForPreview(trimmed).trim();
+            if (clean.isEmpty()) continue;
+            if (!trimmedTitle.isEmpty() && clean.equalsIgnoreCase(trimmedTitle)) {
+                continue;
             }
-            if (normalized.toLowerCase(Locale.ROOT).startsWith(trimmedTitle.toLowerCase(Locale.ROOT))) {
-                String rest = normalized.substring(trimmedTitle.length()).trim();
-                if (rest.isEmpty()) return "";
-                normalized = rest;
+            if (isTask) {
+                if (taskLines.size() < 2) taskLines.add(clean);
+            } else {
+                // Skip bare H2 headings when prose follows, or keep clean heading text if needed.
+                if (trimmed.startsWith("#")) continue;
+                if (proseLines.size() < 2) proseLines.add(clean);
             }
         }
-        if (normalized.length() > 160) {
-            return normalized.substring(0, 157).trim() + "...";
+        List<String> chosen = !proseLines.isEmpty() ? proseLines : taskLines;
+        if (chosen.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < chosen.size(); i++) {
+            if (i > 0) sb.append('\n');
+            sb.append(chosen.get(i));
         }
-        return normalized;
+        String out = sb.toString().trim();
+        if (out.length() > 160) {
+            return out.substring(0, 157).trim() + "...";
+        }
+        return out;
     }
 
     static String encodeTurns(List<DialogueTurn> turns) {

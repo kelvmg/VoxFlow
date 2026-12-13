@@ -30,7 +30,10 @@ final class TranslationSettings {
     }
 
     static boolean available(Context context) {
-        return PostProcessingSettings.isEnabled(context) && featureEnabled(context);
+        return PostProcessingSettings.isEnabled(context)
+                && PostProcessingSettings.hasProcessingConsent(context)
+                && featureEnabled(context)
+                && PostProcessingSettings.hasTranslationConsent(context);
     }
 
     static long epoch(Context context) {
@@ -38,9 +41,25 @@ final class TranslationSettings {
     }
 
     static void setEnabled(Context context, boolean enabled) {
+        if (enabled && (!PostProcessingSettings.isEnabled(context)
+                || !PostProcessingSettings.hasTranslationConsent(context))) {
+            return;
+        }
         if (featureEnabled(context) == enabled) return;
-        prefs(context).edit().putBoolean("enabled", enabled).putLong("epoch", epoch(context) + 1)
-                .remove("language").apply();
+        prefs(context).edit()
+                .putBoolean("enabled", enabled)
+                .putLong("epoch", epoch(context) + 1)
+                .remove("language")
+                .commit();
+    }
+
+    /** Unconditionally disables dictation translation, clears target language and bumps epoch. */
+    static void revokeAndDisable(Context context) {
+        prefs(context).edit()
+                .putBoolean("enabled", false)
+                .putLong("epoch", epoch(context) + 1)
+                .remove("language")
+                .commit();
     }
 
     static String selected(Context context) {
@@ -51,7 +70,7 @@ final class TranslationSettings {
     static void select(Context context, String language) {
         if (!available(context)) return;
         if (ORIGINAL.equals(language) || CHINESE.equals(language) || ENGLISH.equals(language)) {
-            prefs(context).edit().putString("language", language).apply();
+            prefs(context).edit().putString("language", language).commit();
         }
     }
 }

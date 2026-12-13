@@ -169,6 +169,7 @@ public class DialogueActivity extends AppCompatActivity
     private long translationRequestSeq = 0L;
     private boolean sessionAutoSpeak = false;
     private String consentedRecipientKey = "";
+    private long consentedRevocationEpoch = -1L;
     private boolean resumedFromSavedEntry = false;
     private boolean pendingTtsReinit = false;
     private AudioFocusRequest audioFocusRequest;
@@ -209,6 +210,7 @@ public class DialogueActivity extends AppCompatActivity
             networkContextStartTurnId = savedInstanceState.getInt("net_ctx_start", 0);
             sessionAutoSpeak = savedInstanceState.getBoolean("session_auto_speak", false);
             consentedRecipientKey = savedInstanceState.getString("consented_recipient", "");
+            consentedRevocationEpoch = savedInstanceState.getLong("consented_revocation_epoch", -1L);
             resumedFromSavedEntry = savedInstanceState.getBoolean("resumed_entry", false);
             langA = savedInstanceState.getString("session_lang_a", DialogueSettings.getLangA(this));
             langB = savedInstanceState.getString("session_lang_b", DialogueSettings.getLangB(this));
@@ -217,6 +219,7 @@ public class DialogueActivity extends AppCompatActivity
             offlineOnly = DialogueSettings.isOfflineOnly(this);
             sessionAutoSpeak = false;
             consentedRecipientKey = "";
+            consentedRevocationEpoch = -1L;
             langA = DialogueSettings.getLangA(this);
             langB = DialogueSettings.getLangB(this);
             long resumeId = getIntent().getLongExtra(EXTRA_ENTRY_ID, -1L);
@@ -294,6 +297,7 @@ public class DialogueActivity extends AppCompatActivity
         outState.putInt("net_ctx_start", networkContextStartTurnId);
         outState.putBoolean("session_auto_speak", sessionAutoSpeak);
         outState.putString("consented_recipient", consentedRecipientKey);
+        outState.putLong("consented_revocation_epoch", consentedRevocationEpoch);
         outState.putBoolean("resumed_entry", resumedFromSavedEntry);
         outState.putString("session_lang_a", langA == null ? "" : langA);
         outState.putString("session_lang_b", langB == null ? "" : langB);
@@ -419,12 +423,24 @@ public class DialogueActivity extends AppCompatActivity
             // Changing languages resets network context boundary, consent, and stops TTS.
             networkContextStartTurnId = nextTurnId;
             consentedRecipientKey = "";
+            consentedRevocationEpoch = -1L;
             if (tts != null) tts.stop();
         }
         String currentRecipient = PostProcessingSettings.recipientKey(this);
-        if (!consentedRecipientKey.isEmpty() && !consentedRecipientKey.equals(currentRecipient)) {
+        long currentRevocation = PostProcessingSettings.getGlobalRevocationEpoch(this);
+        if (!consentedRecipientKey.isEmpty()
+                && (!consentedRecipientKey.equals(currentRecipient)
+                || consentedRevocationEpoch != currentRevocation)) {
             consentedRecipientKey = "";
+            consentedRevocationEpoch = -1L;
             networkContextStartTurnId = nextTurnId;
+            if (activeTranslationTask != null) {
+                activeTranslationTask.cancel();
+                activeTranslationTask = null;
+                translating = false;
+                translatingTurnId = -1;
+            }
+            if (tts != null) tts.stop();
         }
         installedModels = DialogueSettings.listInstalledModels(this, catalog);
         modelA = DialogueSettings.resolveModel(
@@ -734,6 +750,7 @@ public class DialogueActivity extends AppCompatActivity
         lastSavedSnapshot = "";
         resumedFromSavedEntry = false;
         consentedRecipientKey = "";
+        consentedRevocationEpoch = -1L;
         networkContextStartTurnId = nextTurnId;
         sessionAutoSpeak = false;
         updateAutoSpeakChips();
@@ -1044,7 +1061,9 @@ public class DialogueActivity extends AppCompatActivity
             return;
         }
 
-        if (!currentRecipient.equals(consentedRecipientKey)) {
+        final long currentRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
+        if (!currentRecipient.equals(consentedRecipientKey)
+                || consentedRevocationEpoch != currentRevocationEpoch) {
             String host = PostProcessingSettings.displayHost(this);
             String model = PostProcessingSettings.getModel(this);
             String body = getString(R.string.dialogue_resume_consent_body, host, model);
@@ -1062,11 +1081,13 @@ public class DialogueActivity extends AppCompatActivity
                         updateVisualState();
                     })
                     .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
-                        if (!currentRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+                        if (!currentRecipient.equals(PostProcessingSettings.recipientKey(this))
+                                || currentRevocationEpoch != PostProcessingSettings.getGlobalRevocationEpoch(this)) {
                             Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
                             return;
                         }
                         consentedRecipientKey = currentRecipient;
+                        consentedRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
                         executeTranslationForTurn(turn, currentRecipient, null, true);
                     })
                     .show();
@@ -1113,6 +1134,7 @@ public class DialogueActivity extends AppCompatActivity
         final String sentSrc = turn.sourceLang;
         final String sentDst = turn.targetLang;
 
+        final long sentRevocationEpoch = config.revocationEpoch;
         activeTranslationTask = PostProcessor.run(quoted, config, true, (resultText, error) -> {
             if (isFinishing() || isDestroyed()
                     || sessionId != dialogueSessionId
@@ -1123,7 +1145,12 @@ public class DialogueActivity extends AppCompatActivity
             activeTranslationTask = null;
             translating = false;
             translatingTurnId = -1;
-            if (!expectedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+            if (!expectedRecipient.equals(PostProcessingSettings.recipientKey(this))
+                    || sentRevocationEpoch != PostProcessingSettings.getGlobalRevocationEpoch(this)) {
+                DialogueTurn target = findTurnById(turnId);
+                if (target != null) target.translating = false;
+                renderTurns();
+                updateSplitTexts();
                 updateVisualState();
                 return;
             }

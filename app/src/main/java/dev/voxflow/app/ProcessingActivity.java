@@ -9,9 +9,14 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
-import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.snackbar.Snackbar;
 
-/** Entry points for processing and translation preferences. */
+/**
+ * Entry point for dictation text processing and translation preferences.
+ * Uses one single 3-mode control (As is / Style / Translate) routed through
+ * explicit recipient consent before enabling any server transmission.
+ */
 public class ProcessingActivity extends AppCompatActivity {
     private View modeCardRaw;
     private View modeCardStyle;
@@ -24,12 +29,14 @@ public class ProcessingActivity extends AppCompatActivity {
     private TextView txtModeTranslate;
     private TextView txtSampleCaption;
     private TextView txtSamplePreview;
-    private MaterialSwitch processingSwitch;
-    private MaterialSwitch translationSwitch;
     private View translationLangSegments;
-    private TextView segLangNone;
     private TextView segLangEn;
     private TextView segLangZh;
+    private View rowTextSettingsToggle;
+    private TextView txtTextSettingsSummary;
+    private ImageView iconTextSettingsChevron;
+    private View groupTextSettings;
+    private boolean localTextSettingsExpanded = false;
     private TextView variant;
     private TextView commonRules;
     private TextView glossary;
@@ -40,6 +47,9 @@ public class ProcessingActivity extends AppCompatActivity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_processing);
+        if (state != null) {
+            localTextSettingsExpanded = state.getBoolean("local_text_settings_expanded", false);
+        }
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         findViewById(R.id.btn_profile_menu).setOnClickListener(v ->
                 ProfileTransferSheet.create().show(getSupportFragmentManager(), ProfileTransferSheet.RESULT));
@@ -47,11 +57,10 @@ public class ProcessingActivity extends AppCompatActivity {
             refreshSummaries();
             String msg = res.getString(ProfileTransferSheet.MESSAGE, "");
             if (!msg.isEmpty()) {
-                com.google.android.material.snackbar.Snackbar
-                        .make(findViewById(android.R.id.content), msg,
-                                com.google.android.material.snackbar.Snackbar.LENGTH_SHORT).show();
+                Snackbar.make(findViewById(android.R.id.content), msg, Snackbar.LENGTH_SHORT).show();
             }
         });
+
         modeCardRaw = findViewById(R.id.mode_card_raw);
         modeCardStyle = findViewById(R.id.mode_card_style);
         modeCardTranslate = findViewById(R.id.mode_card_translate);
@@ -63,63 +72,46 @@ public class ProcessingActivity extends AppCompatActivity {
         txtModeTranslate = findViewById(R.id.txt_mode_translate);
         txtSampleCaption = findViewById(R.id.txt_sample_caption);
         txtSamplePreview = findViewById(R.id.txt_sample_preview);
+        translationLangSegments = findViewById(R.id.translation_lang_segments);
+        segLangEn = findViewById(R.id.seg_lang_en);
+        segLangZh = findViewById(R.id.seg_lang_zh);
+        rowTextSettingsToggle = findViewById(R.id.row_text_settings_toggle);
+        txtTextSettingsSummary = findViewById(R.id.txt_text_settings_summary);
+        iconTextSettingsChevron = findViewById(R.id.icon_text_settings_chevron);
+        groupTextSettings = findViewById(R.id.group_text_settings);
+
         modeCardRaw.setOnClickListener(v -> {
             Haptics.keyTap(v);
-            processingSwitch.setChecked(false);
+            PostProcessingSettings.setLocalMode(this);
+            refreshSummaries();
         });
         modeCardStyle.setOnClickListener(v -> {
             Haptics.keyTap(v);
-            PostProcessingSettings.setEnabled(this, true);
-            TranslationSettings.setEnabled(this, false);
-            processingSwitch.setChecked(true);
-            updateSwitchLabel();
+            requestStyleMode();
         });
         modeCardTranslate.setOnClickListener(v -> {
             Haptics.keyTap(v);
-            PostProcessingSettings.setEnabled(this, true);
-            TranslationSettings.setEnabled(this, true);
-            if (TranslationSettings.selected(this).isEmpty()) {
-                TranslationSettings.select(this, TranslationSettings.ENGLISH);
-            }
-            processingSwitch.setChecked(true);
-            updateSwitchLabel();
+            requestTranslateMode();
         });
         findViewById(R.id.btn_sample_compare).setOnClickListener(v -> {
             Haptics.keyTap(v);
-            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                    .setTitle(R.string.processing_compare_action)
-                    .setMessage(getString(R.string.processing_mode_raw) + ":\n"
-                            + getString(R.string.processing_sample_raw)
-                            + "\n\n" + getString(R.string.processing_mode_style) + ":\n"
-                            + getString(R.string.processing_sample_styled))
-                    .setPositiveButton(android.R.string.ok, null)
-                    .show();
-        });
-        processingSwitch = findViewById(R.id.switch_processing);
-        translationSwitch = findViewById(R.id.switch_translation);
-        translationLangSegments = findViewById(R.id.translation_lang_segments);
-        segLangNone = findViewById(R.id.seg_lang_none);
-        segLangEn = findViewById(R.id.seg_lang_en);
-        segLangZh = findViewById(R.id.seg_lang_zh);
-
-        findViewById(R.id.row_processing_toggle).setOnClickListener(v -> processingSwitch.toggle());
-        findViewById(R.id.row_translation_toggle).setOnClickListener(v -> {
-            if (translationSwitch.isEnabled()) translationSwitch.toggle();
+            showCompareDialog();
         });
 
-        translationSwitch.setOnCheckedChangeListener((button, enabled) -> {
-            TranslationSettings.setEnabled(this, enabled);
-            updateSwitchLabel();
+        segLangEn.setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            selectOrConsentTranslationLanguage(TranslationSettings.ENGLISH);
         });
-        processingSwitch.setChecked(PostProcessingSettings.isEnabled(this));
-        processingSwitch.setOnCheckedChangeListener((button, enabled) -> {
-            PostProcessingSettings.setEnabled(this, enabled);
-            updateSwitchLabel();
+        segLangZh.setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            selectOrConsentTranslationLanguage(TranslationSettings.CHINESE);
         });
 
-        segLangNone.setOnClickListener(v -> selectTranslationLanguage(TranslationSettings.ORIGINAL));
-        segLangEn.setOnClickListener(v -> selectTranslationLanguage(TranslationSettings.ENGLISH));
-        segLangZh.setOnClickListener(v -> selectTranslationLanguage(TranslationSettings.CHINESE));
+        rowTextSettingsToggle.setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            localTextSettingsExpanded = !localTextSettingsExpanded;
+            updateTextSettingsVisibility(activeMode());
+        });
 
         variant = settingRow(R.id.row_variants, R.string.processing_variants, R.drawable.ic_style_text,
                 v -> startActivity(new Intent(this, VariantsActivity.class)));
@@ -140,14 +132,145 @@ public class ProcessingActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean("local_text_settings_expanded", localTextSettingsExpanded);
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         refreshSummaries();
     }
 
+    private int activeMode() {
+        if (!PostProcessingSettings.isEnabled(this)) return 0;
+        if (TranslationSettings.available(this) && !TranslationSettings.selected(this).isEmpty()) {
+            return 2;
+        }
+        return 1;
+    }
+
+    private void requestStyleMode() {
+        if (!PostProcessingSettings.isConfigured(this)) {
+            showServerRequiredDialog();
+            return;
+        }
+        String recipient = PostProcessingSettings.recipientKey(this);
+        if (PostProcessingSettings.hasProcessingConsentFor(this, recipient)) {
+            PostProcessingSettings.enableProcessingMode(this, recipient);
+            refreshSummaries();
+            return;
+        }
+        String host = PostProcessingSettings.displayHost(this);
+        String model = PostProcessingSettings.getModel(this);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.processing_consent_style_title)
+                .setMessage(getString(R.string.processing_consent_style_body, host, model))
+                .setNegativeButton(R.string.variant_cancel, null)
+                .setPositiveButton(R.string.ime_consent_enable, (d, w) -> {
+                    if (!PostProcessingSettings.enableProcessingMode(this, recipient)) {
+                        Snackbar.make(findViewById(android.R.id.content),
+                                R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                    }
+                    refreshSummaries();
+                })
+                .show();
+    }
+
+    private void requestTranslateMode() {
+        if (!PostProcessingSettings.isConfigured(this)) {
+            showServerRequiredDialog();
+            return;
+        }
+        String currentLang = TranslationSettings.selected(this);
+        if (TranslationSettings.available(this) && !currentLang.isEmpty()) {
+            refreshSummaries();
+            return;
+        }
+        // Always let the user explicitly pick target language first, then confirm server consent.
+        final String[] codes = { TranslationSettings.ENGLISH, TranslationSettings.CHINESE };
+        final String[] labels = {
+                getString(R.string.translation_english) + " (EN)",
+                getString(R.string.translation_chinese) + " (ZH)"
+        };
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.processing_choose_language_title)
+                .setItems(labels, (d, which) -> selectOrConsentTranslationLanguage(codes[which]))
+                .setNegativeButton(R.string.variant_cancel, null)
+                .show();
+    }
+
+    private void selectOrConsentTranslationLanguage(String language) {
+        if (!PostProcessingSettings.isConfigured(this)) {
+            showServerRequiredDialog();
+            return;
+        }
+        String recipient = PostProcessingSettings.recipientKey(this);
+        if (PostProcessingSettings.hasProcessingConsentFor(this, recipient)
+                && PostProcessingSettings.hasTranslationConsentFor(this, recipient)) {
+            PostProcessingSettings.enableTranslationMode(this, recipient, language);
+            refreshSummaries();
+            return;
+        }
+        String host = PostProcessingSettings.displayHost(this);
+        String model = PostProcessingSettings.getModel(this);
+        String langName = TranslationSettings.CHINESE.equals(language)
+                ? getString(R.string.translation_chinese)
+                : getString(R.string.translation_english);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.processing_consent_translate_title)
+                .setMessage(getString(R.string.processing_consent_translate_body, langName, host, model))
+                .setNegativeButton(R.string.variant_cancel, null)
+                .setPositiveButton(R.string.ime_consent_enable, (d, w) -> {
+                    if (!PostProcessingSettings.enableTranslationMode(this, recipient, language)) {
+                        Snackbar.make(findViewById(android.R.id.content),
+                                R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                    }
+                    refreshSummaries();
+                })
+                .show();
+    }
+
+    private void showServerRequiredDialog() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.processing_server_required_title)
+                .setMessage(R.string.processing_server_required_body)
+                .setNegativeButton(R.string.variant_cancel, null)
+                .setPositiveButton(R.string.processing_open_connection,
+                        (d, w) -> startActivity(new Intent(this, ConnectionActivity.class)))
+                .show();
+    }
+
+    private void showCompareDialog() {
+        int mode = activeMode();
+        StringBuilder msg = new StringBuilder();
+        msg.append(getString(R.string.processing_mode_raw)).append(":\n")
+                .append(getString(R.string.processing_sample_raw))
+                .append("\n\n")
+                .append(getString(R.string.processing_mode_style)).append(":\n")
+                .append(getString(R.string.processing_sample_styled));
+        if (mode == 2) {
+            String lang = TranslationSettings.selected(this);
+            String translated = TranslationSettings.CHINESE.equals(lang)
+                    ? getString(R.string.processing_sample_translated_zh)
+                    : getString(R.string.processing_sample_translated_en);
+            msg.append("\n\n")
+                    .append(getString(R.string.processing_mode_translate))
+                    .append(" (").append(lang.toUpperCase(java.util.Locale.ROOT)).append("):\n")
+                    .append(translated);
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.processing_compare_action)
+                .setMessage(msg.toString())
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+
     private void refreshSummaries() {
-        processingSwitch.setChecked(PostProcessingSettings.isEnabled(this));
-        updateSwitchLabel();
+        int mode = activeMode();
+        updateModeCards(mode);
+        updateTextSettingsVisibility(mode);
 
         String activeStyle = VariantStore.getName(this, VariantStore.getSelected(this));
         variant.setText(getResources().getQuantityString(
@@ -158,9 +281,13 @@ public class ProcessingActivity extends AppCompatActivity {
                 ? R.string.processing_rules_modified : R.string.processing_rules_default);
 
         int count = VariantStore.glossaryCount(this);
-        glossary.setText(count == 0
+        String glossaryText = count == 0
                 ? getString(R.string.processing_glossary_empty)
-                : getResources().getQuantityString(R.plurals.processing_glossary_count, count, count));
+                : getResources().getQuantityString(R.plurals.processing_glossary_count, count, count);
+        glossary.setText(glossaryText);
+        if (txtTextSettingsSummary != null) {
+            txtTextSettingsSummary.setText(activeStyle + " · " + glossaryText);
+        }
 
         boolean configured = PostProcessingSettings.isConfigured(this);
         connection.setText(connectionSummary());
@@ -168,10 +295,17 @@ public class ProcessingActivity extends AppCompatActivity {
                 getColor(configured ? R.color.status_ok : R.color.status_warn)));
     }
 
-    private void selectTranslationLanguage(String code) {
-        if (!TranslationSettings.available(this)) return;
-        TranslationSettings.select(this, code);
-        updateSwitchLabel();
+    private void updateTextSettingsVisibility(int mode) {
+        if (mode == 0) {
+            rowTextSettingsToggle.setVisibility(View.VISIBLE);
+            groupTextSettings.setVisibility(localTextSettingsExpanded ? View.VISIBLE : View.GONE);
+            if (iconTextSettingsChevron != null) {
+                iconTextSettingsChevron.setRotation(localTextSettingsExpanded ? 180f : 0f);
+            }
+        } else {
+            rowTextSettingsToggle.setVisibility(View.GONE);
+            groupTextSettings.setVisibility(View.VISIBLE);
+        }
     }
 
     private String connectionSummary() {
@@ -186,57 +320,33 @@ public class ProcessingActivity extends AppCompatActivity {
         return getString(R.string.processing_connection_set);
     }
 
-    private void updateSwitchLabel() {
-        boolean processing = processingSwitch.isChecked();
-        boolean translation = TranslationSettings.featureEnabled(this);
-        translationSwitch.setChecked(translation);
-        translationSwitch.setEnabled(processing);
-        TextView trDesc = findViewById(R.id.translation_switch_description);
-        boolean showSegments = processing && translation;
-        translationLangSegments.setVisibility(showSegments ? View.VISIBLE : View.GONE);
-        if (!processing) {
-            trDesc.setText(R.string.translation_needs_processing);
-        } else if (translation) {
-            String lang = TranslationSettings.selected(this);
-            HomeActivity.styleSegment(segLangNone, lang.isEmpty());
-            HomeActivity.styleSegment(segLangEn, TranslationSettings.ENGLISH.equals(lang));
-            HomeActivity.styleSegment(segLangZh, TranslationSettings.CHINESE.equals(lang));
-            if (TranslationSettings.CHINESE.equals(lang)) {
-                trDesc.setText(getString(R.string.translation_enabled_lang,
-                        getString(R.string.translation_chinese)));
-            } else if (TranslationSettings.ENGLISH.equals(lang)) {
-                trDesc.setText(getString(R.string.translation_enabled_lang,
-                        getString(R.string.translation_english)));
-            } else {
-                trDesc.setText(R.string.translation_enable_desc);
-            }
-        } else {
-            trDesc.setText(R.string.translation_enable_desc);
-        }
-        ((TextView) findViewById(R.id.processing_switch_description)).setText(processing
-                ? R.string.processing_enabled_desc : R.string.processing_enable_desc);
-        updateModeCards(processing, processing && translation);
-    }
-
-    private void updateModeCards(boolean processingOn, boolean translateOn) {
-        int activeMode = !processingOn ? 0 : (translateOn ? 2 : 1);
+    private void updateModeCards(int activeMode) {
         styleModeCard(modeCardRaw, iconModeRaw, txtModeRaw, activeMode == 0);
         styleModeCard(modeCardStyle, iconModeStyle, txtModeStyle, activeMode == 1);
         styleModeCard(modeCardTranslate, iconModeTranslate, txtModeTranslate, activeMode == 2);
+        translationLangSegments.setVisibility(activeMode == 2 ? View.VISIBLE : View.GONE);
         if (activeMode == 0) {
             txtSampleCaption.setText(R.string.processing_stays_local);
             txtSamplePreview.setText(R.string.processing_sample_raw);
+        } else if (activeMode == 1) {
+            String styleName = VariantStore.getName(this, VariantStore.getSelected(this));
+            txtSampleCaption.setText(styleName);
+            txtSamplePreview.setText(R.string.processing_sample_styled);
         } else {
             String styleName = VariantStore.getName(this, VariantStore.getSelected(this));
-            txtSampleCaption.setText(activeMode == 2
-                    ? styleName + " · " + TranslationSettings.selected(this).toUpperCase(java.util.Locale.ROOT)
-                    : styleName);
-            txtSamplePreview.setText(R.string.processing_sample_styled);
+            String lang = TranslationSettings.selected(this);
+            HomeActivity.styleSegment(segLangEn, TranslationSettings.ENGLISH.equals(lang));
+            HomeActivity.styleSegment(segLangZh, TranslationSettings.CHINESE.equals(lang));
+            txtSampleCaption.setText(styleName + " · " + lang.toUpperCase(java.util.Locale.ROOT));
+            txtSamplePreview.setText(TranslationSettings.CHINESE.equals(lang)
+                    ? R.string.processing_sample_translated_zh
+                    : R.string.processing_sample_translated_en);
         }
     }
 
     private void styleModeCard(View card, ImageView icon, TextView label, boolean active) {
         if (card == null || icon == null || label == null) return;
+        card.setSelected(active);
         if (active) {
             card.setBackgroundResource(R.drawable.bg_pill_lime);
             int ink = getColor(R.color.md_on_primary_container);

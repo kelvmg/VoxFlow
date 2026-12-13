@@ -19,8 +19,10 @@ import com.google.android.material.button.MaterialButton;
  */
 public class MarkdownMirrorActivity extends AppCompatActivity {
     private View accessLostBanner;
+    private View folderCardRow;
     private TextView folderNameView;
     private TextView folderStatusView;
+    private View partialErrorCard;
     private TextView lastErrorView;
     private MaterialButton disableButton;
     private MaterialButton primaryButton;
@@ -40,14 +42,16 @@ public class MarkdownMirrorActivity extends AppCompatActivity {
         setContentView(R.layout.activity_markdown_mirror);
 
         accessLostBanner = findViewById(R.id.banner_mirror_access_lost);
+        folderCardRow = findViewById(R.id.row_mirror_folder);
         folderNameView = findViewById(R.id.txt_mirror_folder_name);
         folderStatusView = findViewById(R.id.txt_mirror_folder_status);
+        partialErrorCard = findViewById(R.id.card_mirror_partial_error);
         lastErrorView = findViewById(R.id.txt_mirror_last_error);
         disableButton = findViewById(R.id.btn_mirror_disable);
         primaryButton = findViewById(R.id.btn_mirror_primary);
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
-        findViewById(R.id.row_mirror_folder).setOnClickListener(v -> {
+        folderCardRow.setOnClickListener(v -> {
             Haptics.keyTap(v);
             folderPicker.launch(MarkdownMirror.getTreeUri(this));
         });
@@ -74,33 +78,41 @@ public class MarkdownMirrorActivity extends AppCompatActivity {
     }
 
     private void refresh() {
-        boolean enabled = MarkdownMirror.isEnabled(this);
-        boolean accessLost = MarkdownMirror.hasAccessLost(this);
-        String label = MarkdownMirror.getFolderLabel(this);
-        String err = MarkdownMirror.getLastError(this);
+        renderState(
+                MarkdownMirror.isEnabled(this),
+                MarkdownMirror.hasAccessLost(this),
+                MarkdownMirror.getFolderLabel(this),
+                MarkdownMirror.getLastError(this));
+    }
+
+    void renderState(boolean enabled, boolean accessLost, String label, String err) {
+        String safeLabel = label == null ? "" : label;
+        String safeErr = err == null ? "" : err;
 
         accessLostBanner.setVisibility(accessLost ? View.VISIBLE : View.GONE);
+        // Folder path & disable controls appear ONLY after a folder is chosen (no duplicate disabled card).
+        folderCardRow.setVisibility(enabled ? View.VISIBLE : View.GONE);
         disableButton.setVisibility(enabled ? View.VISIBLE : View.GONE);
 
         if (!enabled) {
-            folderNameView.setText(R.string.settings_markdown_copies);
-            folderStatusView.setText(R.string.mirror_copies_disabled);
             primaryButton.setText(R.string.mirror_choose_folder_btn);
         } else if (accessLost) {
-            folderNameView.setText(label.isEmpty() ? getString(R.string.mirror_screen_title) : label);
+            folderNameView.setText(safeLabel.isEmpty() ? getString(R.string.mirror_screen_title) : safeLabel);
             folderStatusView.setText(R.string.mirror_restore_access);
             primaryButton.setText(R.string.mirror_restore_access);
         } else {
-            folderNameView.setText(label.isEmpty() ? getString(R.string.mirror_screen_title) : label);
+            folderNameView.setText(safeLabel.isEmpty() ? getString(R.string.mirror_screen_title) : safeLabel);
             folderStatusView.setText(R.string.mirror_copies_enabled);
             primaryButton.setText(R.string.mirror_export_all_now);
         }
 
-        if (!accessLost && !err.isEmpty()) {
-            lastErrorView.setVisibility(View.VISIBLE);
-            lastErrorView.setText(err);
-        } else {
-            lastErrorView.setVisibility(View.GONE);
+        boolean showErr = !accessLost && !safeErr.isEmpty();
+        if (partialErrorCard != null) {
+            partialErrorCard.setVisibility(showErr ? View.VISIBLE : View.GONE);
+        }
+        lastErrorView.setVisibility(showErr ? View.VISIBLE : View.GONE);
+        if (showErr) {
+            lastErrorView.setText(safeErr);
         }
     }
 

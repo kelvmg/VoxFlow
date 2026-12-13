@@ -90,14 +90,11 @@ public class HomeActivitySmokeTest {
             onView(withId(R.id.mode_card_raw)).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withId(R.id.mode_card_style)).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withId(R.id.mode_card_translate)).perform(scrollTo()).check(matches(isDisplayed()));
-            onView(withId(R.id.switch_processing)).perform(scrollTo()).check(matches(isDisplayed()));
-            onView(withId(R.id.row_variants)).perform(scrollTo()).check(matches(isDisplayed()));
-            onView(withId(R.id.row_common_rules)).perform(scrollTo()).check(matches(isDisplayed()));
-            onView(withId(R.id.btn_glossary)).perform(scrollTo()).check(matches(isDisplayed()));
+            onView(withId(R.id.row_connection)).perform(scrollTo()).check(matches(isDisplayed()));
+            onView(withId(R.id.btn_test_processing)).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withId(R.id.input_endpoint)).check(doesNotExist());
             onView(withId(R.id.row_connection)).perform(scrollTo(), click());
             onView(withId(R.id.input_endpoint)).perform(scrollTo()).check(matches(isDisplayed()));
-            onView(withId(R.id.switch_processing)).check(doesNotExist());
             pressBack();
             onView(withId(R.id.row_connection)).perform(scrollTo()).check(matches(isDisplayed()));
         } finally {

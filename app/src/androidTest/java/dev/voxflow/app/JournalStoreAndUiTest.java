@@ -255,8 +255,8 @@ public class JournalStoreAndUiTest {
             onView(withId(R.id.txt_note_body_preview))
                     .check(matches(withText(containsString("Первая задача"))));
 
-            // Switch to edit mode and verify Markdown toolbar is shown
-            onView(withId(R.id.btn_note_mode_toggle)).perform(click());
+            // Switch to edit mode via the single bottom Edit button and verify Markdown toolbar is shown
+            onView(withId(R.id.btn_note_save)).perform(click());
             onView(withId(R.id.note_edit_container)).check(matches(isDisplayed()));
             onView(withId(R.id.note_md_toolbar)).check(matches(isDisplayed()));
             onView(withId(R.id.input_note_body))

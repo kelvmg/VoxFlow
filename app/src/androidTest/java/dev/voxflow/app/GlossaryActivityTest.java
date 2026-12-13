@@ -39,6 +39,9 @@ public class GlossaryActivityTest {
         String old = "Zeta\nVoxFlow\n\nAlpha";
         VariantStore.saveGlossary(context, old);
         try (ActivityScenario<ProcessingActivity> screen = ActivityScenario.launch(ProcessingActivity.class)) {
+            if (!PostProcessingSettings.isEnabled(context)) {
+                onView(withId(R.id.row_text_settings_toggle)).perform(scrollTo(), click());
+            }
             onView(withId(R.id.btn_glossary)).perform(scrollTo(), click());
             onView(withId(R.id.glossary_query)).perform(replaceText("vOx"), closeSoftKeyboard());
             onView(withText("VoxFlow")).perform(click());

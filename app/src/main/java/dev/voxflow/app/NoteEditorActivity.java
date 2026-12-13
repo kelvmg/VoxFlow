@@ -89,7 +89,11 @@ public class NoteEditorActivity extends AppCompatActivity {
     private final Runnable draftSaveRunnable = this::saveDraftNow;
 
     private TextView screenTitle;
-    private ImageView modeToggleButton;
+    private View noteSearchToggleBtn;
+    private View noteMoreBtn;
+    private View noteSearchRow;
+    private View noteSearchPrevBtn;
+    private View noteSearchNextBtn;
     private ScrollView contentScroll;
     private View previewContainer;
     private TextView previewTitleView;
@@ -105,14 +109,27 @@ public class NoteEditorActivity extends AppCompatActivity {
     private View mdToolbar;
     private TextView statsText;
     private MaterialButton saveButton;
-    private View deleteButton;
     private View aiProgressCard;
     private WaveformView aiWaveform;
     private PostProcessor.Task aiTask;
     private String noteSearchQuery = "";
+    private int activeNoteSearchHit = 0;
+    private final List<NoteSearchHit> noteSearchHits = new ArrayList<>();
     private final Set<Integer> collapsedH2Sections = new HashSet<>();
     private final List<View> renderedSectionViews = new ArrayList<>();
     private final List<TextView> renderedSectionBodies = new ArrayList<>();
+
+    private static final class NoteSearchHit {
+        final TextView targetView;
+        final int charOffset;
+        final int sectionIndex;
+
+        NoteSearchHit(TextView targetView, int charOffset, int sectionIndex) {
+            this.targetView = targetView;
+            this.charOffset = charOffset;
+            this.sectionIndex = sectionIndex;
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -122,7 +139,11 @@ public class NoteEditorActivity extends AppCompatActivity {
         markwon = VoxFlowMarkdown.create(this);
 
         screenTitle = findViewById(R.id.txt_note_screen_title);
-        modeToggleButton = findViewById(R.id.btn_note_mode_toggle);
+        noteSearchToggleBtn = findViewById(R.id.btn_note_search);
+        noteMoreBtn = findViewById(R.id.btn_note_more);
+        noteSearchRow = findViewById(R.id.row_note_search);
+        noteSearchPrevBtn = findViewById(R.id.btn_note_search_prev);
+        noteSearchNextBtn = findViewById(R.id.btn_note_search_next);
         contentScroll = findViewById(R.id.note_content_scroll);
         previewContainer = findViewById(R.id.note_preview_container);
         previewTitleView = findViewById(R.id.txt_note_title_preview);
@@ -138,7 +159,6 @@ public class NoteEditorActivity extends AppCompatActivity {
         mdToolbar = findViewById(R.id.note_md_toolbar);
         statsText = findViewById(R.id.txt_note_stats);
         saveButton = findViewById(R.id.btn_note_save);
-        deleteButton = findViewById(R.id.btn_note_delete);
         aiProgressCard = findViewById(R.id.card_note_ai_progress);
         aiWaveform = findViewById(R.id.note_ai_waveform);
 
@@ -162,7 +182,6 @@ public class NoteEditorActivity extends AppCompatActivity {
                     initialBody = stored.body;
                     if (baseRevision <= 0) baseRevision = stored.revision;
                     screenTitle.setText(R.string.note_editor_title_edit);
-                    deleteButton.setVisibility(View.VISIBLE);
                 }
             }
             noteSearchQuery = savedInstanceState.getString("note_search_query", "");
@@ -171,6 +190,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                 for (int idx : collapsedArr) collapsedH2Sections.add(idx);
             }
             if (!noteSearchQuery.isEmpty() && noteSearchInput != null) {
+                if (noteSearchRow != null) noteSearchRow.setVisibility(View.VISIBLE);
                 noteSearchInput.setText(noteSearchQuery);
             }
             setTitleSilently(savedTitle);
@@ -183,7 +203,6 @@ public class NoteEditorActivity extends AppCompatActivity {
         }
 
         findViewById(R.id.btn_back).setOnClickListener(v -> handleExitRequest());
-        modeToggleButton.setOnClickListener(v -> toggleEditMode());
         saveButton.setOnClickListener(v -> {
             if (editMode) {
                 saveExplicitly();
@@ -193,9 +212,34 @@ public class NoteEditorActivity extends AppCompatActivity {
         });
         findViewById(R.id.btn_note_ai).setOnClickListener(v -> openAiPicker());
         findViewById(R.id.btn_note_ai_cancel).setOnClickListener(v -> confirmCancelAi());
-        findViewById(R.id.btn_note_copy).setOnClickListener(v -> copyNote());
-        findViewById(R.id.btn_note_share).setOnClickListener(v -> shareNote());
-        deleteButton.setOnClickListener(v -> confirmDelete());
+        if (noteSearchToggleBtn != null) {
+            noteSearchToggleBtn.setOnClickListener(v -> {
+                Haptics.keyTap(v);
+                if (editMode) {
+                    setEditMode(false);
+                }
+                if (noteSearchRow == null) return;
+                boolean show = noteSearchRow.getVisibility() != View.VISIBLE;
+                noteSearchRow.setVisibility(show ? View.VISIBLE : View.GONE);
+                if (show && noteSearchInput != null) {
+                    noteSearchInput.requestFocus();
+                    InputMethodManager imm = getSystemService(InputMethodManager.class);
+                    if (imm != null) imm.showSoftInput(noteSearchInput, InputMethodManager.SHOW_IMPLICIT);
+                } else if (!show && noteSearchInput != null) {
+                    noteSearchInput.setText("");
+                    hideKeyboard();
+                }
+            });
+        }
+        if (noteMoreBtn != null) {
+            noteMoreBtn.setOnClickListener(this::showOverflowMenu);
+        }
+        if (noteSearchPrevBtn != null) {
+            noteSearchPrevBtn.setOnClickListener(v -> stepNoteSearchHit(-1));
+        }
+        if (noteSearchNextBtn != null) {
+            noteSearchNextBtn.setOnClickListener(v -> stepNoteSearchHit(1));
+        }
         if (outlineButton != null) {
             outlineButton.setOnClickListener(v -> showOutlineSheet());
         }
@@ -205,10 +249,16 @@ public class NoteEditorActivity extends AppCompatActivity {
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
                 @Override public void afterTextChanged(Editable s) {
                     noteSearchQuery = s == null ? "" : s.toString().trim();
+                    activeNoteSearchHit = 0;
                     if (noteSearchClearBtn != null) {
                         noteSearchClearBtn.setVisibility(noteSearchQuery.isEmpty() ? View.GONE : View.VISIBLE);
                     }
-                    if (!editMode) renderPreview();
+                    if (!editMode) {
+                        renderPreview();
+                        if (!noteSearchHits.isEmpty()) {
+                            scrollToNoteSearchHit(0);
+                        }
+                    }
                 }
             });
         }
@@ -271,7 +321,6 @@ public class NoteEditorActivity extends AppCompatActivity {
                         initialTitle = stored.title;
                         initialBody = stored.body;
                         screenTitle.setText(R.string.note_editor_title_edit);
-                        deleteButton.setVisibility(View.VISIBLE);
                     }
                 }
                 editMode = true;
@@ -290,7 +339,6 @@ public class NoteEditorActivity extends AppCompatActivity {
                 baseRevision = entry.revision;
                 hasExplicitTitle = entry.hasExplicitTitle;
                 screenTitle.setText(R.string.note_editor_title_edit);
-                deleteButton.setVisibility(View.VISIBLE);
 
                 JournalStore.NoteDraft existingDraft = store.getDraftByEntryId(entryId);
                 if (existingDraft != null
@@ -412,10 +460,10 @@ public class NoteEditorActivity extends AppCompatActivity {
     private void applyModeUi(boolean adjustKeyboard) {
         if (editMode) {
             previewContainer.setVisibility(View.GONE);
+            if (noteSearchRow != null) noteSearchRow.setVisibility(View.GONE);
+            if (noteSearchToggleBtn != null) noteSearchToggleBtn.setVisibility(View.GONE);
             editContainer.setVisibility(View.VISIBLE);
             mdToolbar.setVisibility(View.VISIBLE);
-            modeToggleButton.setImageResource(R.drawable.ic_visibility);
-            modeToggleButton.setContentDescription(getString(R.string.md_mode_preview));
             saveButton.setText(R.string.note_save);
             if (adjustKeyboard) {
                 bodyInput.requestFocus();
@@ -430,11 +478,62 @@ public class NoteEditorActivity extends AppCompatActivity {
             editContainer.setVisibility(View.GONE);
             mdToolbar.setVisibility(View.GONE);
             previewContainer.setVisibility(View.VISIBLE);
-            modeToggleButton.setImageResource(R.drawable.ic_edit);
-            modeToggleButton.setContentDescription(getString(R.string.md_mode_edit));
+            if (noteSearchToggleBtn != null) noteSearchToggleBtn.setVisibility(View.VISIBLE);
             saveButton.setText(R.string.md_mode_edit);
             renderPreview();
         }
+    }
+
+    private void showOverflowMenu(View anchor) {
+        Haptics.keyTap(anchor);
+        android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
+        final int ID_COPY = 1;
+        final int ID_SHARE = 2;
+        final int ID_INFO = 3;
+        final int ID_DELETE = 4;
+        menu.getMenu().add(0, ID_COPY, 0, R.string.journal_copy);
+        menu.getMenu().add(0, ID_SHARE, 1, R.string.note_share);
+        menu.getMenu().add(0, ID_INFO, 2, R.string.note_info_action);
+        if (entryId > 0) {
+            menu.getMenu().add(0, ID_DELETE, 3, R.string.journal_delete);
+        }
+        menu.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == ID_COPY) {
+                copyNote();
+                return true;
+            } else if (id == ID_SHARE) {
+                shareNote();
+                return true;
+            } else if (id == ID_INFO) {
+                showNoteInfoDialog();
+                return true;
+            } else if (id == ID_DELETE) {
+                confirmDelete();
+                return true;
+            }
+            return false;
+        });
+        menu.show();
+    }
+
+    private void showNoteInfoDialog() {
+        String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
+        int words = JournalActivity.countWords(body);
+        int chars = body.length();
+        JournalEntry stored = entryId > 0 ? store.getById(entryId) : null;
+        java.text.DateFormat df = java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.SHORT, java.text.DateFormat.SHORT);
+        String created = stored != null && stored.createdAt > 0
+                ? df.format(new java.util.Date(stored.createdAt)) : "-";
+        String updated = stored != null && stored.updatedAt > 0
+                ? df.format(new java.util.Date(stored.updatedAt)) : "-";
+        int rev = stored != null ? stored.revision : baseRevision;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.note_info_title)
+                .setMessage(getString(R.string.note_info_body, words, chars, created, updated, rev))
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
     }
 
     private NoteOutlineHelper.VisibleTextExtractor markwonVisibleExtractor() {
@@ -460,6 +559,7 @@ public class NoteEditorActivity extends AppCompatActivity {
 
         renderedSectionViews.clear();
         renderedSectionBodies.clear();
+        noteSearchHits.clear();
         int highlightBg = getColor(R.color.md_primary_container);
         int highlightInk = getColor(R.color.md_on_primary_container);
         int totalMatches = 0;
@@ -505,7 +605,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                             ? JournalSearchMatch.highlightMatch(h2Visible, noteSearchQuery, highlightBg, highlightInk)
                             : h2Visible;
                     if (!noteSearchQuery.isEmpty()) {
-                        totalMatches += NoteOutlineHelper.countInPlainText(h2Visible, noteSearchQuery);
+                        totalMatches += collectSearchHits(h2View, h2Visible, noteSearchQuery, sec.index);
                     }
                     h2View.setText(h2Text);
                     h2View.setTextColor(onSurface);
@@ -550,8 +650,8 @@ public class NoteEditorActivity extends AppCompatActivity {
                         }
                     });
                     if (!noteSearchQuery.isEmpty()) {
-                        totalMatches += NoteOutlineHelper.countInPlainText(
-                                secBody.getText().toString(), noteSearchQuery);
+                        totalMatches += collectSearchHits(
+                                secBody, secBody.getText().toString(), noteSearchQuery, sec.index);
                         applyVisibleSearchHighlight(secBody, noteSearchQuery, highlightBg, highlightInk);
                     }
                     secBox.addView(secBody);
@@ -574,20 +674,75 @@ public class NoteEditorActivity extends AppCompatActivity {
                 }
             });
             if (!noteSearchQuery.isEmpty()) {
-                totalMatches = NoteOutlineHelper.countInPlainText(
-                        previewBodyView.getText().toString(), noteSearchQuery);
+                totalMatches = collectSearchHits(
+                        previewBodyView, previewBodyView.getText().toString(), noteSearchQuery, -1);
                 applyVisibleSearchHighlight(previewBodyView, noteSearchQuery, highlightBg, highlightInk);
             }
         }
 
+        if (activeNoteSearchHit >= noteSearchHits.size()) {
+            activeNoteSearchHit = 0;
+        }
+        updateNoteSearchNavUi(totalMatches);
+    }
+
+    private int collectSearchHits(TextView tv, String text, String query, int sectionIndex) {
+        if (tv == null || text == null || query == null || query.isEmpty()) return 0;
+        String hay = text.toLowerCase(java.util.Locale.ROOT);
+        String needle = query.toLowerCase(java.util.Locale.ROOT);
+        int count = 0;
+        int idx = 0;
+        while ((idx = hay.indexOf(needle, idx)) >= 0) {
+            noteSearchHits.add(new NoteSearchHit(tv, idx, sectionIndex));
+            count++;
+            idx += needle.length();
+        }
+        return count;
+    }
+
+    private void updateNoteSearchNavUi(int totalMatches) {
+        boolean hasQuery = !noteSearchQuery.isEmpty();
         if (noteSearchCount != null) {
-            if (!noteSearchQuery.isEmpty()) {
+            if (hasQuery) {
                 noteSearchCount.setVisibility(View.VISIBLE);
-                noteSearchCount.setText(getString(R.string.note_search_matches, totalMatches));
+                if (totalMatches > 0) {
+                    noteSearchCount.setText(getString(
+                            R.string.search_match_pos, activeNoteSearchHit + 1, totalMatches));
+                } else {
+                    noteSearchCount.setText(getString(R.string.note_search_matches, 0));
+                }
             } else {
                 noteSearchCount.setVisibility(View.GONE);
             }
         }
+        int navVis = hasQuery && totalMatches > 0 ? View.VISIBLE : View.GONE;
+        if (noteSearchPrevBtn != null) noteSearchPrevBtn.setVisibility(navVis);
+        if (noteSearchNextBtn != null) noteSearchNextBtn.setVisibility(navVis);
+    }
+
+    private void stepNoteSearchHit(int delta) {
+        if (noteSearchHits.isEmpty()) return;
+        Haptics.keyTap(noteSearchNextBtn);
+        activeNoteSearchHit = (activeNoteSearchHit + delta + noteSearchHits.size()) % noteSearchHits.size();
+        updateNoteSearchNavUi(noteSearchHits.size());
+        scrollToNoteSearchHit(activeNoteSearchHit);
+    }
+
+    private void scrollToNoteSearchHit(int index) {
+        if (contentScroll == null || contentScroll.getChildCount() == 0
+                || index < 0 || index >= noteSearchHits.size()) {
+            return;
+        }
+        NoteSearchHit hit = noteSearchHits.get(index);
+        View scrollRoot = contentScroll.getChildAt(0);
+        contentScroll.post(() -> {
+            int y = offsetTopRelativeTo(hit.targetView, scrollRoot);
+            if (hit.targetView.getLayout() != null && hit.charOffset < hit.targetView.length()) {
+                int line = hit.targetView.getLayout().getLineForOffset(hit.charOffset);
+                y += hit.targetView.getLayout().getLineTop(line);
+            }
+            contentScroll.smoothScrollTo(0, Math.max(0, y - 48));
+        });
     }
 
     /**
@@ -782,7 +937,6 @@ public class NoteEditorActivity extends AppCompatActivity {
             if (ok) {
                 entryId = id;
                 screenTitle.setText(R.string.note_editor_title_edit);
-                deleteButton.setVisibility(View.VISIBLE);
             }
         }
         if (ok) {

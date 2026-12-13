@@ -117,17 +117,28 @@ public class DialogueDetailActivity extends AppCompatActivity
             return;
         }
         turns = entry.parseTurns();
-        String fallbackTitle = getString(R.string.dialogue_default_title,
-                DialogueSettings.shortCode(entry.langA),
-                DialogueSettings.shortCode(entry.langB));
-        titleView.setText(entry.title.isEmpty() ? fallbackTitle : entry.title);
+        List<String> langTags = JournalEntry.distinctLanguageTags(entry.langA, entry.langB, turns);
+        String titleText = entry.title == null ? "" : entry.title.trim();
+        titleView.setText(titleText.isEmpty() ? getString(R.string.nav_dialogues) : titleText);
 
-        String langPair = DialogueSettings.buttonLabel(this, entry.langA)
-                + " \u21C4 " + DialogueSettings.buttonLabel(this, entry.langB);
+        StringBuilder langMeta = new StringBuilder();
+        int shown = Math.min(2, langTags.size());
+        for (int i = 0; i < shown; i++) {
+            if (i > 0) langMeta.append(" \u21C4 ");
+            langMeta.append(getString(DialogueSettings.languageFor(langTags.get(i)).ruNameRes));
+        }
+        if (langTags.size() > 2) {
+            langMeta.append(" · ").append(getString(R.string.dialogue_more_langs, langTags.size() - 2));
+        }
         String turnsLabel = getResources().getQuantityString(
                 R.plurals.dialogue_turns_count, turns.size(), turns.size());
         SimpleDateFormat fmt = new SimpleDateFormat("d MMM, HH:mm", Locale.getDefault());
-        metaView.setText(langPair + " · " + turnsLabel + " · " + fmt.format(new Date(entry.updatedAt)));
+        StringBuilder meta = new StringBuilder();
+        if (langMeta.length() > 0) {
+            meta.append(langMeta).append(" · ");
+        }
+        meta.append(turnsLabel).append(" · ").append(fmt.format(new Date(entry.updatedAt)));
+        metaView.setText(meta.toString());
 
         renderTurns();
     }

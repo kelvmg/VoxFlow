@@ -403,6 +403,13 @@ final class VoxFlowMarkdown {
     /** Writes {@code entry} as a UTF-8 {@code .md} file in app cache and launches Android share sheet. */
     static boolean shareAsMarkdownFile(Context context, JournalEntry entry, String chooserTitle) {
         if (entry == null) return false;
+        return shareCustomMarkdownFile(context, entry, JournalMarkdownFormatter.formatEntry(entry), chooserTitle);
+    }
+
+    /** Shares custom/selective Markdown content as a {@code .md} file via {@link FileProvider}. */
+    static boolean shareCustomMarkdownFile(Context context, JournalEntry entry,
+                                           String markdownContent, String chooserTitle) {
+        if (entry == null || markdownContent == null || markdownContent.trim().isEmpty()) return false;
         File dir = new File(context.getCacheDir(), "md_share");
         if (!dir.exists()) {
             //noinspection ResultOfMethodCallIgnored
@@ -410,9 +417,8 @@ final class VoxFlowMarkdown {
         }
         String fileName = JournalMarkdownFormatter.buildFileName(entry);
         File outFile = new File(dir, fileName);
-        String md = JournalMarkdownFormatter.formatEntry(entry);
         try (FileOutputStream fos = new FileOutputStream(outFile)) {
-            fos.write(md.getBytes(StandardCharsets.UTF_8));
+            fos.write(markdownContent.getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
             return false;
         }

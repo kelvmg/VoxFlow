@@ -216,6 +216,23 @@ public class VoxFlow040LogicTest {
         assertEquals("2. Детали", atxDoc.headings.get(1).visibleTitle);
         assertEquals("План", atxDoc.headings.get(2).visibleTitle);
 
+        // Leading/trailing whitespace on H2 raw line is preserved verbatim when updating a section (r6-f1)
+        NoteOutlineHelper.Document paddedDoc = NoteOutlineHelper.parse(
+                "  ## 1. План ##  \n- [ ] Задача\nТекст");
+        String paddedUpdated = NoteOutlineHelper.replaceSectionBody(paddedDoc, 0, "- [x] Задача\nТекст");
+        assertTrue(paddedUpdated.startsWith("  ## 1. План ##  \n- [x] Задача"));
+
+        // Notes list snippet keeps prose clean and never glues checklist items into paragraphs
+        String mixedNote = "# Релиз\n\n- [x] Проверить тесты\n- [ ] Согласовать выпуск\n\nАня подтвердила дату 15 мая.";
+        String snippet = JournalEntry.buildSnippet("Релиз", mixedNote);
+        assertEquals("Аня подтвердила дату 15 мая.", snippet);
+        assertFalse(snippet.contains("\u2610"));
+        assertFalse(snippet.contains("\u2611"));
+
+        String tasksOnlyNote = "- [x] Первая задача\n- [ ] Вторая задача";
+        String tasksSnippet = JournalEntry.buildSnippet("Чек-лист", tasksOnlyNote);
+        assertTrue(tasksSnippet.contains("\n"));
+
         // Visible text search matches across bold, underscore italic, and preserves inline code literals
         String formatted = "**важная** встреча и _срочная_ правка `a*b` 15 мая";
         assertEquals(1, NoteOutlineHelper.countMatches(formatted, "важная встреча"));

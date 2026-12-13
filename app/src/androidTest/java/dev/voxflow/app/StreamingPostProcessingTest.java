@@ -699,6 +699,9 @@ public class StreamingPostProcessingTest {
         assertTrue(PostProcessingSettings.setEndpoint(isolated,
                 "http://127.0.0.1:" + server.getLocalPort()));
         PostProcessingSettings.setModel(isolated, "test-model");
+        String recipient = PostProcessingSettings.recipientKey(isolated);
+        PostProcessingSettings.recordProcessingConsent(isolated, recipient);
+        PostProcessingSettings.recordTranslationConsent(isolated, recipient);
         return isolated;
     }
 

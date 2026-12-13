@@ -43,23 +43,23 @@
             android:ellipsize="end" />
 
         <ImageView
-            android:id="@+id/btn_note_mode_toggle"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:padding="9dp"
-            android:src="@drawable/ic_visibility"
+            android:id="@+id/btn_note_search"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="12dp"
+            android:src="@drawable/vf_contour_search"
             android:scaleType="fitCenter"
-            android:tint="@color/md_primary"
+            android:tint="?attr/colorOnSurfaceVariant"
             android:background="@drawable/bg_ime_icon_button"
             android:clickable="true"
             android:focusable="true"
-            android:contentDescription="@string/md_mode_preview" />
+            android:contentDescription="@string/note_search_in_note" />
 
         <ImageView
             android:id="@+id/btn_note_ai"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:padding="9dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="12dp"
             android:src="@drawable/ic_sparkles"
             android:scaleType="fitCenter"
             android:tint="@color/wave_ai_start"
@@ -69,44 +69,107 @@
             android:contentDescription="@string/note_ai_button" />
 
         <ImageView
-            android:id="@+id/btn_note_copy"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:padding="9dp"
-            android:src="@drawable/ic_copy"
+            android:id="@+id/btn_note_more"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="12dp"
+            android:src="@drawable/ic_more_vert"
             android:scaleType="fitCenter"
-            android:tint="?attr/colorOnSurfaceVariant"
+            android:tint="?attr/colorOnSurface"
             android:background="@drawable/bg_ime_icon_button"
             android:clickable="true"
             android:focusable="true"
-            android:contentDescription="@string/dialogue_fullscreen_copy" />
+            android:contentDescription="@string/more_options" />
+    </LinearLayout>
 
-        <ImageView
-            android:id="@+id/btn_note_share"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:padding="9dp"
-            android:src="@drawable/ic_share"
-            android:scaleType="fitCenter"
-            android:tint="?attr/colorOnSurfaceVariant"
-            android:background="@drawable/bg_ime_icon_button"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="@string/note_share" />
+    <!-- Collapsible in-note search bar with Prev/Next navigation -->
+    <LinearLayout
+        android:id="@+id/row_note_search"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="16dp"
+        android:paddingBottom="8dp"
+        android:visibility="gone"
+        android:baselineAligned="false">
 
-        <ImageView
-            android:id="@+id/btn_note_delete"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:padding="9dp"
-            android:src="@drawable/ic_delete"
-            android:scaleType="fitCenter"
-            android:tint="?attr/colorOnSurfaceVariant"
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_search_field"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="10dp">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/vf_contour_search"
+                android:tint="?attr/colorOnSurfaceVariant" />
+
+            <EditText
+                android:id="@+id/input_note_search"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@null"
+                android:contentDescription="@string/note_search_in_note"
+                android:hint="@string/note_search_in_note"
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:maxLines="1"
+                android:textColor="?attr/colorOnSurface"
+                android:textColorHint="?attr/colorOnSurfaceVariant"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/txt_note_search_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:textColor="?attr/colorPrimary"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
+            <ImageButton
+                android:id="@+id/btn_clear_note_search"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/journal_search_clear"
+                android:padding="8dp"
+                android:src="@drawable/ic_close"
+                android:tint="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btn_note_search_prev"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="4dp"
             android:background="@drawable/bg_ime_icon_button"
-            android:clickable="true"
-            android:focusable="true"
-            android:visibility="gone"
-            android:contentDescription="@string/journal_delete" />
+            android:contentDescription="@string/search_prev_cd"
+            android:padding="10dp"
+            android:rotation="180"
+            android:src="@drawable/ic_chevron_down"
+            android:tint="?attr/colorOnSurface"
+            android:visibility="gone" />
+
+        <ImageButton
+            android:id="@+id/btn_note_search_next"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_ime_icon_button"
+            android:contentDescription="@string/search_next_cd"
+            android:padding="10dp"
+            android:src="@drawable/ic_chevron_down"
+            android:tint="?attr/colorOnSurface"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- Active AI processing progress bar -->
@@ -196,84 +259,22 @@
                     android:layout_marginBottom="10dp"
                     android:background="?attr/colorOutlineVariant" />
 
-                <!-- Reading mode tools: Outline (TOC) & in-note search -->
-                <LinearLayout
-                    android:id="@+id/row_note_reading_tools"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                <!-- Reading mode Outline (TOC) chip, shown only when note has headings -->
+                <TextView
+                    android:id="@+id/btn_note_outline"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
                     android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_filter_chip"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/btn_note_outline"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/bg_filter_chip"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center_vertical"
-                        android:paddingHorizontal="12dp"
-                        android:text="@string/note_toc_title"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:visibility="gone" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="36dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_search_field"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingHorizontal="10dp">
-
-                        <ImageView
-                            android:layout_width="16dp"
-                            android:layout_height="16dp"
-                            android:importantForAccessibility="no"
-                            android:src="@drawable/vf_contour_search"
-                            android:tint="?attr/colorOnSurfaceVariant" />
-
-                        <EditText
-                            android:id="@+id/input_note_search"
-                            android:layout_width="0dp"
-                            android:layout_height="match_parent"
-                            android:layout_marginStart="6dp"
-                            android:layout_weight="1"
-                            android:background="@null"
-                            android:contentDescription="@string/note_search_in_note"
-                            android:hint="@string/note_search_in_note"
-                            android:imeOptions="actionSearch"
-                            android:inputType="text"
-                            android:maxLines="1"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textColorHint="?attr/colorOnSurfaceVariant"
-                            android:textSize="13sp" />
-
-                        <TextView
-                            android:id="@+id/txt_note_search_count"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="4dp"
-                            android:textColor="?attr/colorPrimary"
-                            android:textSize="12sp"
-                            android:visibility="gone" />
-
-                        <ImageButton
-                            android:id="@+id/btn_clear_note_search"
-                            android:layout_width="28dp"
-                            android:layout_height="28dp"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="@string/journal_search_clear"
-                            android:padding="6dp"
-                            android:src="@drawable/ic_close"
-                            android:tint="?attr/colorOnSurfaceVariant"
-                            android:visibility="gone" />
-                    </LinearLayout>
-                </LinearLayout>
+                    android:paddingHorizontal="14dp"
+                    android:text="@string/note_toc_title"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
 
                 <!-- Collapsible H2 sections container (used when note contains ## headings) -->
                 <LinearLayout

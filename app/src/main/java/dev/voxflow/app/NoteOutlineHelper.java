@@ -126,7 +126,7 @@ final class NoteOutlineHelper {
                     }
                     hasH2 = true;
                     currentH2 = trimmed.substring(2).trim();
-                    currentH2RawLine = trimmed;
+                    currentH2RawLine = line;
                     currentStartLine = i;
                     // Preserve full ATX heading context (e.g. "## 1. План ##") so Markwon does not
                     // misparse numbered headings as ordered lists or keep closing '#' tokens.

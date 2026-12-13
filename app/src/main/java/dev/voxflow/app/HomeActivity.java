@@ -1223,9 +1223,14 @@ public class HomeActivity extends AppCompatActivity
     private void refreshDialoguesTab() {
         List<JournalEntry> dialogues = store.list(JournalEntry.KIND_DIALOGUE, queryDialogues);
         int count = store.countByKind(JournalEntry.KIND_DIALOGUE);
-        String pair = DialogueSettings.shortCode(DialogueSettings.getLangA(this))
-                + " · " + DialogueSettings.shortCode(DialogueSettings.getLangB(this));
-        dialoguesSubtitle.setText(count > 0 ? pair + " · " + count : pair);
+        if (count > 0) {
+            dialoguesSubtitle.setVisibility(View.VISIBLE);
+            dialoguesSubtitle.setText(getResources().getQuantityString(
+                    R.plurals.home_dialogues_count, count, count));
+        } else {
+            dialoguesSubtitle.setVisibility(View.GONE);
+            dialoguesSubtitle.setText("");
+        }
 
         listDialoguesContainer.removeAllViews();
         emptyDialogues.setVisibility(dialogues.isEmpty() ? View.VISIBLE : View.GONE);
@@ -1249,9 +1254,13 @@ public class HomeActivity extends AppCompatActivity
         List<DialogueTurn> turns = entry.parseTurns();
         List<String> langTags = JournalEntry.distinctLanguageTags(entry.langA, entry.langB, turns);
         StringBuilder langLabel = new StringBuilder();
-        for (int i = 0; i < Math.min(3, langTags.size()); i++) {
+        int shown = Math.min(2, langTags.size());
+        for (int i = 0; i < shown; i++) {
             if (i > 0) langLabel.append(" · ");
             langLabel.append(DialogueSettings.shortCode(langTags.get(i)));
+        }
+        if (langTags.size() > 2) {
+            langLabel.append(" · ").append(getString(R.string.dialogue_more_langs, langTags.size() - 2));
         }
 
         TextView badge = new TextView(this);

@@ -92,11 +92,29 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private boolean deleted = false;
     private String lastPersistedTranscript = "";
     private String lastPersistedSummary = "";
-    private boolean showingSummaryTab = false;
+    private static final int TAB_TEXT = 0;
+    private static final int TAB_SUMMARY = 1;
+    private static final int TAB_TASKS = 2;
+
+    private int activeTab = TAB_TEXT;
     private boolean editingSummary = false;
     private boolean editingTranscript = false;
     private String selectedTemplateId = JournalAiTemplates.ID_MEETING;
     private String activeSearchQuery = "";
+    private int activeSearchHitIndex = 0;
+    private final List<RecordingSearchHit> searchHits = new ArrayList<>();
+
+    private static final class RecordingSearchHit {
+        final int tab;
+        final int itemIndex;
+        final int charOffset;
+
+        RecordingSearchHit(int tab, int itemIndex, int charOffset) {
+            this.tab = tab;
+            this.itemIndex = itemIndex;
+            this.charOffset = charOffset;
+        }
+    }
 
     private int[] speakerPalette;
     private List<TranscriptTurns.Turn> parsedTurns = new ArrayList<>();
@@ -131,8 +149,14 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
     private TextView tabSummary;
     private TextView tabTranscript;
+    private TextView tabTasks;
     private View summaryPane;
     private View transcriptPane;
+    private View tasksPane;
+    private View tasksProgressRow;
+    private TextView tasksProgressText;
+    private android.widget.ProgressBar tasksProgressBar;
+    private View tasksEmptyCard;
     private LinearLayout templateChipsContainer;
     private View aiSetupCard;
     private View aiProgressCard;
@@ -149,7 +173,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private EditText transcriptInput;
 
     private MaterialButton aiRunButton;
-    private ImageView retranscribeButton;
+    private View moreButton;
+    private View searchPrevButton;
+    private View searchNextButton;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private MediaPlayer player;
@@ -240,8 +266,21 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
         tabSummary = findViewById(R.id.tab_recording_summary);
         tabTranscript = findViewById(R.id.tab_recording_transcript);
+        tabTasks = findViewById(R.id.tab_recording_tasks);
         summaryPane = findViewById(R.id.pane_recording_summary);
         transcriptPane = findViewById(R.id.pane_recording_transcript);
+        tasksPane = findViewById(R.id.pane_recording_tasks);
+        tasksProgressRow = findViewById(R.id.row_tasks_progress);
+        tasksProgressText = findViewById(R.id.txt_tasks_progress);
+        tasksProgressBar = findViewById(R.id.progress_recording_tasks);
+        tasksEmptyCard = findViewById(R.id.card_recording_tasks_empty);
+        View openSummaryFromTasks = findViewById(R.id.btn_tasks_open_summary);
+        if (openSummaryFromTasks != null) {
+            openSummaryFromTasks.setOnClickListener(v -> {
+                Haptics.keyTap(v);
+                switchTab(TAB_SUMMARY);
+            });
+        }
         templateChipsContainer = findViewById(R.id.ai_template_chips);
         aiSetupCard = findViewById(R.id.card_ai_setup_needed);
         aiProgressCard = findViewById(R.id.card_ai_progress);
@@ -259,10 +298,12 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         MarkdownToolbarHelper.bind(summaryMdToolbar, summaryInput);
 
         aiRunButton = findViewById(R.id.btn_recording_ai_run);
-        retranscribeButton = findViewById(R.id.btn_recording_retranscribe);
+        moreButton = findViewById(R.id.btn_recording_more);
         searchRow = findViewById(R.id.row_recording_search);
         recordingSearchInput = findViewById(R.id.input_recording_search);
         recordingSearchClearBtn = findViewById(R.id.btn_clear_recording_search);
+        searchPrevButton = findViewById(R.id.btn_recording_search_prev);
+        searchNextButton = findViewById(R.id.btn_recording_search_next);
         recordingSearchCountsView = findViewById(R.id.txt_recording_search_counts);
         recordingTasksContainer = findViewById(R.id.recording_tasks_container);
         speedButton.setText(formatSpeedLabel(playbackSpeed));
@@ -280,16 +321,26 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 }
             });
         }
+        if (searchPrevButton != null) {
+            searchPrevButton.setOnClickListener(v -> stepSearchHit(-1));
+        }
+        if (searchNextButton != null) {
+            searchNextButton.setOnClickListener(v -> stepSearchHit(1));
+        }
         if (recordingSearchInput != null) {
             recordingSearchInput.addTextChangedListener(new android.text.TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
                 @Override public void afterTextChanged(android.text.Editable s) {
                     activeSearchQuery = s == null ? "" : s.toString().trim();
+                    activeSearchHitIndex = 0;
                     if (recordingSearchClearBtn != null) {
                         recordingSearchClearBtn.setVisibility(activeSearchQuery.isEmpty() ? View.GONE : View.VISIBLE);
                     }
                     updateSearchAcrossSections();
+                    if (!searchHits.isEmpty()) {
+                        navigateToSearchHit(0);
+                    }
                 }
             });
         }
@@ -308,9 +359,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finishWithAutoSave());
         titleView.setOnClickListener(v -> promptRename());
-        findViewById(R.id.btn_recording_copy).setOnClickListener(v -> copyActiveText());
-        findViewById(R.id.btn_recording_share).setOnClickListener(v -> shareActiveText());
-        findViewById(R.id.btn_recording_delete).setOnClickListener(v -> confirmDeleteEntry());
+        if (moreButton != null) {
+            moreButton.setOnClickListener(this::showRecordingOverflowMenu);
+        }
         findViewById(R.id.btn_delete_audio_only).setOnClickListener(v -> confirmDeleteAudioOnly());
         findViewById(R.id.btn_transcribe_cancel).setOnClickListener(v -> cancelTranscription());
         findViewById(R.id.btn_ai_cancel).setOnClickListener(v -> cancelAiAnalysis());
@@ -320,11 +371,11 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         rewindButton.setOnClickListener(v -> seekByDelta(-SEEK_STEP_MS));
         forwardButton.setOnClickListener(v -> seekByDelta(SEEK_STEP_MS));
         speedButton.setOnClickListener(v -> cyclePlaybackSpeed());
-        retranscribeButton.setOnClickListener(v -> showModelPickerAndTranscribe());
         aiRunButton.setOnClickListener(v -> runSelectedTemplate());
 
-        tabSummary.setOnClickListener(v -> switchTab(true));
-        tabTranscript.setOnClickListener(v -> switchTab(false));
+        tabTranscript.setOnClickListener(v -> switchTab(TAB_TEXT));
+        tabSummary.setOnClickListener(v -> switchTab(TAB_SUMMARY));
+        if (tabTasks != null) tabTasks.setOnClickListener(v -> switchTab(TAB_TASKS));
         summaryModeToggle.setOnClickListener(v -> toggleSummaryEditMode());
         transcriptModeToggle.setOnClickListener(v -> toggleTranscriptEditMode());
 
@@ -377,18 +428,18 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
         if (entry != null && getIntent().getBooleanExtra(EXTRA_AUTO_TRANSCRIBE, false)
                 && entry.body.trim().isEmpty()) {
-            switchTab(false);
+            switchTab(TAB_TEXT);
             String preferredKey = getIntent().getStringExtra(EXTRA_MODEL_KEY);
             startTranscriptionWithModel(resolveModelByKey(preferredKey));
         } else if (entry != null && (!activeSearchQuery.isEmpty() || highlightMs >= 0L || autoplayMs >= 0L)) {
-            switchTab(false);
+            switchTab(TAB_TEXT);
             if (autoplayMs >= 0L && hasAudioFile()) {
                 detailScroll.post(() -> seekAndPlay(autoplayMs));
             } else if (highlightMs >= 0L) {
                 detailScroll.post(() -> seekSilentlyAndHighlight(highlightMs));
             }
         } else if (entry != null) {
-            switchTab(!entry.summary.trim().isEmpty());
+            switchTab(!entry.summary.trim().isEmpty() ? TAB_SUMMARY : TAB_TEXT);
         }
     }
 
@@ -470,8 +521,6 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             interruptedJobId = null;
             progressCard.setVisibility(View.VISIBLE);
             transcribeWaveform.setWaveState(WaveformView.WaveState.TRANSCRIBING);
-            retranscribeButton.setEnabled(false);
-            retranscribeButton.setAlpha(0.4f);
             // Lock transcript editing while background ASR is active so user edits cannot be clobbered.
             transcriptModeToggle.setEnabled(false);
             transcriptModeToggle.setAlpha(0.4f);
@@ -505,8 +554,6 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             progressCard.setVisibility(View.VISIBLE);
             transcribeWaveform.setWaveState(WaveformView.WaveState.IDLE);
             progressStatusView.setText(R.string.job_interrupted_by_system);
-            retranscribeButton.setEnabled(true);
-            retranscribeButton.setAlpha(1f);
             transcriptModeToggle.setEnabled(true);
             transcriptModeToggle.setAlpha(1f);
             return;
@@ -516,8 +563,6 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         interruptedJobId = null;
         progressCard.setVisibility(View.GONE);
         transcribeWaveform.setWaveState(WaveformView.WaveState.IDLE);
-        retranscribeButton.setEnabled(true);
-        retranscribeButton.setAlpha(1f);
         transcriptModeToggle.setEnabled(true);
         transcriptModeToggle.setAlpha(1f);
 
@@ -697,37 +742,158 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void updateSearchCountsBanner() {
+        searchHits.clear();
         if (recordingSearchCountsView == null) return;
         if (activeSearchQuery.isEmpty()) {
             recordingSearchCountsView.setVisibility(View.GONE);
+            if (searchPrevButton != null) searchPrevButton.setVisibility(View.GONE);
+            if (searchNextButton != null) searchNextButton.setVisibility(View.GONE);
             return;
         }
-        String trText = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString();
+        String needle = activeSearchQuery.toLowerCase(java.util.Locale.ROOT);
+        int trMatches = 0;
+        if (!turnCards.isEmpty()) {
+            for (int i = 0; i < parsedTurns.size(); i++) {
+                TranscriptTurns.Turn t = parsedTurns.get(i);
+                String hay = (t.speakerName + " " + t.text).toLowerCase(java.util.Locale.ROOT);
+                int idx = 0;
+                while ((idx = hay.indexOf(needle, idx)) >= 0) {
+                    searchHits.add(new RecordingSearchHit(TAB_TEXT, i, idx));
+                    trMatches++;
+                    idx += needle.length();
+                }
+            }
+        } else {
+            String trText = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString();
+            String hay = trText.toLowerCase(java.util.Locale.ROOT);
+            int idx = 0;
+            while ((idx = hay.indexOf(needle, idx)) >= 0) {
+                searchHits.add(new RecordingSearchHit(TAB_TEXT, -1, idx));
+                trMatches++;
+                idx += needle.length();
+            }
+        }
+
         String sumText = summaryInput.getText() == null ? "" : summaryInput.getText().toString();
-        int trMatches = NoteOutlineHelper.countMatches(trText, activeSearchQuery);
-        int sumMatches = NoteOutlineHelper.countMatches(sumText, activeSearchQuery);
+        String sumHay = sumText.toLowerCase(java.util.Locale.ROOT);
+        int sumMatches = 0;
+        int sIdx = 0;
+        while ((sIdx = sumHay.indexOf(needle, sIdx)) >= 0) {
+            searchHits.add(new RecordingSearchHit(TAB_SUMMARY, -1, sIdx));
+            sumMatches++;
+            sIdx += needle.length();
+        }
+
         List<RecordingTasks.TaskItem> tasks = RecordingTasks.decode(entry == null ? "" : entry.tasksJson);
         int taskMatches = 0;
-        for (RecordingTasks.TaskItem t : tasks) {
-            taskMatches += NoteOutlineHelper.countMatches(t.text, activeSearchQuery);
+        for (int i = 0; i < tasks.size(); i++) {
+            String hay = tasks.get(i).text.toLowerCase(java.util.Locale.ROOT);
+            int tIdx = 0;
+            while ((tIdx = hay.indexOf(needle, tIdx)) >= 0) {
+                searchHits.add(new RecordingSearchHit(TAB_TASKS, i, tIdx));
+                taskMatches++;
+                tIdx += needle.length();
+            }
         }
+
+        if (activeSearchHitIndex >= searchHits.size()) activeSearchHitIndex = 0;
         recordingSearchCountsView.setVisibility(View.VISIBLE);
-        recordingSearchCountsView.setText(getString(
-                R.string.recording_search_counts, trMatches, sumMatches, taskMatches));
+        String counts = getString(R.string.recording_search_counts, trMatches, sumMatches, taskMatches);
+        if (!searchHits.isEmpty()) {
+            String pos = getString(R.string.search_match_pos, activeSearchHitIndex + 1, searchHits.size());
+            recordingSearchCountsView.setText(pos + " · " + counts);
+        } else {
+            recordingSearchCountsView.setText(counts);
+        }
+        int navVis = searchHits.isEmpty() ? View.GONE : View.VISIBLE;
+        if (searchPrevButton != null) searchPrevButton.setVisibility(navVis);
+        if (searchNextButton != null) searchNextButton.setVisibility(navVis);
+    }
+
+    private void stepSearchHit(int delta) {
+        if (searchHits.isEmpty()) return;
+        Haptics.keyTap(searchNextButton);
+        activeSearchHitIndex = (activeSearchHitIndex + delta + searchHits.size()) % searchHits.size();
+        navigateToSearchHit(activeSearchHitIndex);
+        updateSearchCountsBanner();
+    }
+
+    private void navigateToSearchHit(int index) {
+        if (index < 0 || index >= searchHits.size()) return;
+        RecordingSearchHit hit = searchHits.get(index);
+        if (activeTab != hit.tab) {
+            switchTab(hit.tab);
+        }
+        detailScroll.post(() -> {
+            if (isFinishing() || detailScroll.getChildCount() == 0) return;
+            View scrollRoot = detailScroll.getChildAt(0);
+            if (hit.tab == TAB_TEXT) {
+                if (hit.itemIndex >= 0 && hit.itemIndex < turnCards.size()) {
+                    scrollCardIntoViewIfNeeded(turnCards.get(hit.itemIndex).root);
+                } else if (transcriptPreview != null && transcriptPreview.getVisibility() == View.VISIBLE) {
+                    scrollTextViewOffset(transcriptPreview, hit.charOffset, scrollRoot);
+                }
+            } else if (hit.tab == TAB_SUMMARY) {
+                if (summaryPreview != null && summaryPreview.getVisibility() == View.VISIBLE) {
+                    scrollTextViewOffset(summaryPreview, hit.charOffset, scrollRoot);
+                }
+            } else if (hit.tab == TAB_TASKS && recordingTasksContainer != null
+                    && hit.itemIndex >= 0 && hit.itemIndex < recordingTasksContainer.getChildCount()) {
+                scrollCardIntoViewIfNeeded(recordingTasksContainer.getChildAt(hit.itemIndex));
+            }
+        });
+    }
+
+    private void scrollTextViewOffset(TextView tv, int charOffset, View scrollRoot) {
+        int y = 0;
+        View cur = tv;
+        while (cur != null && cur != scrollRoot) {
+            y += cur.getTop();
+            android.view.ViewParent p = cur.getParent();
+            cur = p instanceof View ? (View) p : null;
+        }
+        if (tv.getLayout() != null && charOffset >= 0 && charOffset < tv.length()) {
+            int line = tv.getLayout().getLineForOffset(charOffset);
+            y += tv.getLayout().getLineTop(line);
+        }
+        detailScroll.smoothScrollTo(0, Math.max(0, y - 48));
     }
 
     private void renderRecordingTasks() {
         if (recordingTasksContainer == null) return;
         List<RecordingTasks.TaskItem> tasks = RecordingTasks.decode(entry == null ? "" : entry.tasksJson);
+        int done = 0;
+        for (RecordingTasks.TaskItem t : tasks) {
+            if (t.done) done++;
+        }
+        if (tabTasks != null) {
+            tabTasks.setText(tasks.isEmpty()
+                    ? getString(R.string.recording_tab_tasks)
+                    : getString(R.string.recording_tab_tasks) + " · " + done + "/" + tasks.size());
+        }
         if (tasks.isEmpty()) {
             recordingTasksContainer.setVisibility(View.GONE);
+            if (tasksProgressRow != null) tasksProgressRow.setVisibility(View.GONE);
+            if (tasksEmptyCard != null) tasksEmptyCard.setVisibility(View.VISIBLE);
             return;
+        }
+        if (tasksEmptyCard != null) tasksEmptyCard.setVisibility(View.GONE);
+        if (tasksProgressRow != null) {
+            tasksProgressRow.setVisibility(View.VISIBLE);
+            if (tasksProgressText != null) {
+                tasksProgressText.setText(getString(R.string.recording_tab_tasks) + " · " + done + " / " + tasks.size());
+            }
+            if (tasksProgressBar != null) {
+                tasksProgressBar.setProgress((done * 100) / Math.max(1, tasks.size()));
+            }
         }
         recordingTasksContainer.setVisibility(View.VISIBLE);
         recordingTasksContainer.removeAllViews();
         float d = getResources().getDisplayMetrics().density;
         int onSurface = MaterialColors.getColor(recordingTasksContainer,
                 com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
+        int muted = MaterialColors.getColor(recordingTasksContainer,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158);
         int highlightBg = getColor(R.color.md_primary_container);
         int highlightInk = getColor(R.color.md_on_primary_container);
 
@@ -735,31 +901,41 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            row.setPadding(Math.round(8 * d), Math.round(6 * d), Math.round(8 * d), Math.round(6 * d));
-            row.setClickable(true);
-            row.setFocusable(true);
+            row.setMinimumHeight(Math.round(48 * d));
+            row.setPadding(Math.round(12 * d), Math.round(8 * d), Math.round(12 * d), Math.round(8 * d));
 
             TextView box = new TextView(this);
             box.setText(item.done ? "\u2611" : "\u2610");
-            box.setTextSize(17f);
-            box.setTextColor(onSurface);
-            box.setPadding(0, 0, Math.round(8 * d), 0);
+            box.setTextSize(19f);
+            box.setTextColor(item.done ? getColor(R.color.md_primary) : onSurface);
+            box.setGravity(android.view.Gravity.CENTER);
+            box.setMinimumWidth(Math.round(36 * d));
+            box.setMinimumHeight(Math.round(36 * d));
+            box.setClickable(true);
+            box.setFocusable(true);
             row.addView(box);
 
             TextView label = new TextView(this);
-            label.setLayoutParams(new LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            String fullLabel = item.timeMs >= 0
-                    ? "[" + RecorderMark.formatTime(item.timeMs) + "] " + item.text
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMarginStart(Math.round(6 * d));
+            label.setLayoutParams(lp);
+            String displayTaskText = item.timeMs >= 0
+                    ? item.text.replaceFirst("^\\[\\d{1,2}:\\d{2}(?::\\d{2})?]\\s*", "").trim()
                     : item.text;
+            if (displayTaskText.isEmpty()) displayTaskText = item.text;
             label.setText(!activeSearchQuery.isEmpty()
-                    ? JournalSearchMatch.highlightMatch(fullLabel, activeSearchQuery, highlightBg, highlightInk)
-                    : fullLabel);
-            label.setTextColor(onSurface);
-            label.setTextSize(14.5f);
+                    ? JournalSearchMatch.highlightMatch(displayTaskText, activeSearchQuery, highlightBg, highlightInk)
+                    : displayTaskText);
+            label.setTextColor(item.done ? muted : onSurface);
+            if (item.done) {
+                label.setPaintFlags(label.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
+            }
+            label.setTextSize(15f);
             row.addView(label);
 
-            row.setOnClickListener(v -> {
+            View.OnClickListener toggleAction = v -> {
+                Haptics.keyTap(v);
                 List<RecordingTasks.TaskItem> updated = RecordingTasks.toggleById(tasks, item.id);
                 String encoded = RecordingTasks.encode(updated);
                 String currentSummary = summaryInput.getText() == null
@@ -774,13 +950,34 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 } else {
                     Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
                 }
-            });
-            if (item.timeMs >= 0 && hasAudioFile()) {
-                row.setOnLongClickListener(v -> {
-                    seekAndPlay(item.timeMs);
-                    return true;
+            };
+            box.setOnClickListener(toggleAction);
+            label.setOnClickListener(toggleAction);
+
+            if (item.timeMs >= 0) {
+                TextView timeChip = new TextView(this);
+                timeChip.setText("\u25B6 " + RecorderMark.formatTime(item.timeMs));
+                timeChip.setTextSize(12f);
+                timeChip.setTextColor(getColor(R.color.md_on_primary_container));
+                timeChip.setBackgroundResource(R.drawable.bg_pill_lime);
+                timeChip.setPadding(Math.round(10 * d), Math.round(5 * d), Math.round(10 * d), Math.round(5 * d));
+                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                tp.setMarginStart(Math.round(8 * d));
+                timeChip.setLayoutParams(tp);
+                timeChip.setClickable(true);
+                timeChip.setFocusable(true);
+                timeChip.setOnClickListener(v -> {
+                    Haptics.keyTap(v);
+                    if (hasAudioFile()) {
+                        seekAndPlay(item.timeMs);
+                    } else {
+                        Snackbar.make(titleView, R.string.recording_detail_audio_removed_banner, Snackbar.LENGTH_SHORT).show();
+                    }
                 });
+                row.addView(timeChip);
             }
+
             recordingTasksContainer.addView(row);
         }
     }
@@ -1041,7 +1238,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 cur.stateView.setText(isPlaying ? R.string.turn_state_playing : R.string.turn_state_paused);
                 cur.stateView.setTextColor(activeAccent);
             }
-            if (allowAutoScroll && !showingSummaryTab && !editingTranscript
+            if (allowAutoScroll && activeTab == TAB_TEXT && !editingTranscript
                     && nextIndex != lastAutoScrolledTurnIndex
                     && (SystemClock.uptimeMillis() - lastUserScrollMs > AUTO_SCROLL_COOLDOWN_MS)) {
                 lastAutoScrolledTurnIndex = nextIndex;
@@ -1552,27 +1749,72 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         });
     }
 
-    private void switchTab(boolean summaryTab) {
-        showingSummaryTab = summaryTab;
+    private void switchTab(int tab) {
+        activeTab = tab;
         int muted = MaterialColors.getColor(tabSummary,
                 com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+        int selectedInk = getColor(R.color.md_on_primary_container);
 
-        if (summaryTab) {
-            tabSummary.setBackgroundResource(R.drawable.bg_pill_ai);
-            tabSummary.setTextColor(0xFFFFFFFF);
-            tabTranscript.setBackground(null);
-            tabTranscript.setTextColor(muted);
-            summaryPane.setVisibility(View.VISIBLE);
-            transcriptPane.setVisibility(View.GONE);
-        } else {
-            tabSummary.setBackground(null);
-            tabSummary.setTextColor(muted);
-            tabTranscript.setBackgroundResource(R.drawable.bg_segment_selected);
-            tabTranscript.setTextColor(getColor(R.color.md_on_primary_container));
-            summaryPane.setVisibility(View.GONE);
-            transcriptPane.setVisibility(View.VISIBLE);
+        tabTranscript.setBackgroundResource(tab == TAB_TEXT ? R.drawable.bg_segment_selected : 0);
+        tabTranscript.setTextColor(tab == TAB_TEXT ? selectedInk : muted);
+
+        tabSummary.setBackgroundResource(tab == TAB_SUMMARY ? R.drawable.bg_pill_ai : 0);
+        tabSummary.setTextColor(tab == TAB_SUMMARY ? 0xFFFFFFFF : muted);
+
+        if (tabTasks != null) {
+            tabTasks.setBackgroundResource(tab == TAB_TASKS ? R.drawable.bg_segment_selected : 0);
+            tabTasks.setTextColor(tab == TAB_TASKS ? selectedInk : muted);
+        }
+
+        transcriptPane.setVisibility(tab == TAB_TEXT ? View.VISIBLE : View.GONE);
+        summaryPane.setVisibility(tab == TAB_SUMMARY ? View.VISIBLE : View.GONE);
+        if (tasksPane != null) {
+            tasksPane.setVisibility(tab == TAB_TASKS ? View.VISIBLE : View.GONE);
         }
         updateAiRunButtonLabel();
+    }
+
+    private void showRecordingOverflowMenu(View anchor) {
+        Haptics.keyTap(anchor);
+        android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
+        final int ID_EXPORT = 1;
+        final int ID_COPY = 2;
+        final int ID_RETRANSCRIBE = 3;
+        final int ID_DELETE_AUDIO = 4;
+        final int ID_DELETE_ENTRY = 5;
+        menu.getMenu().add(0, ID_EXPORT, 0, R.string.recording_export_title);
+        menu.getMenu().add(0, ID_COPY, 1, R.string.journal_copy);
+        if (hasAudioFile() && activeJobId == null && transcribeHandle == null) {
+            menu.getMenu().add(0, ID_RETRANSCRIBE, 2,
+                    entry != null && entry.body.trim().isEmpty()
+                            ? R.string.recording_detail_transcribe_now
+                            : R.string.recording_detail_retranscribe);
+        }
+        if (hasAudioFile()) {
+            menu.getMenu().add(0, ID_DELETE_AUDIO, 3, R.string.recording_detail_delete_audio);
+        }
+        menu.getMenu().add(0, ID_DELETE_ENTRY, 4, R.string.journal_delete);
+        menu.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == ID_EXPORT) {
+                showSelectiveExportDialog();
+                return true;
+            } else if (id == ID_COPY) {
+                copyActiveText();
+                return true;
+            } else if (id == ID_RETRANSCRIBE) {
+                showModelPickerAndTranscribe();
+                return true;
+            } else if (id == ID_DELETE_AUDIO) {
+                confirmDeleteAudioOnly();
+                return true;
+            } else if (id == ID_DELETE_ENTRY) {
+                confirmDeleteEntry();
+                return true;
+            }
+            return false;
+        });
+        menu.show();
     }
 
     private void updateAiRunButtonLabel() {
@@ -1858,10 +2100,6 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             audioMetaRow.setVisibility(View.VISIBLE);
             playerCard.setVisibility(View.VISIBLE);
             audioRemovedBanner.setVisibility(View.GONE);
-            retranscribeButton.setVisibility(View.VISIBLE);
-            retranscribeButton.setContentDescription(getString(entry.body.trim().isEmpty()
-                    ? R.string.recording_detail_transcribe_now
-                    : R.string.recording_detail_retranscribe));
             String sizeText = RecorderMark.formatBytes(audioFile.length());
             playerMetaView.setText(entry.modelName.isEmpty()
                     ? getString(R.string.journal_audio_meta, sizeText)
@@ -1875,7 +2113,6 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             releasePlayer();
             audioMetaRow.setVisibility(View.GONE);
             playerCard.setVisibility(View.GONE);
-            retranscribeButton.setVisibility(View.GONE);
             audioRemovedBanner.setVisibility(View.VISIBLE);
         }
     }
@@ -2569,11 +2806,78 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
     private String composeActiveExportText() {
         String title = titleView.getText() == null ? "" : titleView.getText().toString().trim();
-        EditText activeField = showingSummaryTab ? summaryInput : transcriptInput;
-        String body = activeField.getText() == null ? "" : activeField.getText().toString().trim();
+        String body;
+        if (activeTab == TAB_SUMMARY) {
+            body = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
+        } else if (activeTab == TAB_TASKS) {
+            body = formatTasksAsMarkdown(RecordingTasks.decode(entry == null ? "" : entry.tasksJson), true);
+        } else {
+            body = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString().trim();
+        }
         if (body.isEmpty()) return title;
         if (title.isEmpty()) return body;
         return title + "\n\n" + body;
+    }
+
+    private static String formatTasksAsMarkdown(List<RecordingTasks.TaskItem> tasks, boolean includeTimecodes) {
+        StringBuilder sb = new StringBuilder();
+        for (RecordingTasks.TaskItem t : tasks) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(t.done ? "- [x] " : "- [ ] ");
+            if (includeTimecodes && t.timeMs >= 0) {
+                sb.append('[').append(RecorderMark.formatTime(t.timeMs)).append("] ");
+            }
+            sb.append(t.text);
+        }
+        return sb.toString();
+    }
+
+    private String composeSelectiveExport(boolean includeText, boolean includeSummary,
+                                          boolean includeTasks, boolean includeMarks) {
+        StringBuilder sb = new StringBuilder();
+        String title = titleView.getText() == null ? "" : titleView.getText().toString().trim();
+        if (!title.isEmpty()) {
+            sb.append("# ").append(title).append("\n\n");
+        }
+        if (includeSummary) {
+            String sum = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
+            if (!sum.isEmpty()) {
+                sb.append("## ").append(getString(R.string.recording_tab_summary)).append("\n\n")
+                        .append(sum).append("\n\n");
+            }
+        }
+        if (includeTasks) {
+            List<RecordingTasks.TaskItem> tasks = RecordingTasks.decode(entry == null ? "" : entry.tasksJson);
+            if (!tasks.isEmpty()) {
+                sb.append("## ").append(getString(R.string.recording_tab_tasks)).append("\n\n")
+                        .append(formatTasksAsMarkdown(tasks, includeMarks)).append("\n\n");
+            }
+        }
+        if (includeMarks && entry != null) {
+            List<RecorderMark> marks = RecorderMark.decodeList(entry.marksJson);
+            if (!marks.isEmpty()) {
+                sb.append("## ").append(getString(R.string.recording_export_part_marks)).append("\n\n");
+                for (RecorderMark m : marks) {
+                    sb.append("- [").append(RecorderMark.formatTime(m.timeMs)).append("]");
+                    if (m.label != null && !m.label.trim().isEmpty()) {
+                        sb.append(' ').append(m.label.trim());
+                    }
+                    sb.append('\n');
+                }
+                sb.append('\n');
+            }
+        }
+        if (includeText) {
+            String tr = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString().trim();
+            if (!tr.isEmpty()) {
+                if (!includeMarks) {
+                    tr = tr.replaceAll("(?m)^\\s*(?:\\[\\d{1,2}:\\d{2}(?::\\d{2})?]\\s*)?(?:\\*\\*[^*]+\\*\\*:\\s*)?", "");
+                }
+                sb.append("## ").append(getString(R.string.recording_tab_text)).append("\n\n")
+                        .append(tr.trim()).append('\n');
+            }
+        }
+        return sb.toString().trim();
     }
 
     private void copyActiveText() {
@@ -2583,51 +2887,161 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         if (cm != null) {
             cm.setPrimaryClip(ClipData.newPlainText("VoxFlow recording", text));
             Snackbar.make(titleView,
-                    showingSummaryTab ? R.string.ai_summary_copied : R.string.recording_detail_copied,
+                    activeTab == TAB_SUMMARY ? R.string.ai_summary_copied : R.string.recording_detail_copied,
                     Snackbar.LENGTH_SHORT).show();
         }
     }
 
-    private void shareActiveText() {
+    private void showSelectiveExportDialog() {
         persistEditsIfChanged();
         JournalEntry latest = store.getById(entryId);
         JournalEntry current = latest != null ? latest : entry;
-        String text = composeActiveExportText();
         File audioFile = current == null ? null : store.audioFileFor(current);
         boolean hasAudio = audioFile != null && audioFile.exists() && audioFile.length() > 0L;
-        if (text.isEmpty() && current == null) return;
 
-        List<CharSequence> items = new ArrayList<>();
-        items.add(getString(R.string.md_share_text));
-        items.add(getString(R.string.md_share_file));
+        String rawTr = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString().trim();
+        String rawSum = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
+        List<RecordingTasks.TaskItem> tasks = RecordingTasks.decode(current == null ? "" : current.tasksJson);
+
+        float d = getResources().getDisplayMetrics().density;
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(Math.round(20 * d), Math.round(12 * d), Math.round(20 * d), Math.round(8 * d));
+
+        android.widget.CheckBox cbText = new android.widget.CheckBox(this);
+        cbText.setText(R.string.recording_export_part_text);
+        cbText.setChecked(!rawTr.isEmpty());
+        cbText.setEnabled(!rawTr.isEmpty());
+        container.addView(cbText);
+
+        android.widget.CheckBox cbSummary = new android.widget.CheckBox(this);
+        cbSummary.setText(R.string.recording_export_part_summary);
+        cbSummary.setChecked(!rawSum.isEmpty());
+        cbSummary.setEnabled(!rawSum.isEmpty());
+        container.addView(cbSummary);
+
+        android.widget.CheckBox cbTasks = new android.widget.CheckBox(this);
+        cbTasks.setText(R.string.recording_export_part_tasks);
+        cbTasks.setChecked(!tasks.isEmpty());
+        cbTasks.setEnabled(!tasks.isEmpty());
+        container.addView(cbTasks);
+
+        android.widget.CheckBox cbMarks = new android.widget.CheckBox(this);
+        cbMarks.setText(R.string.recording_export_part_marks);
+        cbMarks.setChecked(true);
+        container.addView(cbMarks);
+
+        TextView previewLabel = new TextView(this);
+        previewLabel.setText(R.string.recording_export_preview_label);
+        previewLabel.setTextSize(12.5f);
+        previewLabel.setPadding(0, Math.round(10 * d), 0, Math.round(4 * d));
+        previewLabel.setTextColor(MaterialColors.getColor(previewLabel,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158));
+        container.addView(previewLabel);
+
+        ScrollView previewScroll = new ScrollView(this);
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Math.round(140 * d));
+        previewScroll.setLayoutParams(pLp);
+        previewScroll.setBackgroundResource(R.drawable.bg_group);
+        TextView previewBox = new TextView(this);
+        previewBox.setPadding(Math.round(10 * d), Math.round(8 * d), Math.round(10 * d), Math.round(8 * d));
+        previewBox.setTextSize(12.5f);
+        previewBox.setTextColor(MaterialColors.getColor(previewBox,
+                com.google.android.material.R.attr.colorOnSurface, 0xFF14161A));
+        previewScroll.addView(previewBox);
+        container.addView(previewScroll);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        actions.setPadding(0, Math.round(12 * d), 0, 0);
+
+        MaterialButton btnCopy = new MaterialButton(this);
+        btnCopy.setText(R.string.recording_export_copy);
+        actions.addView(btnCopy);
+
+        MaterialButton btnShareTxt = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        btnShareTxt.setText(R.string.recording_export_share_text);
+        actions.addView(btnShareTxt);
+
+        MaterialButton btnShareMd = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        btnShareMd.setText(R.string.recording_export_share_md);
+        actions.addView(btnShareMd);
+
+        MaterialButton btnShareAudio = null;
         if (hasAudio) {
-            items.add(getString(R.string.md_share_audio, RecorderMark.formatBytes(audioFile.length())));
+            btnShareAudio = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            btnShareAudio.setText(getString(R.string.md_share_audio, RecorderMark.formatBytes(audioFile.length())));
+            actions.addView(btnShareAudio);
         }
+        container.addView(actions);
 
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.md_share_title)
-                .setItems(items.toArray(new CharSequence[0]), (d, which) -> {
-                    if (which == 0) {
-                        if (text.isEmpty()) return;
-                        Intent send = new Intent(Intent.ACTION_SEND);
-                        send.setType("text/plain");
-                        send.putExtra(Intent.EXTRA_TEXT, text);
-                        startActivity(Intent.createChooser(send, getString(R.string.note_share)));
-                    } else if (which == 1) {
-                        boolean ok = VoxFlowMarkdown.shareAsMarkdownFile(
-                                this, current, getString(R.string.note_share));
-                        if (!ok) {
-                            Snackbar.make(titleView, R.string.md_share_failed, Snackbar.LENGTH_SHORT).show();
-                        }
-                    } else if (which == 2 && hasAudio) {
-                        boolean ok = VoxFlowMarkdown.shareAudioFile(
-                                this, current, audioFile, getString(R.string.note_share));
-                        if (!ok) {
-                            Snackbar.make(titleView, R.string.md_share_audio_failed, Snackbar.LENGTH_SHORT).show();
-                        }
-                    }
-                })
+        Runnable refreshPreview = () -> {
+            String composed = composeSelectiveExport(
+                    cbText.isChecked(), cbSummary.isChecked(), cbTasks.isChecked(), cbMarks.isChecked());
+            boolean nonEmpty = !composed.isEmpty();
+            previewBox.setText(nonEmpty ? composed : getString(R.string.recording_export_empty_selection));
+            btnCopy.setEnabled(nonEmpty);
+            btnShareTxt.setEnabled(nonEmpty);
+            btnShareMd.setEnabled(nonEmpty);
+        };
+        android.widget.CompoundButton.OnCheckedChangeListener onToggle = (b, c) -> refreshPreview.run();
+        cbText.setOnCheckedChangeListener(onToggle);
+        cbSummary.setOnCheckedChangeListener(onToggle);
+        cbTasks.setOnCheckedChangeListener(onToggle);
+        cbMarks.setOnCheckedChangeListener(onToggle);
+        refreshPreview.run();
+
+        ScrollView outer = new ScrollView(this);
+        outer.addView(container);
+
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.recording_export_title)
+                .setView(outer)
+                .setNegativeButton(R.string.variant_cancel, null)
                 .show();
+
+        btnCopy.setOnClickListener(v -> {
+            String text = composeSelectiveExport(
+                    cbText.isChecked(), cbSummary.isChecked(), cbTasks.isChecked(), cbMarks.isChecked());
+            ClipboardManager cm = getSystemService(ClipboardManager.class);
+            if (cm != null && !text.isEmpty()) {
+                cm.setPrimaryClip(ClipData.newPlainText("VoxFlow export", text));
+                Snackbar.make(titleView, R.string.journal_copied, Snackbar.LENGTH_SHORT).show();
+            }
+            dialog.dismiss();
+        });
+        btnShareTxt.setOnClickListener(v -> {
+            String text = composeSelectiveExport(
+                    cbText.isChecked(), cbSummary.isChecked(), cbTasks.isChecked(), cbMarks.isChecked());
+            if (!text.isEmpty()) {
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_TEXT, text);
+                startActivity(Intent.createChooser(send, getString(R.string.note_share)));
+            }
+            dialog.dismiss();
+        });
+        btnShareMd.setOnClickListener(v -> {
+            String md = composeSelectiveExport(
+                    cbText.isChecked(), cbSummary.isChecked(), cbTasks.isChecked(), cbMarks.isChecked());
+            boolean ok = VoxFlowMarkdown.shareCustomMarkdownFile(
+                    this, current, md, getString(R.string.note_share));
+            if (!ok) {
+                Snackbar.make(titleView, R.string.md_share_failed, Snackbar.LENGTH_SHORT).show();
+            }
+            dialog.dismiss();
+        });
+        if (btnShareAudio != null) {
+            btnShareAudio.setOnClickListener(v -> {
+                boolean ok = VoxFlowMarkdown.shareAudioFile(
+                        this, current, audioFile, getString(R.string.note_share));
+                if (!ok) {
+                    Snackbar.make(titleView, R.string.md_share_audio_failed, Snackbar.LENGTH_SHORT).show();
+                }
+                dialog.dismiss();
+            });
+        }
     }
 
     private boolean persistSummaryEditsOnly() {

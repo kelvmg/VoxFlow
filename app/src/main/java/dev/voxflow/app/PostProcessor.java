@@ -93,9 +93,7 @@ final class PostProcessor {
     private static void executeTranslationOnly(Task task, Config config, String styledText,
                                                Callback callback) {
         if (task.isUserCancelled()) return;
-        task.app = config.app;
-        task.consentEpoch = config.consentEpoch;
-        task.translationEpoch = config.translationEpoch;
+        task.bind(config);
         task.styledText = styledText == null ? "" : styledText;
 
         if (!config.isConfigured() || config.targetLanguage == null || config.targetLanguage.isEmpty()) {
@@ -158,9 +156,7 @@ final class PostProcessor {
                                 Callback callback, boolean reportSkipped,
                                 boolean retryRejectedFields) {
         if (task.isUserCancelled()) return;
-        task.app = config.app;
-        task.consentEpoch = config.consentEpoch;
-        task.translationEpoch = config.translationEpoch;
+        task.bind(config);
 
         String endpoint = config.endpoint;
         String model = config.model;
@@ -204,10 +200,14 @@ final class PostProcessor {
                 // Commit the intermediate result before opening the second request.
                 // The watchdog can now keep the styled text even if translation stalls.
                 task.styledText = result.text;
-                if (!task.isCancelled()) {
+                if (!task.isCancelled() && !task.translationWithdrawn() && !isConsentWithdrawn(config)) {
                     String translationPrompt = buildTranslationPrompt(config.targetLanguage, result.text);
                     result = completeWithFallback(task, endpoint, model, apiKey, translationPrompt,
                             deadlineMs, params, retryRejectedFields);
+                } else if (task.translationWithdrawn() && !isConsentWithdrawn(config)) {
+                    // Translation consent was withdrawn before the second request: return styled text
+                    // without sending a translation request.
+                    result = OpenAiCompatibleClient.Result.cancelled();
                 }
             }
         } catch (RuntimeException e) {
@@ -328,11 +328,30 @@ final class PostProcessor {
         return false;
     }
 
-    /** True when the switch is off now, whatever it was when the task began. */
-    private static boolean isConsentWithdrawn(Config config) {
-        return !config.enabled
-                || (config.app != null
-                && !PostProcessingSettings.isConsentCurrent(config.app, config.consentEpoch));
+    /**
+     * True when consent or recipient authorization is no longer valid for this
+     * frozen configuration (switch off, consent epoch changed, consents reset,
+     * host/model changed, or saved recipient consent missing).
+     */
+    static boolean isConsentWithdrawn(Config config) {
+        if (!config.enabled) return true;
+        if (config.app == null) return false;
+        if (PostProcessingSettings.getGlobalRevocationEpoch(config.app) != config.revocationEpoch) {
+            return true;
+        }
+        if (config.recipientKey.isEmpty()
+                || !config.recipientKey.equals(PostProcessingSettings.recipientKey(config.app))) {
+            return true;
+        }
+        if (config.requiresKeyboardConsent) {
+            if (!PostProcessingSettings.isConsentCurrent(config.app, config.consentEpoch)) {
+                return true;
+            }
+            if (!PostProcessingSettings.hasProcessingConsentFor(config.app, config.recipientKey)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void deliverSkipped(Task task, Callback callback,
@@ -497,6 +516,8 @@ final class PostProcessor {
         final boolean enabled;
         final String endpoint;
         final String model;
+        /** Normalized "host|model" pair this request was authorized for. */
+        final String recipientKey;
         final String apiKey;
         final String prompt;
         final String glossaryPrefix;
@@ -505,25 +526,33 @@ final class PostProcessor {
         final ModelParams params;
         /** Consent period at the moment the settings were frozen. */
         final long consentEpoch;
+        /** Global revocation epoch (bumped on consent reset or host/model change). */
+        final long revocationEpoch;
         final long translationEpoch;
         final String targetLanguage;
+        /** True for background dictation requests requiring keyboard consent. */
+        final boolean requiresKeyboardConsent;
 
         private Config(Context app, boolean enabled, String endpoint, String model,
                        String apiKey, String prompt, int timeoutMs, ModelParams params,
-                       long consentEpoch, long translationEpoch, String targetLanguage,
-                       String glossaryPrefix) {
+                       long consentEpoch, long revocationEpoch, long translationEpoch,
+                       String targetLanguage, String glossaryPrefix,
+                       boolean requiresKeyboardConsent) {
             this.app = app;
             this.enabled = enabled;
             this.consentEpoch = consentEpoch;
+            this.revocationEpoch = revocationEpoch;
             this.translationEpoch = translationEpoch;
             this.targetLanguage = targetLanguage;
             this.endpoint = endpoint;
             this.model = model;
+            this.recipientKey = PostProcessingSettings.recipientKeyFor(endpoint, model);
             this.apiKey = apiKey == null ? "" : apiKey;
             this.prompt = prompt;
             this.glossaryPrefix = glossaryPrefix;
             this.timeoutMs = timeoutMs;
             this.params = params == null ? new ModelParams() : params.copy();
+            this.requiresKeyboardConsent = requiresKeyboardConsent;
         }
 
         /** True when the capture holds enough to send a request. */
@@ -546,9 +575,11 @@ final class PostProcessor {
             if (app == null || !enabled || targetLanguage == null || targetLanguage.isEmpty()) {
                 return null;
             }
-            if (!PostProcessingSettings.isConsentCurrent(app, consentEpoch)) return null;
-            if (!TranslationSettings.featureEnabled(app)) return null;
-            if (TranslationSettings.epoch(app) != translationEpoch) return null;
+            if (PostProcessingSettings.getGlobalRevocationEpoch(app) != revocationEpoch) return null;
+            if (!PostProcessingSettings.isConsentedTranslationActive(
+                    app, consentEpoch, translationEpoch, recipientKey)) {
+                return null;
+            }
             String curEndpoint = PostProcessingSettings.getEndpoint(app);
             String curModel = PostProcessingSettings.getModel(app);
             if (!endpoint.equals(curEndpoint) || !model.equals(curModel)) return null;
@@ -562,32 +593,37 @@ final class PostProcessor {
                     PostProcessingSettings.getTimeoutMs(app),
                     ModelParams.load(app, curEndpoint, curModel),
                     consentEpoch,
+                    revocationEpoch,
                     translationEpoch,
                     targetLanguage,
-                    "");
+                    "",
+                    true);
             return next.isConfigured() ? next : null;
         }
 
         boolean matchesCurrentServer() {
             if (app == null) return true;
             return endpoint.equals(PostProcessingSettings.getEndpoint(app))
-                    && model.equals(PostProcessingSettings.getModel(app));
+                    && model.equals(PostProcessingSettings.getModel(app))
+                    && recipientKey.equals(PostProcessingSettings.recipientKey(app));
         }
 
         /**
          * Explicit user-initiated test on a synthetic sample phrase from Settings
          * (ProcessingActivity or VariantEditActivity draft test). Does not require
-         * background dictation processing to be switched on.
+         * background dictation processing to be switched on, but still aborts if
+         * consents are reset or the server/model changes in flight.
          */
         static Config forUserTest(Context context, String promptOverride, boolean includeTranslation) {
             Context app = context.getApplicationContext();
             String endpoint = PostProcessingSettings.getEndpoint(app);
             String model = PostProcessingSettings.getModel(app);
-            String language = (includeTranslation && TranslationSettings.featureEnabled(app))
+            long revocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(app);
+            String language = (includeTranslation && TranslationSettings.available(app))
                     ? TranslationSettings.selected(app) : TranslationSettings.ORIGINAL;
             String prompt = promptOverride != null ? promptOverride : PostProcessingSettings.getPrompt(app);
             return new Config(
-                    null,
+                    app,
                     true,
                     endpoint,
                     model,
@@ -595,20 +631,22 @@ final class PostProcessor {
                     prompt,
                     PostProcessingSettings.getTimeoutMs(app),
                     ModelParams.load(app, endpoint, model),
-                    0L, 0L, language, VariantStore.glossaryPrefix(app));
+                    0L, revocationEpoch, 0L, language, VariantStore.glossaryPrefix(app), false);
         }
 
         /**
          * Explicit user-initiated translation inside DialogueActivity. Uses the
          * configured OpenAI-compatible server even when background keyboard
-         * post-processing is turned off.
+         * post-processing is turned off, and aborts if consents are reset or
+         * the recipient changes in flight.
          */
         static Config forDialogue(Context context, String promptTemplate) {
             Context app = context.getApplicationContext();
             String endpoint = PostProcessingSettings.getEndpoint(app);
             String model = PostProcessingSettings.getModel(app);
+            long revocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(app);
             return new Config(
-                    null,
+                    app,
                     true,
                     endpoint,
                     model,
@@ -616,22 +654,24 @@ final class PostProcessor {
                     promptTemplate,
                     PostProcessingSettings.getTimeoutMs(app),
                     ModelParams.load(app, endpoint, model),
-                    0L, 0L, TranslationSettings.ORIGINAL, "");
+                    0L, revocationEpoch, 0L, TranslationSettings.ORIGINAL, "", false);
         }
 
         /**
          * Explicit user-initiated AI summary / note cleanup inside the local
          * journal (recordings and notes). Uses the configured OpenAI-compatible
          * server even when background keyboard post-processing is turned off,
-         * and allows a longer timeout for long meeting transcripts.
+         * allows a longer timeout for long meeting transcripts, and aborts if
+         * consents are reset or the recipient changes in flight.
          */
         static Config forJournalAnalysis(Context context, String promptTemplate) {
             Context app = context.getApplicationContext();
             String endpoint = PostProcessingSettings.getEndpoint(app);
             String model = PostProcessingSettings.getModel(app);
+            long revocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(app);
             int timeoutMs = Math.max(PostProcessingSettings.getTimeoutMs(app), 90_000);
             return new Config(
-                    null,
+                    app,
                     true,
                     endpoint,
                     model,
@@ -639,7 +679,8 @@ final class PostProcessor {
                     promptTemplate,
                     timeoutMs,
                     ModelParams.load(app, endpoint, model),
-                    0L, 0L, TranslationSettings.ORIGINAL, VariantStore.glossaryPrefix(app));
+                    0L, revocationEpoch, 0L, TranslationSettings.ORIGINAL,
+                    VariantStore.glossaryPrefix(app), false);
         }
 
         static Config freeze(Context context) {
@@ -653,18 +694,27 @@ final class PostProcessor {
         private static Config freeze(Context context, int timeoutMs, Config retry) {
             Context app = context.getApplicationContext();
             String endpoint = PostProcessingSettings.getEndpoint(app);
-            // Read the period before the switch: if the switch changes in
-            // between, the captured period is older than the current one and
-            // the request is treated as withdrawn.
+            String model = PostProcessingSettings.getModel(app);
+            String recipient = PostProcessingSettings.recipientKeyFor(endpoint, model);
+            // Read the epochs before the switches: if a toggle, reset, or
+            // host/model change occurs in between, the captured epochs are
+            // older than current and the request is treated as withdrawn.
             long consentEpoch = PostProcessingSettings.getConsentEpoch(app);
-            boolean enabled = PostProcessingSettings.isEnabled(app);
+            long revocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(app);
+            boolean enabled = PostProcessingSettings.isEnabled(app)
+                    && PostProcessingSettings.hasProcessingConsentFor(app, recipient);
             long translationEpoch = TranslationSettings.epoch(app);
             String language = TranslationSettings.ORIGINAL;
-            if (enabled && TranslationSettings.featureEnabled(app)) {
-                if (retry == null) language = TranslationSettings.selected(app);
-                else if (translationEpoch == retry.translationEpoch) language = retry.targetLanguage;
+            if (enabled && TranslationSettings.featureEnabled(app)
+                    && PostProcessingSettings.hasTranslationConsentFor(app, recipient)) {
+                if (retry == null) {
+                    language = TranslationSettings.selected(app);
+                } else if (translationEpoch == retry.translationEpoch
+                        && revocationEpoch == retry.revocationEpoch
+                        && recipient.equals(retry.recipientKey)) {
+                    language = retry.targetLanguage;
+                }
             }
-            String model = PostProcessingSettings.getModel(app);
             return new Config(
                     app,
                     enabled,
@@ -674,7 +724,8 @@ final class PostProcessor {
                     PostProcessingSettings.getPrompt(app),
                     timeoutMs,
                     ModelParams.load(app, endpoint, model),
-                    consentEpoch, translationEpoch, language, VariantStore.glossaryPrefix(app));
+                    consentEpoch, revocationEpoch, translationEpoch, language,
+                    VariantStore.glossaryPrefix(app), true);
         }
     }
 
@@ -690,13 +741,28 @@ final class PostProcessor {
         volatile Context app;
         /** Consent period the task belongs to; a later toggle revokes it. */
         volatile long consentEpoch;
+        private volatile Config boundConfig;
         private long translationEpoch;
         /** Published only when the style request succeeded and translation is requested. */
         private volatile String styledText;
 
+        void bind(Config config) {
+            this.boundConfig = config;
+            this.app = config.app;
+            this.consentEpoch = config.consentEpoch;
+            this.translationEpoch = config.translationEpoch;
+        }
+
         private boolean translationWithdrawn() {
-            return styledText != null && app != null && (!TranslationSettings.featureEnabled(app)
-                    || TranslationSettings.epoch(app) != translationEpoch);
+            if (styledText == null || app == null) return false;
+            Config cfg = boundConfig;
+            if (cfg != null && !cfg.requiresKeyboardConsent) {
+                return false;
+            }
+            String recipient = cfg != null ? cfg.recipientKey : "";
+            return !TranslationSettings.featureEnabled(app)
+                    || TranslationSettings.epoch(app) != translationEpoch
+                    || !PostProcessingSettings.hasTranslationConsentFor(app, recipient);
         }
 
         @Override
@@ -704,7 +770,7 @@ final class PostProcessor {
             connection = opened;
             // Last point before the request body is written: the switch can be
             // turned off and back on while the settings are read or the key is
-            // decrypted, so compare the consent period.
+            // decrypted, so compare the consent period and recipient.
             if (isCancelled()) disconnect();
         }
 
@@ -715,8 +781,14 @@ final class PostProcessor {
             if (cancelled.get() || timedOut || consentRevoked) return true;
             // Consent can be withdrawn after onOpen and before the body or the
             // response: re-read it at every point the client asks whether it
-            // may continue. A toggle off and back on also ends the period.
-            if (app != null && !PostProcessingSettings.isConsentCurrent(app, consentEpoch)) {
+            // may continue. A toggle off/on, reset, or recipient change ends it.
+            Config cfg = boundConfig;
+            if (cfg != null) {
+                if (isConsentWithdrawn(cfg)) {
+                    consentRevoked = true;
+                    return true;
+                }
+            } else if (app != null && !PostProcessingSettings.isConsentCurrent(app, consentEpoch)) {
                 consentRevoked = true;
                 return true;
             }
