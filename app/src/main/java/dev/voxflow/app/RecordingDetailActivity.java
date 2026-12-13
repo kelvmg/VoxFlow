@@ -524,10 +524,17 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         if (JournalStore.BackgroundJob.STATUS_COMPLETED.equals(snap.status)) {
             preRetranscribeTranscript = null;
             VoxFlowJobQueue.clearFinishedEntrySnapshot(entryId);
-            // Preserve any unsaved manual summary edit before reloading the newly transcribed body.
-            persistSummaryEditsOnly();
-            reloadEntry();
-            Snackbar.make(titleView, R.string.recording_detail_transcribed, Snackbar.LENGTH_SHORT).show();
+            // Preserve any unsaved manual summary edit even if SQLite write fails.
+            boolean summarySaved = persistSummaryEditsOnly();
+            String unsavedSummary = summarySaved
+                    ? null
+                    : (summaryInput.getText() == null ? "" : summaryInput.getText().toString());
+            reloadEntry(unsavedSummary);
+            if (!summarySaved) {
+                Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
+            } else {
+                Snackbar.make(titleView, R.string.recording_detail_transcribed, Snackbar.LENGTH_SHORT).show();
+            }
         } else if (JournalStore.BackgroundJob.STATUS_CANCELLED.equals(snap.status)) {
             VoxFlowJobQueue.clearFinishedEntrySnapshot(entryId);
             restorePreRetranscribeTranscript();
@@ -556,6 +563,10 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void reloadEntry() {
+        reloadEntry(null);
+    }
+
+    private void reloadEntry(@Nullable String preservedUnsavedSummary) {
         entry = store.getById(entryId);
         if (entry == null) {
             finish();
@@ -565,9 +576,14 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         lastPersistedTranscript = entry.body;
         lastPersistedSummary = entry.summary;
         transcriptInput.setText(entry.body);
-        summaryInput.setText(entry.summary);
-        editingSummary = entry.summary.trim().isEmpty();
-        editingTranscript = entry.body.trim().isEmpty();
+        if (preservedUnsavedSummary != null) {
+            summaryInput.setText(preservedUnsavedSummary);
+            editingSummary = true;
+        } else {
+            summaryInput.setText(entry.summary);
+            editingSummary = entry.summary.trim().isEmpty();
+        }
+        editingTranscript = entry.body.trim().isEmpty() && activeJobId == null && transcribeHandle == null;
         bindAudioSection();
         bindMarks();
         updateTranscriptDisplay();
@@ -655,8 +671,16 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 VoxFlowMarkdown.render(markwon, summaryPreview, text, updated -> {
                     summaryInput.setText(updated);
                     lastPersistedSummary = updated;
-                    store.updateSummary(entryId, updated, null);
-                    entry = store.getById(entryId);
+                    long dur = entry == null ? 0L : entry.durationMs;
+                    List<RecordingTasks.TaskItem> syncedTasks =
+                            RecordingTasks.parseFromMarkdown(updated, dur, null);
+                    String encodedTasks = syncedTasks.isEmpty()
+                            ? (entry == null ? "" : entry.tasksJson)
+                            : RecordingTasks.encode(syncedTasks);
+                    if (store.updateSummaryWithTasks(entryId, updated, null, encodedTasks)) {
+                        entry = store.getById(entryId);
+                        renderRecordingTasks();
+                    }
                 }, this::seekAndPlay);
             }
         }
@@ -736,10 +760,15 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             row.setOnClickListener(v -> {
                 List<RecordingTasks.TaskItem> updated = RecordingTasks.toggleById(tasks, item.id);
                 String encoded = RecordingTasks.encode(updated);
-                if (store.updateSummaryWithTasks(entryId,
-                        entry == null ? "" : entry.summary, null, encoded)) {
+                String currentSummary = summaryInput.getText() == null
+                        ? (entry == null ? "" : entry.summary)
+                        : summaryInput.getText().toString();
+                String syncedSummary = RecordingTasks.syncCheckmarksIntoMarkdown(currentSummary, updated);
+                if (store.updateSummaryWithTasks(entryId, syncedSummary, null, encoded)) {
+                    summaryInput.setText(syncedSummary);
+                    lastPersistedSummary = syncedSummary;
                     entry = store.getById(entryId);
-                    renderRecordingTasks();
+                    updateSummaryDisplay();
                 }
             });
             if (item.timeMs >= 0 && hasAudioFile()) {
@@ -767,7 +796,11 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private void updateTranscriptDisplay() {
         String text = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString();
         boolean hasText = !text.trim().isEmpty();
-        if (!hasText) {
+        boolean jobRunning = activeJobId != null || transcribeHandle != null;
+        transcriptInput.setEnabled(!jobRunning);
+        if (jobRunning) {
+            editingTranscript = false;
+        } else if (!hasText) {
             editingTranscript = true;
         }
 

@@ -207,6 +207,19 @@ public class VoxFlow040LogicTest {
         String updated = NoteOutlineHelper.replaceSectionBody(doc, 2, "- [x] Проверить сборку\n### Детали\nТекст деталей");
         assertTrue(updated.contains("## Задачи\n- [x] Проверить сборку"));
         assertTrue(updated.contains("## Решения\nАня, не переноси встречу на 15 мая."));
+
+        // Visible text search matches across bold formatting and ignores raw Markdown tokens
+        String formatted = "**важная** встреча 15 мая";
+        assertEquals(1, NoteOutlineHelper.countMatches(formatted, "важная встреча"));
+        assertEquals(0, NoteOutlineHelper.countMatches(formatted, "**"));
+
+        // Task checkmark sync keeps summary Markdown and RecordingTasks in lockstep
+        String summaryMd = "## Задачи\n- [ ] Отправить отчёт\n- [x] Подписать акт";
+        List<RecordingTasks.TaskItem> items = RecordingTasks.parseFromMarkdown(summaryMd, 60_000L, null);
+        List<RecordingTasks.TaskItem> toggled = RecordingTasks.toggleById(items, items.get(0).id);
+        String syncedMd = RecordingTasks.syncCheckmarksIntoMarkdown(summaryMd, toggled);
+        assertTrue(syncedMd.contains("- [x] Отправить отчёт"));
+        assertTrue(syncedMd.contains("- [x] Подписать акт"));
     }
 
     @Test

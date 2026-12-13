@@ -114,6 +114,66 @@ final class RecordingTasks {
     }
 
     /**
+     * Synchronizes updated task checkmarks back into the summary Markdown so the
+     * summary preview, interactive checklist, and exported .md never diverge.
+     */
+    static String syncCheckmarksIntoMarkdown(String markdown, List<TaskItem> tasks) {
+        if (markdown == null || markdown.isEmpty() || tasks == null || tasks.isEmpty()) {
+            return markdown == null ? "" : markdown;
+        }
+        Map<String, Boolean> desired = new HashMap<>();
+        for (TaskItem t : tasks) {
+            if (t != null && !t.id.isEmpty()) {
+                desired.put(t.id, t.done);
+            }
+        }
+        String[] lines = markdown.split("\\r?\\n", -1);
+        boolean inFence = false;
+        String fenceChar = null;
+        Map<String, Integer> seenCounts = new HashMap<>();
+        StringBuilder out = new StringBuilder(markdown.length());
+
+        for (int i = 0; i < lines.length; i++) {
+            if (i > 0) out.append('\n');
+            String line = lines[i];
+            String trimmed = line.trim();
+            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                String marker = trimmed.substring(0, 3);
+                if (!inFence) {
+                    inFence = true;
+                    fenceChar = marker;
+                } else if (marker.equals(fenceChar)) {
+                    inFence = false;
+                    fenceChar = null;
+                }
+                out.append(line);
+                continue;
+            }
+            if (inFence) {
+                out.append(line);
+                continue;
+            }
+            Matcher m = CHECKBOX_LINE.matcher(line);
+            if (!m.matches()) {
+                out.append(line);
+                continue;
+            }
+            String rawText = m.group(2).trim();
+            String normKey = rawText.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+            int occurrence = seenCounts.containsKey(normKey) ? seenCounts.get(normKey) + 1 : 0;
+            seenCounts.put(normKey, occurrence);
+            String id = stableId(normKey + "#" + occurrence);
+            if (desired.containsKey(id)) {
+                boolean done = Boolean.TRUE.equals(desired.get(id));
+                out.append(line.replaceFirst("\\[[ xX]\\]", done ? "[x]" : "[ ]"));
+            } else {
+                out.append(line);
+            }
+        }
+        return out.toString();
+    }
+
+    /**
      * Counts GFM checklist progress directly from any Markdown body (used for note cards).
      */
     static Progress countMarkdownTasks(String markdown) {
