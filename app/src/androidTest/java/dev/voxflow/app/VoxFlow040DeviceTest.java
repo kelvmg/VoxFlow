@@ -231,6 +231,7 @@ public class VoxFlow040DeviceTest {
         long dlgId = -1L;
         File synthAudio = null;
 
+        Throwable bodyFailure = null;
         try {
             // Temporarily detach mirror URI in SharedPreferences ONLY (without releasing SAF permission!)
             // inside try/finally so even an exception during setup always restores user mirror prefs.
@@ -279,6 +280,9 @@ public class VoxFlow040DeviceTest {
 
             captureThemeSuite(outDir, "dark", AppCompatDelegate.MODE_NIGHT_YES, recId, noteId, dlgId);
             captureThemeSuite(outDir, "light", AppCompatDelegate.MODE_NIGHT_NO, recId, noteId, dlgId);
+        } catch (Throwable t) {
+            bodyFailure = t;
+            throw t;
         } finally {
             StringBuilder cleanupProblems = new StringBuilder();
             long[] createdIds = { recId, noteId, dlgId };
@@ -292,46 +296,102 @@ public class VoxFlow040DeviceTest {
                     cleanupProblems.append("deleteEntry(").append(id).append("): ").append(e).append("; ");
                 }
             }
-            if (synthAudio != null && synthAudio.exists()) {
+            if (synthAudio != null) {
                 try {
-                    if (!synthAudio.delete()) {
+                    if (synthAudio.exists() && !synthAudio.delete()) {
                         cleanupProblems.append("synthAudio.delete() returned false; ");
                     }
                 } catch (RuntimeException e) {
-                    cleanupProblems.append("synthAudio.delete(): ").append(e).append("; ");
+                    cleanupProblems.append("synthAudio cleanup: ").append(e).append("; ");
                 }
             }
-            android.content.SharedPreferences.Editor me = mirrorPrefs.edit();
-            if (prevMirrorUri == null) me.remove("tree_uri"); else me.putString("tree_uri", prevMirrorUri);
-            if (prevMirrorLabel == null) me.remove("folder_label"); else me.putString("folder_label", prevMirrorLabel);
-            if (prevMirrorErr == null) me.remove("last_error"); else me.putString("last_error", prevMirrorErr);
-            if (prevMirrorHasSyncAt) me.putLong("last_sync_at", prevMirrorSyncAt); else me.remove("last_sync_at");
-            me.putBoolean("access_lost", prevMirrorLost).commit();
-
-            PostProcessingSettings.revokeConsentsAndDisable(context);
-            PostProcessingSettings.setEndpoint(context, prevEndpoint);
-            PostProcessingSettings.setModel(context, prevModel);
-            // Restore saved recipient consents independently of whether processing/translation were active.
-            if (prevProcConsent != null && !prevProcConsent.isEmpty()) {
-                PostProcessingSettings.recordProcessingConsent(context, prevProcConsent);
+            try {
+                android.content.SharedPreferences.Editor me = mirrorPrefs.edit();
+                if (prevMirrorUri == null) me.remove("tree_uri"); else me.putString("tree_uri", prevMirrorUri);
+                if (prevMirrorLabel == null) me.remove("folder_label"); else me.putString("folder_label", prevMirrorLabel);
+                if (prevMirrorErr == null) me.remove("last_error"); else me.putString("last_error", prevMirrorErr);
+                if (prevMirrorHasSyncAt) me.putLong("last_sync_at", prevMirrorSyncAt); else me.remove("last_sync_at");
+                if (!me.putBoolean("access_lost", prevMirrorLost).commit()) {
+                    cleanupProblems.append("mirrorPrefs.commit() returned false; ");
+                }
+            } catch (RuntimeException e) {
+                cleanupProblems.append("mirrorPrefs restore: ").append(e).append("; ");
             }
-            if (prevTransConsent != null && !prevTransConsent.isEmpty()) {
-                PostProcessingSettings.recordTranslationConsent(context, prevTransConsent);
-            }
-            if (prevProcessing) {
-                PostProcessingSettings.setEnabled(context, true);
-                if (prevTranslation) {
-                    TranslationSettings.setEnabled(context, true);
-                    if (!prevTranslationLang.isEmpty()) {
-                        TranslationSettings.select(context, prevTranslationLang);
+            try {
+                PostProcessingSettings.RevocationReport revokeReport =
+                        PostProcessingSettings.revokeConsentsAndDisable(context);
+                if (!revokeReport.persisted) {
+                    cleanupProblems.append("revokeConsentsAndDisable().persisted=false; ");
+                }
+                if (!PostProcessingSettings.setEndpoint(context, prevEndpoint)) {
+                    cleanupProblems.append("setEndpoint(prevEndpoint) returned false; ");
+                }
+                PostProcessingSettings.setModel(context, prevModel);
+                if (!prevEndpoint.equals(PostProcessingSettings.getEndpoint(context))) {
+                    cleanupProblems.append("endpoint restore mismatch; ");
+                }
+                if (!prevModel.equals(PostProcessingSettings.getModel(context))) {
+                    cleanupProblems.append("model restore mismatch; ");
+                }
+                // Restore saved recipient consents independently of whether processing/translation were active.
+                if (prevProcConsent != null && !prevProcConsent.isEmpty()) {
+                    PostProcessingSettings.recordProcessingConsent(context, prevProcConsent);
+                    if (!prevProcConsent.equals(ppPrefs.getString("consented_processing_recipient", null))) {
+                        cleanupProblems.append("processing consent restore mismatch; ");
                     }
                 }
+                if (prevTransConsent != null && !prevTransConsent.isEmpty()) {
+                    PostProcessingSettings.recordTranslationConsent(context, prevTransConsent);
+                    if (!prevTransConsent.equals(ppPrefs.getString("consented_translation_recipient", null))) {
+                        cleanupProblems.append("translation consent restore mismatch; ");
+                    }
+                }
+                if (prevProcessing) {
+                    PostProcessingSettings.setEnabled(context, true);
+                    if (!PostProcessingSettings.isEnabled(context)) {
+                        cleanupProblems.append("processing enabled restore mismatch; ");
+                    }
+                    if (prevTranslation) {
+                        TranslationSettings.setEnabled(context, true);
+                        if (!TranslationSettings.featureEnabled(context)) {
+                            cleanupProblems.append("translation enabled restore mismatch; ");
+                        }
+                        if (!prevTranslationLang.isEmpty()) {
+                            TranslationSettings.select(context, prevTranslationLang);
+                            if (!prevTranslationLang.equals(TranslationSettings.selected(context))) {
+                                cleanupProblems.append("translation language restore mismatch; ");
+                            }
+                        }
+                    }
+                }
+            } catch (RuntimeException e) {
+                cleanupProblems.append("post-processing/translation restore: ").append(e).append("; ");
             }
-            DialogueSettings.setFaceToFace(context, prevFaceToFace);
-            InstrumentationRegistry.getInstrumentation().runOnMainSync(
-                    () -> ThemePrefs.setMode(context, prevTheme));
+            try {
+                DialogueSettings.setFaceToFace(context, prevFaceToFace);
+                if (DialogueSettings.isFaceToFace(context) != prevFaceToFace) {
+                    cleanupProblems.append("faceToFace restore mismatch; ");
+                }
+            } catch (RuntimeException e) {
+                cleanupProblems.append("dialogue restore: ").append(e).append("; ");
+            }
+            try {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync(
+                        () -> ThemePrefs.setMode(context, prevTheme));
+                if (ThemePrefs.getMode(context) != prevTheme) {
+                    cleanupProblems.append("theme restore mismatch; ");
+                }
+            } catch (RuntimeException e) {
+                cleanupProblems.append("theme restore: ").append(e).append("; ");
+            }
             if (cleanupProblems.length() > 0) {
-                throw new AssertionError("Synthetic QA cleanup incomplete: " + cleanupProblems);
+                AssertionError cleanupError = new AssertionError(
+                        "Synthetic QA cleanup incomplete: " + cleanupProblems);
+                if (bodyFailure != null) {
+                    bodyFailure.addSuppressed(cleanupError);
+                } else {
+                    throw cleanupError;
+                }
             }
         }
     }
