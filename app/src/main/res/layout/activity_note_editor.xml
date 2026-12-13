@@ -253,6 +253,7 @@
                     android:textColor="?attr/colorOnSurface" />
 
                 <View
+                    android:id="@+id/divider_note_title_preview"
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginTop="10dp"

@@ -704,6 +704,154 @@ public class VoxFlow0401VisualQaTest {
         }
     }
 
+    @Test
+    public void noteWithoutTitleSavesAndReopensCleanlyWithoutFalseDraftOrDuplicateHeading() throws Exception {
+        int prevTheme = ThemePrefs.getMode(context);
+        JournalStore store = JournalStore.get(context);
+        List<Long> createdIds = new ArrayList<>();
+        String tag = viewportTag();
+
+        try {
+            File outDir = new File(context.getExternalFilesDir(null), "qa_0401_round4");
+            //noinspection ResultOfMethodCallIgnored
+            outDir.mkdirs();
+            setThemeSync(AppCompatDelegate.MODE_NIGHT_NO);
+
+            // 1) Create new note WITHOUT explicit title, type "VoxFlow test", tap Save
+            final long[] savedId = { -1L };
+            try (ActivityScenario<NoteEditorActivity> sc = ActivityScenario.launch(
+                    new Intent(context, NoteEditorActivity.class))) {
+                Thread.sleep(300);
+                onView(withId(R.id.input_note_body)).perform(replaceText("VoxFlow test"));
+                androidx.test.espresso.Espresso.closeSoftKeyboard();
+                Thread.sleep(150);
+                onView(withId(R.id.btn_note_save)).perform(click());
+                Thread.sleep(350);
+
+                // In reading mode: previewTitleView MUST be GONE (no duplicate "VoxFlow test"), body visible ONCE.
+                sc.onActivity(act -> {
+                    View previewContainer = act.findViewById(R.id.note_preview_container);
+                    View editContainer = act.findViewById(R.id.note_edit_container);
+                    View titlePreview = act.findViewById(R.id.txt_note_title_preview);
+                    android.widget.TextView bodyPreview = act.findViewById(R.id.txt_note_body_preview);
+                    assertEquals(View.VISIBLE, previewContainer.getVisibility());
+                    assertEquals(View.GONE, editContainer.getVisibility());
+                    assertEquals("Auto-derived title must not repeat body in reading mode",
+                            View.GONE, titlePreview.getVisibility());
+                    assertEquals("VoxFlow test", bodyPreview.getText().toString().trim());
+                });
+                saveShot(outDir, "note_saved_no_title_" + tag);
+            }
+
+            List<JournalEntry> notes = store.list(JournalEntry.KIND_NOTE, "VoxFlow test");
+            assertEquals("Exactly one synthetic note saved", 1, notes.size());
+            JournalEntry saved = notes.get(0);
+            savedId[0] = saved.id;
+            createdIds.add(saved.id);
+            assertFalse("hasExplicitTitle must be false", saved.hasExplicitTitle);
+            assertEquals("Derived list title must still be computed for list display", "VoxFlow test", saved.title);
+            assertEquals(1, saved.revision);
+            assertEquals("No draft should remain after saving without edits", null, store.getDraftByEntryId(saved.id));
+
+            // 2) Reopen #1 and Reopen #2 without edits -> MUST open in reading mode, no draft, revision stays 1!
+            for (int attempt = 1; attempt <= 2; attempt++) {
+                try (ActivityScenario<NoteEditorActivity> sc = ActivityScenario.launch(
+                        new Intent(context, NoteEditorActivity.class).putExtra(NoteEditorActivity.EXTRA_ENTRY_ID, saved.id))) {
+                    Thread.sleep(350);
+                    sc.onActivity(act -> {
+                        assertEquals("Reopen must stay in reading mode",
+                                View.VISIBLE, act.findViewById(R.id.note_preview_container).getVisibility());
+                        assertEquals(View.GONE, act.findViewById(R.id.note_edit_container).getVisibility());
+                        assertEquals(View.GONE, act.findViewById(R.id.txt_note_title_preview).getVisibility());
+                    });
+                    if (attempt == 1) {
+                        saveShot(outDir, "note_reopened_reading_" + tag);
+                    }
+                }
+                JournalEntry after = store.getById(saved.id);
+                assertEquals("Revision must stay 1 on reopen #" + attempt, 1, after.revision);
+                assertEquals("No draft created on reopen #" + attempt, null, store.getDraftByEntryId(saved.id));
+            }
+
+            // 3) Legacy false draft sitting in SQLite -> reopen deletes it and stays in reading mode!
+            store.upsertDraft(new JournalStore.NoteDraft(
+                    "legacy-false-draft", saved.id, 1, "", false, "VoxFlow test", 0, 0, System.currentTimeMillis()));
+            try (ActivityScenario<NoteEditorActivity> sc = ActivityScenario.launch(
+                    new Intent(context, NoteEditorActivity.class).putExtra(NoteEditorActivity.EXTRA_ENTRY_ID, saved.id))) {
+                Thread.sleep(350);
+                sc.onActivity(act -> {
+                    assertEquals("Legacy false draft must be ignored and open in reading mode",
+                            View.VISIBLE, act.findViewById(R.id.note_preview_container).getVisibility());
+                    assertEquals(View.GONE, act.findViewById(R.id.note_edit_container).getVisibility());
+                });
+            }
+            assertEquals("Legacy false draft must be cleaned up", null, store.getDraftByEntryId(saved.id));
+            assertEquals(1, store.getById(saved.id).revision);
+
+            // 4) Real unsaved body draft -> reopen MUST restore editor with draft text!
+            store.upsertDraft(new JournalStore.NoteDraft(
+                    "real-body-draft", saved.id, 1, "", false, "VoxFlow test: правка", 0, 0, System.currentTimeMillis()));
+            try (ActivityScenario<NoteEditorActivity> sc = ActivityScenario.launch(
+                    new Intent(context, NoteEditorActivity.class).putExtra(NoteEditorActivity.EXTRA_ENTRY_ID, saved.id))) {
+                Thread.sleep(350);
+                sc.onActivity(act -> {
+                    assertEquals("Real unsaved draft must open in edit mode",
+                            View.VISIBLE, act.findViewById(R.id.note_edit_container).getVisibility());
+                    android.widget.EditText bodyInput = act.findViewById(R.id.input_note_body);
+                    assertEquals("VoxFlow test: правка", bodyInput.getText().toString());
+                });
+            }
+            store.deleteDraft("real-body-draft");
+
+            // 5) Explicit manual title: save -> shown in reading -> clear explicit title -> saved cleanly without duplicate!
+            long explicitId = store.insertNote("Ручной заголовок", true, "Основной текст заметки");
+            createdIds.add(explicitId);
+            try (ActivityScenario<NoteEditorActivity> sc = ActivityScenario.launch(
+                    new Intent(context, NoteEditorActivity.class).putExtra(NoteEditorActivity.EXTRA_ENTRY_ID, explicitId))) {
+                Thread.sleep(350);
+                sc.onActivity(act -> {
+                    android.widget.TextView titlePreview = act.findViewById(R.id.txt_note_title_preview);
+                    assertEquals(View.VISIBLE, titlePreview.getVisibility());
+                    assertEquals("Ручной заголовок", titlePreview.getText().toString());
+                });
+                saveShot(outDir, "note_explicit_title_reading_" + tag);
+
+                // Enter edit mode, clear explicit title, save -> must persist hasExplicitTitle=false!
+                onView(withId(R.id.btn_note_save)).perform(click());
+                Thread.sleep(200);
+                androidx.test.espresso.Espresso.closeSoftKeyboard();
+                Thread.sleep(150);
+                sc.onActivity(act -> {
+                    android.widget.ScrollView sv = act.findViewById(R.id.note_content_scroll);
+                    if (sv != null) sv.scrollTo(0, 0);
+                });
+                Thread.sleep(100);
+                onView(withId(R.id.input_note_title)).perform(replaceText(""));
+                androidx.test.espresso.Espresso.closeSoftKeyboard();
+                Thread.sleep(150);
+                onView(withId(R.id.btn_note_save)).perform(click());
+                Thread.sleep(350);
+                sc.onActivity(act -> {
+                    assertEquals(View.VISIBLE, act.findViewById(R.id.note_preview_container).getVisibility());
+                    assertEquals(View.GONE, act.findViewById(R.id.txt_note_title_preview).getVisibility());
+                });
+                saveShot(outDir, "note_cleared_title_reading_" + tag);
+            }
+            JournalEntry cleared = store.getById(explicitId);
+            assertFalse("Clearing manual title must persist hasExplicitTitle=false", cleared.hasExplicitTitle);
+            assertEquals("List title falls back to derived body line", "Основной текст заметки", cleared.title);
+            assertEquals(2, cleared.revision);
+            assertEquals(null, store.getDraftByEntryId(explicitId));
+        } finally {
+            for (long id : createdIds) {
+                if (id > 0) {
+                    try { store.deleteEntry(id); } catch (RuntimeException ignored) {}
+                }
+            }
+            try { setThemeSync(prevTheme); } catch (RuntimeException ignored) {}
+        }
+    }
+
     private String viewportTag() {
         android.content.res.Configuration cfg = context.getResources().getConfiguration();
         String lang = cfg.getLocales().isEmpty() ? "ru" : cfg.getLocales().get(0).getLanguage();

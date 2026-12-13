@@ -79,6 +79,7 @@ public class NoteEditorActivity extends AppCompatActivity {
     private int baseRevision = 1;
     private String draftUuid = "";
     private boolean hasExplicitTitle = false;
+    private boolean initialHasExplicitTitle = false;
     private boolean suppressTitleWatch = false;
     private boolean deleted = false;
     private boolean editMode = true;
@@ -97,6 +98,7 @@ public class NoteEditorActivity extends AppCompatActivity {
     private ScrollView contentScroll;
     private View previewContainer;
     private TextView previewTitleView;
+    private View previewTitleDivider;
     private TextView previewBodyView;
     private LinearLayout previewSectionsContainer;
     private TextView outlineButton;
@@ -147,6 +149,7 @@ public class NoteEditorActivity extends AppCompatActivity {
         contentScroll = findViewById(R.id.note_content_scroll);
         previewContainer = findViewById(R.id.note_preview_container);
         previewTitleView = findViewById(R.id.txt_note_title_preview);
+        previewTitleDivider = findViewById(R.id.divider_note_title_preview);
         previewBodyView = findViewById(R.id.txt_note_body_preview);
         previewSectionsContainer = findViewById(R.id.note_preview_sections_container);
         outlineButton = findViewById(R.id.btn_note_outline);
@@ -178,7 +181,8 @@ public class NoteEditorActivity extends AppCompatActivity {
             if (entryId > 0) {
                 JournalEntry stored = store.getById(entryId);
                 if (stored != null) {
-                    initialTitle = stored.title;
+                    initialTitle = storedEditableTitle(stored);
+                    initialHasExplicitTitle = stored.hasExplicitTitle;
                     initialBody = stored.body;
                     if (baseRevision <= 0) baseRevision = stored.revision;
                     screenTitle.setText("");
@@ -318,9 +322,19 @@ public class NoteEditorActivity extends AppCompatActivity {
                 if (entryId > 0) {
                     JournalEntry stored = store.getById(entryId);
                     if (stored != null) {
-                        initialTitle = stored.title;
+                        initialTitle = storedEditableTitle(stored);
+                        initialHasExplicitTitle = stored.hasExplicitTitle;
                         initialBody = stored.body;
                         screenTitle.setText("");
+                        if (!isDraftDifferentFromEntry(draft, stored)) {
+                            store.deleteDraft(draft.draftUuid);
+                            baseRevision = stored.revision;
+                            hasExplicitTitle = stored.hasExplicitTitle;
+                            setTitleSilently(initialTitle);
+                            bodyInput.setText(stored.body);
+                            editMode = stored.body.trim().isEmpty() && !stored.hasExplicitTitle;
+                            return;
+                        }
                     }
                 }
                 editMode = true;
@@ -334,32 +348,39 @@ public class NoteEditorActivity extends AppCompatActivity {
         if (entryId > 0) {
             JournalEntry entry = store.getById(entryId);
             if (entry != null) {
-                initialTitle = entry.title;
+                initialTitle = storedEditableTitle(entry);
+                initialHasExplicitTitle = entry.hasExplicitTitle;
                 initialBody = entry.body;
                 baseRevision = entry.revision;
                 hasExplicitTitle = entry.hasExplicitTitle;
                 screenTitle.setText("");
 
                 JournalStore.NoteDraft existingDraft = store.getDraftByEntryId(entryId);
-                if (existingDraft != null
-                        && (!existingDraft.body.equals(entry.body) || !existingDraft.title.equals(entry.title))) {
+                if (existingDraft != null && isDraftDifferentFromEntry(existingDraft, entry)) {
                     draftUuid = existingDraft.draftUuid;
                     // Preserve original draft revision so persist() detects concurrent DB edits!
                     baseRevision = existingDraft.baseRevision > 0 ? existingDraft.baseRevision : entry.revision;
                     hasExplicitTitle = existingDraft.hasExplicitTitle;
-                    setTitleSilently(existingDraft.title);
+                    setTitleSilently(existingDraft.hasExplicitTitle ? existingDraft.title : "");
                     bodyInput.setText(existingDraft.body);
                     editMode = true;
                     Snackbar.make(saveButton, R.string.note_draft_restored, Snackbar.LENGTH_SHORT).show();
                 } else {
-                    setTitleSilently(entry.hasExplicitTitle ? entry.title : "");
+                    if (existingDraft != null) {
+                        // Clean up stale/false drafts that match the saved note canonically.
+                        store.deleteDraft(existingDraft.draftUuid);
+                    }
+                    setTitleSilently(initialTitle);
                     bodyInput.setText(entry.body);
-                    editMode = entry.body.trim().isEmpty() && entry.title.trim().isEmpty();
+                    editMode = entry.body.trim().isEmpty() && !entry.hasExplicitTitle;
                 }
                 return;
             }
             entryId = -1L;
         }
+        initialTitle = "";
+        initialHasExplicitTitle = false;
+        initialBody = "";
         hasExplicitTitle = false;
         editMode = true;
     }
@@ -403,12 +424,38 @@ public class NoteEditorActivity extends AppCompatActivity {
         mainHandler.postDelayed(draftSaveRunnable, 400L);
     }
 
+    static String storedEditableTitle(JournalEntry entry) {
+        if (entry == null || !entry.hasExplicitTitle || entry.title == null) return "";
+        return entry.title.trim();
+    }
+
+    static boolean hasNoteEdits(String curTitleRaw, boolean curExplicit, String curBody,
+                                String baseEditableTitle, boolean baseExplicit, String baseBody) {
+        String normCurTitle = curExplicit && curTitleRaw != null ? curTitleRaw.trim() : "";
+        String normBaseTitle = baseExplicit && baseEditableTitle != null ? baseEditableTitle.trim() : "";
+        String normCurBody = curBody == null ? "" : curBody;
+        String normBaseBody = baseBody == null ? "" : baseBody;
+        return curExplicit != baseExplicit
+                || !normCurTitle.equals(normBaseTitle)
+                || !normCurBody.equals(normBaseBody);
+    }
+
+    static boolean isDraftDifferentFromEntry(JournalStore.NoteDraft draft, JournalEntry entry) {
+        if (draft == null || entry == null) return false;
+        return hasNoteEdits(
+                draft.title, draft.hasExplicitTitle, draft.body,
+                storedEditableTitle(entry), entry.hasExplicitTitle, entry.body);
+    }
+
     private void saveDraftNow() {
         if (deleted || draftUuid == null || draftUuid.isEmpty()) return;
-        String title = titleInput.getText() == null ? "" : titleInput.getText().toString();
+        String title = hasExplicitTitle && titleInput.getText() != null
+                ? titleInput.getText().toString() : "";
         String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
-        boolean hasUnsavedChanges = !title.trim().equals(initialTitle) || !body.equals(initialBody);
-        if (!hasUnsavedChanges || (title.trim().isEmpty() && body.trim().isEmpty())) {
+        boolean hasUnsavedChanges = hasNoteEdits(
+                title, hasExplicitTitle, body,
+                initialTitle, initialHasExplicitTitle, initialBody);
+        if (!hasUnsavedChanges || (!hasExplicitTitle && body.trim().isEmpty())) {
             store.deleteDraft(draftUuid);
             return;
         }
@@ -550,9 +597,21 @@ public class NoteEditorActivity extends AppCompatActivity {
         String title = hasExplicitTitle && titleInput.getText() != null
                 ? titleInput.getText().toString().trim() : "";
         String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
-        String resolvedTitle = JournalEntry.deriveNoteTitle(
-                title, body, getString(R.string.journal_note_untitled));
-        previewTitleView.setText(resolvedTitle);
+        // Auto-derived title is only for the list; in reading mode show a title header ONLY
+        // when the user provided an explicit title (or when body is empty), preventing duplicate first line.
+        if (hasExplicitTitle && !title.isEmpty()) {
+            previewTitleView.setText(title);
+            previewTitleView.setVisibility(View.VISIBLE);
+            if (previewTitleDivider != null) previewTitleDivider.setVisibility(View.VISIBLE);
+        } else if (body.trim().isEmpty()) {
+            previewTitleView.setText(R.string.journal_note_untitled);
+            previewTitleView.setVisibility(View.VISIBLE);
+            if (previewTitleDivider != null) previewTitleDivider.setVisibility(View.VISIBLE);
+        } else {
+            previewTitleView.setText("");
+            previewTitleView.setVisibility(View.GONE);
+            if (previewTitleDivider != null) previewTitleDivider.setVisibility(View.GONE);
+        }
 
         NoteOutlineHelper.VisibleTextExtractor extractor = markwonVisibleExtractor();
         NoteOutlineHelper.Document doc = NoteOutlineHelper.parse(body, extractor);
@@ -891,6 +950,14 @@ public class NoteEditorActivity extends AppCompatActivity {
             Snackbar.make(saveButton, R.string.note_empty_warning, Snackbar.LENGTH_SHORT).show();
             return;
         }
+        if (entryId > 0 && !hasNoteEdits(
+                title, hasExplicitTitle, body,
+                initialTitle, initialHasExplicitTitle, initialBody)) {
+            store.deleteDraft(draftUuid);
+            Haptics.keyTap(saveButton);
+            setEditMode(false);
+            return;
+        }
         if (!persist(title, body)) {
             showSaveFailureBanner();
             return;
@@ -905,7 +972,9 @@ public class NoteEditorActivity extends AppCompatActivity {
         String title = hasExplicitTitle && titleInput.getText() != null
                 ? titleInput.getText().toString().trim() : "";
         String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
-        boolean changed = !title.equals(initialTitle) || !body.equals(initialBody);
+        boolean changed = hasNoteEdits(
+                title, hasExplicitTitle, body,
+                initialTitle, initialHasExplicitTitle, initialBody);
         if (changed && (!title.isEmpty() || !body.trim().isEmpty())) {
             boolean ok = persist(title, body);
             if (!ok) {
@@ -945,7 +1014,8 @@ public class NoteEditorActivity extends AppCompatActivity {
         if (ok) {
             JournalEntry stored = store.getById(entryId);
             if (stored != null) baseRevision = stored.revision;
-            initialTitle = hasExplicitTitle ? explicitTitle : resolvedTitle;
+            initialTitle = hasExplicitTitle ? explicitTitle : "";
+            initialHasExplicitTitle = hasExplicitTitle;
             initialBody = body;
             store.deleteDraft(draftUuid);
         }
@@ -970,7 +1040,8 @@ public class NoteEditorActivity extends AppCompatActivity {
                             entryId = copyId;
                             JournalEntry created = store.getById(copyId);
                             baseRevision = created == null ? 1 : created.revision;
-                            initialTitle = copyTitle;
+                            initialTitle = hasExplicitTitle ? title : "";
+                            initialHasExplicitTitle = hasExplicitTitle;
                             initialBody = body;
                             store.deleteDraft(draftUuid);
                             Snackbar.make(saveButton, R.string.note_saved, Snackbar.LENGTH_SHORT).show();
