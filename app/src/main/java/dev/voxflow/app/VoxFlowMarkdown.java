@@ -434,7 +434,7 @@ final class VoxFlowMarkdown {
         return true;
     }
 
-    /** Shares a recorded {@code .m4a} audio file via {@link FileProvider} with a readable display name. */
+    /** Shares a recorded or imported audio file via {@link FileProvider} with its actual extension and MIME type. */
     static boolean shareAudioFile(Context context, JournalEntry entry, @Nullable File audioFile, String chooserTitle) {
         if (entry == null || audioFile == null || !audioFile.exists() || audioFile.length() <= 0L) {
             return false;
@@ -444,7 +444,7 @@ final class VoxFlowMarkdown {
             Uri uri = FileProvider.getUriForFile(
                     context, context.getPackageName() + ".fileprovider", audioFile, displayName);
             Intent send = new Intent(Intent.ACTION_SEND);
-            send.setType("audio/mp4");
+            send.setType(audioMimeTypeFor(displayName));
             send.putExtra(Intent.EXTRA_STREAM, uri);
             send.putExtra(Intent.EXTRA_SUBJECT, entry.title);
             send.setClipData(ClipData.newRawUri(displayName, uri));
@@ -453,6 +453,31 @@ final class VoxFlowMarkdown {
             return true;
         } catch (IllegalArgumentException e) {
             return false;
+        }
+    }
+
+    static String audioExtensionFor(String fileName) {
+        if (fileName == null) return ".m4a";
+        int dot = fileName.lastIndexOf('.');
+        if (dot >= 0 && dot < fileName.length() - 1) {
+            return fileName.substring(dot).toLowerCase(java.util.Locale.ROOT);
+        }
+        return ".m4a";
+    }
+
+    static String audioMimeTypeFor(String fileName) {
+        String ext = audioExtensionFor(fileName);
+        switch (ext) {
+            case ".mp3": return "audio/mpeg";
+            case ".wav": return "audio/wav";
+            case ".ogg":
+            case ".opus": return "audio/ogg";
+            case ".flac": return "audio/flac";
+            case ".aac": return "audio/aac";
+            case ".webm": return "audio/webm";
+            case ".m4a":
+            case ".mp4": return "audio/mp4";
+            default: return "audio/*";
         }
     }
 }

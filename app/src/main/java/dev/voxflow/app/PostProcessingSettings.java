@@ -36,15 +36,24 @@ final class PostProcessingSettings {
         final boolean translationDisabled;
         final int clearedConsents;
         final long revocationEpoch;
+        final boolean persisted;
 
         RevocationReport(boolean processingDisabled, boolean translationDisabled,
-                         int clearedConsents, long revocationEpoch) {
+                         int clearedConsents, long revocationEpoch, boolean persisted) {
             this.processingDisabled = processingDisabled;
             this.translationDisabled = translationDisabled;
             this.clearedConsents = clearedConsents;
             this.revocationEpoch = revocationEpoch;
+            this.persisted = persisted;
         }
     }
+
+    /**
+     * When a consent revocation fails to commit to disk, keep automatic
+     * processing and translation locked off in memory (fail-closed) until a
+     * subsequent revocation commits cleanly.
+     */
+    private static volatile boolean revocationUnsettled;
 
     /**
      * A failed removal leaves the in-memory value gone while the disk may
@@ -61,11 +70,13 @@ final class PostProcessingSettings {
     }
 
     static boolean isEnabled(Context context) {
-        return prefs(context).getBoolean(KEY_ENABLED, false) && hasProcessingConsent(context);
+        return !revocationUnsettled
+                && prefs(context).getBoolean(KEY_ENABLED, false)
+                && hasProcessingConsent(context);
     }
 
     static void setEnabled(Context context, boolean enabled) {
-        if (enabled && !hasProcessingConsent(context)) {
+        if (enabled && (revocationUnsettled || !hasProcessingConsent(context))) {
             return;
         }
         SharedPreferences prefs = prefs(context);
@@ -122,24 +133,28 @@ final class PostProcessingSettings {
     }
 
     static boolean hasProcessingConsent(Context context) {
+        if (revocationUnsettled) return false;
         String key = recipientKey(context);
         if (key.isEmpty()) return false;
         return key.equals(prefs(context).getString(KEY_CONSENTED_PROCESSING_RECIPIENT, ""));
     }
 
     static boolean hasProcessingConsentFor(Context context, String expectedRecipient) {
+        if (revocationUnsettled) return false;
         if (expectedRecipient == null || expectedRecipient.isEmpty()) return false;
         return expectedRecipient.equals(recipientKey(context))
                 && expectedRecipient.equals(prefs(context).getString(KEY_CONSENTED_PROCESSING_RECIPIENT, ""));
     }
 
     static boolean hasTranslationConsent(Context context) {
+        if (revocationUnsettled) return false;
         String key = recipientKey(context);
         if (key.isEmpty()) return false;
         return key.equals(prefs(context).getString(KEY_CONSENTED_TRANSLATION_RECIPIENT, ""));
     }
 
     static boolean hasTranslationConsentFor(Context context, String expectedRecipient) {
+        if (revocationUnsettled) return false;
         if (expectedRecipient == null || expectedRecipient.isEmpty()) return false;
         return expectedRecipient.equals(recipientKey(context))
                 && expectedRecipient.equals(prefs(context).getString(KEY_CONSENTED_TRANSLATION_RECIPIENT, ""));
@@ -222,15 +237,17 @@ final class PostProcessingSettings {
         if (!p.getString(KEY_CONSENTED_TRANSLATION_RECIPIENT, "").isEmpty()) cleared++;
         long nextConsentEpoch = p.getLong(KEY_CONSENT_EPOCH, 0L) + 1L;
         long nextRevocationEpoch = p.getLong(KEY_GLOBAL_REVOCATION_EPOCH, 0L) + 1L;
-        p.edit()
+        boolean prefsOk = p.edit()
                 .remove(KEY_CONSENTED_PROCESSING_RECIPIENT)
                 .remove(KEY_CONSENTED_TRANSLATION_RECIPIENT)
                 .putBoolean(KEY_ENABLED, false)
                 .putLong(KEY_CONSENT_EPOCH, nextConsentEpoch)
                 .putLong(KEY_GLOBAL_REVOCATION_EPOCH, nextRevocationEpoch)
                 .commit();
-        TranslationSettings.revokeAndDisable(context);
-        return new RevocationReport(wasProcessing, wasTranslation, cleared, nextRevocationEpoch);
+        boolean trOk = TranslationSettings.revokeAndDisable(context);
+        boolean persisted = prefsOk && trOk;
+        revocationUnsettled = !persisted;
+        return new RevocationReport(wasProcessing, wasTranslation, cleared, nextRevocationEpoch, persisted);
     }
 
     static void clearKeyboardConsents(Context context) {

@@ -2245,8 +2245,9 @@ public class RustInputMethodService extends InputMethodService {
             postProcessingInPlace = false;
             activeStreamingCommit = null;
 
-            if (streamingText != null && "disabled".equals(error)) {
-                finishDictationUi();
+            if (replaceInserted != null && "disabled".equals(error)) {
+                if (streamingText != null) finishDictationUi();
+                else updateUiState();
                 return;
             }
             boolean translationFailed = PostProcessor.TRANSLATION_FAILED.equals(error);
@@ -2314,7 +2315,7 @@ public class RustInputMethodService extends InputMethodService {
             }
         };
         postProcessingTask = streamingText == null
-                ? PostProcessor.run(rawText, config, callback)
+                ? PostProcessor.run(rawText, config, replaceInserted != null, callback)
                 : PostProcessor.runOnce(rawText, config, callback);
     }
 

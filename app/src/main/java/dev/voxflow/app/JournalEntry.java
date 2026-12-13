@@ -395,6 +395,18 @@ final class JournalEntry {
     }
 
     /**
+     * Returns true when {@code title} is an auto-generated language-pair title
+     * (e.g. "Диалог RU ⇄ EN" or "Dialogue RU ⇄ EN"), so list/detail screens can
+     * avoid repeating the language pair already shown in badges or metadata.
+     */
+    static boolean isAutoDialogueTitle(String title) {
+        if (title == null) return true;
+        String t = title.trim();
+        if (t.isEmpty()) return true;
+        return t.matches("^(?:Диалог|Dialogue)\\s+[A-Z]{2,3}\\s*(?:\\u21C4|·|-)\\s*[A-Z]{2,3}$");
+    }
+
+    /**
      * Builds a short 2-line preview of a saved dialogue for the list card.
      */
     static String buildDialoguePreview(List<DialogueTurn> turns) {

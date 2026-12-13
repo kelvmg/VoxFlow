@@ -437,8 +437,14 @@ public class DialogueActivity extends AppCompatActivity
             if (activeTranslationTask != null) {
                 activeTranslationTask.cancel();
                 activeTranslationTask = null;
+                int cancelledTurnId = translatingTurnId;
                 translating = false;
                 translatingTurnId = -1;
+                DialogueTurn cancelledTurn = findTurnById(cancelledTurnId);
+                if (cancelledTurn != null) {
+                    cancelledTurn.translating = false;
+                }
+                renderTurns();
             }
             if (tts != null) tts.stop();
         }

@@ -45,12 +45,17 @@ public class DataTransferActivity extends AppCompatActivity {
             Haptics.keyTap(v);
             PostProcessingSettings.RevocationReport report =
                     PostProcessingSettings.revokeConsentsAndDisable(this);
-            boolean hadAnything = report.processingDisabled
-                    || report.translationDisabled
-                    || report.clearedConsents > 0;
-            String msg = getString(hadAnything
-                    ? R.string.data_transfer_consents_reset_done
-                    : R.string.data_transfer_consents_reset_none);
+            String msg;
+            if (!report.persisted) {
+                msg = getString(R.string.data_transfer_consents_reset_failed);
+            } else {
+                boolean hadAnything = report.processingDisabled
+                        || report.translationDisabled
+                        || report.clearedConsents > 0;
+                msg = getString(hadAnything
+                        ? R.string.data_transfer_consents_reset_done
+                        : R.string.data_transfer_consents_reset_none);
+            }
             if (resetStatusView != null) {
                 resetStatusView.setText(msg);
                 resetStatusView.setVisibility(View.VISIBLE);

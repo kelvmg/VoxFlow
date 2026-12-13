@@ -1011,6 +1011,7 @@
     <string name="data_transfer_reset_consents">Сбросить согласия</string>
     <string name="data_transfer_consents_reset_done">Согласия сброшены: обработка и перевод диктовки отключены, сохранённые разрешения очищены.</string>
     <string name="data_transfer_consents_reset_none">Активных разрешений не было; обработка диктовки остаётся выключенной.</string>
+    <string name="data_transfer_consents_reset_failed">Не удалось сохранить сброс согласий на диск. Автоматическая отправка заблокирована в этом сеансе, повторите попытку.</string>
     <string name="data_transfer_folder_label">Внешняя папка Markdown</string>
     <string name="data_transfer_folder_off">Отключено · оригиналы хранятся только внутри VoxFlow</string>
     <string name="data_transfer_folder_on">Включено (%1$s) · другие приложения с доступом к папке смогут читать копии .md</string>
@@ -1134,6 +1135,7 @@
     <string name="recording_export_share_text">Поделиться текстом</string>
     <string name="recording_export_share_md">Файл .md</string>
     <string name="recording_export_share_audio">Исходное аудио</string>
+    <string name="md_share_audio_ext">Аудиофайлом (%1$s · %2$s)</string>
     <string name="search_prev_cd">Предыдущее совпадение</string>
     <string name="search_next_cd">Следующее совпадение</string>
     <string name="search_match_pos">%1$d из %2$d</string>

@@ -233,6 +233,33 @@ public class VoxFlow040LogicTest {
         String tasksSnippet = JournalEntry.buildSnippet("Чек-лист", tasksOnlyNote);
         assertTrue(tasksSnippet.contains("\n"));
 
+        // Selective export helpers strip bold/plain speakers, deduplicate tasks/timecodes (r7-f5, r7-f6)
+        assertEquals("Текст 1\nТекст 2", RecordingDetailActivity.stripMarksAndSpeakers(
+                "[00:04] **Анна:** Текст 1\n[00:18] Борис: Текст 2"));
+        String summaryWithTasks = "## Итоги\n- Встреча 15 мая.\n\n## Задачи\n- [x] [00:04] Подтвердить дату\n- [ ] [00:18] Отправить повестку";
+        String strippedSummary = RecordingDetailActivity.stripChecklistFromSummary(summaryWithTasks);
+        assertTrue(strippedSummary.contains("Встреча 15 мая."));
+        assertFalse(strippedSummary.contains("Подтвердить дату"));
+        assertFalse(strippedSummary.contains("## Задачи"));
+
+        List<RecordingTasks.TaskItem> parsedExportTasks =
+                RecordingTasks.parseFromMarkdown(summaryWithTasks, 120_000L, null);
+        String tasksWithMarks = RecordingDetailActivity.formatTasksAsMarkdown(parsedExportTasks, true);
+        assertTrue(tasksWithMarks.contains("- [x] [00:04] Подтвердить дату"));
+        assertFalse(tasksWithMarks.contains("[00:04] [00:04]"));
+        String tasksWithoutMarks = RecordingDetailActivity.formatTasksAsMarkdown(parsedExportTasks, false);
+        assertEquals("- [x] Подтвердить дату\n- [ ] Отправить повестку", tasksWithoutMarks);
+
+        // Auto-generated dialogue title detection preserves manual names (r7-f10)
+        assertTrue(JournalEntry.isAutoDialogueTitle("Диалог RU \u21C4 EN"));
+        assertTrue(JournalEntry.isAutoDialogueTitle("Dialogue RU \u21C4 EN"));
+        assertFalse(JournalEntry.isAutoDialogueTitle("Встреча по релизу"));
+
+        // Audio MIME & extension helpers handle imported formats (r7-f11)
+        assertEquals(".mp3", VoxFlowMarkdown.audioExtensionFor("meeting.mp3"));
+        assertEquals("audio/mpeg", VoxFlowMarkdown.audioMimeTypeFor("meeting.mp3"));
+        assertEquals("audio/wav", VoxFlowMarkdown.audioMimeTypeFor("meeting.wav"));
+
         // Visible text search matches across bold, underscore italic, and preserves inline code literals
         String formatted = "**важная** встреча и _срочная_ правка `a*b` 15 мая";
         assertEquals(1, NoteOutlineHelper.countMatches(formatted, "важная встреча"));

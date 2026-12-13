@@ -164,9 +164,14 @@ public class ProcessingActivity extends AppCompatActivity {
         }
         String host = PostProcessingSettings.displayHost(this);
         String model = PostProcessingSettings.getModel(this);
+        int glossaryCount = VariantStore.glossaryCount(this);
+        String body = getString(R.string.processing_consent_style_body, host, model);
+        if (glossaryCount > 0) {
+            body = body + "\n\n" + getString(R.string.note_ai_disclosure_glossary, glossaryCount);
+        }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.processing_consent_style_title)
-                .setMessage(getString(R.string.processing_consent_style_body, host, model))
+                .setMessage(body)
                 .setNegativeButton(R.string.variant_cancel, null)
                 .setPositiveButton(R.string.ime_consent_enable, (d, w) -> {
                     if (!PostProcessingSettings.enableProcessingMode(this, recipient)) {
@@ -218,9 +223,14 @@ public class ProcessingActivity extends AppCompatActivity {
         String langName = TranslationSettings.CHINESE.equals(language)
                 ? getString(R.string.translation_chinese)
                 : getString(R.string.translation_english);
+        int glossaryCount = VariantStore.glossaryCount(this);
+        String body = getString(R.string.processing_consent_translate_body, langName, host, model);
+        if (glossaryCount > 0) {
+            body = body + "\n\n" + getString(R.string.note_ai_disclosure_glossary, glossaryCount);
+        }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.processing_consent_translate_title)
-                .setMessage(getString(R.string.processing_consent_translate_body, langName, host, model))
+                .setMessage(body)
                 .setNegativeButton(R.string.variant_cancel, null)
                 .setPositiveButton(R.string.ime_consent_enable, (d, w) -> {
                     if (!PostProcessingSettings.enableTranslationMode(this, recipient, language)) {

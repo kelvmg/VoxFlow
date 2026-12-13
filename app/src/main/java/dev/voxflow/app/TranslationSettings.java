@@ -54,8 +54,8 @@ final class TranslationSettings {
     }
 
     /** Unconditionally disables dictation translation, clears target language and bumps epoch. */
-    static void revokeAndDisable(Context context) {
-        prefs(context).edit()
+    static boolean revokeAndDisable(Context context) {
+        return prefs(context).edit()
                 .putBoolean("enabled", false)
                 .putLong("epoch", epoch(context) + 1)
                 .remove("language")
