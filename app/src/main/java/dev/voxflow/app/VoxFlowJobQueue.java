@@ -66,6 +66,7 @@ final class VoxFlowJobQueue {
     static final class QueuedRequest {
         final String jobId;
         final long entryId;
+        final int expectedRevision;
         final DialogueSettings.InstalledModel model;
         final String languageTag;
         final boolean enableDiarization;
@@ -73,10 +74,12 @@ final class VoxFlowJobQueue {
         volatile boolean cancelled;
         volatile AudioTranscriber.Handle activeHandle;
 
-        QueuedRequest(String jobId, long entryId, DialogueSettings.InstalledModel model,
+        QueuedRequest(String jobId, long entryId, int expectedRevision,
+                      DialogueSettings.InstalledModel model,
                       String languageTag, boolean enableDiarization, int speakerCountHint) {
             this.jobId = jobId;
             this.entryId = entryId;
+            this.expectedRevision = expectedRevision;
             this.model = model;
             this.languageTag = languageTag == null ? "" : languageTag;
             this.enableDiarization = enableDiarization;
@@ -141,7 +144,10 @@ final class VoxFlowJobQueue {
         String jobId = "asr-" + UUID.randomUUID().toString();
         boolean diarize = DiarizationModels.shouldDiarize(app);
         int hint = DiarizationModels.getSpeakerCountHint(app);
-        QueuedRequest req = new QueuedRequest(jobId, entryId, model, languageTag, diarize, hint);
+        JournalEntry snapshotEntry = JournalStore.get(app).getById(entryId);
+        int expectedRevision = snapshotEntry == null ? 0 : snapshotEntry.revision;
+        QueuedRequest req = new QueuedRequest(
+                jobId, entryId, expectedRevision, model, languageTag, diarize, hint);
 
         long now = System.currentTimeMillis();
         JournalStore.get(app).upsertJob(new JournalStore.BackgroundJob(
@@ -149,7 +155,7 @@ final class VoxFlowJobQueue {
                 JournalStore.BackgroundJob.KIND_TRANSCRIBE,
                 entryId,
                 "",
-                0,
+                expectedRevision,
                 "",
                 JournalStore.BackgroundJob.STATUS_QUEUED,
                 0,

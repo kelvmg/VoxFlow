@@ -120,7 +120,8 @@ final class DialogueTts {
 
     void speak(String text, String langTag, int turnId) {
         if (released || text == null || text.trim().isEmpty()) return;
-        if (MicrophoneArbiter.isPlaybackBlockedByRecorder()) {
+        if (MicrophoneArbiter.isPlaybackBlockedByRecorder()
+                || !MicrophoneArbiter.tryAcquirePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS)) {
             stop();
             return;
         }
@@ -140,6 +141,7 @@ final class DialogueTts {
     void stop() {
         clearPending();
         audioFocus.abandon(appContext);
+        MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS);
         if (tts != null && initialized) {
             try {
                 tts.stop();
@@ -153,6 +155,7 @@ final class DialogueTts {
         released = true;
         clearPending();
         audioFocus.abandon(appContext);
+        MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS);
         speakingTurnId = TURN_NONE;
         if (tts != null) {
             try {
@@ -166,7 +169,8 @@ final class DialogueTts {
 
     private void speakNow(String text, String langTag, int turnId) {
         if (released || tts == null) return;
-        if (MicrophoneArbiter.isPlaybackBlockedByRecorder()) {
+        if (MicrophoneArbiter.isPlaybackBlockedByRecorder()
+                || !MicrophoneArbiter.tryAcquirePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS)) {
             stop();
             return;
         }
@@ -189,6 +193,7 @@ final class DialogueTts {
 
         if (availability == TextToSpeech.LANG_MISSING_DATA
                 || availability == TextToSpeech.LANG_NOT_SUPPORTED) {
+            MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS);
             setSpeakingTurn(TURN_NONE);
             mainHandler.post(() -> listener.onTtsLanguageMissing(langTag));
             return;
@@ -203,12 +208,14 @@ final class DialogueTts {
             int result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
             if (result != TextToSpeech.SUCCESS) {
                 audioFocus.abandon(appContext);
+                MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS);
                 setSpeakingTurn(TURN_NONE);
                 mainHandler.post(listener::onTtsUnavailable);
             }
         } catch (RuntimeException e) {
             Log.w(TAG, "TTS speak failed", e);
             audioFocus.abandon(appContext);
+            MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS);
             setSpeakingTurn(TURN_NONE);
             mainHandler.post(listener::onTtsUnavailable);
         }
@@ -245,6 +252,7 @@ final class DialogueTts {
         mainHandler.post(() -> {
             if (speakingTurnId == finishedTurn) {
                 audioFocus.abandon(appContext);
+                MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS);
                 setSpeakingTurn(TURN_NONE);
                 if (errored && !released) {
                     listener.onTtsUnavailable();

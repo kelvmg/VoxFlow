@@ -34,6 +34,7 @@ import com.google.android.material.snackbar.Snackbar;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -410,8 +411,9 @@ public class DialogueActivity extends AppCompatActivity
         boolean pairChanged = prevA != null && prevB != null
                 && (!prevA.equals(langA) || !prevB.equals(langB));
         if (pairChanged) {
-            // Changing languages resets network context boundary and stops TTS.
+            // Changing languages resets network context boundary, consent, and stops TTS.
             networkContextStartTurnId = nextTurnId;
+            consentedRecipientKey = "";
             if (tts != null) tts.stop();
         }
         String currentRecipient = PostProcessingSettings.recipientKey(this);
@@ -711,6 +713,7 @@ public class DialogueActivity extends AppCompatActivity
         savedTitle = "";
         lastSavedSnapshot = "";
         resumedFromSavedEntry = false;
+        consentedRecipientKey = "";
         networkContextStartTurnId = nextTurnId;
         sessionAutoSpeak = false;
         updateAutoSpeakChips();
@@ -985,13 +988,52 @@ public class DialogueActivity extends AppCompatActivity
             updateVisualState();
             return;
         }
-        String currentRecipient = PostProcessingSettings.recipientKey(this);
+        final boolean isPreBoundaryTurn = turn.id < networkContextStartTurnId;
+        final String currentRecipient = PostProcessingSettings.recipientKey(this);
+        final String glossary = VariantStore.glossaryPrefix(this);
+        final int glossaryCount = VariantStore.glossaryCount(this);
+
+        if (isPreBoundaryTurn) {
+            // Saved pre-boundary history turns are NEVER covered by new-phrase session consent;
+            // require explicit single-phrase consent and send with zero conversation context.
+            String host = PostProcessingSettings.displayHost(this);
+            String model = PostProcessingSettings.getModel(this);
+            String msg = glossaryCount > 0
+                    ? getString(R.string.dialogue_single_retry_body_glossary, host, model, glossaryCount)
+                    : getString(R.string.dialogue_single_retry_body, host, model);
+            String template = DialoguePrompt.buildTemplate(
+                    turn.sourceLang, turn.targetLang, Collections.emptyList(), glossary, false);
+            final PostProcessor.Config consentedConfig = PostProcessor.Config.forDialogue(this, template);
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.dialogue_single_retry_title)
+                    .setMessage(msg)
+                    .setNegativeButton(R.string.variant_cancel, (d, w) -> {
+                        turn.translating = false;
+                        renderTurns();
+                        updateSplitTexts();
+                        updateVisualState();
+                    })
+                    .setPositiveButton(R.string.dialogue_single_retry_btn, (d, w) -> {
+                        if (!currentRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+                            Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                            return;
+                        }
+                        executeTranslationForTurn(turn, currentRecipient, consentedConfig, false);
+                    })
+                    .show();
+            return;
+        }
+
         if (!currentRecipient.equals(consentedRecipientKey)) {
             String host = PostProcessingSettings.displayHost(this);
             String model = PostProcessingSettings.getModel(this);
+            String body = getString(R.string.dialogue_resume_consent_body, host, model);
+            if (glossaryCount > 0) {
+                body = body + "\n\n" + getString(R.string.note_ai_disclosure_glossary, glossaryCount);
+            }
             new MaterialAlertDialogBuilder(this)
                     .setTitle(getString(R.string.dialogue_resume_consent_title, host))
-                    .setMessage(getString(R.string.dialogue_resume_consent_body, host, model))
+                    .setMessage(body)
                     .setNegativeButton(R.string.variant_cancel, (d, w) -> {
                         turn.translating = false;
                         turn.translationError = getString(R.string.ime_failed);
@@ -1000,25 +1042,40 @@ public class DialogueActivity extends AppCompatActivity
                         updateVisualState();
                     })
                     .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
+                        if (!currentRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+                            Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                            return;
+                        }
                         consentedRecipientKey = currentRecipient;
-                        executeTranslationForTurn(turn, currentRecipient);
+                        executeTranslationForTurn(turn, currentRecipient, null, true);
                     })
                     .show();
             return;
         }
-        executeTranslationForTurn(turn, currentRecipient);
+        executeTranslationForTurn(turn, currentRecipient, null, true);
     }
 
-    private void executeTranslationForTurn(DialogueTurn turn, String expectedRecipient) {
+    private void executeTranslationForTurn(DialogueTurn turn, String expectedRecipient,
+                                           PostProcessor.Config prebuiltConfig,
+                                           boolean includeContext) {
+        if (!expectedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+            Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+            return;
+        }
         if (activeTranslationTask != null) {
             activeTranslationTask.cancel();
             activeTranslationTask = null;
         }
-        List<DialoguePrompt.ContextLine> history = DialoguePrompt.selectNetworkContext(
-                turns, turn.id, networkContextStartTurnId);
-        String glossary = VariantStore.glossaryPrefix(this);
-        String template = DialoguePrompt.buildTemplate(
-                turn.sourceLang, turn.targetLang, history, glossary, true);
+        PostProcessor.Config config = prebuiltConfig;
+        if (config == null) {
+            List<DialoguePrompt.ContextLine> history = includeContext
+                    ? DialoguePrompt.selectNetworkContext(turns, turn.id, networkContextStartTurnId)
+                    : Collections.emptyList();
+            String glossary = VariantStore.glossaryPrefix(this);
+            String template = DialoguePrompt.buildTemplate(
+                    turn.sourceLang, turn.targetLang, history, glossary, includeContext);
+            config = PostProcessor.Config.forDialogue(this, template);
+        }
         String quoted = DialoguePrompt.quoteUtterance(turn.originalText);
 
         translating = true;
@@ -1030,7 +1087,6 @@ public class DialogueActivity extends AppCompatActivity
         updateSplitTexts();
         updateVisualState();
 
-        PostProcessor.Config config = PostProcessor.Config.forDialogue(this, template);
         final int turnId = turn.id;
         final long sessionId = dialogueSessionId;
         final long reqSeq = ++translationRequestSeq;

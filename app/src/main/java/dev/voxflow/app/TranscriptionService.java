@@ -163,18 +163,25 @@ public class TranscriptionService extends Service {
                                         JournalStore.BackgroundJob.STATUS_CANCELLED, 0, 0, "", "");
                                 return;
                             }
-                            JournalEntry current = store.getById(req.entryId);
-                            if (current == null || current.isDeleted()) {
+                            JournalStore.TranscriptionApplyResult res =
+                                    store.applyTranscriptionIfRevisionMatches(
+                                            req.entryId, req.expectedRevision,
+                                            transcript, modelName, speakersJson);
+                            if (res == JournalStore.TranscriptionApplyResult.APPLIED) {
+                                VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
+                                        JournalStore.BackgroundJob.STATUS_COMPLETED, 1, 1, transcript, "");
+                            } else if (res == JournalStore.TranscriptionApplyResult.MISSING_OR_DELETED) {
                                 VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
                                         JournalStore.BackgroundJob.STATUS_CANCELLED, 0, 0, "", "");
-                                return;
+                            } else if (res == JournalStore.TranscriptionApplyResult.REVISION_CONFLICT) {
+                                VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
+                                        JournalStore.BackgroundJob.STATUS_FAILED, 0, 0, "",
+                                        getString(R.string.job_failed_revision_conflict));
+                            } else {
+                                VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
+                                        JournalStore.BackgroundJob.STATUS_FAILED, 0, 0, "",
+                                        getString(R.string.note_save_failed_sqlite));
                             }
-                            store.updateRecordingTranscript(req.entryId, null, transcript, modelName);
-                            if (speakersJson != null) {
-                                store.updateRecordingSpeakers(req.entryId, speakersJson);
-                            }
-                            VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
-                                    JournalStore.BackgroundJob.STATUS_COMPLETED, 1, 1, transcript, "");
                         } finally {
                             latch.countDown();
                         }

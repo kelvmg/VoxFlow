@@ -86,6 +86,24 @@ final class MicrophoneArbiter {
         currentMicOwner.compareAndSet(owner, Owner.NONE);
     }
 
+    static boolean tryAcquirePlayback(Owner owner) {
+        if (owner != Owner.PLAYER && owner != Owner.DIALOGUE_TTS) return false;
+        if (RecorderService.isActive()) return false;
+        while (true) {
+            Owner current = currentMicOwner.get();
+            if (current == owner) return true;
+            if (current != Owner.NONE) return false;
+            if (currentMicOwner.compareAndSet(Owner.NONE, owner)) {
+                return true;
+            }
+        }
+    }
+
+    static void releasePlayback(Owner owner) {
+        if (owner != Owner.PLAYER && owner != Owner.DIALOGUE_TTS) return;
+        currentMicOwner.compareAndSet(owner, Owner.NONE);
+    }
+
     static Owner currentMicOwner() {
         if (RecorderService.isActive()) return Owner.RECORDER;
         return currentMicOwner.get();
@@ -97,7 +115,9 @@ final class MicrophoneArbiter {
     }
 
     static boolean isPlaybackBlockedByRecorder() {
-        return RecorderService.isActive();
+        if (RecorderService.isActive()) return true;
+        Owner owner = currentMicOwner.get();
+        return owner == Owner.RECORDER || owner == Owner.KEYBOARD || owner == Owner.DIALOGUE_MIC;
     }
 
     @Nullable

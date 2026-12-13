@@ -890,13 +890,17 @@ public class HomeActivity extends AppCompatActivity
             refreshRecordingsTab();
             return;
         }
-        if (MicrophoneArbiter.isPlaybackBlockedByRecorder()) {
+        if (MicrophoneArbiter.isPlaybackBlockedByRecorder()
+                || !MicrophoneArbiter.tryAcquirePlayback(MicrophoneArbiter.Owner.PLAYER)) {
             String msg = MicrophoneArbiter.conflictMessage(this,
                     MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.PLAYER));
             if (msg != null) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
             return;
         }
         stopListPlayback();
+        if (!MicrophoneArbiter.tryAcquirePlayback(MicrophoneArbiter.Owner.PLAYER)) {
+            return;
+        }
         File file = store.audioFileFor(entry);
         if (file == null || !file.exists()) {
             Toast.makeText(this, R.string.recorder_error_no_audio, Toast.LENGTH_SHORT).show();
@@ -934,6 +938,7 @@ public class HomeActivity extends AppCompatActivity
         if (listAudioFocus != null) {
             listAudioFocus.abandon(this);
         }
+        MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.PLAYER);
     }
 
     private void showRecordingMenu(View anchor, JournalEntry entry) {

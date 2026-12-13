@@ -79,7 +79,8 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
             Haptics.recordStop(v);
             boolean canTranscribe = selectedModel != null;
             RecorderService.stopAndSave(this, canTranscribe,
-                    selectedModel == null ? "" : selectedModel.name);
+                    selectedModel == null ? "" : selectedModel.name,
+                    selectedModel == null ? "" : selectedModel.key);
         });
         findViewById(R.id.btn_recorder_cancel).setOnClickListener(v -> confirmDiscard());
     }

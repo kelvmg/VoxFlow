@@ -1068,7 +1068,11 @@
     <string name="dialogue_resume_consent_body">Сохранённая история останется на телефоне. На %1$s (%2$s) будут отправляться только новые фразы с этого момента.</string>
     <string name="dialogue_single_retry_title">Перевести эту фразу?</string>
     <string name="dialogue_single_retry_body">На %1$s (%2$s) уйдёт только эта фраза, без истории разговора.</string>
+    <string name="dialogue_single_retry_body_glossary">На %1$s (%2$s) уйдут только эта фраза и словарь (%3$d терм.), без истории разговора.</string>
     <string name="dialogue_single_retry_btn">Перевести фразу</string>
+    <string name="dialogue_revision_conflict_notice">Диалог обновился в другом окне. Открыта актуальная версия без перезаписи новых реплик.</string>
+    <string name="ai_recipient_changed_abort">Настройки сервера изменились. Подтвердите отправку заново.</string>
+    <string name="job_failed_revision_conflict">Запись изменилась во время расшифровки. Новые правки сохранены.</string>
     <string name="dialogue_unsaved_title">Несохранённый диалог</string>
     <string name="dialogue_unsaved_body">Сохранить разговор перед выходом?</string>
     <string name="dialogue_unsaved_save">Сохранить</string>

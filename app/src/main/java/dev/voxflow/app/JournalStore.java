@@ -43,6 +43,14 @@ final class JournalStore extends SQLiteOpenHelper {
         SAVED,
         UPDATED,
         MISSING_ORIGINAL,
+        REVISION_CONFLICT,
+        WRITE_FAILED
+    }
+
+    enum TranscriptionApplyResult {
+        APPLIED,
+        REVISION_CONFLICT,
+        MISSING_OR_DELETED,
         WRITE_FAILED
     }
 
@@ -679,6 +687,92 @@ final class JournalStore extends SQLiteOpenHelper {
         }
     }
 
+    /**
+     * Atomically updates summary + parsed tasks ONLY when DB revision matches {@code expectedRevision}.
+     */
+    boolean updateSummaryWithTasksIfRevisionMatches(long id, int expectedRevision,
+                                                    String summary, String templateLabel,
+                                                    @Nullable String tasksJson) {
+        if (id <= 0 || expectedRevision <= 0) return false;
+        try {
+            SQLiteDatabase db = getWritableDatabase();
+            ContentValues cv = new ContentValues();
+            cv.put("summary", summary == null ? "" : summary);
+            if (templateLabel != null) {
+                cv.put("summary_template", templateLabel.trim());
+            }
+            if (tasksJson != null) {
+                cv.put("tasks_json", tasksJson);
+            }
+            cv.put("revision", expectedRevision + 1);
+            cv.put("updated_at", System.currentTimeMillis());
+            boolean ok = db.update(TABLE, cv, "id = ? AND revision = ? AND deleted_at = 0",
+                    new String[]{String.valueOf(id), String.valueOf(expectedRevision)}) > 0;
+            if (ok) notifyMirrorUpdated(id);
+            return ok;
+        } catch (SQLiteException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Atomically applies background transcription transcript + speakers inside a single SQLite
+     * transaction, verifying that the entry was not deleted or edited since {@code expectedRevision}.
+     */
+    TranscriptionApplyResult applyTranscriptionIfRevisionMatches(long id, int expectedRevision,
+                                                                 String transcript,
+                                                                 @Nullable String modelName,
+                                                                 @Nullable String speakersJson) {
+        if (id <= 0) return TranscriptionApplyResult.MISSING_OR_DELETED;
+        SQLiteDatabase db = null;
+        try {
+            db = getWritableDatabase();
+            db.beginTransaction();
+            int liveRev = -1;
+            long liveDeletedAt = 0L;
+            try (Cursor c = db.query(TABLE, new String[]{"revision", "deleted_at"},
+                    "id = ?", new String[]{String.valueOf(id)}, null, null, null, "1")) {
+                if (c.moveToFirst()) {
+                    liveRev = c.getInt(0);
+                    liveDeletedAt = c.getLong(1);
+                }
+            }
+            if (liveRev < 0 || liveDeletedAt > 0L) {
+                return TranscriptionApplyResult.MISSING_OR_DELETED;
+            }
+            if (expectedRevision > 0 && liveRev != expectedRevision) {
+                return TranscriptionApplyResult.REVISION_CONFLICT;
+            }
+            ContentValues cv = new ContentValues();
+            cv.put("body", transcript == null ? "" : transcript);
+            if (modelName != null) {
+                cv.put("model_name", modelName);
+            }
+            if (speakersJson != null) {
+                cv.put("speakers_json", speakersJson);
+            }
+            cv.put("revision", liveRev + 1);
+            cv.put("updated_at", System.currentTimeMillis());
+            int rows = db.update(TABLE, cv, "id = ? AND revision = ? AND deleted_at = 0",
+                    new String[]{String.valueOf(id), String.valueOf(liveRev)});
+            if (rows != 1) {
+                return TranscriptionApplyResult.REVISION_CONFLICT;
+            }
+            db.setTransactionSuccessful();
+            notifyMirrorUpdated(id);
+            return TranscriptionApplyResult.APPLIED;
+        } catch (SQLiteException e) {
+            return TranscriptionApplyResult.WRITE_FAILED;
+        } finally {
+            if (db != null && db.inTransaction()) {
+                try {
+                    db.endTransaction();
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+    }
+
     File audioFileFor(JournalEntry entry) {
         if (entry == null || !entry.hasAudio()) return null;
         return new File(recordingsDir(), new File(entry.audioPath).getName());
@@ -729,6 +823,62 @@ final class JournalStore extends SQLiteOpenHelper {
             }
             notifyMirrorUpdated(insertedId);
             return new SaveDialogueResult(SaveDialogueStatus.SAVED, insertedId);
+        } catch (SQLiteException e) {
+            return new SaveDialogueResult(SaveDialogueStatus.WRITE_FAILED, -1L);
+        }
+    }
+
+    /**
+     * Updates an existing dialogue ONLY when its DB revision still equals {@code expectedRevision},
+     * preventing late single-phrase retries from overwriting newly added turns.
+     */
+    SaveDialogueResult saveDialogueIfRevisionMatches(long existingId, int expectedRevision,
+                                                     String title, String langA, String langB,
+                                                     List<DialogueTurn> turns) {
+        if (existingId <= 0 || expectedRevision <= 0) {
+            return new SaveDialogueResult(SaveDialogueStatus.MISSING_ORIGINAL, -1L);
+        }
+        long now = System.currentTimeMillis();
+        String safeTitle = title == null ? "" : title.trim();
+        String turnsJson = JournalEntry.encodeTurns(turns);
+        String searchBody = JournalEntry.formatDialoguePlainText("", turns);
+        int count = turns == null ? 0 : turns.size();
+
+        ContentValues cv = new ContentValues();
+        cv.put("title", safeTitle);
+        cv.put("has_explicit_title", 1);
+        cv.put("body", searchBody);
+        cv.put("lang_a", langA == null ? "" : langA);
+        cv.put("lang_b", langB == null ? "" : langB);
+        cv.put("turn_count", count);
+        cv.put("turns_json", turnsJson);
+        cv.put("revision", expectedRevision + 1);
+        cv.put("updated_at", now);
+
+        try {
+            SQLiteDatabase db = getWritableDatabase();
+            int liveRev = -1;
+            long liveDeletedAt = 0L;
+            try (Cursor c = db.query(TABLE, new String[]{"revision", "deleted_at"},
+                    "id = ?", new String[]{String.valueOf(existingId)}, null, null, null, "1")) {
+                if (c.moveToFirst()) {
+                    liveRev = c.getInt(0);
+                    liveDeletedAt = c.getLong(1);
+                }
+            }
+            if (liveRev < 0 || liveDeletedAt > 0L) {
+                return new SaveDialogueResult(SaveDialogueStatus.MISSING_ORIGINAL, -1L);
+            }
+            if (liveRev != expectedRevision) {
+                return new SaveDialogueResult(SaveDialogueStatus.REVISION_CONFLICT, existingId);
+            }
+            int updated = db.update(TABLE, cv, "id = ? AND revision = ? AND deleted_at = 0",
+                    new String[]{String.valueOf(existingId), String.valueOf(expectedRevision)});
+            if (updated > 0) {
+                notifyMirrorUpdated(existingId);
+                return new SaveDialogueResult(SaveDialogueStatus.UPDATED, existingId);
+            }
+            return new SaveDialogueResult(SaveDialogueStatus.REVISION_CONFLICT, existingId);
         } catch (SQLiteException e) {
             return new SaveDialogueResult(SaveDialogueStatus.WRITE_FAILED, -1L);
         }

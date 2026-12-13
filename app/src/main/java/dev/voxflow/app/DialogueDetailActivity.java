@@ -96,6 +96,7 @@ public class DialogueDetailActivity extends AppCompatActivity
     @Override
     protected void onPause() {
         super.onPause();
+        cancelSingleRetry();
         if (tts != null) tts.stop();
     }
 
@@ -192,7 +193,7 @@ public class DialogueDetailActivity extends AppCompatActivity
     }
 
     private void confirmSingleTurnRetry(DialogueTurn turn) {
-        if (turn == null || turn.localOnly || turn.hasTranslation() || singleRetryTask != null) return;
+        if (turn == null || entry == null || turn.localOnly || turn.hasTranslation() || singleRetryTask != null) return;
         if (!PostProcessingSettings.isConfigured(this)) {
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.ai_setup_needed_title)
@@ -203,31 +204,46 @@ public class DialogueDetailActivity extends AppCompatActivity
                     .show();
             return;
         }
+        final String consentedRecipient = PostProcessingSettings.recipientKey(this);
+        final int expectedRevision = entry.revision;
         String host = PostProcessingSettings.displayHost(this);
         String model = PostProcessingSettings.getModel(this);
+        String glossary = VariantStore.glossaryPrefix(this);
+        int glossaryCount = VariantStore.glossaryCount(this);
+        // Zero conversation context for single-phrase retry from history.
+        String template = DialoguePrompt.buildTemplate(
+                turn.sourceLang, turn.targetLang, Collections.emptyList(), glossary, false);
+        final PostProcessor.Config consentedConfig = PostProcessor.Config.forDialogue(this, template);
+        String body = glossaryCount > 0
+                ? getString(R.string.dialogue_single_retry_body_glossary, host, model, glossaryCount)
+                : getString(R.string.dialogue_single_retry_body, host, model);
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.dialogue_single_retry_title)
-                .setMessage(getString(R.string.dialogue_single_retry_body, host, model))
+                .setMessage(body)
                 .setNegativeButton(R.string.variant_cancel, null)
-                .setPositiveButton(R.string.dialogue_single_retry_btn, (d, w) ->
-                        executeSingleTurnRetry(turn))
+                .setPositiveButton(R.string.dialogue_single_retry_btn, (d, w) -> {
+                    if (!consentedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+                        Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                        return;
+                    }
+                    executeSingleTurnRetry(turn, consentedRecipient, expectedRevision, consentedConfig);
+                })
                 .show();
     }
 
-    private void executeSingleTurnRetry(DialogueTurn turn) {
+    private void executeSingleTurnRetry(DialogueTurn turn, String expectedRecipient,
+                                        int expectedRevision, PostProcessor.Config config) {
         if (entry == null || singleRetryTask != null) return;
-        final String expectedRecipient = PostProcessingSettings.recipientKey(this);
+        if (!expectedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+            Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+            return;
+        }
         final long reqSeq = ++singleRetrySeq;
         final int targetTurnId = turn.id;
         retryingTurnId = targetTurnId;
         renderTurns();
 
-        String glossary = VariantStore.glossaryPrefix(this);
-        // Zero conversation context for single-phrase retry from history.
-        String template = DialoguePrompt.buildTemplate(
-                turn.sourceLang, turn.targetLang, Collections.emptyList(), glossary, false);
         String quoted = DialoguePrompt.quoteUtterance(turn.originalText);
-        PostProcessor.Config config = PostProcessor.Config.forDialogue(this, template);
 
         singleRetryTask = PostProcessor.run(quoted, config, true, (resultText, error) -> {
             singleRetryTask = null;
@@ -246,10 +262,16 @@ public class DialogueDetailActivity extends AppCompatActivity
                         break;
                     }
                 }
-                JournalStore.SaveDialogueResult saveRes = store.saveDialogueChecked(
-                        entryId, entry.title, entry.langA, entry.langB, turns, false);
+                JournalStore.SaveDialogueResult saveRes = store.saveDialogueIfRevisionMatches(
+                        entryId, expectedRevision, entry.title, entry.langA, entry.langB, turns);
                 if (saveRes.isOk()) {
                     reload();
+                    return;
+                }
+                if (saveRes.status == JournalStore.SaveDialogueStatus.REVISION_CONFLICT) {
+                    reload();
+                    Snackbar.make(turnsContainer, R.string.dialogue_revision_conflict_notice,
+                            Snackbar.LENGTH_LONG).show();
                     return;
                 }
                 if (saveRes.status == JournalStore.SaveDialogueStatus.MISSING_ORIGINAL) {
@@ -258,7 +280,7 @@ public class DialogueDetailActivity extends AppCompatActivity
                 }
             } else {
                 String friendly = PostProcessingFailure.describe(
-                        this, error, PostProcessingSettings.getTimeoutMs(this));
+                        this, error, config.timeoutMs);
                 Snackbar.make(turnsContainer,
                         friendly == null || friendly.isEmpty() ? getString(R.string.ime_failed) : friendly,
                         Snackbar.LENGTH_LONG).show();
@@ -402,6 +424,7 @@ public class DialogueDetailActivity extends AppCompatActivity
     }
 
     private void continueDialogue() {
+        cancelSingleRetry();
         Intent intent = new Intent(this, DialogueActivity.class);
         intent.putExtra(DialogueActivity.EXTRA_ENTRY_ID, entryId);
         startActivity(intent);

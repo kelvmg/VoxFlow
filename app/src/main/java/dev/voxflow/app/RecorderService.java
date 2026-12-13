@@ -75,6 +75,7 @@ public class RecorderService extends Service {
     private long lastNotificationSec = -1L;
     private boolean stopShouldAutoTranscribe = true;
     private String preferredModelName = "";
+    private String preferredModelKey = "";
     private final List<Float> recordedPeakSamples = new ArrayList<>();
 
     private final Runnable meterTick = new Runnable() {
@@ -162,10 +163,15 @@ public class RecorderService extends Service {
     }
 
     static void stopAndSave(Context context, boolean autoTranscribe, String modelName) {
+        stopAndSave(context, autoTranscribe, modelName, "");
+    }
+
+    static void stopAndSave(Context context, boolean autoTranscribe, String modelName, String modelKey) {
         RecorderService inst = runningInstance;
         if (inst != null) {
             inst.stopShouldAutoTranscribe = autoTranscribe;
             if (modelName != null) inst.preferredModelName = modelName;
+            if (modelKey != null) inst.preferredModelKey = modelKey;
         }
         Intent intent = new Intent(context, RecorderService.class);
         intent.setAction(ACTION_STOP);
@@ -287,12 +293,20 @@ public class RecorderService extends Service {
             startForeground(NOTIFICATION_ID, notification);
         }
 
-        audioFocusPauser.requestForCapture(this, headsetDisconnected -> mainHandler.post(() -> {
+        boolean focusGranted = audioFocusPauser.requestForCapture(this, headsetDisconnected -> mainHandler.post(() -> {
             if (recordingActive && !paused) {
                 pausedByFocusLoss = true;
                 handleTogglePause();
             }
         }), true);
+        if (!focusGranted) {
+            audioFocusPauser.abandon(this);
+            MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.RECORDER);
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            for (Listener l : listeners) l.onRecorderError(getString(R.string.audio_conflict_busy));
+            stopSelf();
+            return;
+        }
 
         try {
             mediaRecorder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -470,10 +484,10 @@ public class RecorderService extends Service {
             try {
                 java.util.List<DialogueSettings.InstalledModel> installed =
                         DialogueSettings.listInstalledModels(this, ModelCatalog.load(this));
-                String lang = DialogueSettings.getLangA(this);
-                DialogueSettings.InstalledModel model = DialogueSettings.resolveModel(installed, lang, "");
+                DialogueSettings.InstalledModel model = resolvePreferredRecorderModel(
+                        installed, preferredModelKey, preferredModelName);
                 if (model != null) {
-                    VoxFlowJobQueue.enqueueTranscription(this, entryId, model, lang);
+                    VoxFlowJobQueue.enqueueTranscription(this, entryId, model, "");
                 }
             } catch (Exception e) {
                 Log.w(TAG, "Cannot enqueue auto-transcription", e);
@@ -484,6 +498,24 @@ public class RecorderService extends Service {
             l.onRecorderSaved(entryId, autoTranscribe);
         }
         stopSelf();
+    }
+
+    static DialogueSettings.InstalledModel resolvePreferredRecorderModel(
+            List<DialogueSettings.InstalledModel> installed,
+            String preferredKey,
+            String preferredName) {
+        if (installed == null || installed.isEmpty()) return null;
+        if (preferredKey != null && !preferredKey.isEmpty()) {
+            for (DialogueSettings.InstalledModel m : installed) {
+                if (preferredKey.equals(m.key)) return m;
+            }
+        }
+        if (preferredName != null && !preferredName.isEmpty()) {
+            for (DialogueSettings.InstalledModel m : installed) {
+                if (preferredName.equals(m.name)) return m;
+            }
+        }
+        return RecorderActivity.defaultActiveModel(installed);
     }
 
     private static float[] downsamplePeaks(List<Float> raw, int buckets) {

@@ -133,10 +133,15 @@ public class VoxFlow040LogicTest {
         MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.KEYBOARD);
         MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.DIALOGUE_MIC);
         MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.RECORDER);
+        MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.PLAYER);
+        MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS);
 
         assertTrue(MicrophoneArbiter.tryAcquireMic(MicrophoneArbiter.Owner.KEYBOARD));
         assertTrue(MicrophoneArbiter.isInteractiveDictationActive());
         assertFalse(MicrophoneArbiter.tryAcquireMic(MicrophoneArbiter.Owner.DIALOGUE_MIC));
+        assertFalse(MicrophoneArbiter.tryAcquirePlayback(MicrophoneArbiter.Owner.PLAYER));
+        assertFalse(MicrophoneArbiter.tryAcquirePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS));
+        assertTrue(MicrophoneArbiter.isPlaybackBlockedByRecorder());
         assertEquals(MicrophoneArbiter.Conflict.KEYBOARD_ACTIVE,
                 MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.DIALOGUE_MIC));
 
@@ -144,6 +149,32 @@ public class VoxFlow040LogicTest {
         assertFalse(MicrophoneArbiter.isInteractiveDictationActive());
         assertEquals(MicrophoneArbiter.Conflict.NONE,
                 MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.DIALOGUE_MIC));
+
+        // Active playback also excludes mic acquisition until released
+        assertTrue(MicrophoneArbiter.tryAcquirePlayback(MicrophoneArbiter.Owner.PLAYER));
+        assertFalse(MicrophoneArbiter.tryAcquireMic(MicrophoneArbiter.Owner.RECORDER));
+        MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.PLAYER);
+        assertTrue(MicrophoneArbiter.tryAcquireMic(MicrophoneArbiter.Owner.RECORDER));
+        MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.RECORDER);
+    }
+
+    @Test
+    public void recorderPreferredModelResolutionAndImportedFileCheck() {
+        DialogueSettings.InstalledModel m1 = new DialogueSettings.InstalledModel(
+                "streaming", "GigaAM v4", "ru", true, "/tmp/gigaam");
+        DialogueSettings.InstalledModel m2 = new DialogueSettings.InstalledModel(
+                "sensevoice", "SenseVoice Small", "zh", false, "/tmp/sensevoice.gguf");
+        List<DialogueSettings.InstalledModel> list = Arrays.asList(m1, m2);
+
+        assertEquals("sensevoice",
+                RecorderService.resolvePreferredRecorderModel(list, "sensevoice", "").key);
+        assertEquals("sensevoice",
+                RecorderService.resolvePreferredRecorderModel(list, "", "SenseVoice Small").key);
+        assertEquals("streaming",
+                RecorderService.resolvePreferredRecorderModel(list, "", "").key);
+
+        assertTrue(AudioImporter.isImportedFile(new java.io.File("/tmp/imp_170000.mp3")));
+        assertFalse(AudioImporter.isImportedFile(new java.io.File("/tmp/rec_170000.m4a")));
     }
 
     @Test

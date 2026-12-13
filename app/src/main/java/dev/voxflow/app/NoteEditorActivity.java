@@ -460,7 +460,9 @@ public class NoteEditorActivity extends AppCompatActivity {
                 getString(R.string.journal_note_untitled));
         boolean ok;
         if (entryId > 0) {
-            ok = store.updateNote(entryId, resolvedTitle, hasExplicitTitle, body);
+            ok = baseRevision > 0
+                    ? store.updateNoteBodyIfRevisionMatches(entryId, resolvedTitle, hasExplicitTitle, body, baseRevision)
+                    : store.updateNote(entryId, resolvedTitle, hasExplicitTitle, body);
         } else {
             long id = store.insertNote(resolvedTitle, hasExplicitTitle, body);
             ok = id > 0;
@@ -713,17 +715,25 @@ public class NoteEditorActivity extends AppCompatActivity {
 
     /** Whole-note AI processing always asks explicit "Send" confirmation per Handoff.md §2. */
     private void confirmSendWholeNoteAndRun(String templateLabel, String instruction, String body) {
+        final String consentedRecipient = PostProcessingSettings.recipientKey(this);
         String destination = PostProcessingSettings.displayHost(this) + " · " + PostProcessingSettings.getModel(this);
         int glossaryCount = VariantStore.glossaryCount(this);
         String disclosure = glossaryCount > 0
                 ? getString(R.string.note_ai_disclosure_glossary, glossaryCount)
                 : getString(R.string.note_ai_disclosure);
+        String promptTemplate = JournalAiTemplates.buildPromptTemplate(instruction, Collections.emptyList());
+        final PostProcessor.Config consentedConfig = PostProcessor.Config.forJournalAnalysis(this, promptTemplate);
         new MaterialAlertDialogBuilder(this)
                 .setTitle(templateLabel)
                 .setMessage(destination + "\n\n" + disclosure)
                 .setNegativeButton(R.string.variant_cancel, null)
-                .setPositiveButton(R.string.note_ai_send_btn, (d, w) ->
-                        runAiOnNote(templateLabel, instruction, body))
+                .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
+                    if (!consentedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+                        Snackbar.make(saveButton, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                        return;
+                    }
+                    runAiOnNote(templateLabel, instruction, body, consentedRecipient, consentedConfig);
+                })
                 .show();
     }
 
@@ -752,16 +762,19 @@ public class NoteEditorActivity extends AppCompatActivity {
                 .show();
     }
 
-    private void runAiOnNote(String templateLabel, String instruction, String body) {
+    private void runAiOnNote(String templateLabel, String instruction, String body,
+                             String consentedRecipient, PostProcessor.Config config) {
         final String sentBody = body;
         final int sentRevision = baseRevision;
-        final String sentRecipient = PostProcessingSettings.recipientKey(this);
+        final String sentRecipient = consentedRecipient;
         final long sentEntryId = entryId;
         final String sentDraftUuid = draftUuid;
         final long reqId = ++aiRequestSeq;
 
-        String promptTemplate = JournalAiTemplates.buildPromptTemplate(instruction, Collections.emptyList());
-        PostProcessor.Config config = PostProcessor.Config.forJournalAnalysis(this, promptTemplate);
+        if (!sentRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+            Snackbar.make(saveButton, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+            return;
+        }
 
         aiProgressCard.setVisibility(View.VISIBLE);
         aiWaveform.setWaveState(WaveformView.WaveState.POST_PROCESSING);
@@ -800,8 +813,15 @@ public class NoteEditorActivity extends AppCompatActivity {
         float d = getResources().getDisplayMetrics().density;
         int padH = Math.round(20 * d);
         String currentBody = bodyInput.getText() == null ? "" : bodyInput.getText().toString().trim();
+        JournalEntry liveDb = entryId > 0 ? store.getById(entryId) : null;
+        boolean dbRevisionChanged = entryId > 0
+                && (liveDb == null || liveDb.isDeleted() || (sentRevision > 0 && liveDb.revision != sentRevision));
+        if (dbRevisionChanged && liveDb != null && !liveDb.isDeleted() && !liveDb.body.trim().equals(currentBody)) {
+            currentBody = liveDb.body.trim();
+        }
         boolean editedWhileWaiting = (sentBody != null && !sentBody.trim().equals(currentBody))
-                || (sentRevision != baseRevision);
+                || (sentRevision != baseRevision)
+                || dbRevisionChanged;
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -852,9 +872,10 @@ public class NoteEditorActivity extends AppCompatActivity {
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                 rlp.topMargin = Math.round(14 * d);
                 retryBtn.setLayoutParams(rlp);
+                final String bodyToRetry = currentBody;
                 retryBtn.setOnClickListener(v -> {
                     sheet.dismiss();
-                    runAiOnNote(templateLabel, instruction, currentBody);
+                    confirmSendWholeNoteAndRun(templateLabel, instruction, bodyToRetry);
                 });
                 root.addView(retryBtn);
             }

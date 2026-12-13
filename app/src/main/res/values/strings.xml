@@ -1061,7 +1061,11 @@
     <string name="dialogue_resume_consent_body">Saved history stays on this phone. Only new phrases starting from this moment will be sent to %1$s (%2$s).</string>
     <string name="dialogue_single_retry_title">Translate this phrase?</string>
     <string name="dialogue_single_retry_body">Only this single phrase will be sent to %1$s (%2$s), without conversation history.</string>
+    <string name="dialogue_single_retry_body_glossary">Only this single phrase and glossary (%3$d terms) will be sent to %1$s (%2$s), without conversation history.</string>
     <string name="dialogue_single_retry_btn">Translate phrase</string>
+    <string name="dialogue_revision_conflict_notice">Dialogue was updated elsewhere. Reloaded the latest version without overwriting newer turns.</string>
+    <string name="ai_recipient_changed_abort">Server settings changed. Confirm sending again.</string>
+    <string name="job_failed_revision_conflict">Recording changed while transcribing. Your newer edits were kept.</string>
     <string name="dialogue_unsaved_title">Unsaved dialogue</string>
     <string name="dialogue_unsaved_body">Save this conversation before leaving?</string>
     <string name="dialogue_unsaved_save">Save</string>

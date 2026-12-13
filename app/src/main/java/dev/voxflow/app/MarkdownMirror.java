@@ -328,20 +328,19 @@ final class MarkdownMirror {
             if (name.equals(targetName)) {
                 target = f;
             } else if (name.endsWith(idSuffix)) {
-                if (target == null && f.renameTo(targetName)) {
-                    target = f;
-                } else {
-                    // Never delete old copy until the new file is written and verified.
-                    staleToRemoveAfterWrite.add(f);
-                }
+                // Never rename or truncate an old-title copy in place: write and verify the new
+                // target file first, then remove old copies only after verified success.
+                staleToRemoveAfterWrite.add(f);
             }
         }
 
+        boolean createdNewTarget = false;
         if (target == null) {
             target = sub.createFile(SAFE_CREATE_MIME, targetName);
             if (target == null) {
                 throw new IOException("Could not create " + targetName);
             }
+            createdNewTarget = true;
         }
 
         byte[] payload = JournalMarkdownFormatter.formatEntry(entry).getBytes(StandardCharsets.UTF_8);
@@ -351,11 +350,29 @@ final class MarkdownMirror {
             }
             out.write(payload);
             out.flush();
+        } catch (IOException | RuntimeException writeErr) {
+            if (createdNewTarget) {
+                try {
+                    target.delete();
+                } catch (Exception ignored) {
+                }
+            }
+            throw writeErr;
         }
-        if (payload.length > 0 && target.exists() && target.length() == 0L) {
-            throw new IOException("Verification failed: empty output file " + targetName);
+
+        // Verify the newly written target exists and matches exact payload byte length
+        // before removing any superseded old-title copy.
+        if (!target.exists() || (payload.length > 0 && target.length() != payload.length)) {
+            if (createdNewTarget) {
+                try {
+                    target.delete();
+                } catch (Exception ignored) {
+                }
+            }
+            throw new IOException("Verification failed for " + targetName
+                    + " (expected " + payload.length + " bytes, got " + target.length() + ")");
         }
-        // Only remove superseded old-title copies after new file write succeeded.
+        // Only remove superseded old-title copies after new file write is verified.
         for (DocumentFile stale : staleToRemoveAfterWrite) {
             try {
                 if (!stale.getUri().equals(target.getUri())) {

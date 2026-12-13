@@ -97,6 +97,11 @@ final class AudioImporter {
         return durationMs > MAX_IMPORT_TRANSCRIBE_MS || sizeBytes > MAX_IMPORT_TRANSCRIBE_BYTES;
     }
 
+    /** True when {@code file} was imported via SAF ({@code imp_*.ext}) rather than recorded live. */
+    static boolean isImportedFile(@Nullable File file) {
+        return file != null && file.getName().startsWith("imp_");
+    }
+
     /**
      * Copies {@code sourceUri} into a temporary file under {@code recordings/},
      * probes its audio stream and codec, computes real peaks with bounded memory,

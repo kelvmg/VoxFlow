@@ -103,6 +103,11 @@ final class AudioTranscriber {
                 main.post(() -> callback.onError(appContext.getString(R.string.recorder_error_no_audio)));
                 return;
             }
+            if (AudioImporter.isImportedFile(audioFile)
+                    && audioFile.length() > AudioImporter.MAX_IMPORT_TRANSCRIBE_BYTES) {
+                main.post(() -> callback.onError(appContext.getString(R.string.recorder_import_limit_note)));
+                return;
+            }
             if (model == null) {
                 main.post(() -> callback.onError(appContext.getString(R.string.recorder_error_no_model)));
                 return;
@@ -272,7 +277,17 @@ final class AudioTranscriber {
             codec.configure(format, null, null, 0);
             codec.start();
 
-            FloatBufferList mono = new FloatBufferList();
+            // Stream-resample directly to 16 kHz mono while decoding to keep peak memory bounded
+            // (avoids buffering 44.1/48 kHz PCM and avoids allocating a duplicate resampled array).
+            final int maxSamples = AudioImporter.isImportedFile(file)
+                    ? (int) ((AudioImporter.MAX_IMPORT_TRANSCRIBE_MS / 1000L) * AudioChunker.SAMPLE_RATE)
+                    : AudioChunker.SAMPLE_RATE * 60 * 120; // 2h safety cap for local recorder files
+            final long decodeLimitMs = AudioImporter.isImportedFile(file)
+                    ? AudioImporter.MAX_IMPORT_TRANSCRIBE_MS : Long.MAX_VALUE;
+            FloatBufferList mono16k = new FloatBufferList();
+            double resamplePos = 0.0;
+            float prevSample = 0f;
+            boolean hasPrevSample = false;
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             boolean inputDone = false;
             boolean outputDone = false;
@@ -289,8 +304,11 @@ final class AudioTranscriber {
                                         MediaCodec.BUFFER_FLAG_END_OF_STREAM);
                                 inputDone = true;
                             } else {
-                                codec.queueInputBuffer(inIndex, 0, sampleSize,
-                                        extractor.getSampleTime(), 0);
+                                long ptsUs = extractor.getSampleTime();
+                                if (ptsUs > 0L && (ptsUs / 1000L) > decodeLimitMs) {
+                                    throw new IOException("Imported audio exceeds 15-minute transcription limit");
+                                }
+                                codec.queueInputBuffer(inIndex, 0, sampleSize, ptsUs, 0);
                                 extractor.advance();
                             }
                         }
@@ -304,19 +322,44 @@ final class AudioTranscriber {
                         outBuf.position(info.offset);
                         outBuf.limit(info.offset + info.size);
                         ByteBuffer le = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN);
-                        int shorts = info.size / 2;
-                        if (channels <= 1) {
-                            for (int i = 0; i < shorts; i++) {
-                                mono.add(le.getShort() / 32768f);
-                            }
-                        } else {
-                            int frames = shorts / channels;
-                            for (int f = 0; f < frames; f++) {
+                        int ch = Math.max(1, channels);
+                        int frames = (info.size / 2) / ch;
+                        double step = (double) Math.max(1, sampleRate) / AudioChunker.SAMPLE_RATE;
+                        for (int f = 0; f < frames; f++) {
+                            float sample;
+                            if (ch == 1) {
+                                sample = le.getShort() / 32768f;
+                            } else {
                                 float sum = 0f;
-                                for (int c = 0; c < channels; c++) {
+                                for (int c = 0; c < ch; c++) {
                                     sum += le.getShort() / 32768f;
                                 }
-                                mono.add(sum / channels);
+                                sample = sum / ch;
+                            }
+                            if (sampleRate == AudioChunker.SAMPLE_RATE) {
+                                if (mono16k.size >= maxSamples) {
+                                    throw new IOException("Audio exceeds bounded transcription memory limit");
+                                }
+                                mono16k.add(sample);
+                            } else if (!hasPrevSample) {
+                                prevSample = sample;
+                                hasPrevSample = true;
+                                if (mono16k.size >= maxSamples) {
+                                    throw new IOException("Audio exceeds bounded transcription memory limit");
+                                }
+                                mono16k.add(sample);
+                                resamplePos = step;
+                            } else {
+                                while (resamplePos <= 1.0) {
+                                    float interp = (float) (prevSample + (sample - prevSample) * resamplePos);
+                                    if (mono16k.size >= maxSamples) {
+                                        throw new IOException("Audio exceeds bounded transcription memory limit");
+                                    }
+                                    mono16k.add(interp);
+                                    resamplePos += step;
+                                }
+                                resamplePos -= 1.0;
+                                prevSample = sample;
                             }
                         }
                     }
@@ -335,11 +378,7 @@ final class AudioTranscriber {
                 }
             }
 
-            float[] raw = mono.toArray();
-            if (sampleRate == AudioChunker.SAMPLE_RATE || raw.length == 0) {
-                return raw;
-            }
-            return AudioChunker.resampleLinear(raw, sampleRate, AudioChunker.SAMPLE_RATE);
+            return mono16k.toArray();
         } finally {
             if (codec != null) {
                 try {

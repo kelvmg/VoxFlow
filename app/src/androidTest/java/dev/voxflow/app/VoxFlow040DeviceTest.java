@@ -136,6 +136,29 @@ public class VoxFlow040DeviceTest {
                     Collections.singletonList(turn), false);
             assertEquals(JournalStore.SaveDialogueStatus.MISSING_ORIGINAL, missing.status);
             assertEquals(0, upgraded.countByKind(JournalEntry.KIND_DIALOGUE));
+
+            // Revision-checked transcription, summary & dialogue saves reject stale revisions.
+            long recId = upgraded.insertRecording("Тест", "Исходный текст", null, 0L, 10_000L, "GigaAM v4", "");
+            JournalEntry rec = upgraded.getById(recId);
+            assertNotNull(rec);
+            assertEquals(JournalStore.TranscriptionApplyResult.REVISION_CONFLICT,
+                    upgraded.applyTranscriptionIfRevisionMatches(recId, rec.revision + 5, "Устаревшее", "GigaAM v4", ""));
+            assertEquals(JournalStore.TranscriptionApplyResult.APPLIED,
+                    upgraded.applyTranscriptionIfRevisionMatches(recId, rec.revision, "Обновлено", "GigaAM v4", "[]"));
+            assertFalse(upgraded.updateSummaryWithTasksIfRevisionMatches(recId, rec.revision, "Итог", "Кратко", "[]"));
+            JournalEntry recAfter = upgraded.getById(recId);
+            assertNotNull(recAfter);
+            assertTrue(upgraded.updateSummaryWithTasksIfRevisionMatches(recId, recAfter.revision, "Итог", "Кратко", "[]"));
+
+            long dlg2 = upgraded.saveDialogue(0L, "Встреча 2", "ru-RU", "en-US", Collections.singletonList(turn));
+            JournalEntry d2 = upgraded.getById(dlg2);
+            assertNotNull(d2);
+            assertEquals(JournalStore.SaveDialogueStatus.REVISION_CONFLICT,
+                    upgraded.saveDialogueIfRevisionMatches(dlg2, d2.revision + 3, "Встреча 2", "ru-RU", "en-US",
+                            Collections.singletonList(turn)).status);
+            assertEquals(JournalStore.SaveDialogueStatus.UPDATED,
+                    upgraded.saveDialogueIfRevisionMatches(dlg2, d2.revision, "Встреча 2", "ru-RU", "en-US",
+                            Collections.singletonList(turn)).status);
         } finally {
             upgraded.close();
         }

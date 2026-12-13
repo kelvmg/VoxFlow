@@ -164,6 +164,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private PostProcessor.Task aiTask;
     private long aiRequestSeq = 0L;
     private String activeJobId = null;
+    @Nullable private String preRetranscribeTranscript = null;
 
     private final Runnable playerTick = new Runnable() {
         @Override
@@ -450,17 +451,34 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         retranscribeButton.setAlpha(1f);
 
         if (JournalStore.BackgroundJob.STATUS_COMPLETED.equals(snap.status)) {
+            preRetranscribeTranscript = null;
             VoxFlowJobQueue.clearFinishedEntrySnapshot(entryId);
             reloadEntry();
             Snackbar.make(titleView, R.string.recording_detail_transcribed, Snackbar.LENGTH_SHORT).show();
         } else if (JournalStore.BackgroundJob.STATUS_CANCELLED.equals(snap.status)) {
             VoxFlowJobQueue.clearFinishedEntrySnapshot(entryId);
+            restorePreRetranscribeTranscript();
             Snackbar.make(titleView, R.string.recording_detail_transcribe_cancelled, Snackbar.LENGTH_SHORT).show();
         } else if (JournalStore.BackgroundJob.STATUS_FAILED.equals(snap.status)) {
             VoxFlowJobQueue.clearFinishedEntrySnapshot(entryId);
+            restorePreRetranscribeTranscript();
             String msg = snap.errorMessage.isEmpty()
                     ? getString(R.string.recorder_error_transcribe) : snap.errorMessage;
             Snackbar.make(titleView, msg, Snackbar.LENGTH_LONG).show();
+        }
+    }
+
+    private void restorePreRetranscribeTranscript() {
+        String restored = preRetranscribeTranscript;
+        preRetranscribeTranscript = null;
+        if (restored == null) {
+            JournalEntry live = store.getById(entryId);
+            if (live != null) restored = live.body;
+        }
+        if (restored != null) {
+            transcriptInput.setText(restored);
+            lastPersistedTranscript = restored;
+            updateTranscriptDisplay();
         }
     }
 
@@ -1462,10 +1480,13 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         persistEditsIfChanged();
 
         // Explicit per-operation disclosure & consent separate from keyboard M2 consent.
+        final String consentedRecipient = PostProcessingSettings.recipientKey(this);
         String host = PostProcessingSettings.displayHost(this);
         String model = PostProcessingSettings.getModel(this);
         int glossaryCount = VariantStore.glossaryCount(this);
         List<RecorderMark> marks = entry == null ? new ArrayList<>() : RecorderMark.decodeList(entry.marksJson);
+        String promptTemplate = JournalAiTemplates.buildPromptTemplate(instruction, marks);
+        final PostProcessor.Config consentedConfig = PostProcessor.Config.forJournalAnalysis(this, promptTemplate);
         StringBuilder disclosure = new StringBuilder();
         disclosure.append(host).append(" · ").append(model).append("\n\n");
         disclosure.append(glossaryCount > 0
@@ -1479,22 +1500,27 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 .setTitle(templateLabel)
                 .setMessage(disclosure.toString())
                 .setNegativeButton(R.string.variant_cancel, null)
-                .setPositiveButton(R.string.note_ai_send_btn, (d, w) ->
-                        executeAiSummaryConfirmed(templateLabel, instruction, sourceText, marks))
+                .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
+                    if (!consentedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+                        Snackbar.make(summaryInput, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                        return;
+                    }
+                    executeAiSummaryConfirmed(templateLabel, sourceText, consentedRecipient, consentedConfig);
+                })
                 .show();
     }
 
-    private void executeAiSummaryConfirmed(String templateLabel, String instruction,
-                                           String sourceText, List<RecorderMark> marks) {
+    private void executeAiSummaryConfirmed(String templateLabel, String sourceText,
+                                           String expectedRecipient, PostProcessor.Config config) {
         if (aiTask != null || entry == null) return;
-        final String expectedRecipient = PostProcessingSettings.recipientKey(this);
+        if (!expectedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+            Snackbar.make(summaryInput, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+            return;
+        }
         final int expectedRevision = entry.revision;
         final long reqId = ++aiRequestSeq;
         final String priorSummary = summaryInput.getText() == null
                 ? "" : summaryInput.getText().toString().trim();
-
-        String promptTemplate = JournalAiTemplates.buildPromptTemplate(instruction, marks);
-        PostProcessor.Config config = PostProcessor.Config.forJournalAnalysis(this, promptTemplate);
 
         aiProgressCard.setVisibility(View.VISIBLE);
         aiWaveform.setWaveState(WaveformView.WaveState.POST_PROCESSING);
@@ -1522,6 +1548,32 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 return;
             }
             String cleaned = resultText == null ? "" : resultText.trim();
+            String liveEditorSummary = summaryInput.getText() == null
+                    ? "" : summaryInput.getText().toString().trim();
+            boolean changedDuringWait = (live.revision != expectedRevision)
+                    || !liveEditorSummary.equals(priorSummary)
+                    || !live.body.trim().equals(sourceText.trim());
+            if (changedDuringWait) {
+                String currentShown = !liveEditorSummary.isEmpty() ? liveEditorSummary : live.summary.trim();
+                String conflictMsg = getString(R.string.note_conflict_title) + "\n\n"
+                        + getString(R.string.note_conflict_now_label) + ":\n"
+                        + (currentShown.length() > 260 ? currentShown.substring(0, 260) + "…" : currentShown)
+                        + "\n\n" + templateLabel + ":\n"
+                        + (cleaned.length() > 360 ? cleaned.substring(0, 360) + "…" : cleaned);
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.note_conflict_title)
+                        .setMessage(conflictMsg)
+                        .setNegativeButton(R.string.variant_cancel, null)
+                        .setPositiveButton(R.string.note_conflict_copy_result, (d, w) -> {
+                            ClipboardManager cm = getSystemService(ClipboardManager.class);
+                            if (cm != null) {
+                                cm.setPrimaryClip(ClipData.newPlainText("VoxFlow AI", cleaned));
+                                Snackbar.make(titleView, R.string.ai_summary_copied, Snackbar.LENGTH_SHORT).show();
+                            }
+                        })
+                        .show();
+                return;
+            }
             if (!priorSummary.isEmpty() && !priorSummary.equals(cleaned)) {
                 String previewMsg = getString(R.string.note_conflict_sent_label) + ":\n"
                         + (priorSummary.length() > 260 ? priorSummary.substring(0, 260) + "…" : priorSummary)
@@ -1532,15 +1584,15 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                         .setMessage(previewMsg)
                         .setNegativeButton(R.string.variant_cancel, null)
                         .setPositiveButton(R.string.note_save, (d, w) ->
-                                applyAiSummaryResult(cleaned, templateLabel))
+                                applyAiSummaryResult(cleaned, templateLabel, expectedRevision))
                         .show();
             } else {
-                applyAiSummaryResult(cleaned, templateLabel);
+                applyAiSummaryResult(cleaned, templateLabel, expectedRevision);
             }
         });
     }
 
-    private void applyAiSummaryResult(String cleaned, String templateLabel) {
+    private void applyAiSummaryResult(String cleaned, String templateLabel, int expectedRevision) {
         JournalEntry live = store.getById(entryId);
         if (live == null || live.isDeleted()) return;
         List<RecordingTasks.TaskItem> existingTasks = RecordingTasks.decode(live.tasksJson);
@@ -1548,9 +1600,15 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 RecordingTasks.parseFromMarkdown(cleaned, live.durationMs, existingTasks);
         String tasksJson = parsedTasks.isEmpty() ? live.tasksJson : RecordingTasks.encode(parsedTasks);
 
+        boolean ok = expectedRevision > 0
+                ? store.updateSummaryWithTasksIfRevisionMatches(entryId, expectedRevision, cleaned, templateLabel, tasksJson)
+                : store.updateSummaryWithTasks(entryId, cleaned, templateLabel, tasksJson);
+        if (!ok) {
+            Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
+            return;
+        }
         summaryInput.setText(cleaned);
         lastPersistedSummary = cleaned;
-        store.updateSummaryWithTasks(entryId, cleaned, templateLabel, tasksJson);
         entry = store.getById(entryId);
         editingSummary = cleaned.isEmpty();
         updateSummaryDisplay();
@@ -1930,6 +1988,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             playerTimeView.setText("00:00 / " + RecorderMark.formatTime(duration));
             player.setOnCompletionListener(mp -> {
                 clearPreviewAutoStop();
+                playbackFocus.abandon(this);
+                MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.PLAYER);
                 playToggleButton.setImageResource(R.drawable.ic_play);
                 playToggleButton.setContentDescription(getString(R.string.recording_detail_play));
                 currentPositionMs = 0L;
@@ -1956,6 +2016,14 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             if (onStopped != null) onStopped.run();
             return;
         }
+        if (MicrophoneArbiter.isPlaybackBlockedByRecorder()
+                || !MicrophoneArbiter.tryAcquirePlayback(MicrophoneArbiter.Owner.PLAYER)) {
+            String msg = MicrophoneArbiter.conflictMessage(this,
+                    MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.PLAYER));
+            if (msg != null) Snackbar.make(titleView, msg, Snackbar.LENGTH_LONG).show();
+            if (onStopped != null) onStopped.run();
+            return;
+        }
         int dur = Math.max(1, player.getDuration());
         int target = (int) Math.min(Math.max(0L, turn.startMs), dur);
         previewStopAtMs = Math.min(Math.max(turn.endMs, turn.startMs + 1500L), dur);
@@ -1965,6 +2033,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         timelineView.setProgressMs(target);
         playerTimeView.setText(RecorderMark.formatTime(target) + " / " + RecorderMark.formatTime(dur));
         if (!player.isPlaying()) {
+            playbackFocus.requestForPlayback(this, headsetDisconnected ->
+                    mainHandler.post(this::pausePlayback));
             player.start();
             playToggleButton.setImageResource(R.drawable.ic_pause);
             playToggleButton.setContentDescription(getString(R.string.recording_detail_pause));
@@ -1983,7 +2053,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         if (player.isPlaying()) {
             pausePlayback();
         } else {
-            if (MicrophoneArbiter.isPlaybackBlockedByRecorder()) {
+            if (MicrophoneArbiter.isPlaybackBlockedByRecorder()
+                    || !MicrophoneArbiter.tryAcquirePlayback(MicrophoneArbiter.Owner.PLAYER)) {
                 String msg = MicrophoneArbiter.conflictMessage(this,
                         MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.PLAYER));
                 if (msg != null) Snackbar.make(titleView, msg, Snackbar.LENGTH_LONG).show();
@@ -2029,7 +2100,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             updateActiveTurnHighlight(clamped, false, true);
             return;
         }
-        if (MicrophoneArbiter.isPlaybackBlockedByRecorder()) {
+        if (MicrophoneArbiter.isPlaybackBlockedByRecorder()
+                || !MicrophoneArbiter.tryAcquirePlayback(MicrophoneArbiter.Owner.PLAYER)) {
             String msg = MicrophoneArbiter.conflictMessage(this,
                     MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.PLAYER));
             if (msg != null) Snackbar.make(titleView, msg, Snackbar.LENGTH_LONG).show();
@@ -2054,6 +2126,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private void pausePlayback() {
         mainHandler.removeCallbacks(playerTick);
         playbackFocus.abandon(this);
+        MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.PLAYER);
         if (player != null && playerPrepared && player.isPlaying()) {
             try {
                 currentPositionMs = player.getCurrentPosition();
@@ -2071,6 +2144,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private void releasePlayer() {
         mainHandler.removeCallbacks(playerTick);
         playbackFocus.abandon(this);
+        MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.PLAYER);
         clearPreviewAutoStop();
         playerPrepared = false;
         if (player != null) {
@@ -2144,6 +2218,11 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             Snackbar.make(titleView, R.string.recorder_error_no_audio, Snackbar.LENGTH_SHORT).show();
             return;
         }
+        if (AudioImporter.isImportedFile(audioFile)
+                && AudioImporter.isOverTranscribeLimit(entry.durationMs, audioFile.length())) {
+            Snackbar.make(titleView, R.string.recorder_import_limit_note, Snackbar.LENGTH_LONG).show();
+            return;
+        }
         String currentText = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString().trim();
         if (!currentText.isEmpty()) {
             new MaterialAlertDialogBuilder(this)
@@ -2160,6 +2239,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
     private void enqueueBackgroundTranscription(DialogueSettings.InstalledModel model) {
         pausePlayback();
+        persistEditsIfChanged();
+        preRetranscribeTranscript = transcriptInput.getText() == null
+                ? lastPersistedTranscript : transcriptInput.getText().toString();
         activeJobId = VoxFlowJobQueue.enqueueTranscription(this, entryId, model, "");
         syncActiveJobUi();
     }
@@ -2325,7 +2407,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
     private void persistEditsIfChanged() {
         if (deleted || entryId <= 0) return;
-        if (transcribeHandle == null) {
+        if (transcribeHandle == null && activeJobId == null) {
             String currentTranscript = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString();
             if (!currentTranscript.equals(lastPersistedTranscript)) {
                 store.updateRecordingTranscript(entryId, null, currentTranscript, null);
