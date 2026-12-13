@@ -142,6 +142,7 @@ final class PostProcessingSettings {
             // change forever: retry it first, then move the address.
             if (!retryKeyRemoval(context)) return false;
             if (!settleInheritedKey(context, previousHost)) return false;
+            clearKeyboardConsents(context);
         }
         prefs(context).edit().putString(KEY_ENDPOINT, next).apply();
         return true;
@@ -161,7 +162,12 @@ final class PostProcessingSettings {
     }
 
     static void setModel(Context context, String model) {
-        prefs(context).edit().putString(KEY_MODEL, model == null ? "" : model.trim()).apply();
+        String next = model == null ? "" : model.trim();
+        String prev = getModel(context);
+        if (!next.equals(prev)) {
+            clearKeyboardConsents(context);
+        }
+        prefs(context).edit().putString(KEY_MODEL, next).apply();
     }
 
     /**

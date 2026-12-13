@@ -22,16 +22,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 /**
- * Device smoke tests for the home and processing screens.
- *
- * <p>They only read the screens: no network, no settings changes, no dictation.
- * The point is to catch layout and lifecycle breakage on a real device, not to
- * replace manual speech checks.
- *
- * <p>{@code ActivityScenario} is not used on purpose: {@link HomeActivity} is
- * declared {@code singleTask}, and the bootstrap activity that
- * ActivityScenario starts would stay above it, leaving no resumed activity for
- * Espresso.
+ * Device smoke tests for the VoxFlow 0.40.0 4-tab home shell and processing screen.
  */
 @RunWith(AndroidJUnit4.class)
 public class HomeActivitySmokeTest {
@@ -62,27 +53,43 @@ public class HomeActivitySmokeTest {
     }
 
     @Test
-    public void showsTopLevelRows() {
-        onView(withId(R.id.card_home_hero)).perform(scrollTo()).check(matches(isDisplayed()));
-        onView(withId(R.id.btn_home_hero_action)).perform(scrollTo()).check(matches(isDisplayed()));
-        onView(withId(R.id.row_recorder)).perform(scrollTo()).check(matches(isDisplayed()));
-        onView(withId(R.id.btn_home_quick_record)).perform(scrollTo()).check(matches(isDisplayed()));
-        onView(withId(R.id.row_journal)).perform(scrollTo()).check(matches(isDisplayed()));
-        onView(withId(R.id.btn_home_quick_note)).perform(scrollTo()).check(matches(isDisplayed()));
-        onView(withId(R.id.row_dialogue)).perform(scrollTo()).check(matches(isDisplayed()));
-        onView(withId(R.id.btn_home_dialogue_history)).perform(scrollTo()).check(matches(isDisplayed()));
+    public void showsFourTabsAndSettingsRows() {
+        // Default tab is Recordings
+        onView(withId(R.id.nav_tab_recordings)).check(matches(isDisplayed()));
+        onView(withId(R.id.nav_tab_notes)).check(matches(isDisplayed()));
+        onView(withId(R.id.nav_tab_dialogues)).check(matches(isDisplayed()));
+        onView(withId(R.id.nav_tab_settings)).check(matches(isDisplayed()));
+        onView(withId(R.id.btn_tab_record)).check(matches(isDisplayed()));
+        onView(withId(R.id.btn_tab_import_audio)).check(matches(isDisplayed()));
+
+        // Notes tab
+        onView(withId(R.id.nav_tab_notes)).perform(click());
+        onView(withId(R.id.btn_tab_new_note)).check(matches(isDisplayed()));
+
+        // Dialogues tab
+        onView(withId(R.id.nav_tab_dialogues)).perform(click());
+        onView(withId(R.id.btn_tab_new_dialogue)).check(matches(isDisplayed()));
+
+        // Settings tab
+        onView(withId(R.id.nav_tab_settings)).perform(click());
         onView(withId(R.id.row_keyboard)).perform(scrollTo()).check(matches(isDisplayed()));
         onView(withId(R.id.row_model)).perform(scrollTo()).check(matches(isDisplayed()));
-        onView(withId(R.id.row_processing)).perform(scrollTo()).check(matches(isDisplayed()));
-        onView(withId(R.id.row_markdown_mirror)).perform(scrollTo()).check(matches(isDisplayed()));
         onView(withId(R.id.row_recording)).perform(scrollTo()).check(matches(isDisplayed()));
+        onView(withId(R.id.row_processing)).perform(scrollTo()).check(matches(isDisplayed()));
+        onView(withId(R.id.row_ai_server)).perform(scrollTo()).check(matches(isDisplayed()));
+        onView(withId(R.id.row_markdown_mirror)).perform(scrollTo()).check(matches(isDisplayed()));
         onView(withId(R.id.row_theme)).perform(scrollTo()).check(matches(isDisplayed()));
+        onView(withId(R.id.row_help)).perform(scrollTo()).check(matches(isDisplayed()));
+        onView(withId(R.id.row_data_transfer)).perform(scrollTo()).check(matches(isDisplayed()));
     }
 
     @Test
     public void processingScreenShowsItsControls() {
         Activity processing = start(ProcessingActivity.class);
         try {
+            onView(withId(R.id.mode_card_raw)).perform(scrollTo()).check(matches(isDisplayed()));
+            onView(withId(R.id.mode_card_style)).perform(scrollTo()).check(matches(isDisplayed()));
+            onView(withId(R.id.mode_card_translate)).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withId(R.id.switch_processing)).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withId(R.id.row_variants)).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withId(R.id.row_common_rules)).perform(scrollTo()).check(matches(isDisplayed()));

@@ -57,13 +57,12 @@ public class DialogueActivityTest {
                         hasWarning != showsEmpty);
             });
 
-            // Quick control strip auto-speak toggle starts off ("On tap" / "По кнопке") and toggles cleanly.
+            // Quick control strip auto-speak toggle starts off (session-scoped) and toggles cleanly.
             onView(withId(R.id.chip_dialogue_auto_speak))
                     .check(matches(isDisplayed()))
                     .check(matches(not(isSelected())))
                     .perform(click())
                     .check(matches(isSelected()));
-            assertTrue(DialogueSettings.isAutoSpeak(ctx));
             onView(withId(R.id.txt_dialogue_auto_speak))
                     .check(matches(withText(R.string.dialogue_speak_mode_auto)));
 
@@ -100,7 +99,6 @@ public class DialogueActivityTest {
                     .check(matches(isSelected()))
                     .perform(click())
                     .check(matches(not(isSelected())));
-            assertFalse(DialogueSettings.isAutoSpeak(ctx));
 
             // Survives activity recreation (e.g. rotation) without losing turns or mode.
             scenario.recreate();
@@ -121,8 +119,7 @@ public class DialogueActivityTest {
             onView(withId(R.id.sheet_models_list)).check(matches(isDisplayed()));
             onView(withId(R.id.txt_sheet_models_heading)).check(matches(withText(containsString("中文"))));
             onView(withText("SenseVoice Small")).check(matches(isDisplayed()));
-            onView(withId(R.id.switch_dialogue_auto_speak)).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click());
-            assertTrue(DialogueSettings.isAutoSpeak(ctx));
+            onView(withId(R.id.row_dialogue_auto_speak)).check(matches(not(isDisplayed())));
         }
     }
 
@@ -144,6 +141,7 @@ public class DialogueActivityTest {
             onView(allOf(withId(R.id.turn_translated), withText("你好")))
                     .check(matches(isDisplayed()));
             onView(withId(R.id.btn_dialogue_clear)).perform(click());
+            onView(withText(R.string.dialogue_unsaved_discard)).perform(click());
             scenario.onActivity(activity -> {
                 android.view.ViewGroup container = activity.findViewById(R.id.dialogue_turns_container);
                 assertEquals(0, container.getChildCount());

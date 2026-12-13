@@ -138,13 +138,19 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
             modelText.setText(selectedModel.name);
             modelText.setTextColor(getColor(R.color.md_primary));
             stopButton.setText(R.string.recorder_stop_transcribe);
+            stopButton.setOnLongClickListener(v -> {
+                Haptics.recordStop(v);
+                RecorderService.stopAndSave(this, false, "");
+                return true;
+            });
         } else {
             if (modelRow != null) modelRow.setVisibility(View.GONE);
             if (audioOnlyCard != null) audioOnlyCard.setVisibility(View.VISIBLE);
-            modelText.setText(R.string.recorder_model_none);
+            modelText.setText(R.string.recorder_audio_only_mode);
             modelText.setTextColor(MaterialColors.getColor(modelText,
                     com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96));
             stopButton.setText(R.string.recorder_stop_save);
+            stopButton.setOnLongClickListener(null);
         }
     }
 
@@ -205,6 +211,15 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
     }
 
     private void startRecordingNow() {
+        MicrophoneArbiter.Conflict conflict =
+                MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.RECORDER);
+        if (conflict != MicrophoneArbiter.Conflict.NONE) {
+            String msg = MicrophoneArbiter.conflictMessage(this, conflict);
+            if (msg != null) {
+                Snackbar.make(startButton, msg, Snackbar.LENGTH_LONG).show();
+            }
+            return;
+        }
         Haptics.recordStart(startButton);
         RecorderService.startNewRecording(this, selectedModel == null ? "" : selectedModel.name);
     }
@@ -265,7 +280,9 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
             pauseButton.setImageResource(R.drawable.ic_pause);
             pauseButton.setContentDescription(getString(R.string.recorder_pause));
         } else if (active) {
-            badgeView.setText(R.string.recorder_bg_badge_paused);
+            badgeView.setText(RecorderService.isPausedAfterCall()
+                    ? R.string.recorder_paused_after_call
+                    : R.string.recorder_bg_badge_paused);
             badgeView.setBackgroundResource(R.drawable.bg_warn_banner);
             badgeView.setTextColor(getColor(R.color.status_warn));
             waveformView.setWaveState(WaveformView.WaveState.IDLE);
@@ -388,7 +405,8 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
     public void onRecorderSaved(long entryId, boolean autoTranscribe) {
         Intent detail = new Intent(this, RecordingDetailActivity.class);
         detail.putExtra(RecordingDetailActivity.EXTRA_ENTRY_ID, entryId);
-        detail.putExtra(RecordingDetailActivity.EXTRA_AUTO_TRANSCRIBE, autoTranscribe);
+        // RecorderService already enqueued background transcription via VoxFlowJobQueue.
+        detail.putExtra(RecordingDetailActivity.EXTRA_AUTO_TRANSCRIBE, false);
         if (selectedModel != null) {
             detail.putExtra(RecordingDetailActivity.EXTRA_MODEL_KEY, selectedModel.key);
         }

@@ -65,7 +65,17 @@ final class JournalMarkdownFormatter {
     }
 
     static String buildAudioFileName(JournalEntry entry) {
-        return buildFileNameWithExt(entry, ".m4a");
+        String ext = ".m4a";
+        if (entry != null && entry.audioPath != null) {
+            int dot = entry.audioPath.lastIndexOf('.');
+            if (dot > 0 && dot < entry.audioPath.length() - 1) {
+                String candidate = entry.audioPath.substring(dot).toLowerCase(Locale.US);
+                if (candidate.matches("\\.[a-z0-9]{2,5}")) {
+                    ext = candidate;
+                }
+            }
+        }
+        return buildFileNameWithExt(entry, ext);
     }
 
     private static String buildFileNameWithExt(JournalEntry entry, String ext) {
@@ -154,6 +164,11 @@ final class JournalMarkdownFormatter {
             boolean hasSection = false;
             if (entry.summary != null && !entry.summary.trim().isEmpty()) {
                 sb.append("## Конспект ИИ\n\n").append(entry.summary.trim()).append("\n\n");
+                hasSection = true;
+            }
+            List<RecordingTasks.TaskItem> tasks = RecordingTasks.decode(entry.tasksJson);
+            if (!tasks.isEmpty()) {
+                sb.append("## Задачи\n\n").append(RecordingTasks.formatAsMarkdown(tasks)).append("\n\n");
                 hasSection = true;
             }
             List<RecorderMark> marks = RecorderMark.decodeList(entry.marksJson);

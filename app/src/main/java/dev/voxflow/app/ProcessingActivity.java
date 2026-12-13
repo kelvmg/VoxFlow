@@ -13,6 +13,17 @@ import com.google.android.material.materialswitch.MaterialSwitch;
 
 /** Entry points for processing and translation preferences. */
 public class ProcessingActivity extends AppCompatActivity {
+    private View modeCardRaw;
+    private View modeCardStyle;
+    private View modeCardTranslate;
+    private ImageView iconModeRaw;
+    private ImageView iconModeStyle;
+    private ImageView iconModeTranslate;
+    private TextView txtModeRaw;
+    private TextView txtModeStyle;
+    private TextView txtModeTranslate;
+    private TextView txtSampleCaption;
+    private TextView txtSamplePreview;
     private MaterialSwitch processingSwitch;
     private MaterialSwitch translationSwitch;
     private View translationLangSegments;
@@ -40,6 +51,49 @@ public class ProcessingActivity extends AppCompatActivity {
                         .make(findViewById(android.R.id.content), msg,
                                 com.google.android.material.snackbar.Snackbar.LENGTH_SHORT).show();
             }
+        });
+        modeCardRaw = findViewById(R.id.mode_card_raw);
+        modeCardStyle = findViewById(R.id.mode_card_style);
+        modeCardTranslate = findViewById(R.id.mode_card_translate);
+        iconModeRaw = findViewById(R.id.icon_mode_raw);
+        iconModeStyle = findViewById(R.id.icon_mode_style);
+        iconModeTranslate = findViewById(R.id.icon_mode_translate);
+        txtModeRaw = findViewById(R.id.txt_mode_raw);
+        txtModeStyle = findViewById(R.id.txt_mode_style);
+        txtModeTranslate = findViewById(R.id.txt_mode_translate);
+        txtSampleCaption = findViewById(R.id.txt_sample_caption);
+        txtSamplePreview = findViewById(R.id.txt_sample_preview);
+        modeCardRaw.setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            processingSwitch.setChecked(false);
+        });
+        modeCardStyle.setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            PostProcessingSettings.setEnabled(this, true);
+            TranslationSettings.setEnabled(this, false);
+            processingSwitch.setChecked(true);
+            updateSwitchLabel();
+        });
+        modeCardTranslate.setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            PostProcessingSettings.setEnabled(this, true);
+            TranslationSettings.setEnabled(this, true);
+            if (TranslationSettings.selected(this).isEmpty()) {
+                TranslationSettings.select(this, TranslationSettings.ENGLISH);
+            }
+            processingSwitch.setChecked(true);
+            updateSwitchLabel();
+        });
+        findViewById(R.id.btn_sample_compare).setOnClickListener(v -> {
+            Haptics.keyTap(v);
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.processing_compare_action)
+                    .setMessage(getString(R.string.processing_mode_raw) + ":\n"
+                            + getString(R.string.processing_sample_raw)
+                            + "\n\n" + getString(R.string.processing_mode_style) + ":\n"
+                            + getString(R.string.processing_sample_styled))
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
         });
         processingSwitch = findViewById(R.id.switch_processing);
         translationSwitch = findViewById(R.id.switch_translation);
@@ -161,6 +215,40 @@ public class ProcessingActivity extends AppCompatActivity {
         }
         ((TextView) findViewById(R.id.processing_switch_description)).setText(processing
                 ? R.string.processing_enabled_desc : R.string.processing_enable_desc);
+        updateModeCards(processing, processing && translation);
+    }
+
+    private void updateModeCards(boolean processingOn, boolean translateOn) {
+        int activeMode = !processingOn ? 0 : (translateOn ? 2 : 1);
+        styleModeCard(modeCardRaw, iconModeRaw, txtModeRaw, activeMode == 0);
+        styleModeCard(modeCardStyle, iconModeStyle, txtModeStyle, activeMode == 1);
+        styleModeCard(modeCardTranslate, iconModeTranslate, txtModeTranslate, activeMode == 2);
+        if (activeMode == 0) {
+            txtSampleCaption.setText(R.string.processing_stays_local);
+            txtSamplePreview.setText(R.string.processing_sample_raw);
+        } else {
+            String styleName = VariantStore.getName(this, VariantStore.getSelected(this));
+            txtSampleCaption.setText(activeMode == 2
+                    ? styleName + " · " + TranslationSettings.selected(this).toUpperCase(java.util.Locale.ROOT)
+                    : styleName);
+            txtSamplePreview.setText(R.string.processing_sample_styled);
+        }
+    }
+
+    private void styleModeCard(View card, ImageView icon, TextView label, boolean active) {
+        if (card == null || icon == null || label == null) return;
+        if (active) {
+            card.setBackgroundResource(R.drawable.bg_pill_lime);
+            int ink = getColor(R.color.md_on_primary_container);
+            icon.setColorFilter(ink);
+            label.setTextColor(ink);
+        } else {
+            card.setBackground(null);
+            int muted = com.google.android.material.color.MaterialColors.getColor(card,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158);
+            icon.setColorFilter(muted);
+            label.setTextColor(muted);
+        }
     }
 
     private TextView settingRow(int id, int title, int icon, View.OnClickListener action) {

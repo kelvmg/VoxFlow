@@ -48,6 +48,21 @@ final class DialoguePrompt {
             List<ContextLine> recentContext,
             String glossaryPrefix
     ) {
+        return buildTemplate(sourceLangTag, targetLangTag, recentContext, glossaryPrefix, true);
+    }
+
+    /**
+     * Builds a prompt template ending with {@link PostProcessingLogic#PLACEHOLDER}.
+     * When {@code includeContext} is {@code false}, conversation history is strictly
+     * omitted (used for single-phrase retry from saved history).
+     */
+    static String buildTemplate(
+            String sourceLangTag,
+            String targetLangTag,
+            List<ContextLine> recentContext,
+            String glossaryPrefix,
+            boolean includeContext
+    ) {
         String sourceName = languageNameForPrompt(sourceLangTag);
         String targetName = languageNameForPrompt(targetLangTag);
         StringBuilder sb = new StringBuilder();
@@ -66,7 +81,7 @@ final class DialoguePrompt {
                 .append(targetName)
                 .append(" translation, with no quotes, labels, pinyin, or commentary.\n");
 
-        if (recentContext != null && !recentContext.isEmpty()) {
+        if (includeContext && recentContext != null && !recentContext.isEmpty()) {
             int start = Math.max(0, recentContext.size() - MAX_CONTEXT_TURNS);
             boolean headerWritten = false;
             for (int i = start; i < recentContext.size(); i++) {
@@ -112,6 +127,7 @@ final class DialoguePrompt {
             if (existing.id == targetTurnId) break;
             if (existing.localOnly) continue;
             if (existing.id < networkContextStartTurnId) continue;
+            if (!existing.hasTranslation()) continue;
             if (existing.originalText == null || existing.originalText.trim().isEmpty()) continue;
             out.add(new ContextLine(
                     existing.sourceLang,

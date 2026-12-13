@@ -7,8 +7,13 @@ import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.TextWatcher;
+import android.text.style.BackgroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
@@ -29,24 +34,56 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
 
 import io.noties.markwon.Markwon;
 
 /**
  * Markdown-native editor and viewer for local text/dictated notes in {@link JournalStore}.
- * Existing notes open in rendered Markdown preview with interactive task checkboxes;
- * new notes open directly in edit mode with a Markdown formatting toolbar.
+ *
+ * <p>VoxFlow 0.40.0 guarantees:
+ * <ul>
+ *   <li>Single source of truth across reader, editor, search, and export.</li>
+ *   <li>Automatic local draft persistence in {@code note_drafts} across edits,
+ *       pauses, and configuration changes ({@code fontScale}, {@code uiMode}, rotation).</li>
+ *   <li>Explicit error protection when SQLite save fails (never closes editor or fakes success).</li>
+ *   <li>Per-document AI consent disclosure with recipient and glossary count, no cross-document
+ *       custom prompt leakage, line-by-line conflict view ("Sent" vs "Now") disallowing stale
+ *       overwrite/append, and one-tap Undo for applied AI changes.</li>
+ *   <li>15-second Undo whole-note deletion via {@link DeletionFinalizer}.</li>
+ * </ul>
  */
 public class NoteEditorActivity extends AppCompatActivity {
     public static final String EXTRA_ENTRY_ID = "entry_id";
+    public static final String EXTRA_DRAFT_UUID = "draft_uuid";
+
+    private static final String STATE_ENTRY_ID = "state_entry_id";
+    private static final String STATE_DRAFT_UUID = "state_draft_uuid";
+    private static final String STATE_EDIT_MODE = "state_edit_mode";
+    private static final String STATE_HAS_EXPLICIT_TITLE = "state_explicit_title";
+    private static final String STATE_TITLE = "state_title";
+    private static final String STATE_BODY = "state_body";
+    private static final String STATE_CURSOR_START = "state_cursor_start";
+    private static final String STATE_CURSOR_END = "state_cursor_end";
+    private static final String STATE_BASE_REV = "state_base_rev";
 
     private JournalStore store;
     private Markwon markwon;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private long entryId = -1L;
+    private int baseRevision = 1;
+    private String draftUuid = "";
+    private boolean hasExplicitTitle = false;
+    private boolean suppressTitleWatch = false;
     private boolean deleted = false;
     private boolean editMode = true;
     private String initialTitle = "";
     private String initialBody = "";
+    private String lastPreAiBody = null;
+    private long aiRequestSeq = 0L;
+    private final Runnable draftSaveRunnable = this::saveDraftNow;
 
     private TextView screenTitle;
     private ImageView modeToggleButton;
@@ -88,27 +125,37 @@ public class NoteEditorActivity extends AppCompatActivity {
 
         MarkdownToolbarHelper.bind(mdToolbar, bodyInput);
 
-        entryId = getIntent().getLongExtra(EXTRA_ENTRY_ID, -1L);
-        if (entryId > 0) {
-            JournalEntry entry = store.getById(entryId);
-            if (entry != null) {
-                initialTitle = entry.title;
-                initialBody = entry.body;
-                titleInput.setText(entry.title);
-                bodyInput.setText(entry.body);
-                screenTitle.setText(R.string.note_editor_title_edit);
-                deleteButton.setVisibility(View.VISIBLE);
-                // Existing notes open in rendered Markdown preview by default.
-                editMode = entry.body.trim().isEmpty() && entry.title.trim().isEmpty();
-            } else {
-                entryId = -1L;
-                editMode = true;
+        if (savedInstanceState != null) {
+            entryId = savedInstanceState.getLong(STATE_ENTRY_ID, -1L);
+            draftUuid = savedInstanceState.getString(STATE_DRAFT_UUID, UUID.randomUUID().toString());
+            editMode = savedInstanceState.getBoolean(STATE_EDIT_MODE, true);
+            hasExplicitTitle = savedInstanceState.getBoolean(STATE_HAS_EXPLICIT_TITLE, false);
+            baseRevision = savedInstanceState.getInt(STATE_BASE_REV, 1);
+            String savedTitle = savedInstanceState.getString(STATE_TITLE, "");
+            String savedBody = savedInstanceState.getString(STATE_BODY, "");
+            int cStart = savedInstanceState.getInt(STATE_CURSOR_START, 0);
+            int cEnd = savedInstanceState.getInt(STATE_CURSOR_END, 0);
+
+            if (entryId > 0) {
+                JournalEntry stored = store.getById(entryId);
+                if (stored != null) {
+                    initialTitle = stored.title;
+                    initialBody = stored.body;
+                    baseRevision = stored.revision;
+                    screenTitle.setText(R.string.note_editor_title_edit);
+                    deleteButton.setVisibility(View.VISIBLE);
+                }
             }
+            setTitleSilently(savedTitle);
+            bodyInput.setText(savedBody);
+            int safeStart = Math.max(0, Math.min(cStart, savedBody.length()));
+            int safeEnd = Math.max(safeStart, Math.min(cEnd, savedBody.length()));
+            bodyInput.setSelection(safeStart, safeEnd);
         } else {
-            editMode = true;
+            loadInitialDocument();
         }
 
-        findViewById(R.id.btn_back).setOnClickListener(v -> finishWithAutoSave());
+        findViewById(R.id.btn_back).setOnClickListener(v -> handleExitRequest());
         modeToggleButton.setOnClickListener(v -> toggleEditMode());
         saveButton.setOnClickListener(v -> {
             if (editMode) {
@@ -118,21 +165,33 @@ public class NoteEditorActivity extends AppCompatActivity {
             }
         });
         findViewById(R.id.btn_note_ai).setOnClickListener(v -> openAiPicker());
-        findViewById(R.id.btn_note_ai_cancel).setOnClickListener(v -> cancelAi());
+        findViewById(R.id.btn_note_ai_cancel).setOnClickListener(v -> confirmCancelAi());
         findViewById(R.id.btn_note_copy).setOnClickListener(v -> copyNote());
         findViewById(R.id.btn_note_share).setOnClickListener(v -> shareNote());
         deleteButton.setOnClickListener(v -> confirmDelete());
+
+        titleInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (!suppressTitleWatch) {
+                    hasExplicitTitle = s != null && !s.toString().trim().isEmpty();
+                    scheduleDraftSave();
+                }
+            }
+        });
 
         bodyInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(Editable s) {
                 updateStats();
+                scheduleDraftSave();
             }
         });
 
         applyModeUi(false);
-        if (editMode && entryId <= 0) {
+        if (editMode && entryId <= 0 && savedInstanceState == null) {
             bodyInput.requestFocus();
         }
         updateStats();
@@ -140,14 +199,149 @@ public class NoteEditorActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                finishWithAutoSave();
+                handleExitRequest();
             }
         });
     }
 
+    private void loadInitialDocument() {
+        String incomingDraftUuid = getIntent().getStringExtra(EXTRA_DRAFT_UUID);
+        if (incomingDraftUuid != null && !incomingDraftUuid.isEmpty()) {
+            JournalStore.NoteDraft draft = store.getDraftByUuid(incomingDraftUuid);
+            if (draft != null) {
+                draftUuid = draft.draftUuid;
+                entryId = draft.entryId > 0 ? draft.entryId : -1L;
+                baseRevision = Math.max(1, draft.baseRevision);
+                hasExplicitTitle = draft.hasExplicitTitle;
+                setTitleSilently(draft.title);
+                bodyInput.setText(draft.body);
+                int len = draft.body.length();
+                bodyInput.setSelection(Math.min(draft.cursorStart, len), Math.min(draft.cursorEnd, len));
+                if (entryId > 0) {
+                    JournalEntry stored = store.getById(entryId);
+                    if (stored != null) {
+                        initialTitle = stored.title;
+                        initialBody = stored.body;
+                        screenTitle.setText(R.string.note_editor_title_edit);
+                        deleteButton.setVisibility(View.VISIBLE);
+                    }
+                }
+                editMode = true;
+                Snackbar.make(saveButton, R.string.note_draft_restored, Snackbar.LENGTH_SHORT).show();
+                return;
+            }
+        }
+
+        entryId = getIntent().getLongExtra(EXTRA_ENTRY_ID, -1L);
+        draftUuid = UUID.randomUUID().toString();
+        if (entryId > 0) {
+            JournalEntry entry = store.getById(entryId);
+            if (entry != null) {
+                initialTitle = entry.title;
+                initialBody = entry.body;
+                baseRevision = entry.revision;
+                hasExplicitTitle = entry.hasExplicitTitle;
+                screenTitle.setText(R.string.note_editor_title_edit);
+                deleteButton.setVisibility(View.VISIBLE);
+
+                JournalStore.NoteDraft existingDraft = store.getDraftByEntryId(entryId);
+                if (existingDraft != null
+                        && (!existingDraft.body.equals(entry.body) || !existingDraft.title.equals(entry.title))) {
+                    draftUuid = existingDraft.draftUuid;
+                    hasExplicitTitle = existingDraft.hasExplicitTitle;
+                    setTitleSilently(existingDraft.title);
+                    bodyInput.setText(existingDraft.body);
+                    editMode = true;
+                    Snackbar.make(saveButton, R.string.note_draft_restored, Snackbar.LENGTH_SHORT).show();
+                } else {
+                    setTitleSilently(entry.hasExplicitTitle ? entry.title : "");
+                    bodyInput.setText(entry.body);
+                    editMode = entry.body.trim().isEmpty() && entry.title.trim().isEmpty();
+                }
+                return;
+            }
+            entryId = -1L;
+        }
+        hasExplicitTitle = false;
+        editMode = true;
+    }
+
+    private void setTitleSilently(String value) {
+        suppressTitleWatch = true;
+        titleInput.setText(value == null ? "" : value);
+        suppressTitleWatch = false;
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putLong(STATE_ENTRY_ID, entryId);
+        outState.putString(STATE_DRAFT_UUID, draftUuid);
+        outState.putBoolean(STATE_EDIT_MODE, editMode);
+        outState.putBoolean(STATE_HAS_EXPLICIT_TITLE, hasExplicitTitle);
+        outState.putInt(STATE_BASE_REV, baseRevision);
+        outState.putString(STATE_TITLE, titleInput.getText() == null ? "" : titleInput.getText().toString());
+        outState.putString(STATE_BODY, bodyInput.getText() == null ? "" : bodyInput.getText().toString());
+        outState.putInt(STATE_CURSOR_START, Math.max(0, bodyInput.getSelectionStart()));
+        outState.putInt(STATE_CURSOR_END, Math.max(0, bodyInput.getSelectionEnd()));
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        mainHandler.removeCallbacks(draftSaveRunnable);
+        if (!deleted) {
+            saveDraftNow();
+        }
+    }
+
+    private void scheduleDraftSave() {
+        mainHandler.removeCallbacks(draftSaveRunnable);
+        mainHandler.postDelayed(draftSaveRunnable, 400L);
+    }
+
+    private void saveDraftNow() {
+        if (deleted || draftUuid == null || draftUuid.isEmpty()) return;
+        String title = titleInput.getText() == null ? "" : titleInput.getText().toString();
+        String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
+        boolean hasUnsavedChanges = !title.trim().equals(initialTitle) || !body.equals(initialBody);
+        if (!hasUnsavedChanges || (title.trim().isEmpty() && body.trim().isEmpty())) {
+            store.deleteDraft(draftUuid);
+            return;
+        }
+        int s = Math.max(0, bodyInput.getSelectionStart());
+        int e = Math.max(s, bodyInput.getSelectionEnd());
+        store.upsertDraft(new JournalStore.NoteDraft(
+                draftUuid,
+                Math.max(0L, entryId),
+                baseRevision,
+                title,
+                hasExplicitTitle,
+                body,
+                s,
+                e,
+                System.currentTimeMillis()));
+    }
+
+    private void handleExitRequest() {
+        if (aiTask != null) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.note_ai_picker_title)
+                    .setMessage(R.string.note_ai_edited_notice)
+                    .setNegativeButton(R.string.variant_cancel, null)
+                    .setPositiveButton(android.R.string.ok, (d, w) -> {
+                        cancelAiNow();
+                        finishWithAutoSave();
+                    })
+                    .show();
+            return;
+        }
+        finishWithAutoSave();
+    }
+
     private void toggleEditMode() {
         if (editMode) {
-            persistIfChanged();
+            if (!persistIfChanged()) return;
             setEditMode(false);
         } else {
             setEditMode(true);
@@ -189,7 +383,8 @@ public class NoteEditorActivity extends AppCompatActivity {
     }
 
     private void renderPreview() {
-        String title = titleInput.getText() == null ? "" : titleInput.getText().toString().trim();
+        String title = hasExplicitTitle && titleInput.getText() != null
+                ? titleInput.getText().toString().trim() : "";
         String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
         String resolvedTitle = JournalEntry.deriveNoteTitle(
                 title, body, getString(R.string.journal_note_untitled));
@@ -218,49 +413,82 @@ public class NoteEditorActivity extends AppCompatActivity {
     }
 
     private void saveExplicitly() {
-        String title = titleInput.getText() == null ? "" : titleInput.getText().toString().trim();
+        String title = hasExplicitTitle && titleInput.getText() != null
+                ? titleInput.getText().toString().trim() : "";
         String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
         if (title.isEmpty() && body.trim().isEmpty()) {
             Snackbar.make(saveButton, R.string.note_empty_warning, Snackbar.LENGTH_SHORT).show();
             return;
         }
-        persist(title, body);
+        if (!persist(title, body)) {
+            showSaveFailureBanner();
+            return;
+        }
         Haptics.keyTap(saveButton);
         setEditMode(false);
         Snackbar.make(saveButton, R.string.note_saved, Snackbar.LENGTH_SHORT).show();
     }
 
-    private void persistIfChanged() {
-        if (deleted) return;
-        String title = titleInput.getText() == null ? "" : titleInput.getText().toString().trim();
+    private boolean persistIfChanged() {
+        if (deleted) return true;
+        String title = hasExplicitTitle && titleInput.getText() != null
+                ? titleInput.getText().toString().trim() : "";
         String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
         boolean changed = !title.equals(initialTitle) || !body.equals(initialBody);
         if (changed && (!title.isEmpty() || !body.trim().isEmpty())) {
-            persist(title, body);
+            boolean ok = persist(title, body);
+            if (!ok) {
+                showSaveFailureBanner();
+                return false;
+            }
         }
+        return true;
     }
 
     private void finishWithAutoSave() {
-        persistIfChanged();
+        if (!persistIfChanged()) {
+            // SQLite failed: keep editor open so the user can copy their text!
+            return;
+        }
         finish();
     }
 
-    private void persist(String title, String body) {
+    private boolean persist(String explicitTitle, String body) {
         String resolvedTitle = JournalEntry.deriveNoteTitle(
-                title, body, getString(R.string.journal_note_untitled));
+                hasExplicitTitle ? explicitTitle : "",
+                body,
+                getString(R.string.journal_note_untitled));
+        boolean ok;
         if (entryId > 0) {
-            store.updateNote(entryId, resolvedTitle, body);
+            ok = store.updateNote(entryId, resolvedTitle, hasExplicitTitle, body);
         } else {
-            entryId = store.insertNote(resolvedTitle, body);
-            screenTitle.setText(R.string.note_editor_title_edit);
-            deleteButton.setVisibility(View.VISIBLE);
+            long id = store.insertNote(resolvedTitle, hasExplicitTitle, body);
+            ok = id > 0;
+            if (ok) {
+                entryId = id;
+                screenTitle.setText(R.string.note_editor_title_edit);
+                deleteButton.setVisibility(View.VISIBLE);
+            }
         }
-        initialTitle = resolvedTitle;
-        initialBody = body;
+        if (ok) {
+            JournalEntry stored = store.getById(entryId);
+            if (stored != null) baseRevision = stored.revision;
+            initialTitle = hasExplicitTitle ? explicitTitle : resolvedTitle;
+            initialBody = body;
+            store.deleteDraft(draftUuid);
+        }
+        return ok;
+    }
+
+    private void showSaveFailureBanner() {
+        Snackbar.make(saveButton, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG)
+                .setAction(R.string.journal_copy, v -> copyNote())
+                .show();
     }
 
     private String composeExportText() {
-        String title = titleInput.getText() == null ? "" : titleInput.getText().toString().trim();
+        String title = hasExplicitTitle && titleInput.getText() != null
+                ? titleInput.getText().toString().trim() : "";
         String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString().trim();
         if (title.isEmpty()) return body;
         if (body.isEmpty()) return title;
@@ -273,7 +501,8 @@ public class NoteEditorActivity extends AppCompatActivity {
             JournalEntry stored = store.getById(entryId);
             if (stored != null) return stored;
         }
-        String title = titleInput.getText() == null ? "" : titleInput.getText().toString().trim();
+        String title = hasExplicitTitle && titleInput.getText() != null
+                ? titleInput.getText().toString().trim() : "";
         String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
         String resolved = JournalEntry.deriveNoteTitle(title, body, getString(R.string.journal_note_untitled));
         long now = System.currentTimeMillis();
@@ -326,10 +555,8 @@ public class NoteEditorActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
-        if (aiTask != null) {
-            aiTask.cancel();
-            aiTask = null;
-        }
+        mainHandler.removeCallbacks(draftSaveRunnable);
+        cancelAiNow();
         super.onDestroy();
     }
 
@@ -353,7 +580,6 @@ public class NoteEditorActivity extends AppCompatActivity {
         BottomSheetDialog sheet = new BottomSheetDialog(this);
         float d = getResources().getDisplayMetrics().density;
         int padH = Math.round(20 * d);
-        int padV = Math.round(16 * d);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -376,7 +602,6 @@ public class NoteEditorActivity extends AppCompatActivity {
         header.setTextColor(MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnSurface, 0xFF14161A));
         root.addView(header);
 
-        // Destination & sent data disclosure card (host, model, and glossary if non-empty)
         LinearLayout infoCard = new LinearLayout(this);
         infoCard.setOrientation(LinearLayout.HORIZONTAL);
         infoCard.setGravity(Gravity.TOP);
@@ -404,7 +629,7 @@ public class NoteEditorActivity extends AppCompatActivity {
         infoTextCol.setOrientation(LinearLayout.VERTICAL);
         infoTextCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        String destination = PostProcessingSettings.noteAiDestinationSummary(this);
+        String destination = PostProcessingSettings.displayHost(this) + " · " + PostProcessingSettings.getModel(this);
         TextView destView = new TextView(this);
         destView.setText(destination);
         destView.setTypeface(null, Typeface.BOLD);
@@ -415,8 +640,8 @@ public class NoteEditorActivity extends AppCompatActivity {
         int glossaryCount = VariantStore.glossaryCount(this);
         TextView discView = new TextView(this);
         discView.setText(glossaryCount > 0
-                ? getString(R.string.note_ai_send_disclosure_glossary, glossaryCount)
-                : getString(R.string.note_ai_send_disclosure));
+                ? getString(R.string.note_ai_disclosure_glossary, glossaryCount)
+                : getString(R.string.note_ai_disclosure));
         discView.setTextSize(12.5f);
         discView.setTextColor(MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158));
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
@@ -464,7 +689,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                 sheet.dismiss();
                 if (idx < builtinCount) {
                     JournalAiTemplates.Template tpl = JournalAiTemplates.BUILTIN.get(idx);
-                    confirmIfFirstSendAndRun(getString(tpl.labelRes), tpl.instruction, body);
+                    confirmSendWholeNoteAndRun(getString(tpl.labelRes), tpl.instruction, body);
                 } else {
                     promptCustomAiOnNote(body);
                 }
@@ -486,29 +711,27 @@ public class NoteEditorActivity extends AppCompatActivity {
         sheet.show();
     }
 
-    private void confirmIfFirstSendAndRun(String templateLabel, String instruction, String body) {
-        if (PostProcessingSettings.isNoteAiDestinationConfirmed(this)) {
-            runAiOnNote(templateLabel, instruction, body);
-            return;
-        }
-        String destination = PostProcessingSettings.noteAiDestinationSummary(this);
+    /** Whole-note AI processing always asks explicit "Send" confirmation per Handoff.md §2. */
+    private void confirmSendWholeNoteAndRun(String templateLabel, String instruction, String body) {
+        String destination = PostProcessingSettings.displayHost(this) + " · " + PostProcessingSettings.getModel(this);
+        int glossaryCount = VariantStore.glossaryCount(this);
+        String disclosure = glossaryCount > 0
+                ? getString(R.string.note_ai_disclosure_glossary, glossaryCount)
+                : getString(R.string.note_ai_disclosure);
         new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.note_ai_confirm_first_title)
-                .setMessage(getString(R.string.note_ai_confirm_first_body, destination))
+                .setTitle(templateLabel)
+                .setMessage(destination + "\n\n" + disclosure)
                 .setNegativeButton(R.string.variant_cancel, null)
-                .setPositiveButton(R.string.note_ai_confirm_send, (d, w) -> {
-                    PostProcessingSettings.confirmNoteAiDestination(this);
-                    runAiOnNote(templateLabel, instruction, body);
-                })
+                .setPositiveButton(R.string.note_ai_send_btn, (d, w) ->
+                        runAiOnNote(templateLabel, instruction, body))
                 .show();
     }
 
+    /** Custom prompt stays isolated per document (never prefilled from another note). */
     private void promptCustomAiOnNote(String body) {
         EditText input = new EditText(this);
         input.setHint(R.string.ai_custom_hint);
         input.setMinLines(2);
-        input.setText(JournalAiTemplates.getLastCustomInstruction(this));
-        input.setSelection(input.getText().length());
 
         int pad = Math.round(20 * getResources().getDisplayMetrics().density);
         FrameLayout wrap = new FrameLayout(this);
@@ -519,11 +742,10 @@ public class NoteEditorActivity extends AppCompatActivity {
                 .setTitle(R.string.ai_custom_title)
                 .setView(wrap)
                 .setNegativeButton(R.string.variant_cancel, null)
-                .setPositiveButton(R.string.ai_run_action, (d, w) -> {
+                .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
                     String instr = input.getText() == null ? "" : input.getText().toString().trim();
                     if (!instr.isEmpty()) {
-                        JournalAiTemplates.saveLastCustomInstruction(this, instr);
-                        confirmIfFirstSendAndRun(
+                        confirmSendWholeNoteAndRun(
                                 getString(R.string.ai_tpl_custom).replace("+ ", ""), instr, body);
                     }
                 })
@@ -532,6 +754,12 @@ public class NoteEditorActivity extends AppCompatActivity {
 
     private void runAiOnNote(String templateLabel, String instruction, String body) {
         final String sentBody = body;
+        final int sentRevision = baseRevision;
+        final String sentRecipient = PostProcessingSettings.recipientKey(this);
+        final long sentEntryId = entryId;
+        final String sentDraftUuid = draftUuid;
+        final long reqId = ++aiRequestSeq;
+
         String promptTemplate = JournalAiTemplates.buildPromptTemplate(instruction, Collections.emptyList());
         PostProcessor.Config config = PostProcessor.Config.forJournalAnalysis(this, promptTemplate);
 
@@ -540,9 +768,16 @@ public class NoteEditorActivity extends AppCompatActivity {
 
         aiTask = PostProcessor.run(body, config, true, (resultText, error) -> {
             aiTask = null;
-            if (isFinishing()) return;
+            if (isFinishing() || isDestroyed() || deleted || reqId != aiRequestSeq) return;
             aiProgressCard.setVisibility(View.GONE);
             aiWaveform.setWaveState(WaveformView.WaveState.IDLE);
+
+            // Drop late response if document identity or recipient changed in flight.
+            if (sentEntryId != entryId
+                    || !sentDraftUuid.equals(draftUuid)
+                    || !sentRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+                return;
+            }
             if (error != null) {
                 String friendly = PostProcessingFailure.describe(this, error, config.timeoutMs);
                 Snackbar.make(saveButton, getString(R.string.ai_error_prefix, friendly), Snackbar.LENGTH_LONG).show();
@@ -550,16 +785,23 @@ public class NoteEditorActivity extends AppCompatActivity {
             }
             String cleaned = resultText == null ? "" : resultText.trim();
             if (cleaned.isEmpty()) return;
-            showAiResultDialog(templateLabel, sentBody, cleaned);
+            showAiResultDialog(templateLabel, instruction, sentBody, sentRevision, cleaned);
         });
     }
 
+    /** Backwards-compatible entry point used by existing UI tests. */
     void showAiResultDialog(String templateLabel, String sentBody, String result) {
+        showAiResultDialog(templateLabel, "", sentBody, baseRevision, result);
+    }
+
+    void showAiResultDialog(String templateLabel, String instruction,
+                            String sentBody, int sentRevision, String result) {
         BottomSheetDialog sheet = new BottomSheetDialog(this);
         float d = getResources().getDisplayMetrics().density;
         int padH = Math.round(20 * d);
         String currentBody = bodyInput.getText() == null ? "" : bodyInput.getText().toString().trim();
-        boolean editedWhileWaiting = sentBody != null && !sentBody.trim().equals(currentBody);
+        boolean editedWhileWaiting = (sentBody != null && !sentBody.trim().equals(currentBody))
+                || (sentRevision != baseRevision);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -576,152 +818,185 @@ public class NoteEditorActivity extends AppCompatActivity {
         handle.setBackground(hBg);
         root.addView(handle);
 
+        int mutedColor = MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158);
+        int onSurface = MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
+        int tonalBg = MaterialColors.getColor(root, com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFFEFEFE9);
+
         TextView title = new TextView(this);
-        title.setText(getString(R.string.note_ai_result_title, templateLabel));
+        title.setText(editedWhileWaiting
+                ? getString(R.string.note_conflict_title)
+                : getString(R.string.note_ai_result_title, templateLabel));
         title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleLarge);
-        title.setTextColor(MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnSurface, 0xFF14161A));
+        title.setTextColor(onSurface);
         root.addView(title);
 
         if (editedWhileWaiting) {
-            TextView warn = new TextView(this);
-            warn.setText(R.string.note_ai_edited_notice);
-            warn.setTextSize(13f);
-            warn.setTextColor(getColor(R.color.status_warn));
-            warn.setPadding(Math.round(12 * d), Math.round(8 * d), Math.round(12 * d), Math.round(8 * d));
-            GradientDrawable warnBg = new GradientDrawable();
-            warnBg.setCornerRadius(12 * d);
-            warnBg.setColor((0x24 << 24) | (getColor(R.color.status_warn) & 0x00FFFFFF));
-            warn.setBackground(warnBg);
-            LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            wLp.topMargin = Math.round(10 * d);
-            warn.setLayoutParams(wLp);
-            root.addView(warn);
-        }
+            // Line-by-line comparison of full "Sent" and "Now" texts (Handoff.md §2).
+            int highlightBg = (0x30 << 24) | (getColor(R.color.status_warn) & 0x00FFFFFF);
+            addLabeledDiffBox(root, d, getString(R.string.note_conflict_sent_label),
+                    buildHighlightedDiff(sentBody == null ? "" : sentBody, currentBody, highlightBg),
+                    mutedColor, onSurface, tonalBg);
+            addLabeledDiffBox(root, d, getString(R.string.note_conflict_now_label),
+                    buildHighlightedDiff(currentBody, sentBody == null ? "" : sentBody, highlightBg),
+                    mutedColor, onSurface, tonalBg);
 
-        int mutedColor = MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158);
-        int onSurface = MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
-
-        TextView srcLabel = new TextView(this);
-        srcLabel.setText(R.string.note_ai_source_label);
-        srcLabel.setTextSize(12.5f);
-        srcLabel.setTextColor(mutedColor);
-        LinearLayout.LayoutParams slLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        slLp.topMargin = Math.round(12 * d);
-        slLp.bottomMargin = Math.round(6 * d);
-        srcLabel.setLayoutParams(slLp);
-        root.addView(srcLabel);
-
-        TextView srcBox = new TextView(this);
-        srcBox.setText(sentBody == null ? "" : sentBody);
-        srcBox.setTextSize(13.5f);
-        srcBox.setTextColor(onSurface);
-        srcBox.setMaxLines(6);
-        srcBox.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        srcBox.setPadding(Math.round(12 * d), Math.round(10 * d), Math.round(12 * d), Math.round(10 * d));
-        GradientDrawable srcBg = new GradientDrawable();
-        srcBg.setCornerRadius(14 * d);
-        srcBg.setColor(MaterialColors.getColor(root, com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFFEFEFE9));
-        srcBox.setBackground(srcBg);
-        root.addView(srcBox);
-
-        TextView propLabel = new TextView(this);
-        propLabel.setText(R.string.note_ai_proposal_label);
-        propLabel.setTextSize(12.5f);
-        propLabel.setTextColor(mutedColor);
-        LinearLayout.LayoutParams plLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        plLp.topMargin = Math.round(14 * d);
-        plLp.bottomMargin = Math.round(6 * d);
-        propLabel.setLayoutParams(plLp);
-        root.addView(propLabel);
-
-        TextView propBox = new TextView(this);
-        propBox.setTextSize(15f);
-        propBox.setTextColor(onSurface);
-        if (markwon != null) {
-            markwon.setMarkdown(propBox, result);
-        } else {
-            propBox.setText(result);
-        }
-        root.addView(propBox);
-
-        // Primary action: preserve original (and any concurrent edits) by prepending above
-        MaterialButton prependBtn = new MaterialButton(this);
-        prependBtn.setText(R.string.note_ai_prepend);
-        prependBtn.setMinimumHeight(Math.round(48 * d));
-        prependBtn.setCornerRadius(Math.round(16 * d));
-        prependBtn.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.md_primary_container)));
-        prependBtn.setTextColor(getColor(R.color.md_on_primary_container));
-        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        pLp.topMargin = Math.round(16 * d);
-        prependBtn.setLayoutParams(pLp);
-        prependBtn.setOnClickListener(v -> {
-            String existing = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
-            String combined = result + "\n\n---\n\n" + existing;
-            bodyInput.setText(combined);
-            saveExplicitly();
-            sheet.dismiss();
-        });
-        root.addView(prependBtn);
-
-        LinearLayout secondaryRow = new LinearLayout(this);
-        secondaryRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        srLp.topMargin = Math.round(8 * d);
-        secondaryRow.setLayoutParams(srLp);
-
-        int tonalBg = MaterialColors.getColor(root, com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFFEFEFE9);
-        MaterialButton copyBtn = new MaterialButton(this);
-        copyBtn.setText(R.string.dialogue_fullscreen_copy);
-        copyBtn.setMinimumHeight(Math.round(48 * d));
-        copyBtn.setCornerRadius(Math.round(16 * d));
-        copyBtn.setBackgroundTintList(ColorStateList.valueOf(tonalBg));
-        copyBtn.setTextColor(onSurface);
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        cLp.setMarginEnd(Math.round(6 * d));
-        copyBtn.setLayoutParams(cLp);
-        copyBtn.setOnClickListener(v -> {
-            ClipboardManager cm = getSystemService(ClipboardManager.class);
-            if (cm != null) {
-                cm.setPrimaryClip(ClipData.newPlainText("VoxFlow AI", result));
-                Snackbar.make(saveButton, R.string.ai_summary_copied, Snackbar.LENGTH_SHORT).show();
+            // Disallow replacing or prepending stale AI output; provide safe resolution actions.
+            if (instruction != null && !instruction.isEmpty()) {
+                MaterialButton retryBtn = new MaterialButton(this);
+                retryBtn.setText(R.string.note_conflict_retry_ai);
+                retryBtn.setMinimumHeight(Math.round(48 * d));
+                retryBtn.setCornerRadius(Math.round(16 * d));
+                retryBtn.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.md_primary_container)));
+                retryBtn.setTextColor(getColor(R.color.md_on_primary_container));
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rlp.topMargin = Math.round(14 * d);
+                retryBtn.setLayoutParams(rlp);
+                retryBtn.setOnClickListener(v -> {
+                    sheet.dismiss();
+                    runAiOnNote(templateLabel, instruction, currentBody);
+                });
+                root.addView(retryBtn);
             }
-            sheet.dismiss();
-        });
-        secondaryRow.addView(copyBtn);
 
-        MaterialButton replaceBtn = new MaterialButton(this);
-        replaceBtn.setText(R.string.note_ai_replace);
-        replaceBtn.setMinimumHeight(Math.round(48 * d));
-        replaceBtn.setCornerRadius(Math.round(16 * d));
-        replaceBtn.setBackgroundTintList(ColorStateList.valueOf(tonalBg));
-        replaceBtn.setTextColor(onSurface);
-        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        rLp.setMarginStart(Math.round(6 * d));
-        replaceBtn.setLayoutParams(rLp);
-        replaceBtn.setOnClickListener(v -> {
-            String latest = bodyInput.getText() == null ? "" : bodyInput.getText().toString().trim();
-            boolean changedNow = sentBody != null && !sentBody.trim().equals(latest);
-            new MaterialAlertDialogBuilder(this)
-                    .setTitle(R.string.note_ai_replace_confirm_title)
-                    .setMessage(changedNow
-                            ? R.string.note_ai_replace_confirm_edited
-                            : R.string.note_ai_replace_confirm_body)
-                    .setNegativeButton(R.string.variant_cancel, null)
-                    .setPositiveButton(R.string.note_ai_replace_confirm_action, (d2, w2) -> {
-                        bodyInput.setText(result);
-                        bodyInput.setSelection(result.length());
-                        saveExplicitly();
-                        sheet.dismiss();
-                    })
-                    .show();
-        });
-        secondaryRow.addView(replaceBtn);
-        root.addView(secondaryRow);
+            MaterialButton saveCopyBtn = new MaterialButton(this);
+            saveCopyBtn.setText(R.string.note_conflict_save_copy);
+            saveCopyBtn.setMinimumHeight(Math.round(48 * d));
+            saveCopyBtn.setCornerRadius(Math.round(16 * d));
+            saveCopyBtn.setBackgroundTintList(ColorStateList.valueOf(tonalBg));
+            saveCopyBtn.setTextColor(onSurface);
+            LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            sclp.topMargin = Math.round(8 * d);
+            saveCopyBtn.setLayoutParams(sclp);
+            saveCopyBtn.setOnClickListener(v -> {
+                String copyTitle = JournalEntry.deriveNoteTitle("", result, templateLabel);
+                long newId = store.insertNote(copyTitle, false, result);
+                sheet.dismiss();
+                if (newId > 0) {
+                    Snackbar.make(saveButton, R.string.note_saved, Snackbar.LENGTH_SHORT).show();
+                } else {
+                    showSaveFailureBanner();
+                }
+            });
+            root.addView(saveCopyBtn);
+
+            MaterialButton copyBtn = new MaterialButton(this);
+            copyBtn.setText(R.string.note_conflict_copy_result);
+            copyBtn.setMinimumHeight(Math.round(48 * d));
+            copyBtn.setCornerRadius(Math.round(16 * d));
+            copyBtn.setBackgroundTintList(ColorStateList.valueOf(tonalBg));
+            copyBtn.setTextColor(onSurface);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            clp.topMargin = Math.round(8 * d);
+            copyBtn.setLayoutParams(clp);
+            copyBtn.setOnClickListener(v -> {
+                ClipboardManager cm = getSystemService(ClipboardManager.class);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("VoxFlow AI", result));
+                    Snackbar.make(saveButton, R.string.ai_summary_copied, Snackbar.LENGTH_SHORT).show();
+                }
+                sheet.dismiss();
+            });
+            root.addView(copyBtn);
+        } else {
+            addLabeledDiffBox(root, d, getString(R.string.note_ai_source_label),
+                    sentBody == null ? "" : sentBody, mutedColor, onSurface, tonalBg);
+
+            TextView propLabel = new TextView(this);
+            propLabel.setText(R.string.note_ai_proposal_label);
+            propLabel.setTextSize(12.5f);
+            propLabel.setTextColor(mutedColor);
+            LinearLayout.LayoutParams plLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            plLp.topMargin = Math.round(14 * d);
+            plLp.bottomMargin = Math.round(6 * d);
+            propLabel.setLayoutParams(plLp);
+            root.addView(propLabel);
+
+            TextView propBox = new TextView(this);
+            propBox.setTextSize(15f);
+            propBox.setTextColor(onSurface);
+            if (markwon != null) {
+                markwon.setMarkdown(propBox, result);
+            } else {
+                propBox.setText(result);
+            }
+            root.addView(propBox);
+
+            MaterialButton prependBtn = new MaterialButton(this);
+            prependBtn.setText(R.string.note_ai_prepend);
+            prependBtn.setMinimumHeight(Math.round(48 * d));
+            prependBtn.setCornerRadius(Math.round(16 * d));
+            prependBtn.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.md_primary_container)));
+            prependBtn.setTextColor(getColor(R.color.md_on_primary_container));
+            LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            pLp.topMargin = Math.round(16 * d);
+            prependBtn.setLayoutParams(pLp);
+            prependBtn.setOnClickListener(v -> {
+                String existing = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
+                lastPreAiBody = existing;
+                String combined = result + "\n\n---\n\n" + existing;
+                bodyInput.setText(combined);
+                saveExplicitlyWithUndoAi();
+                sheet.dismiss();
+            });
+            root.addView(prependBtn);
+
+            LinearLayout secondaryRow = new LinearLayout(this);
+            secondaryRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            srLp.topMargin = Math.round(8 * d);
+            secondaryRow.setLayoutParams(srLp);
+
+            MaterialButton copyBtn = new MaterialButton(this);
+            copyBtn.setText(R.string.dialogue_fullscreen_copy);
+            copyBtn.setMinimumHeight(Math.round(48 * d));
+            copyBtn.setCornerRadius(Math.round(16 * d));
+            copyBtn.setBackgroundTintList(ColorStateList.valueOf(tonalBg));
+            copyBtn.setTextColor(onSurface);
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            cLp.setMarginEnd(Math.round(6 * d));
+            copyBtn.setLayoutParams(cLp);
+            copyBtn.setOnClickListener(v -> {
+                ClipboardManager cm = getSystemService(ClipboardManager.class);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("VoxFlow AI", result));
+                    Snackbar.make(saveButton, R.string.ai_summary_copied, Snackbar.LENGTH_SHORT).show();
+                }
+                sheet.dismiss();
+            });
+            secondaryRow.addView(copyBtn);
+
+            MaterialButton replaceBtn = new MaterialButton(this);
+            replaceBtn.setText(R.string.note_ai_replace);
+            replaceBtn.setMinimumHeight(Math.round(48 * d));
+            replaceBtn.setCornerRadius(Math.round(16 * d));
+            replaceBtn.setBackgroundTintList(ColorStateList.valueOf(tonalBg));
+            replaceBtn.setTextColor(onSurface);
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            rLp.setMarginStart(Math.round(6 * d));
+            replaceBtn.setLayoutParams(rLp);
+            replaceBtn.setOnClickListener(v -> {
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.note_ai_replace_confirm_title)
+                        .setMessage(R.string.note_ai_replace_confirm_body)
+                        .setNegativeButton(R.string.variant_cancel, null)
+                        .setPositiveButton(R.string.note_ai_replace_confirm_action, (d2, w2) -> {
+                            lastPreAiBody = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
+                            bodyInput.setText(result);
+                            bodyInput.setSelection(result.length());
+                            saveExplicitlyWithUndoAi();
+                            sheet.dismiss();
+                        })
+                        .show();
+            });
+            secondaryRow.addView(replaceBtn);
+            root.addView(secondaryRow);
+        }
 
         ScrollView sc = new ScrollView(this);
         sc.addView(root);
@@ -729,7 +1004,89 @@ public class NoteEditorActivity extends AppCompatActivity {
         sheet.show();
     }
 
-    private void cancelAi() {
+    private void addLabeledDiffBox(LinearLayout root, float d, String label,
+                                   CharSequence content, int mutedColor, int onSurface, int boxColor) {
+        TextView lbl = new TextView(this);
+        lbl.setText(label);
+        lbl.setTextSize(12.5f);
+        lbl.setTextColor(mutedColor);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        llp.topMargin = Math.round(12 * d);
+        llp.bottomMargin = Math.round(6 * d);
+        lbl.setLayoutParams(llp);
+        root.addView(lbl);
+
+        TextView box = new TextView(this);
+        box.setText(content);
+        box.setTextSize(13.5f);
+        box.setTextColor(onSurface);
+        box.setPadding(Math.round(12 * d), Math.round(10 * d), Math.round(12 * d), Math.round(10 * d));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(14 * d);
+        bg.setColor(boxColor);
+        box.setBackground(bg);
+        root.addView(box);
+    }
+
+    /** Highlights lines in {@code primary} that do not appear in {@code counterpart}. */
+    static CharSequence buildHighlightedDiff(String primary, String counterpart, int highlightColor) {
+        Set<String> otherLines = new HashSet<>();
+        if (counterpart != null) {
+            for (String l : counterpart.split("\\r?\\n")) {
+                otherLines.add(l.trim());
+            }
+        }
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        String[] lines = (primary == null ? "" : primary).split("\\r?\\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            int start = sb.length();
+            sb.append(lines[i]);
+            int end = sb.length();
+            if (!lines[i].trim().isEmpty() && !otherLines.contains(lines[i].trim())) {
+                sb.setSpan(new BackgroundColorSpan(highlightColor), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            if (i + 1 < lines.length) sb.append('\n');
+        }
+        return sb;
+    }
+
+    private void saveExplicitlyWithUndoAi() {
+        String title = hasExplicitTitle && titleInput.getText() != null
+                ? titleInput.getText().toString().trim() : "";
+        String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
+        if (!persist(title, body)) {
+            showSaveFailureBanner();
+            return;
+        }
+        Haptics.keyTap(saveButton);
+        setEditMode(false);
+        final String revertTo = lastPreAiBody;
+        Snackbar bar = Snackbar.make(saveButton, R.string.note_saved, Snackbar.LENGTH_LONG);
+        if (revertTo != null) {
+            bar.setAction(R.string.note_ai_undo_last, v -> {
+                bodyInput.setText(revertTo);
+                lastPreAiBody = null;
+                persistIfChanged();
+                renderPreview();
+                updateStats();
+            });
+        }
+        bar.show();
+    }
+
+    private void confirmCancelAi() {
+        if (aiTask == null) return;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.note_ai_picker_title)
+                .setMessage(R.string.recorder_cancel_confirm_body)
+                .setNegativeButton(R.string.variant_cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, w) -> cancelAiNow())
+                .show();
+    }
+
+    private void cancelAiNow() {
+        aiRequestSeq++;
         if (aiTask != null) {
             aiTask.cancel();
             aiTask = null;
@@ -745,9 +1102,28 @@ public class NoteEditorActivity extends AppCompatActivity {
                 .setMessage(R.string.note_delete_body)
                 .setNegativeButton(R.string.variant_cancel, null)
                 .setPositiveButton(R.string.journal_delete, (d, w) -> {
-                    store.deleteEntry(entryId);
+                    cancelAiNow();
+                    long timeoutMs = DeletionFinalizer.softDeleteWithUndo(this, entryId, null);
+                    if (timeoutMs <= 0) return;
                     deleted = true;
-                    finish();
+                    store.deleteDraft(draftUuid);
+                    Snackbar snackbar = Snackbar.make(saveButton, R.string.undo_deleted_note,
+                            (int) Math.min(Integer.MAX_VALUE, timeoutMs));
+                    snackbar.setAction(R.string.undo_delete_action, v -> {
+                        if (DeletionFinalizer.undoDelete(this, entryId)) {
+                            deleted = false;
+                            Snackbar.make(saveButton, R.string.undo_restored, Snackbar.LENGTH_SHORT).show();
+                        }
+                    });
+                    snackbar.addCallback(new Snackbar.Callback() {
+                        @Override
+                        public void onDismissed(Snackbar transientBottomBar, int event) {
+                            if (deleted && !isFinishing() && !isDestroyed()) {
+                                finish();
+                            }
+                        }
+                    });
+                    snackbar.show();
                 })
                 .show();
     }

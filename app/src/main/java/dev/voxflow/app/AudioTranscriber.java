@@ -177,6 +177,14 @@ final class AudioTranscriber {
             main.post(() -> callback.onProgress(0, total, ""));
 
             for (int i = 0; i < total; i++) {
+                // Yield cleanly between chunks when interactive keyboard/dialogue dictation is active.
+                while (MicrophoneArbiter.isInteractiveDictationActive() && !handle.isCancelled()) {
+                    try {
+                        Thread.sleep(150L);
+                    } catch (InterruptedException ignored) {
+                        break;
+                    }
+                }
                 if (handle.isCancelled()) {
                     main.post(callback::onCancelled);
                     return;

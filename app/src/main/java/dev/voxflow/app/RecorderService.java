@@ -68,11 +68,14 @@ public class RecorderService extends Service {
     private boolean recordingActive = false;
     private boolean paused = false;
     private boolean pausedByCall = false;
+    private boolean pausedAfterCall = false;
+    private boolean pausedByFocusLoss = false;
     private long accumulatedMs = 0L;
     private long segmentStartedAt = 0L;
     private long lastNotificationSec = -1L;
     private boolean stopShouldAutoTranscribe = true;
     private String preferredModelName = "";
+    private final List<Float> recordedPeakSamples = new ArrayList<>();
 
     private final Runnable meterTick = new Runnable() {
         @Override
@@ -85,6 +88,9 @@ public class RecorderService extends Service {
                     // Soft log-like curve so quiet speech still moves the bars nicely.
                     float linear = Math.min(1f, amp / 18000f);
                     level = (float) Math.sqrt(linear);
+                    if (recordedPeakSamples.size() < 3600) {
+                        recordedPeakSamples.add(level);
+                    }
                 } catch (RuntimeException ignored) {
                 }
             }
@@ -118,6 +124,11 @@ public class RecorderService extends Service {
     static boolean isPaused() {
         RecorderService inst = runningInstance;
         return inst != null && inst.recordingActive && inst.paused;
+    }
+
+    static boolean isPausedAfterCall() {
+        RecorderService inst = runningInstance;
+        return inst != null && inst.recordingActive && inst.paused && (inst.pausedByCall || inst.pausedAfterCall);
     }
 
     static long getElapsedMs() {
@@ -216,6 +227,8 @@ public class RecorderService extends Service {
             }
         } else if (ACTION_PAUSE_RESUME.equals(action)) {
             pausedByCall = false;
+            pausedAfterCall = false;
+            pausedByFocusLoss = false;
             handleTogglePause();
         } else if (ACTION_STOP.equals(action)) {
             finishCapture(true);
@@ -244,14 +257,27 @@ public class RecorderService extends Service {
     }
 
     private void beginCapture() {
+        if (!MicrophoneArbiter.tryAcquireMic(MicrophoneArbiter.Owner.RECORDER)) {
+            MicrophoneArbiter.Conflict conflict =
+                    MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.RECORDER);
+            String msg = MicrophoneArbiter.conflictMessage(this, conflict);
+            if (msg == null) msg = getString(R.string.audio_conflict_busy);
+            for (Listener l : listeners) l.onRecorderError(msg);
+            stopSelf();
+            return;
+        }
         File dir = JournalStore.get(this).recordingsDir();
         String fileName = "rec_" + System.currentTimeMillis() + ".m4a";
         currentFile = new File(dir, fileName);
         synchronized (marks) {
             marks.clear();
         }
+        recordedPeakSamples.clear();
         accumulatedMs = 0L;
         paused = false;
+        pausedByCall = false;
+        pausedAfterCall = false;
+        pausedByFocusLoss = false;
         lastNotificationSec = -1L;
 
         Notification notification = buildNotification();
@@ -261,9 +287,12 @@ public class RecorderService extends Service {
             startForeground(NOTIFICATION_ID, notification);
         }
 
-        if (MarkerPrefs.isEnabled(this, MarkerPrefs.PAUSE_AUDIO, false)) {
-            audioFocusPauser.request(this);
-        }
+        audioFocusPauser.requestForCapture(this, headsetDisconnected -> mainHandler.post(() -> {
+            if (recordingActive && !paused) {
+                pausedByFocusLoss = true;
+                handleTogglePause();
+            }
+        }), true);
 
         try {
             mediaRecorder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -283,6 +312,7 @@ public class RecorderService extends Service {
             cleanupRecorder();
             deleteCurrentFile();
             audioFocusPauser.abandon(this);
+            MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.RECORDER);
             stopForeground(STOP_FOREGROUND_REMOVE);
             String msg = getString(R.string.recorder_error_start);
             for (Listener l : listeners) l.onRecorderError(msg);
@@ -331,10 +361,18 @@ public class RecorderService extends Service {
                 || mode == AudioManager.MODE_RINGTONE;
         if (inCall && !paused) {
             pausedByCall = true;
+            pausedAfterCall = false;
             handleTogglePause();
         } else if (!inCall && paused && pausedByCall) {
+            // Handoff.md §1.1 & owner decision: keep microphone off after a phone call
+            // ends until the user explicitly taps "Resume".
             pausedByCall = false;
-            handleTogglePause();
+            pausedAfterCall = true;
+            updateNotification();
+            long elapsed = currentElapsedMs();
+            for (Listener l : listeners) {
+                l.onRecorderStateChanged(true, true, elapsed);
+            }
         }
     }
 
@@ -373,6 +411,8 @@ public class RecorderService extends Service {
         recordingActive = false;
         paused = false;
         pausedByCall = false;
+        pausedAfterCall = false;
+        pausedByFocusLoss = false;
 
         boolean stopOk = true;
         if (mediaRecorder != null) {
@@ -385,6 +425,7 @@ public class RecorderService extends Service {
             cleanupRecorder();
         }
         audioFocusPauser.abandon(this);
+        MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.RECORDER);
         stopForeground(STOP_FOREGROUND_REMOVE);
 
         for (Listener l : listeners) {
@@ -409,6 +450,8 @@ public class RecorderService extends Service {
         }
         String defaultTitle = getString(R.string.recorder_default_title,
                 RecorderMark.formatTime(finalDurationMs));
+        String peaksJson = JournalEntry.encodePeaks(downsamplePeaks(recordedPeakSamples, 72));
+        recordedPeakSamples.clear();
         long entryId = JournalStore.get(this).insertRecording(
                 defaultTitle,
                 "",
@@ -416,16 +459,49 @@ public class RecorderService extends Service {
                 currentFile.length(),
                 finalDurationMs,
                 preferredModelName,
-                RecorderMark.encodeList(snapshot));
+                RecorderMark.encodeList(snapshot),
+                peaksJson);
 
         currentFile = null;
         boolean autoTranscribe = stopShouldAutoTranscribe;
         stopShouldAutoTranscribe = true;
 
+        if (entryId > 0 && autoTranscribe) {
+            try {
+                java.util.List<DialogueSettings.InstalledModel> installed =
+                        DialogueSettings.listInstalledModels(this, ModelCatalog.load(this));
+                String lang = DialogueSettings.getLangA(this);
+                DialogueSettings.InstalledModel model = DialogueSettings.resolveModel(installed, lang, "");
+                if (model != null) {
+                    VoxFlowJobQueue.enqueueTranscription(this, entryId, model, lang);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Cannot enqueue auto-transcription", e);
+            }
+        }
+
         for (Listener l : listeners) {
             l.onRecorderSaved(entryId, autoTranscribe);
         }
         stopSelf();
+    }
+
+    private static float[] downsamplePeaks(List<Float> raw, int buckets) {
+        if (raw == null || raw.isEmpty() || buckets <= 0) return new float[0];
+        int n = raw.size();
+        int outLen = Math.min(buckets, n);
+        float[] out = new float[outLen];
+        for (int i = 0; i < outLen; i++) {
+            int start = (i * n) / outLen;
+            int end = Math.max(start + 1, ((i + 1) * n) / outLen);
+            float max = 0f;
+            for (int j = start; j < end && j < n; j++) {
+                float v = raw.get(j);
+                if (v > max) max = v;
+            }
+            out[i] = max;
+        }
+        return out;
     }
 
     private void cleanupRecorder() {

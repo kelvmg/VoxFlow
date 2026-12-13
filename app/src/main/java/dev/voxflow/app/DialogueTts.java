@@ -10,9 +10,10 @@ import android.util.Log;
 import java.util.Locale;
 
 /**
- * Lightweight wrapper over Android's system {@link TextToSpeech} engine for
- * reading translated dialogue turns aloud in Russian, Chinese, and other
- * supported languages without bundling voice weights in the APK.
+ * Wrapper over Android's system {@link TextToSpeech} engine with
+ * {@link MicrophoneArbiter} blocking, {@link AudioFocusPauser} focus/noisy
+ * headset handling, proactive language availability checks, and safe
+ * re-initialization after voice installation.
  */
 final class DialogueTts {
     private static final String TAG = "DialogueTts";
@@ -24,8 +25,10 @@ final class DialogueTts {
         void onTtsUnavailable();
     }
 
+    private final Context appContext;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Listener listener;
+    private final AudioFocusPauser audioFocus = new AudioFocusPauser();
     private TextToSpeech tts;
     private boolean initialized = false;
     private boolean failed = false;
@@ -33,15 +36,21 @@ final class DialogueTts {
     private int speakingTurnId = TURN_NONE;
     private int utteranceSeq = 0;
 
-    // Pending request if speak() was called while TTS was still initializing.
     private String pendingText;
     private String pendingLang;
     private int pendingTurnId = TURN_NONE;
 
     DialogueTts(Context context, Listener listener) {
+        this.appContext = context.getApplicationContext();
         this.listener = listener;
+        initEngine();
+    }
+
+    private void initEngine() {
+        initialized = false;
+        failed = false;
         try {
-            tts = new TextToSpeech(context.getApplicationContext(), status -> {
+            tts = new TextToSpeech(appContext, status -> {
                 if (released) return;
                 if (status != TextToSpeech.SUCCESS) {
                     failed = true;
@@ -68,11 +77,39 @@ final class DialogueTts {
         }
     }
 
+    /** Re-binds the TTS engine (e.g. after returning from Android voice installer). */
+    void reinitialize() {
+        if (released) return;
+        stop();
+        if (tts != null) {
+            try {
+                tts.shutdown();
+            } catch (RuntimeException ignored) {
+            }
+            tts = null;
+        }
+        initEngine();
+    }
+
+    /** Proactively checks whether a voice is available for {@code langTag}. */
+    boolean isLanguageReady(String langTag) {
+        if (released || failed || !initialized || tts == null) return false;
+        try {
+            Locale locale = resolveLocale(langTag);
+            int avail = tts.isLanguageAvailable(locale);
+            if (avail < TextToSpeech.LANG_AVAILABLE && "yue-HK".equals(langTag)) {
+                avail = tts.isLanguageAvailable(Locale.SIMPLIFIED_CHINESE);
+            }
+            return avail >= TextToSpeech.LANG_AVAILABLE;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
     int getSpeakingTurnId() {
         return speakingTurnId;
     }
 
-    /** Toggles playback for {@code turnId}: stops if already speaking this turn. */
     void toggleSpeak(String text, String langTag, int turnId) {
         if (turnId != TURN_NONE && speakingTurnId == turnId) {
             stop();
@@ -83,6 +120,10 @@ final class DialogueTts {
 
     void speak(String text, String langTag, int turnId) {
         if (released || text == null || text.trim().isEmpty()) return;
+        if (MicrophoneArbiter.isPlaybackBlockedByRecorder()) {
+            stop();
+            return;
+        }
         if (failed || tts == null) {
             mainHandler.post(listener::onTtsUnavailable);
             return;
@@ -98,6 +139,7 @@ final class DialogueTts {
 
     void stop() {
         clearPending();
+        audioFocus.abandon(appContext);
         if (tts != null && initialized) {
             try {
                 tts.stop();
@@ -110,6 +152,7 @@ final class DialogueTts {
     void shutdown() {
         released = true;
         clearPending();
+        audioFocus.abandon(appContext);
         speakingTurnId = TURN_NONE;
         if (tts != null) {
             try {
@@ -123,11 +166,14 @@ final class DialogueTts {
 
     private void speakNow(String text, String langTag, int turnId) {
         if (released || tts == null) return;
+        if (MicrophoneArbiter.isPlaybackBlockedByRecorder()) {
+            stop();
+            return;
+        }
         Locale locale = resolveLocale(langTag);
         int availability;
         try {
             availability = tts.isLanguageAvailable(locale);
-            // Cantonese voice packs are rare; fall back gracefully to Mandarin if available.
             if (availability < TextToSpeech.LANG_AVAILABLE && "yue-HK".equals(langTag)) {
                 int zhAvail = tts.isLanguageAvailable(Locale.SIMPLIFIED_CHINESE);
                 if (zhAvail >= TextToSpeech.LANG_AVAILABLE) {
@@ -149,16 +195,20 @@ final class DialogueTts {
         }
 
         try {
+            audioFocus.requestForPlayback(appContext, headsetDisconnected ->
+                    mainHandler.post(this::stop));
             tts.setLanguage(locale);
             String utteranceId = "dlg-" + (++utteranceSeq) + "-" + turnId;
             setSpeakingTurn(turnId);
             int result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
             if (result != TextToSpeech.SUCCESS) {
+                audioFocus.abandon(appContext);
                 setSpeakingTurn(TURN_NONE);
                 mainHandler.post(listener::onTtsUnavailable);
             }
         } catch (RuntimeException e) {
             Log.w(TAG, "TTS speak failed", e);
+            audioFocus.abandon(appContext);
             setSpeakingTurn(TURN_NONE);
             mainHandler.post(listener::onTtsUnavailable);
         }
@@ -173,28 +223,32 @@ final class DialogueTts {
 
             @Override
             public void onDone(String utteranceId) {
-                clearIfCurrent(utteranceId);
+                clearIfCurrent(utteranceId, false);
             }
 
             @Override
             @SuppressWarnings("deprecation")
             public void onError(String utteranceId) {
-                clearIfCurrent(utteranceId);
+                clearIfCurrent(utteranceId, true);
             }
 
             @Override
             public void onError(String utteranceId, int errorCode) {
-                clearIfCurrent(utteranceId);
+                clearIfCurrent(utteranceId, true);
             }
         });
     }
 
-    private void clearIfCurrent(String utteranceId) {
+    private void clearIfCurrent(String utteranceId, boolean errored) {
         if (released) return;
         int finishedTurn = parseTurnId(utteranceId);
         mainHandler.post(() -> {
             if (speakingTurnId == finishedTurn) {
+                audioFocus.abandon(appContext);
                 setSpeakingTurn(TURN_NONE);
+                if (errored && !released) {
+                    listener.onTtsUnavailable();
+                }
             }
         });
     }

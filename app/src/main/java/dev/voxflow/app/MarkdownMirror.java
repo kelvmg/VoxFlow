@@ -15,6 +15,7 @@ import androidx.documentfile.provider.DocumentFile;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -34,13 +35,31 @@ final class MarkdownMirror {
     private static final String KEY_TREE_URI = "tree_uri";
     private static final String KEY_FOLDER_LABEL = "folder_label";
     private static final String KEY_LAST_ERROR = "last_error";
+    private static final String KEY_LAST_SYNC_AT = "last_sync_at";
+    private static final String KEY_ACCESS_LOST = "access_lost";
 
     // Using application/octet-stream prevents ExternalStorageProvider from
     // appending a duplicate ".md" suffix when displayName already ends with ".md".
     private static final String SAFE_CREATE_MIME = "application/octet-stream";
 
+    /** Verified outcome when removing a mirrored {@code .md} file. */
+    enum DeleteResult {
+        NOT_ENABLED,
+        DELETED,
+        STILL_EXISTS,
+        UNVERIFIED_NO_ACCESS
+    }
+
     interface SyncCallback {
         void onComplete(int writtenCount, @Nullable String errorMessage);
+    }
+
+    interface DetailedSyncCallback {
+        void onComplete(int writtenCount, int failedCount, @Nullable String errorMessage);
+    }
+
+    interface DeleteCallback {
+        void onComplete(DeleteResult result);
     }
 
     private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
@@ -80,6 +99,13 @@ final class MarkdownMirror {
         return false;
     }
 
+    /** True when mirroring is enabled, but write access was revoked or failed. */
+    static boolean hasAccessLost(Context context) {
+        if (!isEnabled(context)) return false;
+        if (!hasPersistedWritePermission(context)) return true;
+        return prefs(context).getBoolean(KEY_ACCESS_LOST, false);
+    }
+
     static String getFolderLabel(Context context) {
         String label = prefs(context).getString(KEY_FOLDER_LABEL, "");
         return label == null ? "" : label;
@@ -88,6 +114,10 @@ final class MarkdownMirror {
     static String getLastError(Context context) {
         String err = prefs(context).getString(KEY_LAST_ERROR, "");
         return err == null ? "" : err;
+    }
+
+    static long getLastSyncAt(Context context) {
+        return prefs(context).getLong(KEY_LAST_SYNC_AT, 0L);
     }
 
     static String setFolder(Context context, Uri treeUri) {
@@ -105,6 +135,7 @@ final class MarkdownMirror {
                 .putString(KEY_TREE_URI, treeUri.toString())
                 .putString(KEY_FOLDER_LABEL, label)
                 .putString(KEY_LAST_ERROR, "")
+                .putBoolean(KEY_ACCESS_LOST, false)
                 .apply();
         return label;
     }
@@ -123,6 +154,8 @@ final class MarkdownMirror {
                 .remove(KEY_TREE_URI)
                 .remove(KEY_FOLDER_LABEL)
                 .remove(KEY_LAST_ERROR)
+                .remove(KEY_LAST_SYNC_AT)
+                .putBoolean(KEY_ACCESS_LOST, false)
                 .apply();
     }
 
@@ -152,14 +185,17 @@ final class MarkdownMirror {
 
     /** Schedules an asynchronous upsert of {@code entry} into the mirrored folder if enabled. */
     static void syncEntryAsync(Context context, @Nullable JournalEntry entry) {
-        if (entry == null || entry.id <= 0) return;
+        if (entry == null || entry.id <= 0 || entry.isDeleted()) return;
         Context app = context.getApplicationContext();
         Uri treeUri = getTreeUri(app);
         if (treeUri == null) return;
         IO_EXECUTOR.execute(() -> {
             try {
                 writeEntryBlocking(app, treeUri, entry);
-                clearLastError(app);
+                markSyncSuccess(app);
+            } catch (AccessLostException e) {
+                Log.w(TAG, "Access lost while mirroring entry " + entry.id, e);
+                recordAccessLost(app, e.getMessage());
             } catch (Exception e) {
                 Log.w(TAG, "Failed to mirror entry " + entry.id, e);
                 recordLastError(app, e.getMessage());
@@ -169,50 +205,103 @@ final class MarkdownMirror {
 
     /** Schedules asynchronous removal of the mirrored {@code .md} file for a deleted entry. */
     static void deleteEntryAsync(Context context, @Nullable String kind, long id) {
-        if (id <= 0 || kind == null) return;
+        deleteEntryAsync(context, kind, id, null);
+    }
+
+    /**
+     * Schedules asynchronous removal of the mirrored {@code .md} file and reports
+     * the verified 3-state outcome ({@link DeleteResult}).
+     */
+    static void deleteEntryAsync(Context context, @Nullable String kind, long id,
+                                 @Nullable DeleteCallback callback) {
+        if (id <= 0 || kind == null) {
+            postDeleteResult(callback, DeleteResult.NOT_ENABLED);
+            return;
+        }
         Context app = context.getApplicationContext();
         Uri treeUri = getTreeUri(app);
-        if (treeUri == null) return;
+        if (treeUri == null) {
+            postDeleteResult(callback, DeleteResult.NOT_ENABLED);
+            return;
+        }
         IO_EXECUTOR.execute(() -> {
-            try {
-                deleteEntryBlocking(app, treeUri, kind, id);
-                clearLastError(app);
-            } catch (Exception e) {
-                Log.w(TAG, "Failed to remove mirrored entry " + id, e);
-                recordLastError(app, e.getMessage());
-            }
+            DeleteResult result = deleteEntryBlocking(app, treeUri, kind, id);
+            postDeleteResult(callback, result);
         });
     }
 
-    /** Exports every current entry in {@code store} into the configured folder. */
+    private static void postDeleteResult(@Nullable DeleteCallback callback, DeleteResult result) {
+        if (callback != null) {
+            MAIN_HANDLER.post(() -> callback.onComplete(result));
+        }
+    }
+
+    /** Exports every current active (non-deleted) entry in {@code store} into the configured folder. */
     static void syncAllAsync(Context context, JournalStore store, @Nullable SyncCallback callback) {
+        syncAllDetailedAsync(context, store, callback == null ? null :
+                (written, failed, err) -> callback.onComplete(written, err));
+    }
+
+    /**
+     * Exports every active entry in {@code store}, continuing past single-file
+     * errors so partial progress is preserved and reported clearly.
+     */
+    static void syncAllDetailedAsync(Context context, JournalStore store,
+                                     @Nullable DetailedSyncCallback callback) {
         Context app = context.getApplicationContext();
         Uri treeUri = getTreeUri(app);
         if (treeUri == null) {
             if (callback != null) {
-                MAIN_HANDLER.post(() -> callback.onComplete(0, "folder_not_set"));
+                MAIN_HANDLER.post(() -> callback.onComplete(0, 0, "folder_not_set"));
             }
             return;
         }
         IO_EXECUTOR.execute(() -> {
             int written = 0;
-            String err = null;
+            int failed = 0;
+            String firstErr = null;
             try {
+                // Verify root access up front before iterating entries.
+                DocumentFile root = DocumentFile.fromTreeUri(app, treeUri);
+                if (root == null || !root.exists() || !root.canWrite()) {
+                    throw new AccessLostException("No write access to mirrored folder");
+                }
                 List<JournalEntry> all = store.list("", "");
                 for (JournalEntry e : all) {
-                    writeEntryBlocking(app, treeUri, e);
-                    written++;
+                    if (e.isDeleted()) continue;
+                    try {
+                        writeEntryBlocking(app, treeUri, e);
+                        written++;
+                    } catch (AccessLostException ae) {
+                        throw ae;
+                    } catch (Exception itemEx) {
+                        failed++;
+                        if (firstErr == null) {
+                            firstErr = itemEx.getMessage() != null
+                                    ? itemEx.getMessage() : itemEx.getClass().getSimpleName();
+                        }
+                        Log.w(TAG, "Partial sync failure on entry " + e.id, itemEx);
+                    }
                 }
-                clearLastError(app);
+                if (failed == 0) {
+                    markSyncSuccess(app);
+                } else {
+                    recordLastError(app, firstErr);
+                }
+            } catch (AccessLostException ae) {
+                Log.w(TAG, "Full Markdown mirror sync access lost", ae);
+                firstErr = "access_lost";
+                recordAccessLost(app, ae.getMessage());
             } catch (Exception e) {
                 Log.w(TAG, "Full Markdown mirror sync failed", e);
-                err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                recordLastError(app, err);
+                firstErr = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                recordLastError(app, firstErr);
             }
             final int finalWritten = written;
-            final String finalErr = err;
+            final int finalFailed = failed;
+            final String finalErr = firstErr;
             if (callback != null) {
-                MAIN_HANDLER.post(() -> callback.onComplete(finalWritten, finalErr));
+                MAIN_HANDLER.post(() -> callback.onComplete(finalWritten, finalFailed, finalErr));
             }
         });
     }
@@ -220,7 +309,7 @@ final class MarkdownMirror {
     private static void writeEntryBlocking(Context app, Uri treeUri, JournalEntry entry) throws IOException {
         DocumentFile root = DocumentFile.fromTreeUri(app, treeUri);
         if (root == null || !root.exists() || !root.canWrite()) {
-            throw new IOException("No write access to mirrored folder");
+            throw new AccessLostException("No write access to mirrored folder");
         }
         String subfolderName = JournalMarkdownFormatter.subfolderForKind(entry.kind);
         DocumentFile sub = findOrCreateSubdir(root, subfolderName);
@@ -231,21 +320,20 @@ final class MarkdownMirror {
         String targetName = JournalMarkdownFormatter.buildFileName(entry);
         String idSuffix = JournalMarkdownFormatter.fileSuffixForId(entry.id);
         DocumentFile target = null;
+        List<DocumentFile> staleToRemoveAfterWrite = new ArrayList<>();
 
         for (DocumentFile f : sub.listFiles()) {
             String name = f.getName();
             if (name == null) continue;
             if (name.equals(targetName)) {
                 target = f;
-                break;
-            }
-            if (name.endsWith(idSuffix)) {
-                if (f.renameTo(targetName)) {
+            } else if (name.endsWith(idSuffix)) {
+                if (target == null && f.renameTo(targetName)) {
                     target = f;
                 } else {
-                    f.delete();
+                    // Never delete old copy until the new file is written and verified.
+                    staleToRemoveAfterWrite.add(f);
                 }
-                break;
             }
         }
 
@@ -256,27 +344,63 @@ final class MarkdownMirror {
             }
         }
 
-        String markdown = JournalMarkdownFormatter.formatEntry(entry);
+        byte[] payload = JournalMarkdownFormatter.formatEntry(entry).getBytes(StandardCharsets.UTF_8);
         try (OutputStream out = app.getContentResolver().openOutputStream(target.getUri(), "wt")) {
             if (out == null) {
                 throw new IOException("Null output stream for " + targetName);
             }
-            out.write(markdown.getBytes(StandardCharsets.UTF_8));
+            out.write(payload);
             out.flush();
+        }
+        if (payload.length > 0 && target.exists() && target.length() == 0L) {
+            throw new IOException("Verification failed: empty output file " + targetName);
+        }
+        // Only remove superseded old-title copies after new file write succeeded.
+        for (DocumentFile stale : staleToRemoveAfterWrite) {
+            try {
+                if (!stale.getUri().equals(target.getUri())) {
+                    stale.delete();
+                }
+            } catch (Exception ignored) {
+            }
         }
     }
 
-    private static void deleteEntryBlocking(Context app, Uri treeUri, String kind, long id) {
-        DocumentFile root = DocumentFile.fromTreeUri(app, treeUri);
-        if (root == null || !root.exists() || !root.canWrite()) return;
-        DocumentFile sub = root.findFile(JournalMarkdownFormatter.subfolderForKind(kind));
-        if (sub == null || !sub.isDirectory()) return;
-        String idSuffix = JournalMarkdownFormatter.fileSuffixForId(id);
-        for (DocumentFile f : sub.listFiles()) {
-            String name = f.getName();
-            if (name != null && name.endsWith(idSuffix)) {
-                f.delete();
+    static DeleteResult deleteEntryBlocking(Context app, Uri treeUri, String kind, long id) {
+        try {
+            DocumentFile root = DocumentFile.fromTreeUri(app, treeUri);
+            if (root == null || !root.exists() || !root.canWrite()) {
+                recordAccessLost(app, "No write access to mirrored folder");
+                return DeleteResult.UNVERIFIED_NO_ACCESS;
             }
+            DocumentFile sub = root.findFile(JournalMarkdownFormatter.subfolderForKind(kind));
+            if (sub == null || !sub.isDirectory()) {
+                return DeleteResult.DELETED;
+            }
+            String idSuffix = JournalMarkdownFormatter.fileSuffixForId(id);
+            boolean anyStillExists = false;
+            for (DocumentFile f : sub.listFiles()) {
+                String name = f.getName();
+                if (name != null && name.endsWith(idSuffix)) {
+                    boolean deleted = f.delete();
+                    if (!deleted || f.exists()) {
+                        anyStillExists = true;
+                    }
+                }
+            }
+            if (anyStillExists) {
+                recordLastError(app, "file_still_exists");
+                return DeleteResult.STILL_EXISTS;
+            }
+            clearLastError(app);
+            return DeleteResult.DELETED;
+        } catch (SecurityException se) {
+            recordAccessLost(app, se.getMessage());
+            return DeleteResult.UNVERIFIED_NO_ACCESS;
+        } catch (Exception e) {
+            Log.w(TAG, "Delete mirror check failed for entry " + id, e);
+            recordLastError(app, e.getMessage());
+            return DeleteResult.UNVERIFIED_NO_ACCESS;
         }
     }
 
@@ -291,13 +415,35 @@ final class MarkdownMirror {
         return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    private static void markSyncSuccess(Context app) {
+        prefs(app).edit()
+                .putString(KEY_LAST_ERROR, "")
+                .putBoolean(KEY_ACCESS_LOST, false)
+                .putLong(KEY_LAST_SYNC_AT, System.currentTimeMillis())
+                .apply();
+    }
+
+    private static void recordAccessLost(Context app, @Nullable String msg) {
+        prefs(app).edit()
+                .putString(KEY_LAST_ERROR, msg == null ? "access_lost" : msg)
+                .putBoolean(KEY_ACCESS_LOST, true)
+                .apply();
+    }
+
     private static void recordLastError(Context app, @Nullable String msg) {
         prefs(app).edit().putString(KEY_LAST_ERROR, msg == null ? "sync_error" : msg).apply();
     }
 
     private static void clearLastError(Context app) {
-        if (!getLastError(app).isEmpty()) {
-            prefs(app).edit().putString(KEY_LAST_ERROR, "").apply();
+        prefs(app).edit()
+                .putString(KEY_LAST_ERROR, "")
+                .putBoolean(KEY_ACCESS_LOST, false)
+                .apply();
+    }
+
+    private static final class AccessLostException extends IOException {
+        AccessLostException(String message) {
+            super(message);
         }
     }
 }

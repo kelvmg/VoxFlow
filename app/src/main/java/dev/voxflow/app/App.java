@@ -18,6 +18,8 @@ public class App extends Application {
         ModelStore.ensureValidSelection(this);
         StreamingSettings.cleanupIncompleteInstall(this);
         VariantStore.syncNativeGlossary(this);
+        JournalStore.get(this).markActiveJobsInterruptedBySystem();
+        DeletionFinalizer.scheduleOrFinalizePending(this);
         ThemePrefs.apply(this);
     }
 }

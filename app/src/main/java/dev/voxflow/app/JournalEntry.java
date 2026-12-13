@@ -5,11 +5,14 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * One locally stored journal item: a text/voice note, a saved dialogue session,
- * or (in Stage 2) an audio recording with transcript and optional AI summary.
+ * or a voice recording with transcript, optional AI summary, tasks, and audio peaks.
  *
  * <p>All data stays strictly on the device inside {@link JournalStore}.
  */
@@ -36,6 +39,12 @@ final class JournalEntry {
     final String speakersJson;
     final long createdAt;
     final long updatedAt;
+    final int revision;
+    final boolean hasExplicitTitle;
+    final long deletedAt;
+    final long deleteDeadlineAt;
+    final String tasksJson;
+    final String peaksJson;
 
     JournalEntry(long id, String kind, String title, String body,
                  String summary, String summaryTemplate,
@@ -45,7 +54,8 @@ final class JournalEntry {
                  long createdAt, long updatedAt) {
         this(id, kind, title, body, summary, summaryTemplate,
                 audioPath, audioSizeBytes, durationMs, langA, langB, modelName,
-                turnCount, turnsJson, marksJson, "", createdAt, updatedAt);
+                turnCount, turnsJson, marksJson, "", createdAt, updatedAt,
+                1, true, 0L, 0L, "", "");
     }
 
     JournalEntry(long id, String kind, String title, String body,
@@ -54,6 +64,21 @@ final class JournalEntry {
                  String langA, String langB, String modelName,
                  int turnCount, String turnsJson, String marksJson, String speakersJson,
                  long createdAt, long updatedAt) {
+        this(id, kind, title, body, summary, summaryTemplate,
+                audioPath, audioSizeBytes, durationMs, langA, langB, modelName,
+                turnCount, turnsJson, marksJson, speakersJson, createdAt, updatedAt,
+                1, true, 0L, 0L, "", "");
+    }
+
+    JournalEntry(long id, String kind, String title, String body,
+                 String summary, String summaryTemplate,
+                 String audioPath, long audioSizeBytes, long durationMs,
+                 String langA, String langB, String modelName,
+                 int turnCount, String turnsJson, String marksJson, String speakersJson,
+                 long createdAt, long updatedAt,
+                 int revision, boolean hasExplicitTitle,
+                 long deletedAt, long deleteDeadlineAt,
+                 String tasksJson, String peaksJson) {
         this.id = id;
         this.kind = kind == null ? KIND_NOTE : kind;
         this.title = title == null ? "" : title;
@@ -72,6 +97,12 @@ final class JournalEntry {
         this.speakersJson = speakersJson == null ? "" : speakersJson;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.revision = Math.max(1, revision);
+        this.hasExplicitTitle = hasExplicitTitle;
+        this.deletedAt = Math.max(0L, deletedAt);
+        this.deleteDeadlineAt = Math.max(0L, deleteDeadlineAt);
+        this.tasksJson = tasksJson == null ? "" : tasksJson;
+        this.peaksJson = peaksJson == null ? "" : peaksJson;
     }
 
     boolean isNote() {
@@ -90,8 +121,40 @@ final class JournalEntry {
         return audioPath != null && !audioPath.trim().isEmpty();
     }
 
+    boolean isDeleted() {
+        return deletedAt > 0L;
+    }
+
     List<DialogueTurn> parseTurns() {
         return decodeTurns(turnsJson);
+    }
+
+    float[] parsePeaks() {
+        return decodePeaks(peaksJson);
+    }
+
+    static String encodePeaks(float[] peaks) {
+        if (peaks == null || peaks.length == 0) return "";
+        JSONArray arr = new JSONArray();
+        for (float p : peaks) {
+            int clamped = Math.max(0, Math.min(100, Math.round(p * 100f)));
+            arr.put(clamped);
+        }
+        return arr.toString();
+    }
+
+    static float[] decodePeaks(String json) {
+        if (json == null || json.trim().isEmpty()) return new float[0];
+        try {
+            JSONArray arr = new JSONArray(json);
+            float[] out = new float[arr.length()];
+            for (int i = 0; i < arr.length(); i++) {
+                out[i] = Math.max(0f, Math.min(1f, arr.optInt(i, 0) / 100f));
+            }
+            return out;
+        } catch (JSONException ignored) {
+            return new float[0];
+        }
     }
 
     /**
@@ -102,7 +165,7 @@ final class JournalEntry {
         if (!trimmedTitle.isEmpty()) return trimmedTitle;
         if (body != null) {
             for (String rawLine : body.split("\\r?\\n")) {
-                String line = rawLine.trim();
+                String line = JournalMarkdownFormatter.stripForPreview(rawLine).trim();
                 if (!line.isEmpty()) {
                     if (line.length() > 64) {
                         return line.substring(0, 61).trim() + "...";
@@ -116,16 +179,23 @@ final class JournalEntry {
 
     /**
      * Builds a short preview snippet for the journal list card.
+     * Returns an empty string if the body only duplicates the title.
      */
     static String buildSnippet(String title, String body) {
         String text = body == null ? "" : body.trim();
         if (text.isEmpty()) return "";
         String normalized = JournalMarkdownFormatter.stripForPreview(text);
         if (normalized.isEmpty()) return "";
-        String trimmedTitle = title == null ? "" : title.trim();
-        if (!trimmedTitle.isEmpty() && normalized.startsWith(trimmedTitle)) {
-            String rest = normalized.substring(trimmedTitle.length()).trim();
-            if (!rest.isEmpty()) normalized = rest;
+        String trimmedTitle = JournalMarkdownFormatter.stripForPreview(title == null ? "" : title).trim();
+        if (!trimmedTitle.isEmpty()) {
+            if (normalized.equalsIgnoreCase(trimmedTitle)) {
+                return "";
+            }
+            if (normalized.toLowerCase(Locale.ROOT).startsWith(trimmedTitle.toLowerCase(Locale.ROOT))) {
+                String rest = normalized.substring(trimmedTitle.length()).trim();
+                if (rest.isEmpty()) return "";
+                normalized = rest;
+            }
         }
         if (normalized.length() > 160) {
             return normalized.substring(0, 157).trim() + "...";
@@ -186,8 +256,7 @@ final class JournalEntry {
     }
 
     /**
-     * Plain-text representation used both for full-text search inside SQLite
-     * and for Copy / Share actions.
+     * Plain-text representation used both for Copy / Share actions and search.
      */
     static String formatDialoguePlainText(String title, List<DialogueTurn> turns) {
         StringBuilder sb = new StringBuilder();
@@ -213,6 +282,100 @@ final class JournalEntry {
             }
         }
         return sb.toString().trim();
+    }
+
+    /**
+     * Collects distinct language codes actually used across all turns of a dialogue,
+     * falling back to {@code langA}/{@code langB} if turns are empty.
+     */
+    static List<String> distinctLanguageTags(String langA, String langB, List<DialogueTurn> turns) {
+        Set<String> tags = new LinkedHashSet<>();
+        if (turns != null) {
+            for (DialogueTurn t : turns) {
+                if (t == null) continue;
+                if (t.sourceLang != null && !t.sourceLang.trim().isEmpty()) {
+                    tags.add(t.sourceLang.trim());
+                }
+                if (t.targetLang != null && !t.targetLang.trim().isEmpty()) {
+                    tags.add(t.targetLang.trim());
+                }
+            }
+        }
+        if (tags.isEmpty()) {
+            if (langA != null && !langA.trim().isEmpty()) tags.add(langA.trim());
+            if (langB != null && !langB.trim().isEmpty()) tags.add(langB.trim());
+        }
+        return new ArrayList<>(tags);
+    }
+
+    /**
+     * Returns searchable language names (Russian, English, native, and short codes)
+     * for every language actually spoken or translated in a dialogue.
+     */
+    static String buildDialogueLanguageSearchText(String langA, String langB, List<DialogueTurn> turns) {
+        List<String> tags = distinctLanguageTags(langA, langB, turns);
+        if (tags.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String tag : tags) {
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(DialogueSettings.shortCode(tag));
+            sb.append(' ').append(tag);
+            String ruName = languageSearchNameRu(tag);
+            if (!ruName.isEmpty()) sb.append(' ').append(ruName);
+            String enName = languageSearchNameEn(tag);
+            if (!enName.isEmpty()) sb.append(' ').append(enName);
+        }
+        return sb.toString().toLowerCase(Locale.ROOT);
+    }
+
+    private static String languageSearchNameRu(String tag) {
+        if (tag == null) return "";
+        String base = tag.toLowerCase(Locale.ROOT);
+        if (base.startsWith("ru")) return "русский";
+        if (base.startsWith("en")) return "английский";
+        if (base.startsWith("zh")) return "китайский";
+        if (base.startsWith("yue")) return "кантонский китайский";
+        if (base.startsWith("es")) return "испанский";
+        if (base.startsWith("de")) return "немецкий";
+        if (base.startsWith("fr")) return "французский";
+        if (base.startsWith("it")) return "итальянский";
+        if (base.startsWith("pt")) return "португальский";
+        if (base.startsWith("tr")) return "турецкий";
+        if (base.startsWith("ja")) return "японский";
+        if (base.startsWith("ko")) return "корейский";
+        if (base.startsWith("ar")) return "арабский";
+        if (base.startsWith("pl")) return "польский";
+        if (base.startsWith("uk")) return "украинский";
+        if (base.startsWith("kk")) return "казахский";
+        if (base.startsWith("vi")) return "вьетнамский";
+        if (base.startsWith("th")) return "тайский";
+        if (base.startsWith("hi")) return "хинди";
+        return "";
+    }
+
+    private static String languageSearchNameEn(String tag) {
+        if (tag == null) return "";
+        String base = tag.toLowerCase(Locale.ROOT);
+        if (base.startsWith("ru")) return "russian";
+        if (base.startsWith("en")) return "english";
+        if (base.startsWith("zh")) return "chinese mandarin";
+        if (base.startsWith("yue")) return "cantonese chinese";
+        if (base.startsWith("es")) return "spanish";
+        if (base.startsWith("de")) return "german";
+        if (base.startsWith("fr")) return "french";
+        if (base.startsWith("it")) return "italian";
+        if (base.startsWith("pt")) return "portuguese";
+        if (base.startsWith("tr")) return "turkish";
+        if (base.startsWith("ja")) return "japanese";
+        if (base.startsWith("ko")) return "korean";
+        if (base.startsWith("ar")) return "arabic";
+        if (base.startsWith("pl")) return "polish";
+        if (base.startsWith("uk")) return "ukrainian";
+        if (base.startsWith("kk")) return "kazakh";
+        if (base.startsWith("vi")) return "vietnamese";
+        if (base.startsWith("th")) return "thai";
+        if (base.startsWith("hi")) return "hindi";
+        return "";
     }
 
     /**

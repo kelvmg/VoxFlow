@@ -1171,6 +1171,15 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void startCapture() {
+        MicrophoneArbiter.Conflict conflict =
+                MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.KEYBOARD);
+        if (conflict != MicrophoneArbiter.Conflict.NONE) {
+            String msg = MicrophoneArbiter.conflictMessage(this, conflict);
+            if (msg != null) {
+                android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
         if (!hasMicPermission()) {
             presentIssueSheetOrLetterState(ImeSheetController.SheetKind.PERMISSION, null);
             return;
@@ -1209,6 +1218,14 @@ public class RustInputMethodService extends InputMethodService {
             return;
         }
 
+        if (!MicrophoneArbiter.tryAcquireMic(MicrophoneArbiter.Owner.KEYBOARD)) {
+            String msg = MicrophoneArbiter.conflictMessage(this,
+                    MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.KEYBOARD));
+            if (msg != null) {
+                android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
         recordPendingLoad = false;
         closeOverlayPanelsSilently();
         showEmojiRow(false);
@@ -1259,6 +1276,7 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void releaseAudioFocus() {
+        MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.KEYBOARD);
         if (pauseAudioActive) {
             audioPauser.abandon(this);
             pauseAudioActive = false;

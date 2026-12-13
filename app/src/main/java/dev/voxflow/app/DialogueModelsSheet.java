@@ -88,12 +88,11 @@ public class DialogueModelsSheet extends BottomSheetDialogFragment {
             render();
         });
 
-        autoSpeakSwitch.setChecked(DialogueSettings.isAutoSpeak(requireContext()));
-        autoSpeakSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            DialogueSettings.setAutoSpeak(requireContext(), isChecked);
-            notifyHost();
-        });
-        view.findViewById(R.id.row_dialogue_auto_speak).setOnClickListener(v -> autoSpeakSwitch.toggle());
+        // Auto-speak is strictly session-scoped (starts OFF for each new or resumed dialogue).
+        View autoSpeakRow = view.findViewById(R.id.row_dialogue_auto_speak);
+        if (autoSpeakRow != null) {
+            autoSpeakRow.setVisibility(View.GONE);
+        }
 
         view.findViewById(R.id.btn_sheet_open_models).setOnClickListener(v -> {
             dismissAllowingStateLoss();

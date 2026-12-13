@@ -952,4 +952,144 @@
         <item quantity="many">%1$d реплик · тап для воспроизведения</item>
         <item quantity="other">%1$d реплик · тап для воспроизведения</item>
     </plurals>
+
+    <!-- VoxFlow 0.40.0 Основа, Навигация, Настройки, Помощь, Импорт, Отмена, Диалоги, Заметки -->
+    <string name="audio_conflict_recorder_active">Сейчас идёт запись диктофона. Сначала остановите её.</string>
+    <string name="audio_conflict_recorder_paused">Диктофон на паузе. Завершите или отмените запись.</string>
+    <string name="audio_conflict_keyboard_active">Сейчас идёт диктовка с клавиатуры.</string>
+    <string name="audio_conflict_dialogue_active">Микрофон занят переводчиком диалогов.</string>
+    <string name="audio_conflict_busy">Микрофон сейчас занят.</string>
+    <string name="transcribe_notif_channel">Расшифровка записей</string>
+    <string name="transcribe_notif_queued">В очереди на расшифровку</string>
+    <string name="transcribe_notif_starting">Подготовка аудио</string>
+    <string name="transcribe_notif_progress">Расшифровка · %1$d%%</string>
+    <string name="job_interrupted_by_system">Прервано системой</string>
+    <string name="job_retry">Повторить</string>
+
+    <string name="nav_recordings">Записи</string>
+    <string name="nav_notes">Заметки</string>
+    <string name="nav_dialogues">Диалоги</string>
+    <string name="nav_settings">Настройки</string>
+    <string name="shortcut_new_note_short">Новая заметка</string>
+    <string name="shortcut_new_note_long">Создать новую заметку в VoxFlow</string>
+
+    <string name="settings_title">Настройки</string>
+    <string name="settings_quick_start">Быстрый старт</string>
+    <string name="settings_step_of_4">Шаг %1$d из 4</string>
+    <string name="settings_keyboard">Клавиатура</string>
+    <string name="settings_speech_model">Модель речи</string>
+    <string name="settings_dictation">Диктовка</string>
+    <string name="settings_processing">Обработка и перевод</string>
+    <string name="settings_ai_server">Сервер ИИ</string>
+    <string name="settings_markdown_copies">Копии Markdown</string>
+    <string name="settings_appearance">Оформление</string>
+    <string name="settings_help">Помощь</string>
+    <string name="settings_data_transfer">Передача данных</string>
+    <string name="settings_setup_action">Настроить</string>
+    <string name="settings_choose_action">Выбрать</string>
+    <string name="settings_off_short">Выкл.</string>
+    <string name="settings_on_short">Вкл.</string>
+    <string name="settings_done">Готово</string>
+    <string name="settings_step_model">Модель речи</string>
+    <string name="settings_step_enable_kb">Включить клавиатуру</string>
+    <string name="settings_step_select_kb">Выбрать VoxFlow</string>
+    <string name="settings_step_mic">Доступ к микрофону</string>
+    <string name="settings_step_mic_hint">Доступ к микрофону нужен для диктовки и записи.</string>
+
+    <string name="data_transfer_title">Передача данных</string>
+    <string name="data_transfer_on_device_label">На телефоне</string>
+    <string name="data_transfer_on_device_body">Речь, аудиозаписи, база голосов и оригиналы заметок остаются на телефоне.</string>
+    <string name="data_transfer_server_label">Сервер ИИ</string>
+    <string name="data_transfer_server_none">Не настроен · всё остаётся локально</string>
+    <string name="data_transfer_server_body">При обработке сервер получает текст, инструкции и словарь, если он заполнен. Для перевода диалога могут передаваться до 3 предыдущих переведённых реплик текущего сеанса.</string>
+    <string name="data_transfer_reset_consents">Сбросить согласия</string>
+    <string name="data_transfer_consents_reset_done">Сохранённые согласия сброшены</string>
+
+    <string name="mirror_screen_title">Копии Markdown</string>
+    <string name="mirror_access_lost_banner">Нет доступа к папке. Оригиналы остались в VoxFlow.</string>
+    <string name="mirror_restore_access">Вернуть доступ</string>
+    <string name="mirror_copies_enabled">Копии включены</string>
+    <string name="mirror_copies_disabled">Копии отключены</string>
+    <string name="mirror_description">Заметки, записи и диалоги сохраняются в отдельных файлах .md. Другие приложения с доступом к папке смогут их прочитать.</string>
+    <string name="mirror_disable_action">Отключить копии</string>
+    <string name="mirror_export_all_now">Выгрузить все сейчас</string>
+    <string name="mirror_choose_folder_btn">Выбрать папку</string>
+    <string name="mirror_partial_failure">Выгружено %1$d, не удалось %2$d. Проверьте доступ и свободное место.</string>
+    <string name="mirror_delete_ok">Удалено</string>
+    <string name="mirror_delete_still_exists">Файл остался в папке</string>
+    <string name="mirror_delete_unverified">Удаление файла не подтверждено</string>
+
+    <string name="help_title">Помощь</string>
+    <string name="help_search_hint">Поиск по статьям</string>
+    <string name="help_whats_new">Что нового</string>
+    <string name="help_empty">Ничего не найдено</string>
+    <string name="help_return_action">Вернуться к действию</string>
+
+    <string name="undo_delete_action">Отменить</string>
+    <string name="undo_deleted_recording">Запись удалена</string>
+    <string name="undo_deleted_note">Заметка удалена</string>
+    <string name="undo_deleted_dialogue">Диалог удалён</string>
+    <string name="undo_restored">Восстановлено</string>
+
+    <string name="recorder_paused_after_call">Пауза после звонка · нажмите «Продолжить»</string>
+    <string name="recorder_audio_only_mode">Только аудио · без модели речи</string>
+    <string name="recorder_import_btn">Импорт аудио</string>
+    <string name="recorder_import_title">Импорт аудио</string>
+    <string name="recorder_import_save_only">Сохранить только аудио</string>
+    <string name="recorder_import_save_and_transcribe">Импортировать и расшифровать</string>
+    <string name="recorder_import_limit_note">Файлы длиннее 15 минут или больше 100 МБ можно сохранить только как аудио.</string>
+    <string name="recorder_import_err_empty">Файл пустой.</string>
+    <string name="recorder_import_err_no_track">В файле нет аудиодорожки.</string>
+    <string name="recorder_import_err_unsupported">Формат аудио не поддерживается на этом устройстве.</string>
+    <string name="recorder_import_err_corrupt">Файл повреждён или не читается.</string>
+    <string name="recorder_import_err_storage">Недостаточно свободного места.</string>
+    <string name="recorder_import_err_read">Не удалось прочитать выбранный файл.</string>
+    <string name="recorder_tasks_section">Задачи</string>
+    <string name="recorder_export_parts_title">Экспорт записи</string>
+    <string name="recorder_retranscribe_warn">Текущая расшифровка будет заменена. База голосов спикеров сохранится.</string>
+    <string name="recorder_delete_audio_irreversible">Аудиофайл будет удалён безвозвратно. Текст расшифровки, итоги, задачи и метки останутся.</string>
+
+    <string name="note_conflict_title">Заметка изменилась во время ожидания</string>
+    <string name="note_conflict_sent_label">Отправлено</string>
+    <string name="note_conflict_now_label">Сейчас</string>
+    <string name="note_conflict_retry_ai">Обработать заново</string>
+    <string name="note_conflict_copy_result">Скопировать результат</string>
+    <string name="note_conflict_save_copy">Сохранить отдельной заметкой</string>
+    <string name="note_ai_disclosure">На сервер уйдут текст заметки и инструкция.</string>
+    <string name="note_ai_disclosure_glossary">На сервер уйдут текст заметки, инструкция и словарь (%1$d терм.).</string>
+    <string name="note_ai_send_btn">Отправить</string>
+    <string name="note_ai_undo_last">Отменить правку ИИ</string>
+    <string name="note_save_failed_sqlite">Не удалось сохранить заметку. Текст остался на экране, его можно скопировать.</string>
+    <string name="note_draft_restored">Восстановлен несохранённый черновик</string>
+    <string name="note_toc_title">Оглавление</string>
+    <string name="note_search_in_note">Поиск в заметке</string>
+
+    <string name="dialogue_resume_consent_title">Отправлять новые фразы на %1$s?</string>
+    <string name="dialogue_resume_consent_body">Сохранённая история останется на телефоне. На %1$s (%2$s) будут отправляться только новые фразы с этого момента.</string>
+    <string name="dialogue_single_retry_title">Перевести эту фразу?</string>
+    <string name="dialogue_single_retry_body">На %1$s (%2$s) уйдёт только эта фраза, без истории разговора.</string>
+    <string name="dialogue_single_retry_btn">Перевести фразу</string>
+    <string name="dialogue_unsaved_title">Несохранённый диалог</string>
+    <string name="dialogue_unsaved_body">Сохранить разговор перед выходом?</string>
+    <string name="dialogue_unsaved_save">Сохранить</string>
+    <string name="dialogue_unsaved_discard">Не сохранять</string>
+    <string name="dialogue_missing_original_title">Исходный диалог удалён</string>
+    <string name="dialogue_missing_original_body">Сохранить этот разговор как новую копию?</string>
+    <string name="dialogue_save_as_new">Сохранить копией</string>
+    <string name="dialogue_tts_missing">Голос для языка %1$s не установлен на телефоне.</string>
+    <string name="dialogue_auto_speak_session">Озвучивать автоматически (в этом сеансе)</string>
+
+    <string name="processing_mode_raw">Как есть</string>
+    <string name="processing_mode_style">Оформить</string>
+    <string name="processing_mode_translate">Перевести</string>
+    <string name="processing_compare_action">Сравнить</string>
+    <string name="processing_retry_step">Повторить шаг</string>
+    <string name="processing_stays_local">Диктовка остаётся на телефоне</string>
+    <string name="processing_sample_raw">аня не переноси встречу на 15 мая</string>
+    <string name="processing_sample_styled">Аня, пожалуйста, не переноси встречу на 15 мая.</string>
+    <string name="journal_group_today">Сегодня</string>
+    <string name="journal_group_yesterday">Вчера</string>
+    <string name="journal_copy">Скопировать</string>
+    <string name="journal_copied">Скопировано</string>
+    <string name="more_options">Ещё</string>
 </resources>

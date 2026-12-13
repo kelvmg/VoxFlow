@@ -86,6 +86,7 @@ public class Wave1And2SettingsTest {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Activity home = InstrumentationRegistry.getInstrumentation().startActivitySync(intent);
         try {
+            onView(withId(R.id.nav_tab_settings)).perform(click());
             onView(withId(R.id.seg_theme_dark)).perform(scrollTo(), click());
             assertEquals(AppCompatDelegate.MODE_NIGHT_YES, ThemePrefs.getMode(context));
 

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_note"
+        android:enabled="true"
+        android:icon="@drawable/vf_contour_notes"
+        android:shortcutShortLabel="@string/shortcut_new_note_short"
+        android:shortcutLongLabel="@string/shortcut_new_note_long">
+        <intent
+            android:action="dev.voxflow.app.action.NEW_NOTE"
+            android:targetPackage="dev.voxflow.app"
+            android:targetClass="dev.voxflow.app.HomeActivity" />
+    </shortcut>
+</shortcuts>

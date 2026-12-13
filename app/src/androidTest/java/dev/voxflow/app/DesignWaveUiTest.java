@@ -61,28 +61,27 @@ public class DesignWaveUiTest {
     }
 
     @Test
-    public void homeVariantAHas48dpTargetsAndSearchButton() {
+    public void homeFourTabNavHas48dpTargetsAndSearchField() {
         try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
-            onView(withId(R.id.btn_home_search)).check(matches(isDisplayed()));
-            onView(withId(R.id.btn_home_quick_record)).check(matches(isDisplayed()));
-            onView(withId(R.id.btn_home_quick_note)).check(matches(isDisplayed()));
-            onView(withId(R.id.btn_home_dialogue_history)).check(matches(isDisplayed()));
+            onView(withId(R.id.input_search_recordings)).check(matches(isDisplayed()));
+            onView(withId(R.id.btn_tab_record)).check(matches(isDisplayed()));
+            onView(withId(R.id.nav_tab_recordings)).check(matches(isDisplayed()));
+            onView(withId(R.id.nav_tab_notes)).check(matches(isDisplayed()));
+            onView(withId(R.id.nav_tab_dialogues)).check(matches(isDisplayed()));
+            onView(withId(R.id.nav_tab_settings)).check(matches(isDisplayed()));
 
             scenario.onActivity(activity -> {
                 int minPx = Math.round(48f * activity.getResources().getDisplayMetrics().density) - 1;
-                View search = activity.findViewById(R.id.btn_home_search);
-                View rec = activity.findViewById(R.id.btn_home_quick_record);
-                View note = activity.findViewById(R.id.btn_home_quick_note);
-                View hist = activity.findViewById(R.id.btn_home_dialogue_history);
-                assertTrue("search height >= 48dp", search.getHeight() >= minPx);
+                View rec = activity.findViewById(R.id.btn_tab_record);
+                View tab0 = activity.findViewById(R.id.nav_tab_recordings);
+                View tab1 = activity.findViewById(R.id.nav_tab_notes);
+                View tab2 = activity.findViewById(R.id.nav_tab_dialogues);
+                View tab3 = activity.findViewById(R.id.nav_tab_settings);
                 assertTrue("record btn height >= 48dp", rec.getHeight() >= minPx);
-                assertTrue("note btn height >= 48dp", note.getHeight() >= minPx);
-                assertTrue("history btn height >= 48dp", hist.getHeight() >= minPx);
-
-                android.widget.TextView recBadge = activity.findViewById(R.id.txt_home_recorder_badge);
-                android.widget.TextView noteBadge = activity.findViewById(R.id.txt_home_journal_badge);
-                assertTrue(recBadge.getText().toString().contains("\u203A"));
-                assertTrue(noteBadge.getText().toString().contains("\u203A"));
+                assertTrue("tab0 height >= 48dp", tab0.getHeight() >= minPx);
+                assertTrue("tab1 height >= 48dp", tab1.getHeight() >= minPx);
+                assertTrue("tab2 height >= 48dp", tab2.getHeight() >= minPx);
+                assertTrue("tab3 height >= 48dp", tab3.getHeight() >= minPx);
             });
         }
     }
@@ -125,9 +124,11 @@ public class DesignWaveUiTest {
             PostProcessingSettings.setEndpoint(context, "https://other.example.org/v1");
             assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmed(context));
 
-            // Comparison sheet renders sent text + AI suggestion cleanly
+            // Comparison sheet renders sent text + AI suggestion cleanly when unchanged
             try (ActivityScenario<NoteEditorActivity> scenario = ActivityScenario.launch(NoteEditorActivity.class)) {
                 scenario.onActivity(activity -> {
+                    ((android.widget.EditText) activity.findViewById(R.id.input_note_body))
+                            .setText("Не покупай билеты до пятницы.");
                     activity.showAiResultDialog(
                             "Задачи",
                             "Не покупай билеты до пятницы.",

@@ -945,4 +945,144 @@
         <item quantity="one">%1$d turn · tap to play</item>
         <item quantity="other">%1$d turns · tap to play</item>
     </plurals>
+
+    <!-- VoxFlow 0.40.0 Foundation, Navigation, Settings, Help, Import, Undo, Dialogues, Notes -->
+    <string name="audio_conflict_recorder_active">Recorder is active. Pause or stop it first.</string>
+    <string name="audio_conflict_recorder_paused">Recorder is paused. Finish or cancel the recording first.</string>
+    <string name="audio_conflict_keyboard_active">Keyboard dictation is active.</string>
+    <string name="audio_conflict_dialogue_active">Dialogue translator is using the microphone.</string>
+    <string name="audio_conflict_busy">Microphone is busy right now.</string>
+    <string name="transcribe_notif_channel">Recording transcription</string>
+    <string name="transcribe_notif_queued">Queued for transcription</string>
+    <string name="transcribe_notif_starting">Preparing audio</string>
+    <string name="transcribe_notif_progress">Transcribing · %1$d%%</string>
+    <string name="job_interrupted_by_system">Interrupted by the system</string>
+    <string name="job_retry">Retry</string>
+
+    <string name="nav_recordings">Recordings</string>
+    <string name="nav_notes">Notes</string>
+    <string name="nav_dialogues">Dialogues</string>
+    <string name="nav_settings">Settings</string>
+    <string name="shortcut_new_note_short">New note</string>
+    <string name="shortcut_new_note_long">Create a new VoxFlow note</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_quick_start">Quick start</string>
+    <string name="settings_step_of_4">Step %1$d of 4</string>
+    <string name="settings_keyboard">Keyboard</string>
+    <string name="settings_speech_model">Speech model</string>
+    <string name="settings_dictation">Dictation</string>
+    <string name="settings_processing">Processing &amp; translation</string>
+    <string name="settings_ai_server">AI server</string>
+    <string name="settings_markdown_copies">Markdown copies</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_help">Help</string>
+    <string name="settings_data_transfer">Data transfer</string>
+    <string name="settings_setup_action">Set up</string>
+    <string name="settings_choose_action">Choose</string>
+    <string name="settings_off_short">Off</string>
+    <string name="settings_on_short">On</string>
+    <string name="settings_done">Done</string>
+    <string name="settings_step_model">Speech model</string>
+    <string name="settings_step_enable_kb">Enable keyboard</string>
+    <string name="settings_step_select_kb">Select VoxFlow</string>
+    <string name="settings_step_mic">Microphone access</string>
+    <string name="settings_step_mic_hint">Microphone access is needed for dictation and recording.</string>
+
+    <string name="data_transfer_title">Data transfer</string>
+    <string name="data_transfer_on_device_label">On this phone</string>
+    <string name="data_transfer_on_device_body">Speech recognition, audio recordings, voice profiles, and note originals stay on your phone.</string>
+    <string name="data_transfer_server_label">AI server</string>
+    <string name="data_transfer_server_none">Not configured · everything stays local</string>
+    <string name="data_transfer_server_body">When processing is enabled, the server receives text, your instructions, and glossary terms if filled. Dialogue translation may include up to 3 previous translated turns from the current session.</string>
+    <string name="data_transfer_reset_consents">Reset consents</string>
+    <string name="data_transfer_consents_reset_done">Saved server consents cleared</string>
+
+    <string name="mirror_screen_title">Markdown copies</string>
+    <string name="mirror_access_lost_banner">Folder access lost. Originals remain safely in VoxFlow.</string>
+    <string name="mirror_restore_access">Restore access</string>
+    <string name="mirror_copies_enabled">Copies enabled</string>
+    <string name="mirror_copies_disabled">Copies disabled</string>
+    <string name="mirror_description">Notes, recordings, and dialogues are saved as separate .md files. Other apps with access to this folder can read them.</string>
+    <string name="mirror_disable_action">Disable copies</string>
+    <string name="mirror_export_all_now">Export all now</string>
+    <string name="mirror_choose_folder_btn">Choose folder</string>
+    <string name="mirror_partial_failure">Exported %1$d, failed %2$d. Check folder space or access.</string>
+    <string name="mirror_delete_ok">Deleted</string>
+    <string name="mirror_delete_still_exists">File remained in folder</string>
+    <string name="mirror_delete_unverified">File deletion not verified (no folder access)</string>
+
+    <string name="help_title">Help</string>
+    <string name="help_search_hint">Search articles</string>
+    <string name="help_whats_new">What\'s new</string>
+    <string name="help_empty">No matching articles</string>
+    <string name="help_return_action">Back to action</string>
+
+    <string name="undo_delete_action">Undo</string>
+    <string name="undo_deleted_recording">Recording deleted</string>
+    <string name="undo_deleted_note">Note deleted</string>
+    <string name="undo_deleted_dialogue">Dialogue deleted</string>
+    <string name="undo_restored">Restored</string>
+
+    <string name="recorder_paused_after_call">Paused after phone call · tap Resume to continue</string>
+    <string name="recorder_audio_only_mode">Audio only · no speech model</string>
+    <string name="recorder_import_btn">Import audio</string>
+    <string name="recorder_import_title">Import audio</string>
+    <string name="recorder_import_save_only">Save audio only</string>
+    <string name="recorder_import_save_and_transcribe">Import and transcribe</string>
+    <string name="recorder_import_limit_note">Files over 15 minutes or 100 MB can be saved as audio only in this candidate.</string>
+    <string name="recorder_import_err_empty">File is empty.</string>
+    <string name="recorder_import_err_no_track">No audio track found in this file.</string>
+    <string name="recorder_import_err_unsupported">Audio format is not supported on this device.</string>
+    <string name="recorder_import_err_corrupt">File appears damaged or unreadable.</string>
+    <string name="recorder_import_err_storage">Not enough free storage space.</string>
+    <string name="recorder_import_err_read">Could not read the selected file.</string>
+    <string name="recorder_tasks_section">Tasks</string>
+    <string name="recorder_export_parts_title">Export recording</string>
+    <string name="recorder_retranscribe_warn">Current transcript will be replaced. Speaker profiles in your voice library will remain intact.</string>
+    <string name="recorder_delete_audio_irreversible">Audio file will be permanently removed. Transcript, summary, tasks, and marks will stay.</string>
+
+    <string name="note_conflict_title">Note changed while waiting</string>
+    <string name="note_conflict_sent_label">Sent</string>
+    <string name="note_conflict_now_label">Now</string>
+    <string name="note_conflict_retry_ai">Process again</string>
+    <string name="note_conflict_copy_result">Copy result</string>
+    <string name="note_conflict_save_copy">Save as new note</string>
+    <string name="note_ai_disclosure">Server will receive the note text and instruction.</string>
+    <string name="note_ai_disclosure_glossary">Server will receive the note text, instruction, and glossary (%1$d terms).</string>
+    <string name="note_ai_send_btn">Send</string>
+    <string name="note_ai_undo_last">Undo AI change</string>
+    <string name="note_save_failed_sqlite">Could not save note. Your text is still here; copy it if needed.</string>
+    <string name="note_draft_restored">Unsaved draft restored</string>
+    <string name="note_toc_title">Outline</string>
+    <string name="note_search_in_note">Find in note</string>
+
+    <string name="dialogue_resume_consent_title">Send new phrases to %1$s?</string>
+    <string name="dialogue_resume_consent_body">Saved history stays on this phone. Only new phrases starting from this moment will be sent to %1$s (%2$s).</string>
+    <string name="dialogue_single_retry_title">Translate this phrase?</string>
+    <string name="dialogue_single_retry_body">Only this single phrase will be sent to %1$s (%2$s), without conversation history.</string>
+    <string name="dialogue_single_retry_btn">Translate phrase</string>
+    <string name="dialogue_unsaved_title">Unsaved dialogue</string>
+    <string name="dialogue_unsaved_body">Save this conversation before leaving?</string>
+    <string name="dialogue_unsaved_save">Save</string>
+    <string name="dialogue_unsaved_discard">Discard</string>
+    <string name="dialogue_missing_original_title">Original dialogue was deleted</string>
+    <string name="dialogue_missing_original_body">Save this conversation as a new copy?</string>
+    <string name="dialogue_save_as_new">Save as new</string>
+    <string name="dialogue_tts_missing">Voice for %1$s is not installed on this phone.</string>
+    <string name="dialogue_auto_speak_session">Auto-speak (this session)</string>
+
+    <string name="processing_mode_raw">As is</string>
+    <string name="processing_mode_style">Style</string>
+    <string name="processing_mode_translate">Translate</string>
+    <string name="processing_compare_action">Compare</string>
+    <string name="processing_retry_step">Retry failed step</string>
+    <string name="processing_stays_local">Dictation stays on this phone</string>
+    <string name="processing_sample_raw">anya please do not move the meeting to may 15</string>
+    <string name="processing_sample_styled">Anya, please do not move the meeting to May 15.</string>
+    <string name="journal_group_today">Today</string>
+    <string name="journal_group_yesterday">Yesterday</string>
+    <string name="journal_copy">Copy</string>
+    <string name="journal_copied">Copied</string>
+    <string name="more_options">More options</string>
 </resources>

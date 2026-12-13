@@ -113,7 +113,7 @@ public class JournalActivity extends AppCompatActivity {
         mirrorDialog = new MarkdownMirrorDialog(this, this::refreshHeaderIcons);
         mdFolderButton.setOnClickListener(v -> {
             Haptics.keyTap(v);
-            mirrorDialog.show();
+            startActivity(new Intent(this, MarkdownMirrorActivity.class));
         });
         searchInput = findViewById(R.id.input_journal_search);
         searchClearButton = findViewById(R.id.btn_journal_search_clear);

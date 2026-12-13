@@ -1,0 +1,159 @@
+package dev.voxflow.app;
+
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * Pure-JVM unit tests for VoxFlow 0.40.0 foundation logic:
+ * RecordingTasks, DialoguePrompt context filtering & zero-context single retry,
+ * JournalEntry non-duplicating snippets & mixed-language search indexing,
+ * AudioImporter limits & extension inference, MicrophoneArbiter, and HelpArticles.
+ */
+public class VoxFlow040LogicTest {
+
+    @Test
+    public void recordingTasksParseValidateTimecodesAndPreserveCheckmarks() {
+        String md = "## Задачи\n"
+                + "- [ ] [01:30] Подготовить план встречи\n"
+                + "- [x] [99:59] Неверный таймкод вне длительности\n"
+                + "```\n- [ ] не задача внутри кода\n```\n"
+                + "- [ ] Проверить смету";
+
+        List<RecordingTasks.TaskItem> parsed = RecordingTasks.parseFromMarkdown(md, 180_000L, null);
+        assertEquals(3, parsed.size());
+        assertFalse(parsed.get(0).done);
+        assertEquals(90_000L, parsed.get(0).timeMs);
+        assertTrue(parsed.get(1).done);
+        assertEquals(-1L, parsed.get(1).timeMs);
+        assertEquals(-1L, parsed.get(2).timeMs);
+
+        // Toggle first task and re-parse with updated markdown: prior checkmark must be preserved
+        List<RecordingTasks.TaskItem> toggled = RecordingTasks.toggleById(parsed, parsed.get(0).id);
+        assertTrue(toggled.get(0).done);
+
+        List<RecordingTasks.TaskItem> reparsed = RecordingTasks.parseFromMarkdown(md, 180_000L, toggled);
+        assertTrue("manual checkmark must survive summary re-parse", reparsed.get(0).done);
+
+        // Round-trip JSON encoding
+        String json = RecordingTasks.encode(toggled);
+        List<RecordingTasks.TaskItem> decoded = RecordingTasks.decode(json);
+        assertEquals(3, decoded.size());
+        assertEquals(toggled.get(0).id, decoded.get(0).id);
+        assertTrue(decoded.get(0).done);
+    }
+
+    @Test
+    public void dialoguePromptExcludesUntranslatedAndLocalTurnsFromNetworkContext() {
+        DialogueTurn localTurn = new DialogueTurn(1, true, "ru-RU", "en-US", "Локальная фраза");
+        localTurn.localOnly = true;
+
+        DialogueTurn failedTurn = new DialogueTurn(2, true, "ru-RU", "en-US", "Неудавшаяся фраза");
+        failedTurn.translationError = "Нет сети";
+
+        DialogueTurn okTurn = new DialogueTurn(3, true, "ru-RU", "en-US", "Аня, не переноси встречу на 15 мая");
+        okTurn.translatedText = "Anya, do not move the meeting to May 15";
+
+        DialogueTurn currentTurn = new DialogueTurn(4, false, "en-US", "ru-RU", "Okay, May 15 works");
+
+        List<DialogueTurn> all = Arrays.asList(localTurn, failedTurn, okTurn, currentTurn);
+        List<DialoguePrompt.ContextLine> ctx = DialoguePrompt.selectNetworkContext(all, 4, 1);
+        assertEquals(1, ctx.size());
+        assertEquals("Аня, не переноси встречу на 15 мая", ctx.get(0).original);
+
+        // Raising context boundary above turn 3 excludes prior history completely
+        List<DialoguePrompt.ContextLine> afterBoundary = DialoguePrompt.selectNetworkContext(all, 4, 4);
+        assertTrue(afterBoundary.isEmpty());
+
+        // Single-turn history retry strictly omits context even if context list is non-empty
+        String zeroCtxTemplate = DialoguePrompt.buildTemplate("ru-RU", "en-US", ctx, "", false);
+        assertFalse(zeroCtxTemplate.contains("Recent conversation context"));
+        assertFalse(zeroCtxTemplate.contains("Аня"));
+    }
+
+    @Test
+    public void journalEntrySnippetSkipsTitleDuplicateAndIndexesMixedDialogueLanguages() {
+        assertEquals("", JournalEntry.buildSnippet("План на неделю", "План на неделю"));
+        assertEquals("", JournalEntry.buildSnippet("План на неделю", "## План на неделю"));
+        assertEquals("Обсудить бюджет",
+                JournalEntry.buildSnippet("План на неделю", "План на неделю\nОбсудить бюджет"));
+
+        DialogueTurn t1 = new DialogueTurn(1, true, "ru-RU", "en-US", "Привет");
+        t1.translatedText = "Hello";
+        DialogueTurn t2 = new DialogueTurn(2, false, "zh-CN", "ru-RU", "你好");
+        t2.translatedText = "Здравствуйте";
+
+        String searchText = JournalEntry.buildDialogueLanguageSearchText("ru-RU", "en-US", Arrays.asList(t1, t2));
+        assertTrue(searchText.contains("китайский"));
+        assertTrue(searchText.contains("chinese"));
+        assertTrue(searchText.contains("английский"));
+        assertTrue(searchText.contains("русский"));
+    }
+
+    @Test
+    public void audioImporterLimitsAndExtensionsAreEnforced() {
+        assertFalse(AudioImporter.isOverTranscribeLimit(15L * 60L * 1000L, 100L * 1024L * 1024L));
+        assertTrue(AudioImporter.isOverTranscribeLimit(15L * 60L * 1000L + 1L, 1024L));
+        assertTrue(AudioImporter.isOverTranscribeLimit(60_000L, 100L * 1024L * 1024L + 1L));
+
+        assertEquals(".mp3", AudioImporter.inferExtension("interview.MP3", null));
+        assertEquals(".opus", AudioImporter.inferExtension("voice.opus", "audio/ogg"));
+        assertEquals(".ogg", AudioImporter.inferExtension("voice.ogg", null));
+        assertEquals(".flac", AudioImporter.inferExtension("studio.flac", null));
+        assertEquals(".wav", AudioImporter.inferExtension("unknown", "audio/x-wav"));
+        assertEquals("meeting_notes", AudioImporter.stripExtension("meeting_notes.m4a"));
+    }
+
+    @Test
+    public void journalMarkdownFormatterIncludesRecordingTasksAndPreservesAudioExtension() {
+        List<RecordingTasks.TaskItem> tasks = Collections.singletonList(
+                new RecordingTasks.TaskItem("abc", "Отправить протокол", true, -1L));
+        JournalEntry rec = new JournalEntry(
+                7L, JournalEntry.KIND_RECORDING, "Созвон", "Текст", "Кратко", "Итоги",
+                "imp_123.mp3", 1024L, 60_000L, "", "", "GigaAM v4",
+                0, "", "", "", 1700000000000L, 1700000000000L,
+                1, true, 0L, 0L, RecordingTasks.encode(tasks), "");
+
+        String md = JournalMarkdownFormatter.formatEntry(rec);
+        assertTrue(md.contains("## Задачи"));
+        assertTrue(md.contains("- [x] Отправить протокол"));
+        assertTrue(JournalMarkdownFormatter.buildAudioFileName(rec).endsWith(".mp3"));
+    }
+
+    @Test
+    public void microphoneArbiterPreventsConcurrentCaptureAndReleasesCleanly() {
+        MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.KEYBOARD);
+        MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.DIALOGUE_MIC);
+        MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.RECORDER);
+
+        assertTrue(MicrophoneArbiter.tryAcquireMic(MicrophoneArbiter.Owner.KEYBOARD));
+        assertTrue(MicrophoneArbiter.isInteractiveDictationActive());
+        assertFalse(MicrophoneArbiter.tryAcquireMic(MicrophoneArbiter.Owner.DIALOGUE_MIC));
+        assertEquals(MicrophoneArbiter.Conflict.KEYBOARD_ACTIVE,
+                MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.DIALOGUE_MIC));
+
+        MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.KEYBOARD);
+        assertFalse(MicrophoneArbiter.isInteractiveDictationActive());
+        assertEquals(MicrophoneArbiter.Conflict.NONE,
+                MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.DIALOGUE_MIC));
+    }
+
+    @Test
+    public void helpArticlesAreAvailableOfflineInRussianAndEnglish() {
+        assertEquals(9, HelpArticles.all().size());
+        assertFalse(HelpArticles.search("звонк", true).isEmpty());
+        assertFalse(HelpArticles.search("Markdown", false).isEmpty());
+        assertNotNull(HelpArticles.findById("privacy"));
+        assertEquals(3, HelpArticles.whatsNew040().size());
+        assertTrue(HelpArticles.isRussian(new Locale("ru", "RU")));
+        assertFalse(HelpArticles.isRussian(Locale.US));
+    }
+}
