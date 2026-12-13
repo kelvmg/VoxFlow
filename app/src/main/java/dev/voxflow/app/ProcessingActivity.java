@@ -18,9 +18,10 @@ import com.google.android.material.snackbar.Snackbar;
  * explicit recipient consent before enabling any server transmission.
  */
 public class ProcessingActivity extends AppCompatActivity {
-    private View modeCardRaw;
-    private View modeCardStyle;
-    private View modeCardTranslate;
+    private android.widget.LinearLayout modeCardsContainer;
+    private android.widget.LinearLayout modeCardRaw;
+    private android.widget.LinearLayout modeCardStyle;
+    private android.widget.LinearLayout modeCardTranslate;
     private ImageView iconModeRaw;
     private ImageView iconModeStyle;
     private ImageView iconModeTranslate;
@@ -61,6 +62,7 @@ public class ProcessingActivity extends AppCompatActivity {
             }
         });
 
+        modeCardsContainer = findViewById(R.id.mode_cards_container);
         modeCardRaw = findViewById(R.id.mode_card_raw);
         modeCardStyle = findViewById(R.id.mode_card_style);
         modeCardTranslate = findViewById(R.id.mode_card_translate);
@@ -70,6 +72,7 @@ public class ProcessingActivity extends AppCompatActivity {
         txtModeRaw = findViewById(R.id.txt_mode_raw);
         txtModeStyle = findViewById(R.id.txt_mode_style);
         txtModeTranslate = findViewById(R.id.txt_mode_translate);
+        applyResponsiveModeLayout();
         txtSampleCaption = findViewById(R.id.txt_sample_caption);
         txtSamplePreview = findViewById(R.id.txt_sample_preview);
         translationLangSegments = findViewById(R.id.translation_lang_segments);
@@ -328,6 +331,59 @@ public class ProcessingActivity extends AppCompatActivity {
             return host + " · " + model;
         }
         return getString(R.string.processing_connection_set);
+    }
+
+    private void applyResponsiveModeLayout() {
+        if (modeCardsContainer == null) return;
+        android.content.res.Configuration cfg = getResources().getConfiguration();
+        boolean stackVertically = cfg.screenWidthDp < 360 || cfg.fontScale >= 1.25f;
+        float density = getResources().getDisplayMetrics().density;
+        int padH = Math.round((stackVertically ? 14 : 8) * density);
+        int padV = Math.round((stackVertically ? 12 : 8) * density);
+        int gap = Math.round(6 * density);
+        int iconGap = Math.round((stackVertically ? 12 : 4) * density);
+        int minH = Math.round((stackVertically ? 48 : 68) * density);
+
+        modeCardsContainer.setOrientation(stackVertically
+                ? android.widget.LinearLayout.VERTICAL
+                : android.widget.LinearLayout.HORIZONTAL);
+
+        android.widget.LinearLayout[] cards = { modeCardRaw, modeCardStyle, modeCardTranslate };
+        TextView[] labels = { txtModeRaw, txtModeStyle, txtModeTranslate };
+        for (int i = 0; i < cards.length; i++) {
+            android.widget.LinearLayout card = cards[i];
+            TextView lbl = labels[i];
+            if (card == null || lbl == null) continue;
+            android.widget.LinearLayout.LayoutParams lp;
+            if (stackVertically) {
+                card.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+                card.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                lp = new android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+                lp.topMargin = i > 0 ? gap : 0;
+            } else {
+                card.setOrientation(android.widget.LinearLayout.VERTICAL);
+                card.setGravity(android.view.Gravity.CENTER);
+                lp = new android.widget.LinearLayout.LayoutParams(
+                        0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                lp.setMarginStart(i == 1 ? gap : 0);
+                lp.setMarginEnd(i == 1 ? gap : 0);
+            }
+            card.setLayoutParams(lp);
+            card.setMinimumHeight(minH);
+            card.setPadding(padH, padV, padH, padV);
+            android.widget.LinearLayout.LayoutParams lblLp =
+                    (android.widget.LinearLayout.LayoutParams) lbl.getLayoutParams();
+            if (stackVertically) {
+                lblLp.topMargin = 0;
+                lblLp.setMarginStart(iconGap);
+            } else {
+                lblLp.topMargin = iconGap;
+                lblLp.setMarginStart(0);
+            }
+            lbl.setLayoutParams(lblLp);
+        }
     }
 
     private void updateModeCards(int activeMode) {

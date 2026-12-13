@@ -734,7 +734,7 @@
     <string name="note_editor_title_new">New note</string>
     <string name="note_editor_title_edit">Note</string>
     <string name="note_title_hint">Title (optional)</string>
-    <string name="note_body_hint">Write or dictate a note using the VoxFlow keyboard…</string>
+    <string name="note_body_hint">Note text</string>
     <string name="note_save">Save</string>
     <string name="note_saved">Note saved</string>
     <string name="note_copied">Note copied</string>
@@ -771,9 +771,9 @@
 
     <!-- Voice Recorder & Audio Entry Detail (Stage 2) -->
     <string name="recorder_title">Voice recorder</string>
-    <string name="recorder_bg_badge_active">Background on</string>
+    <string name="recorder_bg_badge_active">Recording</string>
     <string name="recorder_bg_badge_paused">Paused</string>
-    <string name="recorder_bg_badge_idle">Ready</string>
+    <string name="recorder_bg_badge_idle">Ready to record</string>
     <string name="recorder_format_hint">M4A 48 kbps · keeps recording with screen off</string>
     <string name="recorder_add_mark">Add mark (%1$s)</string>
     <string name="recorder_marks_header">Marks (%1$d)</string>
@@ -847,7 +847,7 @@
     <string name="ai_summary_hint">Pick a template above to build a structured summary from the transcript…</string>
     <string name="ai_summary_template_label">Template: %1$s</string>
     <string name="ai_btn_generate">Build AI summary</string>
-    <string name="ai_btn_regenerate">Rebuild with AI</string>
+    <string name="ai_btn_regenerate">Update summary</string>
     <string name="ai_setup_needed_title">Connect an AI server</string>
     <string name="ai_setup_needed_body">AI summaries send only the transcript text to your configured OpenAI-compatible server.</string>
     <string name="ai_setup_open">Set up connection</string>
@@ -1065,6 +1065,9 @@
 
     <string name="recorder_paused_after_call">Paused after phone call · tap Resume to continue</string>
     <string name="recorder_audio_only_mode">Audio only · No transcript</string>
+    <string name="recorder_audio_only_line1">Audio only</string>
+    <string name="recorder_audio_only_line2">No transcript · Choose model</string>
+    <string name="recording_tasks_done_progress">Done %1$d of %2$d</string>
     <string name="recorder_mark_btn_short">Mark</string>
     <string name="recorder_import_btn">Import audio</string>
     <string name="recorder_import_title">Import audio</string>

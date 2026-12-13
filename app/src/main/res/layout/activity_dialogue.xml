@@ -324,16 +324,121 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
+                android:fillViewport="true"
                 android:paddingStart="16dp"
                 android:paddingTop="8dp"
                 android:paddingEnd="16dp"
                 android:paddingBottom="12dp">
 
                 <LinearLayout
-                    android:id="@+id/dialogue_turns_container"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical" />
+                    android:orientation="vertical">
+
+                    <!-- Previous turns (compact history above hero stage, no duplicate of latest turn) -->
+                    <LinearLayout
+                        android:id="@+id/dialogue_turns_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <!-- Flexible spacer pushes latest translation hero block right above controls -->
+                    <View
+                        android:id="@+id/dialogue_hero_spacer"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:minHeight="16dp"
+                        android:visibility="gone" />
+
+                    <!-- Dedicated Latest Turn Hero Stage (ref_live.png) -->
+                    <LinearLayout
+                        android:id="@+id/dialogue_latest_stage"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="4dp"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="6dp"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/turn_translated"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:lineSpacingMultiplier="1.15"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="26sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txt_latest_original"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="15sp" />
+
+                        <LinearLayout
+                            android:id="@+id/row_latest_error"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:visibility="gone">
+
+                            <TextView
+                                android:id="@+id/txt_latest_error"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:textAppearance="?attr/textAppearanceLabelSmall"
+                                android:textColor="@color/status_warn" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_latest_retry"
+                                style="@style/Widget.Material3.Button.TextButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:minHeight="48dp"
+                                android:text="@string/dialogue_retry_translation" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="14dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageButton
+                                android:id="@+id/btn_latest_speak"
+                                android:layout_width="48dp"
+                                android:layout_height="48dp"
+                                android:background="@drawable/bg_play_circle"
+                                android:contentDescription="@string/dialogue_speak"
+                                android:padding="13dp"
+                                android:scaleType="fitCenter"
+                                android:src="@drawable/ic_volume_up"
+                                app:tint="@color/md_primary" />
+
+                            <ImageButton
+                                android:id="@+id/btn_latest_fullscreen"
+                                android:layout_width="48dp"
+                                android:layout_height="48dp"
+                                android:layout_marginStart="12dp"
+                                android:background="@drawable/bg_play_circle"
+                                android:contentDescription="@string/dialogue_fullscreen_hint"
+                                android:padding="13dp"
+                                android:scaleType="fitCenter"
+                                android:src="@drawable/ic_fullscreen"
+                                app:tint="?attr/colorOnSurface" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
             </ScrollView>
 
             <LinearLayout

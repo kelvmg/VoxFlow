@@ -556,7 +556,7 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="6dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
                     android:baselineAligned="false">
@@ -572,11 +572,27 @@
                         android:visibility="gone" />
 
                     <TextView
+                        android:id="@+id/btn_summary_regenerate_compact"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="44dp"
+                        android:gravity="center_vertical"
+                        android:paddingHorizontal="10dp"
+                        android:text="@string/ai_btn_regenerate"
+                        android:textAppearance="?attr/textAppearanceLabelMedium"
+                        android:textColor="@color/wave_ai_start"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:visibility="gone" />
+
+                    <TextView
                         android:id="@+id/btn_summary_mode_toggle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:minHeight="44dp"
+                        android:gravity="center_vertical"
                         android:paddingHorizontal="10dp"
-                        android:paddingVertical="4dp"
                         android:text="@string/md_mode_edit"
                         android:textAppearance="?attr/textAppearanceLabelMedium"
                         android:textColor="@color/md_primary"

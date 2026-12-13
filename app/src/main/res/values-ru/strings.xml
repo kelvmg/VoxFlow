@@ -741,7 +741,7 @@
     <string name="note_editor_title_new">Новая заметка</string>
     <string name="note_editor_title_edit">Заметка</string>
     <string name="note_title_hint">Заголовок (необязательно)</string>
-    <string name="note_body_hint">Напишите или продиктуйте заметку через клавиатуру VoxFlow…</string>
+    <string name="note_body_hint">Текст заметки</string>
     <string name="note_save">Сохранить</string>
     <string name="note_saved">Заметка сохранена</string>
     <string name="note_copied">Заметка скопирована</string>
@@ -782,9 +782,9 @@
 
     <!-- Диктофон и карточка аудиозаписи (Этап 2) -->
     <string name="recorder_title">Диктофон</string>
-    <string name="recorder_bg_badge_active">Фон активен</string>
-    <string name="recorder_bg_badge_paused">Пауза</string>
-    <string name="recorder_bg_badge_idle">Готов</string>
+    <string name="recorder_bg_badge_active">Идёт запись</string>
+    <string name="recorder_bg_badge_paused">На паузе</string>
+    <string name="recorder_bg_badge_idle">Готов к записи</string>
     <string name="recorder_format_hint">M4A 48 kbps · пишет при выключенном экране</string>
     <string name="recorder_add_mark">Поставить метку (%1$s)</string>
     <string name="recorder_marks_header">Метки (%1$d)</string>
@@ -858,7 +858,7 @@
     <string name="ai_summary_hint">Выберите шаблон выше, чтобы ИИ собрал структурированный конспект по расшифровке…</string>
     <string name="ai_summary_template_label">Шаблон: %1$s</string>
     <string name="ai_btn_generate">Собрать конспект</string>
-    <string name="ai_btn_regenerate">Пересобрать ИИ</string>
+    <string name="ai_btn_regenerate">Обновить итоги</string>
     <string name="ai_setup_needed_title">Подключите ИИ-сервер</string>
     <string name="ai_setup_needed_body">Для конспектов отправляется только текст расшифровки на ваш настроенный OpenAI-совместимый сервер.</string>
     <string name="ai_setup_open">Настроить подключение</string>
@@ -1074,6 +1074,9 @@
 
     <string name="recorder_paused_after_call">Пауза после звонка · нажмите «Продолжить»</string>
     <string name="recorder_audio_only_mode">Только аудио · Без расшифровки</string>
+    <string name="recorder_audio_only_line1">Только аудио</string>
+    <string name="recorder_audio_only_line2">Без расшифровки · Выбрать модель</string>
+    <string name="recording_tasks_done_progress">Готово %1$d из %2$d</string>
     <string name="recorder_mark_btn_short">Метка</string>
     <string name="recorder_import_btn">Импорт аудио</string>
     <string name="recorder_import_title">Импорт аудио</string>

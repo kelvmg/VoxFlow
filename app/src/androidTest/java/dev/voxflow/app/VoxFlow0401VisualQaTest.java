@@ -370,22 +370,235 @@ public class VoxFlow0401VisualQaTest {
             boolean hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
                     context, android.Manifest.permission.RECORD_AUDIO)
                     == android.content.pm.PackageManager.PERMISSION_GRANTED;
-            File outDir = new File(context.getExternalFilesDir(null), "qa_0401_full");
+            File outDir = new File(context.getExternalFilesDir(null), "qa_0401_round2");
             //noinspection ResultOfMethodCallIgnored
             outDir.mkdirs();
+            String tag = viewportTag();
             try (ActivityScenario<RecordingSettingsActivity> sc = ActivityScenario.launch(
                     new Intent(context, RecordingSettingsActivity.class))) {
                 Thread.sleep(400);
                 sc.onActivity(act -> {
                     View banner = act.findViewById(R.id.banner_mic_permission);
                     assertEquals(hasMic ? View.GONE : View.VISIBLE, banner.getVisibility());
+                    // Verify neither choice row label is squeezed on narrow 320dp/150% layouts.
+                    float density = act.getResources().getDisplayMetrics().density;
+                    View rowHide = act.findViewById(R.id.row_record_background);
+                    View valHide = act.findViewById(R.id.txt_on_hide_value);
+                    assertTrue("Hide value width must be generous (>=160dp)",
+                            valHide.getWidth() >= Math.round(160 * density));
+                    assertTrue("Hide row height must stay compact (<220dp)",
+                            rowHide.getHeight() < Math.round(220 * density));
                 });
-                if (!hasMic) {
-                    saveShot(outDir, "20b_dictation_no_mic_dark");
-                }
+                saveShot(outDir, "dictation_" + (hasMic ? "granted_" : "no_mic_") + tag);
             }
         } finally {
             setThemeSync(prevTheme);
+        }
+    }
+
+    @Test
+    public void captureRound2ChangedScreensForCurrentViewport() throws Exception {
+        int prevTheme = ThemePrefs.getMode(context);
+        String prevModel = ModelStore.activeModel(context);
+        String prevEndpoint = PostProcessingSettings.getEndpoint(context);
+        String prevAiModel = PostProcessingSettings.getModel(context);
+        boolean prevFaceToFace = DialogueSettings.isFaceToFace(context);
+        boolean prevOfflineOnly = DialogueSettings.isOfflineOnly(context);
+
+        JournalStore store = JournalStore.get(context);
+        List<Long> createdIds = new ArrayList<>();
+        List<File> tempFiles = new ArrayList<>();
+        File stubModel = null;
+        String tag = viewportTag();
+
+        try {
+            File outDir = new File(context.getExternalFilesDir(null), "qa_0401_round2");
+            //noinspection ResultOfMethodCallIgnored
+            outDir.mkdirs();
+
+            setThemeSync(AppCompatDelegate.MODE_NIGHT_YES);
+
+            // 1) Settings tab (value on 2nd line, full-width titles)
+            captureActivity(outDir, "settings_" + tag,
+                    new Intent(context, HomeActivity.class).putExtra(HomeActivity.EXTRA_TAB, HomeActivity.TAB_SETTINGS));
+
+            // 2) Processing & translation (growing header, 3 full modes without ellipsis, bottom pinned test button)
+            PostProcessingSettings.setEndpoint(context, "");
+            PostProcessingSettings.setModel(context, "");
+            try (ActivityScenario<ProcessingActivity> sc = ActivityScenario.launch(ProcessingActivity.class)) {
+                Thread.sleep(400);
+                sc.onActivity(act -> {
+                    int[] labelIds = { R.id.txt_mode_raw, R.id.txt_mode_style, R.id.txt_mode_translate };
+                    for (int id : labelIds) {
+                        android.widget.TextView tv = act.findViewById(id);
+                        assertTrue("Mode label must be laid out with width > 0", tv.getWidth() > 0 && tv.getHeight() > 0);
+                        if (tv.getLayout() != null) {
+                            int lines = tv.getLayout().getLineCount();
+                            assertTrue("Mode label must have at least 1 line", lines >= 1);
+                            assertEquals("Mode label must not ellipsize", 0, tv.getLayout().getEllipsisCount(lines - 1));
+                        }
+                    }
+                });
+                saveShot(outDir, "processing_" + tag);
+            }
+
+            // 3) Recorder BEFORE start with NO model (2-line Audio-only row, "Готов к записи")
+            captureActivity(outDir, "recorder_idle_nomodel_" + tag, new Intent(context, RecorderActivity.class));
+
+            // 4) Install multilingual stub model so models/recorder/dialogue show ready state for RU + ZH + EN
+            File modelsDir = ModelStore.modelsDir(context);
+            //noinspection ResultOfMethodCallIgnored
+            modelsDir.mkdirs();
+            String stubModelName = "whisper-small-Q8_0.gguf";
+            stubModel = new File(modelsDir, stubModelName);
+            if (!stubModel.exists()) {
+                try (FileOutputStream fos = new FileOutputStream(stubModel)) {
+                    fos.write(new byte[1024]);
+                }
+            } else {
+                stubModel = null;
+            }
+            ModelStore.setActiveModel(context, stubModelName);
+            PostProcessingSettings.setEndpoint(context, "https://demo.example/v1");
+            PostProcessingSettings.setModel(context, "synthetic-model");
+
+            // 5) Recorder active with 1h+ duration, mark, lime save button + paused state
+            try (ActivityScenario<RecorderActivity> sc = ActivityScenario.launch(RecorderActivity.class)) {
+                Thread.sleep(350);
+                sc.onActivity(act -> {
+                    invokeRecorderRender(act, true, false, 3_738_000L); // 01:02:18
+                    invokeRecorderMarks(act, java.util.Collections.singletonList(
+                            new RecorderMark(125_000L, "Ключевое решение")));
+                });
+                Thread.sleep(250);
+                saveShot(outDir, "recorder_live_mark_hours_" + tag);
+
+                sc.onActivity(act -> invokeRecorderRender(act, true, true, 3_738_000L));
+                Thread.sleep(250);
+                saveShot(outDir, "recorder_paused_hours_" + tag);
+            }
+
+            // 6) Recording detail: Text (no tap hint), Summary ("Обновить итоги" compact), Tasks ("Готово 1 из 2")
+            File audioDir = new File(context.getFilesDir(), "recordings");
+            //noinspection ResultOfMethodCallIgnored
+            audioDir.mkdirs();
+            File audio1 = new File(audioDir, "rec_r2_qa_1.m4a");
+            try (FileOutputStream fos = new FileOutputStream(audio1)) {
+                fos.write(new byte[4096]);
+            }
+            tempFiles.add(audio1);
+            List<RecorderMark> marks = Arrays.asList(
+                    new RecorderMark(4_000L, "Дата запуска"),
+                    new RecorderMark(18_000L, "Решение"));
+            long r1 = store.insertRecording(
+                    "Запуск сайта",
+                    "[00:04] **Анна:** Показ готовим к пятнице на 11:00.\n\n[00:18] **Борис:** Договорились, проверим макеты в четверг.",
+                    audio1.getName(), audio1.length(), 138_000L, "GigaAM v4",
+                    RecorderMark.encodeList(marks), "");
+            String r1Summary = "## Итоги\n- Показ сайта назначен на пятницу в **11:00**.\n- Макеты проверим в четверг утром.\n\n## Задачи\n- [x] [00:04] Подтвердить время показа\n- [ ] [00:18] Проверить макеты в четверг";
+            List<RecordingTasks.TaskItem> r1Tasks = RecordingTasks.parseFromMarkdown(r1Summary, 138_000L, null);
+            store.updateSummaryWithTasks(r1, r1Summary, "Итоги встречи", RecordingTasks.encode(r1Tasks));
+            createdIds.add(r1);
+
+            try (ActivityScenario<RecordingDetailActivity> sc = ActivityScenario.launch(
+                    new Intent(context, RecordingDetailActivity.class).putExtra(RecordingDetailActivity.EXTRA_ENTRY_ID, r1))) {
+                Thread.sleep(400);
+                saveShot(outDir, "recording_summary_" + tag);
+                onView(withId(R.id.tab_recording_tasks)).perform(click());
+                Thread.sleep(250);
+                saveShot(outDir, "recording_tasks_" + tag);
+                onView(withId(R.id.tab_recording_transcript)).perform(click());
+                Thread.sleep(250);
+                saveShot(outDir, "recording_text_" + tag);
+            }
+
+            // 7) New note editor: no clipped header, neutral hint, every visible toolbar target >= 48dp
+            try (ActivityScenario<NoteEditorActivity> sc = ActivityScenario.launch(
+                    new Intent(context, NoteEditorActivity.class))) {
+                Thread.sleep(500);
+                sc.onActivity(act -> {
+                    float density = act.getResources().getDisplayMetrics().density;
+                    int minPx = Math.round(47.5f * density);
+                    int[] ids = { R.id.btn_md_undo, R.id.btn_md_redo, R.id.btn_md_bold,
+                            R.id.btn_md_italic, R.id.btn_md_check, R.id.btn_md_bullet, R.id.btn_md_formats_aa };
+                    for (int id : ids) {
+                        View b = act.findViewById(id);
+                        if (b != null && b.getVisibility() == View.VISIBLE) {
+                            assertTrue("Toolbar button width must be >= 48dp for id=" + id + " got " + b.getWidth(),
+                                    b.getWidth() >= minPx);
+                            assertTrue("Toolbar button height must be >= 48dp for id=" + id + " got " + b.getHeight(),
+                                    b.getHeight() >= minPx);
+                        }
+                    }
+                });
+                saveShot(outDir, "note_new_edit_" + tag);
+            }
+
+            // 8) Dialogue Live: compact previous turns above + dedicated large Latest Turn Hero block
+            DialogueTurn dt1 = new DialogueTurn(1, true, "ru-RU", "zh-CN", "Вам до вокзала?");
+            dt1.translatedText = "您要去火车站吗？";
+            DialogueTurn dt2 = new DialogueTurn(2, false, "zh-CN", "ru-RU", "Да. Нужна пересадка?");
+            dt2.translatedText = "对，需要换车吗？";
+            DialogueTurn dt3 = new DialogueTurn(3, false, "zh-CN", "ru-RU", "不用，坐三站就到了。");
+            dt3.translatedText = "Нет, всего три остановки.";
+            long d1 = store.saveDialogue(0L, "На вокзале", "ru-RU", "zh-CN", Arrays.asList(dt1, dt2, dt3));
+            createdIds.add(d1);
+
+            DialogueSettings.setFaceToFace(context, false);
+            DialogueSettings.setOfflineOnly(context, false);
+            captureActivity(outDir, "dialogue_live_" + tag,
+                    new Intent(context, DialogueActivity.class).putExtra(DialogueActivity.EXTRA_ENTRY_ID, d1));
+        } finally {
+            for (long id : createdIds) {
+                if (id > 0) {
+                    try { store.deleteEntry(id); } catch (RuntimeException ignored) {}
+                }
+            }
+            for (File f : tempFiles) {
+                try { if (f.exists()) f.delete(); } catch (RuntimeException ignored) {}
+            }
+            if (stubModel != null) {
+                try { if (stubModel.exists()) stubModel.delete(); } catch (RuntimeException ignored) {}
+            }
+            try { ModelStore.setActiveModel(context, prevModel); } catch (RuntimeException ignored) {}
+            try {
+                PostProcessingSettings.revokeConsentsAndDisable(context);
+                PostProcessingSettings.setEndpoint(context, prevEndpoint);
+                PostProcessingSettings.setModel(context, prevAiModel);
+            } catch (RuntimeException ignored) {}
+            try {
+                DialogueSettings.setFaceToFace(context, prevFaceToFace);
+                DialogueSettings.setOfflineOnly(context, prevOfflineOnly);
+            } catch (RuntimeException ignored) {}
+            try { setThemeSync(prevTheme); } catch (RuntimeException ignored) {}
+        }
+    }
+
+    private String viewportTag() {
+        android.content.res.Configuration cfg = context.getResources().getConfiguration();
+        String lang = cfg.getLocales().isEmpty() ? "ru" : cfg.getLocales().get(0).getLanguage();
+        int scalePct = Math.round(cfg.fontScale * 100f);
+        return cfg.screenWidthDp + "dp_" + scalePct + "_" + lang;
+    }
+
+    private void invokeRecorderRender(RecorderActivity a, boolean active, boolean paused, long elapsedMs) {
+        try {
+            java.lang.reflect.Method m = RecorderActivity.class.getDeclaredMethod(
+                    "renderState", boolean.class, boolean.class, long.class);
+            m.setAccessible(true);
+            m.invoke(a, active, paused, elapsedMs);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private void invokeRecorderMarks(RecorderActivity a, List<RecorderMark> marks) {
+        try {
+            java.lang.reflect.Method m = RecorderActivity.class.getDeclaredMethod("renderMarks", List.class);
+            m.setAccessible(true);
+            m.invoke(a, marks);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
         }
     }
 

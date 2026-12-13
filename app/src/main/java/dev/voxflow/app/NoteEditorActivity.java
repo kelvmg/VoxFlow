@@ -463,7 +463,7 @@ public class NoteEditorActivity extends AppCompatActivity {
             if (outlineButton != null) outlineButton.setVisibility(View.GONE);
             if (noteSearchRow != null) noteSearchRow.setVisibility(View.GONE);
             if (noteSearchToggleBtn != null) noteSearchToggleBtn.setVisibility(View.GONE);
-            screenTitle.setText(entryId <= 0 ? getString(R.string.note_editor_title_new) : "");
+            screenTitle.setText("");
             editContainer.setVisibility(View.VISIBLE);
             mdToolbar.setVisibility(View.VISIBLE);
             saveButton.setText(R.string.note_save);

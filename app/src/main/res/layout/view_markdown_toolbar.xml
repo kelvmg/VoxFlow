@@ -5,30 +5,34 @@
     android:layout_height="wrap_content"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingStart="12dp"
-    android:paddingTop="6dp"
-    android:paddingEnd="12dp"
-    android:paddingBottom="6dp">
+    android:paddingStart="10dp"
+    android:paddingTop="4dp"
+    android:paddingEnd="10dp"
+    android:paddingBottom="4dp">
 
     <ImageButton
         android:id="@+id/btn_md_undo"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:minWidth="48dp"
+        android:minHeight="48dp"
         android:background="@drawable/bg_filter_chip"
         android:contentDescription="@string/note_undo_cd"
-        android:padding="10dp"
+        android:padding="13dp"
         android:scaleType="fitCenter"
         android:src="@drawable/vf_left"
         app:tint="?attr/colorOnSurface" />
 
     <ImageButton
         android:id="@+id/btn_md_redo"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:layout_marginStart="6dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="4dp"
+        android:minWidth="48dp"
+        android:minHeight="48dp"
         android:background="@drawable/bg_filter_chip"
         android:contentDescription="@string/note_redo_cd"
-        android:padding="10dp"
+        android:padding="13dp"
         android:scaleType="fitCenter"
         android:src="@drawable/vf_right"
         app:tint="?attr/colorOnSurface" />
@@ -36,58 +40,62 @@
     <View
         android:layout_width="1dp"
         android:layout_height="22dp"
-        android:layout_marginHorizontal="8dp"
+        android:layout_marginHorizontal="6dp"
         android:background="?attr/colorOutlineVariant" />
 
     <TextView
         android:id="@+id/btn_md_bold"
-        android:layout_width="0dp"
-        android:layout_height="40dp"
-        android:layout_weight="1"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:minWidth="48dp"
+        android:minHeight="48dp"
         android:background="@drawable/bg_filter_chip"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
         android:text="@string/md_fmt_bold"
         android:textColor="?attr/colorOnSurface"
-        android:textSize="14sp"
+        android:textSize="15sp"
         android:textStyle="bold" />
 
     <TextView
         android:id="@+id/btn_md_italic"
-        android:layout_width="0dp"
-        android:layout_height="40dp"
-        android:layout_marginStart="6dp"
-        android:layout_weight="1"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="4dp"
+        android:minWidth="48dp"
+        android:minHeight="48dp"
         android:background="@drawable/bg_filter_chip"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
         android:text="@string/md_fmt_italic"
         android:textColor="?attr/colorOnSurface"
-        android:textSize="14sp"
+        android:textSize="15sp"
         android:textStyle="italic" />
 
     <TextView
         android:id="@+id/btn_md_check"
-        android:layout_width="0dp"
-        android:layout_height="40dp"
-        android:layout_marginStart="6dp"
-        android:layout_weight="1.1"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="4dp"
+        android:minWidth="48dp"
+        android:minHeight="48dp"
         android:background="@drawable/bg_filter_chip"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
         android:text="☑"
         android:textColor="?attr/colorOnSurface"
-        android:textSize="15sp" />
+        android:textSize="16sp" />
 
     <TextView
         android:id="@+id/btn_md_bullet"
-        android:layout_width="0dp"
-        android:layout_height="40dp"
-        android:layout_marginStart="6dp"
-        android:layout_weight="1.1"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="4dp"
+        android:minWidth="48dp"
+        android:minHeight="48dp"
         android:background="@drawable/bg_filter_chip"
         android:clickable="true"
         android:focusable="true"
@@ -97,16 +105,22 @@
         android:textSize="18sp"
         android:textStyle="bold" />
 
+    <View
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:layout_weight="1" />
+
     <TextView
         android:id="@+id/btn_md_formats_aa"
         android:layout_width="wrap_content"
-        android:layout_height="40dp"
-        android:layout_marginStart="6dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="4dp"
         android:background="@drawable/bg_pill_lime"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
-        android:minWidth="48dp"
+        android:minWidth="52dp"
+        android:minHeight="48dp"
         android:paddingHorizontal="12dp"
         android:text="@string/note_fmt_aa"
         android:textColor="@color/md_on_primary_container"

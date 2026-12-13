@@ -9,11 +9,13 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="wrap_content"
+        android:minHeight="56dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:paddingStart="4dp"
         android:paddingEnd="4dp"
+        android:paddingVertical="4dp"
         android:baselineAligned="false">
 
         <ImageView
@@ -72,6 +74,7 @@
                 android:padding="12dp">
 
                 <LinearLayout
+                    android:id="@+id/mode_cards_container"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:baselineAligned="false"
@@ -101,8 +104,6 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:ellipsize="end"
-                            android:maxLines="1"
                             android:text="@string/processing_mode_raw"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -133,8 +134,6 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:ellipsize="end"
-                            android:maxLines="1"
                             android:text="@string/processing_mode_style"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -164,8 +163,6 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:ellipsize="end"
-                            android:maxLines="1"
                             android:text="@string/processing_mode_translate"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -299,7 +296,7 @@
 
                     <TextView
                         android:id="@+id/txt_text_settings_summary"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
                         android:textAppearance="?attr/textAppearanceBodySmall"
@@ -448,28 +445,35 @@
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
-
-            <!-- Bottom standalone verification action ("Проверить обработку") -->
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_test_processing"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minHeight="52dp"
-                android:text="@string/processing_test_action"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="15sp"
-                android:textStyle="bold"
-                app:backgroundTint="@color/play_circle_bg"
-                app:cornerRadius="16dp"
-                app:icon="@drawable/vf_contour_play"
-                app:iconGravity="textStart"
-                app:iconPadding="8dp"
-                app:iconSize="18dp"
-                app:iconTint="?attr/colorOnSurface" />
         </LinearLayout>
     </ScrollView>
+
+    <!-- Bottom pinned verification action ("Проверить обработку"), matching Dictation -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="12dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_test_processing"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minHeight="52dp"
+            android:text="@string/processing_test_action"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            app:backgroundTint="@color/play_circle_bg"
+            app:cornerRadius="16dp"
+            app:icon="@drawable/vf_contour_play"
+            app:iconGravity="textStart"
+            app:iconPadding="8dp"
+            app:iconSize="18dp"
+            app:iconTint="?attr/colorOnSurface" />
+    </LinearLayout>
 </LinearLayout>

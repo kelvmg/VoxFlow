@@ -101,6 +101,16 @@ public class DialogueActivity extends AppCompatActivity
     private View enableTranslationBtn;
     private ScrollView chatScroll;
     private LinearLayout turnsContainer;
+    private View heroSpacer;
+    private View latestStage;
+    private TextView latestTranslated;
+    private TextView latestOriginal;
+    private View latestErrorRow;
+    private TextView latestErrorText;
+    private View latestRetryBtn;
+    private ImageView latestSpeakBtn;
+    private ImageView latestFullscreenBtn;
+    private int latestTurnId = DialogueTts.TURN_NONE;
     private View emptyState;
     private TextView emptyTitle;
     private TextView emptyBody;
@@ -337,6 +347,17 @@ public class DialogueActivity extends AppCompatActivity
         enableTranslationBtn = findViewById(R.id.btn_dialogue_enable_translation);
         chatScroll = findViewById(R.id.dialogue_scroll);
         turnsContainer = findViewById(R.id.dialogue_turns_container);
+        heroSpacer = findViewById(R.id.dialogue_hero_spacer);
+        latestStage = findViewById(R.id.dialogue_latest_stage);
+        if (latestStage != null) {
+            latestTranslated = latestStage.findViewById(R.id.turn_translated);
+            latestOriginal = latestStage.findViewById(R.id.txt_latest_original);
+            latestErrorRow = latestStage.findViewById(R.id.row_latest_error);
+            latestErrorText = latestStage.findViewById(R.id.txt_latest_error);
+            latestRetryBtn = latestStage.findViewById(R.id.btn_latest_retry);
+            latestSpeakBtn = latestStage.findViewById(R.id.btn_latest_speak);
+            latestFullscreenBtn = latestStage.findViewById(R.id.btn_latest_fullscreen);
+        }
         emptyState = findViewById(R.id.dialogue_empty_state);
         emptyTitle = findViewById(R.id.txt_dialogue_empty_title);
         emptyBody = findViewById(R.id.txt_dialogue_empty_body);
@@ -1216,9 +1237,10 @@ public class DialogueActivity extends AppCompatActivity
         updateEmptyStateView();
         int maxBubbleWidth = Math.round(getResources().getDisplayMetrics().widthPixels * 0.84f);
 
-        for (int idx = 0; idx < turns.size(); idx++) {
+        // Render compact previous turns above (0 .. size - 2) without duplicating the latest turn.
+        int historyCount = Math.max(0, turns.size() - 1);
+        for (int idx = 0; idx < historyCount; idx++) {
             DialogueTurn turn = turns.get(idx);
-            boolean isLatest = (idx == turns.size() - 1);
             View row = getLayoutInflater().inflate(R.layout.item_dialogue_turn, turnsContainer, false);
             LinearLayout rowRoot = (LinearLayout) row;
             rowRoot.setGravity(turn.fromSideA ? Gravity.END : Gravity.START);
@@ -1236,8 +1258,8 @@ public class DialogueActivity extends AppCompatActivity
 
             original.setMaxWidth(maxBubbleWidth);
             translated.setMaxWidth(maxBubbleWidth);
-            original.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, isLatest ? 15f : 13.5f);
-            translated.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, isLatest ? 21f : 16f);
+            original.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            translated.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f);
             original.setText(turn.originalText);
 
             if (turn.hasTranslation()) {
@@ -1273,6 +1295,50 @@ public class DialogueActivity extends AppCompatActivity
             bubble.setOnClickListener(v -> openFullscreen(turn));
             turnsContainer.addView(row);
         }
+
+        // Dedicated large Latest Turn Hero Block directly above waveform & microphones (ref_live.png).
+        if (!turns.isEmpty() && latestStage != null) {
+            DialogueTurn latest = turns.get(turns.size() - 1);
+            latestTurnId = latest.id;
+            latestStage.setVisibility(View.VISIBLE);
+            if (heroSpacer != null) heroSpacer.setVisibility(View.VISIBLE);
+
+            if (latest.hasTranslation()) {
+                latestTranslated.setText(latest.translatedText);
+                latestOriginal.setText(latest.originalText);
+                latestOriginal.setVisibility(View.VISIBLE);
+                latestSpeakBtn.setVisibility(View.VISIBLE);
+                latestSpeakBtn.setTag(latest.id);
+                applySpeakTint(latestSpeakBtn, speakingTurnId == latest.id, true);
+                latestSpeakBtn.setOnClickListener(v -> onToggleSpeakTurn(
+                        latest.translatedText, latest.targetLang, latest.id));
+            } else if (latest.translating) {
+                latestTranslated.setText(R.string.dialogue_translating);
+                latestOriginal.setText(latest.originalText);
+                latestOriginal.setVisibility(View.VISIBLE);
+                latestSpeakBtn.setVisibility(View.GONE);
+            } else {
+                latestTranslated.setText(latest.originalText);
+                latestOriginal.setVisibility(View.GONE);
+                latestSpeakBtn.setVisibility(View.GONE);
+            }
+
+            if (latest.translationError != null) {
+                latestErrorRow.setVisibility(View.VISIBLE);
+                latestErrorText.setText(getString(R.string.dialogue_translation_error_short, latest.translationError));
+                latestRetryBtn.setOnClickListener(v -> startTranslationForTurn(latest));
+            } else {
+                latestErrorRow.setVisibility(View.GONE);
+            }
+
+            latestFullscreenBtn.setOnClickListener(v -> openFullscreen(latest));
+            latestStage.setOnClickListener(v -> openFullscreen(latest));
+        } else {
+            latestTurnId = DialogueTts.TURN_NONE;
+            if (latestStage != null) latestStage.setVisibility(View.GONE);
+            if (heroSpacer != null) heroSpacer.setVisibility(View.GONE);
+        }
+
         updateSaveButton();
         chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
     }
@@ -1296,7 +1362,11 @@ public class DialogueActivity extends AppCompatActivity
                 DialogueTurn speakTurn = lastFromA;
                 splitTurnBId = speakTurn.id;
                 splitBtnSpeakB.setVisibility(View.VISIBLE);
-                applySpeakTint(splitBtnSpeakB, speakingTurnId == speakTurn.id, true);
+                if (latestSpeakBtn != null) {
+            applySpeakTint(latestSpeakBtn,
+                    latestTurnId != DialogueTts.TURN_NONE && speakingTurnId == latestTurnId, true);
+        }
+        applySpeakTint(splitBtnSpeakB, speakingTurnId == speakTurn.id, true);
                 splitBtnSpeakB.setOnClickListener(v -> onToggleSpeakTurn(
                         speakTurn.translatedText, speakTurn.targetLang, speakTurn.id));
             } else {
@@ -1406,6 +1476,10 @@ public class DialogueActivity extends AppCompatActivity
                 int id = (Integer) btn.getTag();
                 applySpeakTint(btn, speakingTurnId == id, false);
             }
+        }
+        if (latestSpeakBtn != null) {
+            applySpeakTint(latestSpeakBtn,
+                    latestTurnId != DialogueTts.TURN_NONE && speakingTurnId == latestTurnId, true);
         }
         applySpeakTint(splitBtnSpeakB,
                 splitTurnBId != DialogueTts.TURN_NONE && speakingTurnId == splitTurnBId, true);

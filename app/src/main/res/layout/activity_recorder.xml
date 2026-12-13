@@ -82,28 +82,49 @@
                 android:minHeight="280dp"
                 android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/txt_recorder_badge"
+                <LinearLayout
+                    android:id="@+id/row_recorder_status"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_model_capability"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="6dp"
-                    android:text="@string/recorder_bg_badge_idle"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="6dp">
+
+                    <View
+                        android:id="@+id/dot_recorder_status"
+                        android:layout_width="8dp"
+                        android:layout_height="8dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_ime_record"
+                        android:backgroundTint="@color/pad_rec_start"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/txt_recorder_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/recorder_bg_badge_idle"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/txt_recorder_timer"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
+                    android:layout_marginTop="12dp"
                     android:fontFamily="sans-serif-medium"
                     android:fontFeatureSettings="tnum"
+                    android:gravity="center"
+                    android:maxLines="1"
                     android:text="00:00"
                     android:textColor="?attr/colorOnSurface"
-                    android:textSize="56sp" />
+                    android:textSize="56sp"
+                    app:autoSizeMaxTextSize="56sp"
+                    app:autoSizeMinTextSize="34sp"
+                    app:autoSizeTextType="uniform" />
 
                 <dev.voxflow.app.WaveformView
                     android:id="@+id/recorder_waveform"
@@ -111,10 +132,10 @@
                     android:layout_height="88dp"
                     android:layout_marginTop="20dp" />
 
-                <!-- Compact mode/model pill: visible ONLY before recording starts -->
+                <!-- Compact 2-line mode/model choice row: visible ONLY before recording starts -->
                 <LinearLayout
                     android:id="@+id/row_recorder_model"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="24dp"
                     android:background="@drawable/bg_group_card"
@@ -123,26 +144,40 @@
                     android:focusable="true"
                     android:foreground="?attr/selectableItemBackground"
                     android:gravity="center_vertical"
-                    android:minHeight="48dp"
+                    android:minHeight="52dp"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp"
-                    android:paddingVertical="10dp">
+                    android:paddingVertical="12dp">
 
-                    <TextView
-                        android:id="@+id/txt_recorder_model"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/txt_recorder_model"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txt_recorder_model_sub"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="13sp"
+                            android:visibility="gone" />
+                    </LinearLayout>
 
                     <ImageView
                         android:id="@+id/icon_recorder_model_chevron"
                         android:layout_width="18dp"
                         android:layout_height="18dp"
-                        android:layout_marginStart="6dp"
+                        android:layout_marginStart="8dp"
                         android:importantForAccessibility="no"
                         android:src="@drawable/ic_chevron_down"
                         app:tint="?attr/colorOnSurfaceVariant" />
@@ -206,6 +241,7 @@
             android:visibility="gone">
 
             <LinearLayout
+                android:id="@+id/recorder_secondary_buttons"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:baselineAligned="false"
@@ -220,6 +256,7 @@
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:minHeight="48dp"
+                    android:paddingHorizontal="10dp"
                     android:text="@string/recorder_mark_btn_short"
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="15sp"
@@ -242,6 +279,7 @@
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:minHeight="48dp"
+                    android:paddingHorizontal="10dp"
                     android:text="@string/recorder_pause"
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="15sp"
@@ -264,16 +302,16 @@
                 android:insetBottom="0dp"
                 android:minHeight="54dp"
                 android:text="@string/recorder_stop_save"
-                android:textColor="#FFFFFFFF"
+                android:textColor="@color/md_on_primary_container"
                 android:textSize="16sp"
                 android:textStyle="bold"
-                app:backgroundTint="@color/pad_rec_start"
+                app:backgroundTint="@color/md_primary_container"
                 app:cornerRadius="18dp"
                 app:icon="@drawable/vf_stop"
                 app:iconGravity="textStart"
                 app:iconPadding="8dp"
                 app:iconSize="18dp"
-                app:iconTint="#FFFFFFFF" />
+                app:iconTint="@color/md_on_primary_container" />
         </LinearLayout>
     </FrameLayout>
 </LinearLayout>

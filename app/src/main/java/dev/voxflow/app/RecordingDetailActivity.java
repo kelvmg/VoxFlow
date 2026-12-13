@@ -168,6 +168,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private View aiProgressCard;
     private WaveformView aiWaveform;
     private TextView summaryTemplateMeta;
+    private TextView summaryRegenerateCompact;
     private TextView summaryModeToggle;
     private TextView summaryPreview;
     private View summaryMdToolbar;
@@ -296,7 +297,18 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         aiProgressCard = findViewById(R.id.card_ai_progress);
         aiWaveform = findViewById(R.id.ai_waveform);
         summaryTemplateMeta = findViewById(R.id.txt_summary_template_meta);
+        summaryRegenerateCompact = findViewById(R.id.btn_summary_regenerate_compact);
         summaryModeToggle = findViewById(R.id.btn_summary_mode_toggle);
+        if (summaryRegenerateCompact != null) {
+            summaryRegenerateCompact.setOnClickListener(v -> {
+                Haptics.keyTap(v);
+                if (!PostProcessingSettings.isConfigured(this)) {
+                    startActivity(new Intent(this, ConnectionActivity.class));
+                    return;
+                }
+                showAiTemplatePickerDialog();
+            });
+        }
         summaryPreview = findViewById(R.id.txt_recording_summary_preview);
         summaryMdToolbar = findViewById(R.id.summary_md_toolbar);
         summaryInput = findViewById(R.id.input_recording_summary);
@@ -953,9 +965,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             if (t.done) done++;
         }
         if (tabTasks != null) {
-            tabTasks.setText(tasks.isEmpty()
-                    ? getString(R.string.recording_tab_tasks)
-                    : getString(R.string.recording_tab_tasks) + " · " + done + "/" + tasks.size());
+            tabTasks.setText(R.string.recording_tab_tasks);
         }
         if (tasks.isEmpty()) {
             recordingTasksContainer.setVisibility(View.GONE);
@@ -967,7 +977,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         if (tasksProgressRow != null) {
             tasksProgressRow.setVisibility(View.VISIBLE);
             if (tasksProgressText != null) {
-                tasksProgressText.setText(getString(R.string.recording_tab_tasks) + " · " + done + " / " + tasks.size());
+                tasksProgressText.setText(getString(R.string.recording_tasks_done_progress, done, tasks.size()));
             }
             if (tasksProgressBar != null) {
                 tasksProgressBar.setProgress((done * 100) / Math.max(1, tasks.size()));
@@ -1108,13 +1118,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             if (!parsedTurns.isEmpty()) {
                 transcriptPreview.setVisibility(View.GONE);
                 transcriptTurnsContainer.setVisibility(View.VISIBLE);
-                if (hasAudioFile()) {
-                    transcriptHintView.setVisibility(View.VISIBLE);
-                    transcriptHintView.setText(getResources().getQuantityString(
-                            R.plurals.transcript_turns_hint, parsedTurns.size(), parsedTurns.size()));
-                } else {
-                    transcriptHintView.setVisibility(View.GONE);
-                }
+                transcriptHintView.setVisibility(View.GONE);
                 renderTranscriptCards(recordingSpeakers);
             } else {
                 turnCards.clear();
@@ -1891,21 +1895,27 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
         final int ID_EXPORT = 1;
         final int ID_COPY = 2;
+        final int ID_UPDATE_SUMMARY = 6;
         final int ID_RETRANSCRIBE = 3;
         final int ID_DELETE_AUDIO = 4;
         final int ID_DELETE_ENTRY = 5;
         menu.getMenu().add(0, ID_EXPORT, 0, R.string.recording_export_title);
         menu.getMenu().add(0, ID_COPY, 1, R.string.journal_copy);
+        String curSummary = summaryInput != null && summaryInput.getText() != null
+                ? summaryInput.getText().toString().trim() : "";
+        if (!curSummary.isEmpty() && aiTask == null && PostProcessingSettings.isConfigured(this)) {
+            menu.getMenu().add(0, ID_UPDATE_SUMMARY, 2, R.string.ai_btn_regenerate);
+        }
         if (hasAudioFile() && activeJobId == null && transcribeHandle == null) {
-            menu.getMenu().add(0, ID_RETRANSCRIBE, 2,
+            menu.getMenu().add(0, ID_RETRANSCRIBE, 3,
                     entry != null && entry.body.trim().isEmpty()
                             ? R.string.recording_detail_transcribe_now
                             : R.string.recording_detail_retranscribe);
         }
         if (hasAudioFile()) {
-            menu.getMenu().add(0, ID_DELETE_AUDIO, 3, R.string.recording_detail_delete_audio);
+            menu.getMenu().add(0, ID_DELETE_AUDIO, 4, R.string.recording_detail_delete_audio);
         }
-        menu.getMenu().add(0, ID_DELETE_ENTRY, 4, R.string.journal_delete);
+        menu.getMenu().add(0, ID_DELETE_ENTRY, 5, R.string.journal_delete);
         menu.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
             if (id == ID_EXPORT) {
@@ -1913,6 +1923,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 return true;
             } else if (id == ID_COPY) {
                 copyActiveText();
+                return true;
+            } else if (id == ID_UPDATE_SUMMARY) {
+                showAiTemplatePickerDialog();
                 return true;
             } else if (id == ID_RETRANSCRIBE) {
                 showModelPickerAndTranscribe();
@@ -1930,9 +1943,15 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void updateAiRunButtonLabel() {
-        if (aiRunButton == null) return;
         String currentSummary = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
-        aiRunButton.setText(currentSummary.isEmpty() ? R.string.ai_btn_generate : R.string.ai_btn_regenerate);
+        boolean hasSummary = !currentSummary.isEmpty();
+        if (aiRunButton != null) {
+            aiRunButton.setText(hasSummary ? R.string.ai_btn_regenerate : R.string.ai_btn_generate);
+            aiRunButton.setVisibility(hasSummary ? View.GONE : View.VISIBLE);
+        }
+        if (summaryRegenerateCompact != null) {
+            summaryRegenerateCompact.setVisibility(hasSummary && aiTask == null ? View.VISIBLE : View.GONE);
+        }
     }
 
     private void updateAiSetupBanner() {
@@ -2145,6 +2164,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         aiProgressCard.setVisibility(View.VISIBLE);
         aiWaveform.setWaveState(WaveformView.WaveState.POST_PROCESSING);
         aiRunButton.setEnabled(false);
+        if (summaryRegenerateCompact != null) summaryRegenerateCompact.setVisibility(View.GONE);
 
         aiTask = PostProcessor.run(sourceText, config, true, (resultText, error) -> {
             aiTask = null;
@@ -2152,6 +2172,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             aiProgressCard.setVisibility(View.GONE);
             aiWaveform.setWaveState(WaveformView.WaveState.IDLE);
             aiRunButton.setEnabled(true);
+            updateAiRunButtonLabel();
 
             // Drop stale responses if entry was deleted or recipient changed in flight.
             JournalEntry live = store.getById(entryId);
@@ -2246,6 +2267,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             aiProgressCard.setVisibility(View.GONE);
             aiWaveform.setWaveState(WaveformView.WaveState.IDLE);
             aiRunButton.setEnabled(true);
+            updateAiRunButtonLabel();
         }
     }
 

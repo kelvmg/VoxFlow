@@ -102,6 +102,16 @@ final class MarkdownToolbarHelper {
         wire(toolbarRoot, R.id.btn_md_check, target, JournalMarkdownFormatter.FormatAction.CHECKLIST);
         wire(toolbarRoot, R.id.btn_md_bullet, target, JournalMarkdownFormatter.FormatAction.BULLET);
 
+        // Keep every visible button at >= 48x48dp on narrow widths (e.g. 320dp) by moving
+        // secondary inline shortcuts into the "Aa" menu (which always exposes all 8 formats).
+        int widthDp = toolbarRoot.getResources().getConfiguration().screenWidthDp;
+        if (widthDp > 0 && widthDp < 380) {
+            View italicBtn = toolbarRoot.findViewById(R.id.btn_md_italic);
+            View bulletBtn = toolbarRoot.findViewById(R.id.btn_md_bullet);
+            if (italicBtn != null) italicBtn.setVisibility(View.GONE);
+            if (bulletBtn != null) bulletBtn.setVisibility(View.GONE);
+        }
+
         View aaBtn = toolbarRoot.findViewById(R.id.btn_md_formats_aa);
         if (aaBtn != null) {
             aaBtn.setOnClickListener(v -> {
