@@ -238,7 +238,7 @@ public class VoxFlow040LogicTest {
         assertEquals("Текст 1\nТекст 2\n**Не** переносить встречу\nСумма: 500 рублей",
                 RecordingDetailActivity.stripMarksAndSpeakers(
                         "[00:04] **Анна:** Текст 1\n[00:18] Борис: Текст 2\n**Не** переносить встречу\nСумма: 500 рублей"));
-        String summaryWithTasks = "## Итоги\n- Встреча 15 мая.\n```\n- [ ] Пример внутри кода\n```\n\n## Задачи\n- [x] [00:04] Подтвердить дату\n- [ ] Сверить отчёт [00:18]";
+        String summaryWithTasks = "## Итоги\n- Встреча 15 мая.\n~~~md\n```\n- [ ] Пример внутри кода\n~~~\n\n## Задачи\n- [x] [00:04] Подтвердить дату\n- [ ] Сверить отчёт [00:18]";
         String strippedSummary = RecordingDetailActivity.stripChecklistFromSummary(summaryWithTasks);
         assertTrue(strippedSummary.contains("Встреча 15 мая."));
         assertTrue(strippedSummary.contains("- [ ] Пример внутри кода"));
@@ -247,14 +247,21 @@ public class VoxFlow040LogicTest {
 
         List<RecordingTasks.TaskItem> parsedExportTasks =
                 RecordingTasks.parseFromMarkdown(summaryWithTasks, 120_000L, null);
+        assertEquals(2, parsedExportTasks.size());
         String tasksWithMarks = RecordingDetailActivity.formatTasksAsMarkdown(parsedExportTasks, true);
         assertEquals("- [x] [00:04] Подтвердить дату\n- [ ] [00:18] Сверить отчёт", tasksWithMarks);
         String tasksWithoutMarks = RecordingDetailActivity.formatTasksAsMarkdown(parsedExportTasks, false);
         assertEquals("- [x] Подтвердить дату\n- [ ] Сверить отчёт", tasksWithoutMarks);
 
-        // Auto-generated dialogue title detection matches exact generator format & languages only (r8-f12)
+        // Timecode-only task neither duplicates nor leaks timecode (r9-f4)
+        List<RecordingTasks.TaskItem> tcOnly = RecordingTasks.parseFromMarkdown("- [ ] [00:18]", 120_000L, null);
+        assertEquals("- [ ] [00:18]", RecordingDetailActivity.formatTasksAsMarkdown(tcOnly, true));
+        assertEquals("- [ ]", RecordingDetailActivity.formatTasksAsMarkdown(tcOnly, false));
+
+        // Auto-generated dialogue title detection matches exact generator order & languages only (r9-f6)
         assertTrue(JournalEntry.isAutoDialogueTitle("Диалог RU \u21C4 EN", "ru-RU", "en-US"));
         assertTrue(JournalEntry.isAutoDialogueTitle("Dialogue RU \u21C4 EN", "ru-RU", "en-US"));
+        assertFalse(JournalEntry.isAutoDialogueTitle("Диалог EN \u21C4 RU", "ru-RU", "en-US"));
         assertFalse(JournalEntry.isAutoDialogueTitle("Диалог RU-EN", "ru-RU", "en-US"));
         assertFalse(JournalEntry.isAutoDialogueTitle("Диалог RU \u21C4 EN", "ru-RU", "zh-CN"));
         assertFalse(JournalEntry.isAutoDialogueTitle("Встреча по релизу", "ru-RU", "en-US"));

@@ -754,7 +754,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         }
         String needle = activeSearchQuery.toLowerCase(java.util.Locale.ROOT);
         int trMatches = 0;
-        if (!editingTranscript && !turnCards.isEmpty()) {
+        if (!editingTranscript && !parsedTurns.isEmpty() && !turnCards.isEmpty()) {
             for (int i = 0; i < parsedTurns.size(); i++) {
                 TranscriptTurns.Turn t = parsedTurns.get(i);
                 String speakerHay = t.speakerName == null ? "" : t.speakerName.toLowerCase(java.util.Locale.ROOT);
@@ -991,9 +991,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             lp.setMarginStart(Math.round(6 * d));
             label.setLayoutParams(lp);
             String displayTaskText = item.timeMs >= 0
-                    ? item.text.replaceFirst("^\\[\\d{1,2}:\\d{2}(?::\\d{2})?]\\s*", "").trim()
+                    ? cleanTaskText(item.text)
                     : item.text;
-            if (displayTaskText.isEmpty()) displayTaskText = item.text;
             label.setText(!activeSearchQuery.isEmpty()
                     ? JournalSearchMatch.highlightMatch(displayTaskText, activeSearchQuery, highlightBg, highlightInk)
                     : displayTaskText);
@@ -1102,6 +1101,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 }
                 renderTranscriptCards(recordingSpeakers);
             } else {
+                turnCards.clear();
+                transcriptTurnsContainer.removeAllViews();
                 transcriptTurnsContainer.setVisibility(View.GONE);
                 transcriptHintView.setVisibility(View.GONE);
                 transcriptPreview.setVisibility(View.VISIBLE);
@@ -1816,8 +1817,12 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void switchTab(int tab) {
-        if (tab == TAB_TASKS && activeTab == TAB_SUMMARY) {
-            if (persistSummaryEditsOnly() && editingSummary) {
+        if (tab == TAB_TASKS) {
+            if (!persistSummaryEditsOnly()) {
+                Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
+                return;
+            }
+            if (editingSummary) {
                 String current = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
                 editingSummary = current.isEmpty();
                 updateSummaryDisplay();
@@ -2897,10 +2902,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
     static String cleanTaskText(String text) {
         if (text == null) return "";
-        String cleaned = text.replaceAll("\\s*\\[\\d{1,2}:\\d{2}(?::\\d{2})?]\\s*", " ")
+        return text.replaceAll("\\s*\\[\\d{1,2}:\\d{2}(?::\\d{2})?]\\s*", " ")
                 .replaceAll("\\s{2,}", " ")
                 .trim();
-        return cleaned.isEmpty() ? text.trim() : cleaned;
     }
 
     static String formatTasksAsMarkdown(List<RecordingTasks.TaskItem> tasks, boolean includeTimecodes) {
@@ -2908,11 +2912,14 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         if (tasks == null) return "";
         for (RecordingTasks.TaskItem t : tasks) {
             if (sb.length() > 0) sb.append('\n');
-            sb.append(t.done ? "- [x] " : "- [ ] ");
+            sb.append(t.done ? "- [x]" : "- [ ]");
+            String cleaned = cleanTaskText(t.text);
             if (includeTimecodes && t.timeMs >= 0) {
-                sb.append('[').append(RecorderMark.formatTime(t.timeMs)).append("] ");
+                sb.append(" [").append(RecorderMark.formatTime(t.timeMs)).append(']');
             }
-            sb.append(cleanTaskText(t.text));
+            if (!cleaned.isEmpty()) {
+                sb.append(' ').append(cleaned);
+            }
         }
         return sb.toString();
     }
@@ -2926,30 +2933,28 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         if (summary == null || summary.trim().isEmpty()) return "";
         String[] lines = summary.split("\\r?\\n", -1);
         List<String> kept = new ArrayList<>();
-        boolean inFence = false;
+        RecordingTasks.FenceTracker fence1 = new RecordingTasks.FenceTracker();
         for (String line : lines) {
-            String trimmed = line.trim();
-            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-                inFence = !inFence;
+            if (fence1.consumeLine(line)) {
                 kept.add(line);
                 continue;
             }
-            if (!inFence && trimmed.matches("^[-*+]\\s+\\[[ xX]\\]\\s+.*")) {
+            if (!fence1.inFence() && line.trim().matches("^[-*+]\\s+\\[[ xX]\\]\\s+.*")) {
                 continue;
             }
             kept.add(line);
         }
         // Drop any "## Задачи" / "## Tasks" heading left with no content before the next heading or end.
         List<String> finalLines = new ArrayList<>();
-        boolean inFence2 = false;
+        RecordingTasks.FenceTracker fence2 = new RecordingTasks.FenceTracker();
         for (int i = 0; i < kept.size(); i++) {
-            String trimmed = kept.get(i).trim();
-            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-                inFence2 = !inFence2;
-                finalLines.add(kept.get(i));
+            String cur = kept.get(i);
+            if (fence2.consumeLine(cur)) {
+                finalLines.add(cur);
                 continue;
             }
-            if (!inFence2 && trimmed.matches("(?iu)^#{1,3}\\s+(?:задачи|tasks|action items)\\s*#*$")) {
+            String trimmed = cur.trim();
+            if (!fence2.inFence() && trimmed.matches("(?iu)^#{1,3}\\s+(?:задачи|tasks|action items)\\s*#*$")) {
                 boolean hasBody = false;
                 for (int j = i + 1; j < kept.size(); j++) {
                     String next = kept.get(j).trim();
@@ -2960,7 +2965,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 }
                 if (!hasBody) continue;
             }
-            finalLines.add(kept.get(i));
+            finalLines.add(cur);
         }
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < finalLines.size(); i++) {

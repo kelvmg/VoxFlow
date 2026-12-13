@@ -225,49 +225,54 @@ public class VoxFlow040DeviceTest {
         boolean prevMirrorHasSyncAt = mirrorPrefs.contains("last_sync_at");
         boolean prevMirrorLost = mirrorPrefs.getBoolean("access_lost", false);
 
-        // Temporarily detach mirror URI in SharedPreferences ONLY (without releasing SAF permission!)
-        // BEFORE inserting synthetic entries so test fixtures are never written to any user folder.
-        mirrorPrefs.edit().remove("tree_uri").commit();
-
         JournalStore store = JournalStore.get(context);
-        // Create a real synthetic non-empty audio file on disk so RecordingDetailActivity shows sticky player + delete-audio + .m4a export!
-        File audioDir = new File(context.getFilesDir(), "recordings");
-        //noinspection ResultOfMethodCallIgnored
-        audioDir.mkdirs();
-        File synthAudio = new File(audioDir, "rec_qa_synth_040.m4a");
-        try (FileOutputStream fos = new FileOutputStream(synthAudio)) {
-            byte[] stub = new byte[4096];
-            fos.write(stub);
-        }
-
-        List<RecorderMark> marks = java.util.Arrays.asList(
-                new RecorderMark(4_000L, "Дата встречи"),
-                new RecorderMark(18_000L, "Решение"));
-        long recId = store.insertRecording(
-                "Синтетическая встреча 15 мая",
-                "[00:04] **Анна:** Аня, не переноси встречу на 15 мая.\n\n[00:18] **Борис:** Договорились, оставляем 15 мая в 11:00.",
-                synthAudio.getAbsolutePath(), synthAudio.length(), 125_000L, "GigaAM v4",
-                RecorderMark.encodeList(marks));
-        String synthSummary = "## Итоги\n- Встреча остаётся на **15 мая** в 11:00.\n\n## Задачи\n- [x] [00:04] Подтвердить дату 15 мая\n- [ ] [00:18] Отправить повестку команде";
-        List<RecordingTasks.TaskItem> synthTasks = RecordingTasks.parseFromMarkdown(synthSummary, 125_000L, null);
-        store.updateSummaryWithTasks(recId, synthSummary, "Итоги встречи", RecordingTasks.encode(synthTasks));
-
-        long noteId = store.insertNote(
-                "План демо-встречи",
-                true,
-                "## Подготовка\n- [x] Проверить офлайн-распознавание\n- [ ] Согласовать дату 15 мая\n\nАня, не переноси встречу на 15 мая.\n\n## Итоги и шаги\n### Проверка 15 мая\nПодготовить краткий отчёт по тестам.");
-
-        DialogueTurn t1 = new DialogueTurn(1, true, "ru-RU", "en-US", "Аня, не переноси встречу на 15 мая.");
-        t1.translatedText = "Anya, do not move the meeting to May 15.";
-        DialogueTurn t2 = new DialogueTurn(2, false, "en-US", "zh-CN", "Confirmed, May 15 at 11:00 works.");
-        t2.translatedText = "确认，5月15日11点可以。";
-        long dlgId = store.saveDialogue(0L, "Встреча по релизу", "ru-RU", "en-US", java.util.Arrays.asList(t1, t2));
-
-        File outDir = new File(context.getExternalFilesDir(null), "qa_040_c2");
-        //noinspection ResultOfMethodCallIgnored
-        outDir.mkdirs();
+        long recId = -1L;
+        long noteId = -1L;
+        long dlgId = -1L;
+        File synthAudio = null;
 
         try {
+            // Temporarily detach mirror URI in SharedPreferences ONLY (without releasing SAF permission!)
+            // inside try/finally so even an exception during setup always restores user mirror prefs.
+            mirrorPrefs.edit().remove("tree_uri").commit();
+
+            // Create a real synthetic non-empty audio file on disk so RecordingDetailActivity shows sticky player + delete-audio + .m4a export!
+            File audioDir = new File(context.getFilesDir(), "recordings");
+            //noinspection ResultOfMethodCallIgnored
+            audioDir.mkdirs();
+            synthAudio = new File(audioDir, "rec_qa_synth_040.m4a");
+            try (FileOutputStream fos = new FileOutputStream(synthAudio)) {
+                byte[] stub = new byte[4096];
+                fos.write(stub);
+            }
+
+            List<RecorderMark> marks = java.util.Arrays.asList(
+                    new RecorderMark(4_000L, "Дата встречи"),
+                    new RecorderMark(18_000L, "Решение"));
+            recId = store.insertRecording(
+                    "Синтетическая встреча 15 мая",
+                    "[00:04] **Анна:** Аня, не переноси встречу на 15 мая.\n\n[00:18] **Борис:** Договорились, оставляем 15 мая в 11:00.",
+                    synthAudio.getAbsolutePath(), synthAudio.length(), 125_000L, "GigaAM v4",
+                    RecorderMark.encodeList(marks));
+            String synthSummary = "## Итоги\n- Встреча остаётся на **15 мая** в 11:00.\n\n## Задачи\n- [x] [00:04] Подтвердить дату 15 мая\n- [ ] [00:18] Отправить повестку команде";
+            List<RecordingTasks.TaskItem> synthTasks = RecordingTasks.parseFromMarkdown(synthSummary, 125_000L, null);
+            store.updateSummaryWithTasks(recId, synthSummary, "Итоги встречи", RecordingTasks.encode(synthTasks));
+
+            noteId = store.insertNote(
+                    "План демо-встречи",
+                    true,
+                    "## Подготовка\n- [x] Проверить офлайн-распознавание\n- [ ] Согласовать дату 15 мая\n\nАня, не переноси встречу на 15 мая.\n\n## Итоги и шаги\n### Проверка 15 мая\nПодготовить краткий отчёт по тестам.");
+
+            DialogueTurn t1 = new DialogueTurn(1, true, "ru-RU", "en-US", "Аня, не переноси встречу на 15 мая.");
+            t1.translatedText = "Anya, do not move the meeting to May 15.";
+            DialogueTurn t2 = new DialogueTurn(2, false, "en-US", "zh-CN", "Confirmed, May 15 at 11:00 works.");
+            t2.translatedText = "确认，5月15日11点可以。";
+            dlgId = store.saveDialogue(0L, "Встреча по релизу", "ru-RU", "en-US", java.util.Arrays.asList(t1, t2));
+
+            File outDir = new File(context.getExternalFilesDir(null), "qa_040_c2");
+            //noinspection ResultOfMethodCallIgnored
+            outDir.mkdirs();
+
             PostProcessingSettings.setEndpoint(context, "https://example.invalid/v1");
             PostProcessingSettings.setModel(context, "synthetic-model");
             PostProcessingSettings.revokeConsentsAndDisable(context);
@@ -275,11 +280,16 @@ public class VoxFlow040DeviceTest {
             captureThemeSuite(outDir, "dark", AppCompatDelegate.MODE_NIGHT_YES, recId, noteId, dlgId);
             captureThemeSuite(outDir, "light", AppCompatDelegate.MODE_NIGHT_NO, recId, noteId, dlgId);
         } finally {
-            if (recId > 0) store.deleteEntry(recId);
-            if (noteId > 0) store.deleteEntry(noteId);
-            if (dlgId > 0) store.deleteEntry(dlgId);
-            //noinspection ResultOfMethodCallIgnored
-            synthAudio.delete();
+            try {
+                if (recId > 0) store.deleteEntry(recId);
+                if (noteId > 0) store.deleteEntry(noteId);
+                if (dlgId > 0) store.deleteEntry(dlgId);
+                if (synthAudio != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    synthAudio.delete();
+                }
+            } catch (RuntimeException ignored) {
+            }
             android.content.SharedPreferences.Editor me = mirrorPrefs.edit();
             if (prevMirrorUri == null) me.remove("tree_uri"); else me.putString("tree_uri", prevMirrorUri);
             if (prevMirrorLabel == null) me.remove("folder_label"); else me.putString("folder_label", prevMirrorLabel);

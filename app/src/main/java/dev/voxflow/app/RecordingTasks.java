@@ -57,6 +57,48 @@ final class RecordingTasks {
     private RecordingTasks() {}
 
     /**
+     * CommonMark fenced-code tracker shared by task extraction and selective export.
+     * Tracks opening fence character (backtick or tilde) and fence run length (>= 3);
+     * a closing fence must use the same character, at least the same length, and no trailing text.
+     */
+    static final class FenceTracker {
+        private char fenceChar = 0;
+        private int fenceLen = 0;
+
+        boolean inFence() {
+            return fenceChar != 0;
+        }
+
+        /** Updates state for {@code line}. Returns true if {@code line} is a fence delimiter itself. */
+        boolean consumeLine(String line) {
+            if (line == null) return false;
+            String trimmed = line.trim();
+            if (trimmed.length() < 3) return false;
+            char first = trimmed.charAt(0);
+            if (first != '`' && first != '~') return false;
+            int run = 0;
+            while (run < trimmed.length() && trimmed.charAt(run) == first) {
+                run++;
+            }
+            if (run < 3) return false;
+            String rest = trimmed.substring(run).trim();
+            if (fenceChar == 0) {
+                // Backtick info strings cannot contain backticks per CommonMark.
+                if (first == '`' && rest.indexOf('`') >= 0) return false;
+                fenceChar = first;
+                fenceLen = run;
+                return true;
+            }
+            if (first == fenceChar && run >= fenceLen && rest.isEmpty()) {
+                fenceChar = 0;
+                fenceLen = 0;
+                return true;
+            }
+            return false;
+        }
+    }
+
+    /**
      * Parses GFM checklist lines ({@code - [ ] ...} / {@code - [x] ...}) from
      * Markdown (skipping fenced code blocks), preserves prior manual checkmarks
      * by stable task ID when {@code existing} is provided, and validates any
@@ -76,24 +118,14 @@ final class RecordingTasks {
         }
 
         String[] lines = markdown.split("\\r?\\n");
-        boolean inFence = false;
-        String fenceChar = null;
+        FenceTracker fence = new FenceTracker();
         Map<String, Integer> seenCounts = new HashMap<>();
 
         for (String line : lines) {
-            String trimmed = line.trim();
-            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-                String marker = trimmed.substring(0, 3);
-                if (!inFence) {
-                    inFence = true;
-                    fenceChar = marker;
-                } else if (marker.equals(fenceChar)) {
-                    inFence = false;
-                    fenceChar = null;
-                }
+            if (fence.consumeLine(line)) {
                 continue;
             }
-            if (inFence) continue;
+            if (fence.inFence()) continue;
 
             Matcher m = CHECKBOX_LINE.matcher(line);
             if (!m.matches()) continue;
@@ -128,28 +160,18 @@ final class RecordingTasks {
             }
         }
         String[] lines = markdown.split("\\r?\\n", -1);
-        boolean inFence = false;
-        String fenceChar = null;
+        FenceTracker fence = new FenceTracker();
         Map<String, Integer> seenCounts = new HashMap<>();
         StringBuilder out = new StringBuilder(markdown.length());
 
         for (int i = 0; i < lines.length; i++) {
             if (i > 0) out.append('\n');
             String line = lines[i];
-            String trimmed = line.trim();
-            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-                String marker = trimmed.substring(0, 3);
-                if (!inFence) {
-                    inFence = true;
-                    fenceChar = marker;
-                } else if (marker.equals(fenceChar)) {
-                    inFence = false;
-                    fenceChar = null;
-                }
+            if (fence.consumeLine(line)) {
                 out.append(line);
                 continue;
             }
-            if (inFence) {
+            if (fence.inFence()) {
                 out.append(line);
                 continue;
             }

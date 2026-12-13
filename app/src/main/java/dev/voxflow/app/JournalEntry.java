@@ -406,11 +406,8 @@ final class JournalEntry {
         String codeA = DialogueSettings.shortCode(langA);
         String codeB = DialogueSettings.shortCode(langB);
         String pair = codeA + " \u21C4 " + codeB;
-        String revPair = codeB + " \u21C4 " + codeA;
         return t.equals("Диалог " + pair)
-                || t.equals("Dialogue " + pair)
-                || t.equals("Диалог " + revPair)
-                || t.equals("Dialogue " + revPair);
+                || t.equals("Dialogue " + pair);
     }
 
     /**
