@@ -15,6 +15,10 @@ import java.util.Set;
  */
 final class NoteOutlineHelper {
 
+    interface VisibleTextExtractor {
+        String extract(String markdown);
+    }
+
     static final class HeadingItem {
         final int level; // 1..3
         final String title;
@@ -23,11 +27,11 @@ final class NoteOutlineHelper {
         final int occurrenceIndex; // 0-based occurrence of visibleTitle across document
         final int sectionOccurrenceIndex; // 0-based occurrence within its section body
 
-        HeadingItem(int level, String title, int sectionIndex,
+        HeadingItem(int level, String title, String visibleTitle, int sectionIndex,
                     int occurrenceIndex, int sectionOccurrenceIndex) {
             this.level = level;
             this.title = title;
-            this.visibleTitle = visibleText(title).trim();
+            this.visibleTitle = visibleTitle == null ? "" : visibleTitle.trim();
             this.sectionIndex = sectionIndex;
             this.occurrenceIndex = occurrenceIndex;
             this.sectionOccurrenceIndex = sectionOccurrenceIndex;
@@ -54,10 +58,15 @@ final class NoteOutlineHelper {
         }
 
         boolean matchesQuery(String query) {
+            return matchesQuery(query, NoteOutlineHelper::visibleText);
+        }
+
+        boolean matchesQuery(String query, VisibleTextExtractor extractor) {
             if (query == null || query.trim().isEmpty()) return false;
+            VisibleTextExtractor ex = extractor == null ? NoteOutlineHelper::visibleText : extractor;
             String needle = query.trim().toLowerCase(Locale.ROOT);
-            if (h2Title != null && visibleText(h2Title).toLowerCase(Locale.ROOT).contains(needle)) return true;
-            return visibleText(bodyMarkdown).toLowerCase(Locale.ROOT).contains(needle);
+            if (h2Title != null && ex.extract(h2Title).toLowerCase(Locale.ROOT).contains(needle)) return true;
+            return ex.extract(bodyMarkdown).toLowerCase(Locale.ROOT).contains(needle);
         }
     }
 
@@ -76,6 +85,11 @@ final class NoteOutlineHelper {
     private NoteOutlineHelper() {}
 
     static Document parse(@Nullable String markdown) {
+        return parse(markdown, NoteOutlineHelper::visibleText);
+    }
+
+    static Document parse(@Nullable String markdown, @Nullable VisibleTextExtractor extractor) {
+        VisibleTextExtractor ex = extractor == null ? NoteOutlineHelper::visibleText : extractor;
         String src = markdown == null ? "" : markdown;
         String[] lines = src.split("\\r?\\n", -1);
 
@@ -109,21 +123,23 @@ final class NoteOutlineHelper {
                     hasH2 = true;
                     currentH2 = trimmed.substring(2).trim();
                     currentStartLine = i;
-                    String key = visibleText(currentH2).trim().toLowerCase(Locale.ROOT);
+                    String vis = ex.extract(currentH2).trim();
+                    String key = level + ":" + vis.toLowerCase(Locale.ROOT);
                     int occ = headingOccurrences.containsKey(key) ? headingOccurrences.get(key) + 1 : 0;
                     headingOccurrences.put(key, occ);
                     sectionOccurrences.clear();
-                    headings.add(new HeadingItem(2, currentH2, sections.size(), occ, 0));
+                    headings.add(new HeadingItem(2, currentH2, vis, sections.size(), occ, 0));
                     continue;
                 } else if (level == 1 || level == 3) {
                     String title = trimmed.substring(level).trim();
                     if (!title.isEmpty()) {
-                        String key = visibleText(title).trim().toLowerCase(Locale.ROOT);
+                        String vis = ex.extract(title).trim();
+                        String key = level + ":" + vis.toLowerCase(Locale.ROOT);
                         int occ = headingOccurrences.containsKey(key) ? headingOccurrences.get(key) + 1 : 0;
                         headingOccurrences.put(key, occ);
                         int secOcc = sectionOccurrences.containsKey(key) ? sectionOccurrences.get(key) + 1 : 0;
                         sectionOccurrences.put(key, secOcc);
-                        headings.add(new HeadingItem(level, title, sections.size(), occ, secOcc));
+                        headings.add(new HeadingItem(level, title, vis, sections.size(), occ, secOcc));
                     }
                 }
             }
@@ -164,16 +180,22 @@ final class NoteOutlineHelper {
      * indices and an optional search query (any matching section auto-expands!).
      */
     static boolean isCollapsed(Section s, Set<Integer> collapsedIndices, @Nullable String query) {
+        return isCollapsed(s, collapsedIndices, query, NoteOutlineHelper::visibleText);
+    }
+
+    static boolean isCollapsed(Section s, Set<Integer> collapsedIndices,
+                               @Nullable String query, @Nullable VisibleTextExtractor extractor) {
         if (!s.isH2()) return false;
-        if (query != null && !query.trim().isEmpty() && s.matchesQuery(query)) {
+        if (query != null && !query.trim().isEmpty() && s.matchesQuery(query, extractor)) {
             return false;
         }
         return collapsedIndices != null && collapsedIndices.contains(s.index);
     }
 
     /**
-     * Strips Markdown syntax tokens so search matching operates on visible text
-     * rather than raw markers (e.g. {@code **важная** встреча} -> {@code важная встреча}).
+     * Pure-Java fallback extractor that strips Markdown formatting while preserving
+     * literal content inside inline code spans ({@code `a*b`} -> {@code a*b}) and
+     * handling underscore emphasis ({@code _важная_} -> {@code важная}).
      */
     static String visibleText(@Nullable String markdown) {
         if (markdown == null || markdown.isEmpty()) return "";
@@ -197,19 +219,59 @@ final class NoteOutlineHelper {
                     .replaceFirst("^\\s*>\\s?", "")
                     .replaceFirst("^\\s*[-*+]\\s+\\[[ xX]\\]\\s+", "")
                     .replaceFirst("^\\s*[-*+]\\s+", "");
-            // Convert links [label](url) -> label, then strip emphasis/code markers.
-            clean = clean.replaceAll("\\[([^\\]]+)\\]\\([^)]+\\)", "$1");
-            clean = clean.replace("**", "").replace("__", "").replace("~~", "")
-                    .replace("`", "").replace("*", "");
-            out.append(clean);
+            out.append(stripInlinePreservingCode(clean));
         }
         return out.toString();
     }
 
+    private static String stripInlinePreservingCode(String line) {
+        StringBuilder sb = new StringBuilder(line.length());
+        int n = line.length();
+        int i = 0;
+        while (i < n) {
+            int tick = line.indexOf('`', i);
+            if (tick < 0) {
+                sb.append(stripNonCodeInline(line.substring(i)));
+                break;
+            }
+            if (tick > i) {
+                sb.append(stripNonCodeInline(line.substring(i, tick)));
+            }
+            int close = line.indexOf('`', tick + 1);
+            if (close < 0) {
+                sb.append(stripNonCodeInline(line.substring(tick)));
+                break;
+            }
+            // Literal inline code content preserved verbatim (e.g. `a*b` -> a*b)
+            sb.append(line, tick + 1, close);
+            i = close + 1;
+        }
+        return sb.toString();
+    }
+
+    private static String stripNonCodeInline(String segment) {
+        String s = segment.replaceAll("\\[([^\\]]+)\\]\\([^)]+\\)", "$1");
+        s = s.replace("**", "").replace("__", "").replace("~~", "");
+        s = s.replaceAll("(?<!\\w)_([^_]+)_(?!\\w)", "$1");
+        s = s.replaceAll("\\*([^*]+)\\*", "$1");
+        return s;
+    }
+
     /** Counts case-insensitive non-overlapping occurrences of {@code query} in visible text. */
     static int countMatches(@Nullable String markdown, @Nullable String query) {
+        return countMatches(markdown, query, NoteOutlineHelper::visibleText);
+    }
+
+    static int countMatches(@Nullable String markdown, @Nullable String query,
+                            @Nullable VisibleTextExtractor extractor) {
         if (markdown == null || markdown.isEmpty() || query == null || query.trim().isEmpty()) return 0;
-        String hay = visibleText(markdown).toLowerCase(Locale.ROOT);
+        VisibleTextExtractor ex = extractor == null ? NoteOutlineHelper::visibleText : extractor;
+        return countInPlainText(ex.extract(markdown), query);
+    }
+
+    static int countInPlainText(@Nullable String plainText, @Nullable String query) {
+        if (plainText == null || plainText.isEmpty() || query == null || query.trim().isEmpty()) return 0;
+        String hay = plainText.toLowerCase(Locale.ROOT);
         String needle = query.trim().toLowerCase(Locale.ROOT);
         int count = 0;
         int idx = 0;

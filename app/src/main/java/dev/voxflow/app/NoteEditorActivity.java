@@ -41,6 +41,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import io.noties.markwon.Markwon;
+import io.noties.markwon.core.spans.HeadingSpan;
 
 /**
  * Markdown-native editor and viewer for local text/dictated notes in {@link JournalStore}.
@@ -436,6 +437,13 @@ public class NoteEditorActivity extends AppCompatActivity {
         }
     }
 
+    private NoteOutlineHelper.VisibleTextExtractor markwonVisibleExtractor() {
+        return md -> {
+            if (md == null || md.isEmpty()) return "";
+            return markwon != null ? markwon.toMarkdown(md).toString() : NoteOutlineHelper.visibleText(md);
+        };
+    }
+
     private void renderPreview() {
         String title = hasExplicitTitle && titleInput.getText() != null
                 ? titleInput.getText().toString().trim() : "";
@@ -444,28 +452,21 @@ public class NoteEditorActivity extends AppCompatActivity {
                 title, body, getString(R.string.journal_note_untitled));
         previewTitleView.setText(resolvedTitle);
 
-        NoteOutlineHelper.Document doc = NoteOutlineHelper.parse(body);
+        NoteOutlineHelper.VisibleTextExtractor extractor = markwonVisibleExtractor();
+        NoteOutlineHelper.Document doc = NoteOutlineHelper.parse(body, extractor);
         if (outlineButton != null) {
             outlineButton.setVisibility(doc.headings.isEmpty() ? View.GONE : View.VISIBLE);
-        }
-        int totalMatches = NoteOutlineHelper.countMatches(body, noteSearchQuery);
-        if (noteSearchCount != null) {
-            if (!noteSearchQuery.isEmpty()) {
-                noteSearchCount.setVisibility(View.VISIBLE);
-                noteSearchCount.setText(getString(R.string.note_search_matches, totalMatches));
-            } else {
-                noteSearchCount.setVisibility(View.GONE);
-            }
         }
 
         renderedSectionViews.clear();
         renderedSectionBodies.clear();
         int highlightBg = getColor(R.color.md_primary_container);
         int highlightInk = getColor(R.color.md_on_primary_container);
+        int totalMatches = 0;
 
         if (doc.hasH2Sections && previewSectionsContainer != null) {
             previewBodyView.setVisibility(View.GONE);
-            previewBodyView.setText(NoteOutlineHelper.visibleText(body));
+            previewBodyView.setText(extractor.extract(body));
             previewSectionsContainer.setVisibility(View.VISIBLE);
             previewSectionsContainer.removeAllViews();
 
@@ -478,7 +479,7 @@ public class NoteEditorActivity extends AppCompatActivity {
             for (NoteOutlineHelper.Section sec : doc.sections) {
                 LinearLayout secBox = new LinearLayout(this);
                 secBox.setOrientation(LinearLayout.VERTICAL);
-                boolean collapsed = NoteOutlineHelper.isCollapsed(sec, collapsedH2Sections, noteSearchQuery);
+                boolean collapsed = NoteOutlineHelper.isCollapsed(sec, collapsedH2Sections, noteSearchQuery, extractor);
 
                 if (sec.isH2()) {
                     LinearLayout header = new LinearLayout(this);
@@ -499,10 +500,13 @@ public class NoteEditorActivity extends AppCompatActivity {
                     TextView h2View = new TextView(this);
                     h2View.setLayoutParams(new LinearLayout.LayoutParams(
                             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-                    String h2Visible = NoteOutlineHelper.visibleText(sec.h2Title);
+                    String h2Visible = extractor.extract(sec.h2Title).trim();
                     CharSequence h2Text = !noteSearchQuery.isEmpty()
                             ? JournalSearchMatch.highlightMatch(h2Visible, noteSearchQuery, highlightBg, highlightInk)
                             : h2Visible;
+                    if (!noteSearchQuery.isEmpty()) {
+                        totalMatches += NoteOutlineHelper.countInPlainText(h2Visible, noteSearchQuery);
+                    }
                     h2View.setText(h2Text);
                     h2View.setTextColor(onSurface);
                     h2View.setTextSize(18f);
@@ -529,19 +533,25 @@ public class NoteEditorActivity extends AppCompatActivity {
                     secBody.setLineSpacing(0f, 1.25f);
                     secBody.setTextIsSelectable(true);
                     final int secIdx = sec.index;
+                    final TextView boundSecBody = secBody;
                     VoxFlowMarkdown.render(markwon, secBody, sec.bodyMarkdown, updatedSec -> {
                         // Always re-parse live bodyInput so toggling tasks across different H2 sections
                         // never overwrites earlier checkmarks!
                         String liveBody = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
-                        NoteOutlineHelper.Document freshDoc = NoteOutlineHelper.parse(liveBody);
+                        NoteOutlineHelper.Document freshDoc = NoteOutlineHelper.parse(liveBody, extractor);
                         if (secIdx >= 0 && secIdx < freshDoc.sections.size()) {
                             String fullUpdated = NoteOutlineHelper.replaceSectionBody(freshDoc, secIdx, updatedSec);
                             bodyInput.setText(fullUpdated);
                             persistIfChanged();
                             updateStats();
                         }
+                        if (!noteSearchQuery.isEmpty()) {
+                            applyVisibleSearchHighlight(boundSecBody, noteSearchQuery, highlightBg, highlightInk);
+                        }
                     });
                     if (!noteSearchQuery.isEmpty()) {
+                        totalMatches += NoteOutlineHelper.countInPlainText(
+                                secBody.getText().toString(), noteSearchQuery);
                         applyVisibleSearchHighlight(secBody, noteSearchQuery, highlightBg, highlightInk);
                     }
                     secBox.addView(secBody);
@@ -559,9 +569,23 @@ public class NoteEditorActivity extends AppCompatActivity {
                 bodyInput.setText(updated);
                 persistIfChanged();
                 updateStats();
+                if (!noteSearchQuery.isEmpty()) {
+                    applyVisibleSearchHighlight(previewBodyView, noteSearchQuery, highlightBg, highlightInk);
+                }
             });
             if (!noteSearchQuery.isEmpty()) {
+                totalMatches = NoteOutlineHelper.countInPlainText(
+                        previewBodyView.getText().toString(), noteSearchQuery);
                 applyVisibleSearchHighlight(previewBodyView, noteSearchQuery, highlightBg, highlightInk);
+            }
+        }
+
+        if (noteSearchCount != null) {
+            if (!noteSearchQuery.isEmpty()) {
+                noteSearchCount.setVisibility(View.VISIBLE);
+                noteSearchCount.setText(getString(R.string.note_search_matches, totalMatches));
+            } else {
+                noteSearchCount.setVisibility(View.GONE);
             }
         }
     }
@@ -593,7 +617,7 @@ public class NoteEditorActivity extends AppCompatActivity {
 
     private void showOutlineSheet() {
         String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
-        NoteOutlineHelper.Document doc = NoteOutlineHelper.parse(body);
+        NoteOutlineHelper.Document doc = NoteOutlineHelper.parse(body, markwonVisibleExtractor());
         if (doc.headings.isEmpty()) return;
         String[] labels = new String[doc.headings.size()];
         for (int i = 0; i < doc.headings.size(); i++) {
@@ -626,7 +650,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                     TextView secBody = renderedSectionBodies.get(item.sectionIndex);
                     if (secBody != null) {
                         int intraOffset = findHeadingOffsetInTextView(
-                                secBody, item.visibleTitle, item.sectionOccurrenceIndex);
+                                secBody, item.level, item.visibleTitle, item.sectionOccurrenceIndex);
                         if (intraOffset >= 0) {
                             y = offsetTopRelativeTo(secBody, scrollRoot) + intraOffset;
                         }
@@ -636,7 +660,7 @@ public class NoteEditorActivity extends AppCompatActivity {
             } else if (previewBodyView != null) {
                 int baseY = offsetTopRelativeTo(previewBodyView, scrollRoot);
                 int intra = findHeadingOffsetInTextView(
-                        previewBodyView, item.visibleTitle, item.occurrenceIndex);
+                        previewBodyView, item.level, item.visibleTitle, item.occurrenceIndex);
                 contentScroll.smoothScrollTo(0, Math.max(0, baseY + Math.max(0, intra)));
             }
         });
@@ -653,20 +677,36 @@ public class NoteEditorActivity extends AppCompatActivity {
         return y;
     }
 
-    private static int findHeadingOffsetInTextView(TextView tv, String headingText, int occurrence) {
+    /**
+     * Locates the exact line offset of a rendered {@link HeadingSpan} matching
+     * {@code expectedLevel} and {@code headingText}, avoiding false matches in body paragraphs.
+     */
+    private static int findHeadingOffsetInTextView(TextView tv, int expectedLevel,
+                                                   String headingText, int occurrence) {
         if (tv == null || tv.getLayout() == null || headingText == null || headingText.isEmpty()) return -1;
-        String text = tv.getText() == null ? "" : tv.getText().toString().toLowerCase(java.util.Locale.ROOT);
-        String needle = headingText.toLowerCase(java.util.Locale.ROOT);
-        int idx = -1;
-        int from = 0;
-        for (int seen = 0; seen <= occurrence; seen++) {
-            idx = text.indexOf(needle, from);
-            if (idx < 0) break;
-            from = idx + needle.length();
+        CharSequence raw = tv.getText();
+        if (!(raw instanceof Spanned)) return -1;
+        Spanned spanned = (Spanned) raw;
+        HeadingSpan[] spans = spanned.getSpans(0, spanned.length(), HeadingSpan.class);
+        if (spans == null || spans.length == 0) return -1;
+        java.util.Arrays.sort(spans, (a, b) -> Integer.compare(spanned.getSpanStart(a), spanned.getSpanStart(b)));
+        String needle = headingText.trim().toLowerCase(java.util.Locale.ROOT);
+        int seen = 0;
+        for (HeadingSpan span : spans) {
+            if (span.getLevel() != expectedLevel) continue;
+            int start = spanned.getSpanStart(span);
+            int end = spanned.getSpanEnd(span);
+            if (start < 0 || end <= start) continue;
+            String spanText = spanned.subSequence(start, end).toString().trim().toLowerCase(java.util.Locale.ROOT);
+            if (spanText.equals(needle)) {
+                if (seen == occurrence) {
+                    int line = tv.getLayout().getLineForOffset(start);
+                    return tv.getLayout().getLineTop(line);
+                }
+                seen++;
+            }
         }
-        if (idx < 0) return -1;
-        int line = tv.getLayout().getLineForOffset(idx);
-        return tv.getLayout().getLineTop(line);
+        return -1;
     }
 
     private void hideKeyboard() {

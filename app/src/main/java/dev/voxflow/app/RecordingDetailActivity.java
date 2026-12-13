@@ -670,7 +670,6 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             } else {
                 VoxFlowMarkdown.render(markwon, summaryPreview, text, updated -> {
                     summaryInput.setText(updated);
-                    lastPersistedSummary = updated;
                     long dur = entry == null ? 0L : entry.durationMs;
                     List<RecordingTasks.TaskItem> syncedTasks =
                             RecordingTasks.parseFromMarkdown(updated, dur, null);
@@ -678,8 +677,11 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                             ? (entry == null ? "" : entry.tasksJson)
                             : RecordingTasks.encode(syncedTasks);
                     if (store.updateSummaryWithTasks(entryId, updated, null, encodedTasks)) {
+                        lastPersistedSummary = updated;
                         entry = store.getById(entryId);
                         renderRecordingTasks();
+                    } else {
+                        Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
                     }
                 }, this::seekAndPlay);
             }
@@ -769,6 +771,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                     lastPersistedSummary = syncedSummary;
                     entry = store.getById(entryId);
                     updateSummaryDisplay();
+                } else {
+                    Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
                 }
             });
             if (item.timeMs >= 0 && hasAudioFile()) {
@@ -1817,18 +1821,21 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         List<RecordingTasks.TaskItem> parsedTasks =
                 RecordingTasks.parseFromMarkdown(cleaned, live.durationMs, existingTasks);
         String tasksJson = parsedTasks.isEmpty() ? live.tasksJson : RecordingTasks.encode(parsedTasks);
+        String syncedSummary = parsedTasks.isEmpty()
+                ? cleaned
+                : RecordingTasks.syncCheckmarksIntoMarkdown(cleaned, parsedTasks);
 
         boolean ok = expectedRevision > 0
-                ? store.updateSummaryWithTasksIfRevisionMatches(entryId, expectedRevision, cleaned, templateLabel, tasksJson)
-                : store.updateSummaryWithTasks(entryId, cleaned, templateLabel, tasksJson);
+                ? store.updateSummaryWithTasksIfRevisionMatches(entryId, expectedRevision, syncedSummary, templateLabel, tasksJson)
+                : store.updateSummaryWithTasks(entryId, syncedSummary, templateLabel, tasksJson);
         if (!ok) {
             Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
             return;
         }
-        summaryInput.setText(cleaned);
-        lastPersistedSummary = cleaned;
+        summaryInput.setText(syncedSummary);
+        lastPersistedSummary = syncedSummary;
         entry = store.getById(entryId);
-        editingSummary = cleaned.isEmpty();
+        editingSummary = syncedSummary.isEmpty();
         updateSummaryDisplay();
         updateSummaryMeta();
         Snackbar.make(titleView, R.string.ai_summary_ready, Snackbar.LENGTH_SHORT).show();

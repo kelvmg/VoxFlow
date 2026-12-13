@@ -208,9 +208,11 @@ public class VoxFlow040LogicTest {
         assertTrue(updated.contains("## Задачи\n- [x] Проверить сборку"));
         assertTrue(updated.contains("## Решения\nАня, не переноси встречу на 15 мая."));
 
-        // Visible text search matches across bold formatting and ignores raw Markdown tokens
-        String formatted = "**важная** встреча 15 мая";
+        // Visible text search matches across bold, underscore italic, and preserves inline code literals
+        String formatted = "**важная** встреча и _срочная_ правка `a*b` 15 мая";
         assertEquals(1, NoteOutlineHelper.countMatches(formatted, "важная встреча"));
+        assertEquals(1, NoteOutlineHelper.countMatches(formatted, "срочная правка"));
+        assertEquals(1, NoteOutlineHelper.countMatches(formatted, "a*b"));
         assertEquals(0, NoteOutlineHelper.countMatches(formatted, "**"));
 
         // Task checkmark sync keeps summary Markdown and RecordingTasks in lockstep
