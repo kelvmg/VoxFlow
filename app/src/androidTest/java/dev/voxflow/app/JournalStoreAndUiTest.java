@@ -151,7 +151,7 @@ public class JournalStoreAndUiTest {
         try (ActivityScenario<DialogueActivity> resumed = ActivityScenario.launch(resumeIntent)) {
             onView(allOf(isDescendantOfA(withId(R.id.dialogue_turns_container)),
                     withText(containsString("нужен столик на двоих")))).check(matches(isDisplayed()));
-            onView(allOf(isDescendantOfA(withId(R.id.dialogue_turns_container)),
+            onView(allOf(isDescendantOfA(withId(R.id.dialogue_latest_stage)),
                     withText(containsString("Пройдёмте за мной")))).check(matches(isDisplayed()));
         }
     }
