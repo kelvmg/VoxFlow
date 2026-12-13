@@ -754,7 +754,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         }
         String needle = activeSearchQuery.toLowerCase(java.util.Locale.ROOT);
         int trMatches = 0;
-        if (!turnCards.isEmpty()) {
+        if (!editingTranscript && !turnCards.isEmpty()) {
             for (int i = 0; i < parsedTurns.size(); i++) {
                 TranscriptTurns.Turn t = parsedTurns.get(i);
                 String speakerHay = t.speakerName == null ? "" : t.speakerName.toLowerCase(java.util.Locale.ROOT);
@@ -793,7 +793,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             sIdx += needle.length();
         }
 
-        List<RecordingTasks.TaskItem> tasks = RecordingTasks.decode(entry == null ? "" : entry.tasksJson);
+        List<RecordingTasks.TaskItem> tasks = resolveEffectiveTasks(entry, sumText);
         int taskMatches = 0;
         for (int i = 0; i < tasks.size(); i++) {
             String display = tasks.get(i).timeMs >= 0
@@ -839,7 +839,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             if (isFinishing() || detailScroll.getChildCount() == 0) return;
             View scrollRoot = detailScroll.getChildAt(0);
             if (hit.tab == TAB_TEXT) {
-                if (hit.itemIndex >= 0 && hit.itemIndex < turnCards.size()) {
+                if (!editingTranscript && hit.itemIndex >= 0 && hit.itemIndex < turnCards.size()) {
                     TurnCardHolder holder = turnCards.get(hit.itemIndex);
                     if (hit.charOffset >= 0 && holder.bodyView != null) {
                         scrollTextViewOffset(holder.bodyView, hit.charOffset, scrollRoot);
@@ -873,6 +873,11 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void jumpToTimecode(long timeMs) {
+        if (editingTranscript) {
+            persistEditsIfChanged();
+            editingTranscript = false;
+            updateTranscriptDisplay();
+        }
         if (activeTab != TAB_TEXT) {
             switchTab(TAB_TEXT);
         }
@@ -913,9 +918,20 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         detailScroll.smoothScrollTo(0, Math.max(0, y - 48));
     }
 
+    private List<RecordingTasks.TaskItem> resolveEffectiveTasks(JournalEntry cur, String liveSummary) {
+        List<RecordingTasks.TaskItem> structured = RecordingTasks.decode(cur == null ? "" : cur.tasksJson);
+        if (!structured.isEmpty()) return structured;
+        if (liveSummary == null || liveSummary.trim().isEmpty()) return Collections.emptyList();
+        long dur = cur == null ? 0L : cur.durationMs;
+        return RecordingTasks.parseFromMarkdown(liveSummary, dur, null);
+    }
+
     private void renderRecordingTasks() {
         if (recordingTasksContainer == null) return;
-        List<RecordingTasks.TaskItem> tasks = RecordingTasks.decode(entry == null ? "" : entry.tasksJson);
+        String liveSummary = summaryInput.getText() == null
+                ? (entry == null ? "" : entry.summary)
+                : summaryInput.getText().toString();
+        List<RecordingTasks.TaskItem> tasks = resolveEffectiveTasks(entry, liveSummary);
         int done = 0;
         for (RecordingTasks.TaskItem t : tasks) {
             if (t.done) done++;
@@ -1800,6 +1816,15 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void switchTab(int tab) {
+        if (tab == TAB_TASKS && activeTab == TAB_SUMMARY) {
+            if (persistSummaryEditsOnly() && editingSummary) {
+                String current = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
+                editingSummary = current.isEmpty();
+                updateSummaryDisplay();
+            } else {
+                renderRecordingTasks();
+            }
+        }
         activeTab = tab;
         int muted = MaterialColors.getColor(tabSummary,
                 com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
@@ -2860,7 +2885,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         if (activeTab == TAB_SUMMARY) {
             body = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
         } else if (activeTab == TAB_TASKS) {
-            body = formatTasksAsMarkdown(RecordingTasks.decode(entry == null ? "" : entry.tasksJson), true);
+            String liveSum = summaryInput.getText() == null ? "" : summaryInput.getText().toString();
+            body = formatTasksAsMarkdown(resolveEffectiveTasks(entry, liveSum), true);
         } else {
             body = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString().trim();
         }
@@ -2871,7 +2897,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
     static String cleanTaskText(String text) {
         if (text == null) return "";
-        String cleaned = text.replaceFirst("^\\[\\d{1,2}:\\d{2}(?::\\d{2})?]\\s*", "").trim();
+        String cleaned = text.replaceAll("\\s*\\[\\d{1,2}:\\d{2}(?::\\d{2})?]\\s*", " ")
+                .replaceAll("\\s{2,}", " ")
+                .trim();
         return cleaned.isEmpty() ? text.trim() : cleaned;
     }
 
@@ -2890,25 +2918,38 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     /**
-     * Removes Markdown checklist items (and an empty "## Задачи" / "## Tasks"
-     * heading) from a summary so selective export neither leaks tasks when
-     * unchecked nor duplicates them alongside the dedicated Tasks section.
+     * Removes Markdown checklist items outside fenced code blocks (and an empty
+     * "## Задачи" / "## Tasks" heading) from a summary so selective export neither
+     * leaks tasks when unchecked nor duplicates them alongside the Tasks section.
      */
     static String stripChecklistFromSummary(String summary) {
         if (summary == null || summary.trim().isEmpty()) return "";
         String[] lines = summary.split("\\r?\\n", -1);
         List<String> kept = new ArrayList<>();
+        boolean inFence = false;
         for (String line : lines) {
-            if (line.trim().matches("^[-*+]\\s+\\[[ xX]\\]\\s+.*")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                inFence = !inFence;
+                kept.add(line);
+                continue;
+            }
+            if (!inFence && trimmed.matches("^[-*+]\\s+\\[[ xX]\\]\\s+.*")) {
                 continue;
             }
             kept.add(line);
         }
         // Drop any "## Задачи" / "## Tasks" heading left with no content before the next heading or end.
         List<String> finalLines = new ArrayList<>();
+        boolean inFence2 = false;
         for (int i = 0; i < kept.size(); i++) {
             String trimmed = kept.get(i).trim();
-            if (trimmed.matches("(?iu)^#{1,3}\\s+(?:задачи|tasks|action items)\\s*#*$")) {
+            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                inFence2 = !inFence2;
+                finalLines.add(kept.get(i));
+                continue;
+            }
+            if (!inFence2 && trimmed.matches("(?iu)^#{1,3}\\s+(?:задачи|tasks|action items)\\s*#*$")) {
                 boolean hasBody = false;
                 for (int j = i + 1; j < kept.size(); j++) {
                     String next = kept.get(j).trim();
@@ -2930,8 +2971,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     /**
-     * Strips leading "[MM:SS]" / "[H:MM:SS]" timestamps and bold or plain
-     * speaker prefixes ("**Анна:** ", "**Анна**: ", "Борис: ") from transcript lines.
+     * Strips leading "[MM:SS]" / "[H:MM:SS]" timestamps and explicit speaker prefixes
+     * ("**Анна:** ", "**Анна**: ", or "[00:18] Борис: ") without touching bold emphasis
+     * (e.g. "**Не** переносить") or ordinary prose containing a colon ("Сумма: 500 рублей").
      */
     static String stripMarksAndSpeakers(String transcript) {
         if (transcript == null || transcript.trim().isEmpty()) return "";
@@ -2939,13 +2981,16 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < lines.length; i++) {
             if (i > 0) sb.append('\n');
-            String cur = lines[i].replaceFirst("^\\s*\\[\\d{1,2}:\\d{2}(?::\\d{2})?]\\s*", "");
-            // Bold speaker: "**Анна:** text" or "**Анна**: text"
-            String noBold = cur.replaceFirst("^\\*\\*[^*\\n]{1,48}:?\\*\\*:?\\s+", "");
+            String orig = lines[i];
+            String afterTime = orig.replaceFirst("^\\s*\\[\\d{1,2}:\\d{2}(?::\\d{2})?]\\s*", "");
+            boolean hadTimestamp = !afterTime.equals(orig);
+            String cur = afterTime;
+            // Bold speaker MUST contain a colon (either inside **Name:** or right after **Name**:).
+            String noBold = cur.replaceFirst("^\\*\\*[^*\\n:]{1,48}:\\*\\*\\s+|^\\*\\*[^*\\n:]{1,48}\\*\\*:\\s+", "");
             if (!noBold.equals(cur)) {
                 cur = noBold;
-            } else {
-                // Plain speaker prefix: "Борис: text" (avoid stripping URLs like "https://...")
+            } else if (hadTimestamp) {
+                // Plain "Speaker: text" is stripped ONLY when anchored by a transcript timestamp.
                 cur = cur.replaceFirst("^[\\p{L}\\p{N}_ .-]{1,40}:\\s+(?!//)", "");
             }
             sb.append(cur);
@@ -2960,8 +3005,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         if (!title.isEmpty()) {
             sb.append("# ").append(title).append("\n\n");
         }
+        String rawSum = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
         if (includeSummary) {
-            String rawSum = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
             String sum = stripChecklistFromSummary(rawSum);
             if (!sum.isEmpty()) {
                 sb.append("## ").append(getString(R.string.recording_tab_summary)).append("\n\n")
@@ -2969,7 +3014,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             }
         }
         if (includeTasks) {
-            List<RecordingTasks.TaskItem> tasks = RecordingTasks.decode(entry == null ? "" : entry.tasksJson);
+            List<RecordingTasks.TaskItem> tasks = resolveEffectiveTasks(entry, rawSum);
             if (!tasks.isEmpty()) {
                 sb.append("## ").append(getString(R.string.recording_tab_tasks)).append("\n\n")
                         .append(formatTasksAsMarkdown(tasks, includeMarks)).append("\n\n");
@@ -3023,7 +3068,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
         String rawTr = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString().trim();
         String rawSum = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
-        List<RecordingTasks.TaskItem> tasks = RecordingTasks.decode(current == null ? "" : current.tasksJson);
+        List<RecordingTasks.TaskItem> tasks = resolveEffectiveTasks(current, rawSum);
 
         float d = getResources().getDisplayMetrics().density;
         LinearLayout container = new LinearLayout(this);
@@ -3172,7 +3217,17 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private String syncTasksJsonForSummary(String summaryText) {
         long dur = entry == null ? 0L : entry.durationMs;
         List<RecordingTasks.TaskItem> parsed = RecordingTasks.parseFromMarkdown(summaryText, dur, null);
-        return RecordingTasks.encode(parsed);
+        if (!parsed.isEmpty()) {
+            return RecordingTasks.encode(parsed);
+        }
+        // Distinguish explicit deletion of checklist items that previously existed in the summary
+        // from manual edits of a summary that never contained checklist items (where prior tasksJson is preserved).
+        List<RecordingTasks.TaskItem> prevParsed =
+                RecordingTasks.parseFromMarkdown(lastPersistedSummary, dur, null);
+        if (!prevParsed.isEmpty()) {
+            return "[]";
+        }
+        return entry == null ? "" : entry.tasksJson;
     }
 
     private boolean persistSummaryEditsOnly() {

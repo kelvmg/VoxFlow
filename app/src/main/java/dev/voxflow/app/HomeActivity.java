@@ -1278,7 +1278,7 @@ public class HomeActivity extends AppCompatActivity
 
         TextView title = new TextView(this);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        title.setText(JournalEntry.isAutoDialogueTitle(entry.title)
+        title.setText(JournalEntry.isAutoDialogueTitle(entry.title, entry.langA, entry.langB)
                 ? getString(R.string.nav_dialogues) : entry.title);
         title.setTextColor(onSurface);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);

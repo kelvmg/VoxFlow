@@ -475,6 +475,7 @@ final class VoxFlowMarkdown {
             case ".flac": return "audio/flac";
             case ".aac": return "audio/aac";
             case ".webm": return "audio/webm";
+            case ".3gp": return "audio/3gpp";
             case ".m4a":
             case ".mp4": return "audio/mp4";
             default: return "audio/*";

@@ -211,6 +211,9 @@ public class VoxFlow040DeviceTest {
         boolean prevProcessing = PostProcessingSettings.isEnabled(context);
         boolean prevTranslation = TranslationSettings.featureEnabled(context);
         String prevTranslationLang = TranslationSettings.selected(context);
+        android.content.SharedPreferences ppPrefs = PostProcessingSettings.prefs(context);
+        String prevProcConsent = ppPrefs.getString("consented_processing_recipient", null);
+        String prevTransConsent = ppPrefs.getString("consented_translation_recipient", null);
         boolean prevFaceToFace = DialogueSettings.isFaceToFace(context);
 
         android.content.SharedPreferences mirrorPrefs =
@@ -218,11 +221,15 @@ public class VoxFlow040DeviceTest {
         String prevMirrorUri = mirrorPrefs.getString("tree_uri", null);
         String prevMirrorLabel = mirrorPrefs.getString("folder_label", null);
         String prevMirrorErr = mirrorPrefs.getString("last_error", null);
+        long prevMirrorSyncAt = mirrorPrefs.getLong("last_sync_at", 0L);
+        boolean prevMirrorHasSyncAt = mirrorPrefs.contains("last_sync_at");
         boolean prevMirrorLost = mirrorPrefs.getBoolean("access_lost", false);
 
+        // Temporarily detach mirror URI in SharedPreferences ONLY (without releasing SAF permission!)
+        // BEFORE inserting synthetic entries so test fixtures are never written to any user folder.
+        mirrorPrefs.edit().remove("tree_uri").commit();
+
         JournalStore store = JournalStore.get(context);
-        // Clean ONLY entries owned by this synthetic QA test, never touching real/other entries.
-        deleteSyntheticQaEntries(store);
         // Create a real synthetic non-empty audio file on disk so RecordingDetailActivity shows sticky player + delete-audio + .m4a export!
         File audioDir = new File(context.getFilesDir(), "recordings");
         //noinspection ResultOfMethodCallIgnored
@@ -277,16 +284,26 @@ public class VoxFlow040DeviceTest {
             if (prevMirrorUri == null) me.remove("tree_uri"); else me.putString("tree_uri", prevMirrorUri);
             if (prevMirrorLabel == null) me.remove("folder_label"); else me.putString("folder_label", prevMirrorLabel);
             if (prevMirrorErr == null) me.remove("last_error"); else me.putString("last_error", prevMirrorErr);
+            if (prevMirrorHasSyncAt) me.putLong("last_sync_at", prevMirrorSyncAt); else me.remove("last_sync_at");
             me.putBoolean("access_lost", prevMirrorLost).commit();
+
             PostProcessingSettings.revokeConsentsAndDisable(context);
             PostProcessingSettings.setEndpoint(context, prevEndpoint);
             PostProcessingSettings.setModel(context, prevModel);
-            String prevRecipient = PostProcessingSettings.recipientKey(context);
-            if (prevProcessing && !prevRecipient.isEmpty()) {
-                if (prevTranslation && !prevTranslationLang.isEmpty()) {
-                    PostProcessingSettings.enableTranslationMode(context, prevRecipient, prevTranslationLang);
-                } else {
-                    PostProcessingSettings.enableProcessingMode(context, prevRecipient);
+            // Restore saved recipient consents independently of whether processing/translation were active.
+            if (prevProcConsent != null && !prevProcConsent.isEmpty()) {
+                PostProcessingSettings.recordProcessingConsent(context, prevProcConsent);
+            }
+            if (prevTransConsent != null && !prevTransConsent.isEmpty()) {
+                PostProcessingSettings.recordTranslationConsent(context, prevTransConsent);
+            }
+            if (prevProcessing) {
+                PostProcessingSettings.setEnabled(context, true);
+                if (prevTranslation) {
+                    TranslationSettings.setEnabled(context, true);
+                    if (!prevTranslationLang.isEmpty()) {
+                        TranslationSettings.select(context, prevTranslationLang);
+                    }
                 }
             }
             DialogueSettings.setFaceToFace(context, prevFaceToFace);
@@ -461,11 +478,12 @@ public class VoxFlow040DeviceTest {
         PostProcessingSettings.setEndpoint(context, "https://example.invalid/v1");
         PostProcessingSettings.setModel(context, "synthetic-model");
 
-        MarkdownMirror.disable(context);
-        captureActivity(outDir, "markdown_mirror_off_" + suffix, new Intent(context, MarkdownMirrorActivity.class));
-
         try (ActivityScenario<MarkdownMirrorActivity> sc = ActivityScenario.launch(MarkdownMirrorActivity.class)) {
             Thread.sleep(300);
+            sc.onActivity(a -> a.renderState(false, false, "", ""));
+            Thread.sleep(250);
+            snap(outDir, "markdown_mirror_off_" + suffix);
+
             sc.onActivity(a -> a.renderState(true, true, "Documents/VoxFlow", ""));
             Thread.sleep(250);
             snap(outDir, "markdown_mirror_access_lost_" + suffix);
@@ -475,7 +493,6 @@ public class VoxFlow040DeviceTest {
             Thread.sleep(250);
             snap(outDir, "markdown_mirror_partial_err_" + suffix);
         }
-        MarkdownMirror.disable(context);
 
         captureActivity(outDir, "help_" + suffix, new Intent(context, HelpActivity.class));
         captureActivity(outDir, "whats_new_" + suffix, new Intent(context, WhatsNewActivity.class));
@@ -618,23 +635,10 @@ public class VoxFlow040DeviceTest {
         bmp.recycle();
     }
 
-    private static void deleteSyntheticQaEntries(JournalStore store) {
-        java.util.Set<String> syntheticTitles = new java.util.HashSet<>(java.util.Arrays.asList(
-                "Синтетическая встреча 15 мая",
-                "План демо-встречи",
-                "Встреча по релизу"));
-        for (JournalEntry entry : store.list(null, "")) {
-            if (syntheticTitles.contains(entry.title)) {
-                store.deleteEntry(entry.id);
-            }
-        }
-    }
-
     @Test
     public void captureEmptyRecordingsViewportCheck() throws Exception {
         String tag = InstrumentationRegistry.getArguments().getString("qa_tag", "empty_320dp");
         int prevTheme = ThemePrefs.getMode(context);
-        deleteSyntheticQaEntries(JournalStore.get(context));
         File outDir = new File(context.getExternalFilesDir(null), "qa_040_c2");
         //noinspection ResultOfMethodCallIgnored
         outDir.mkdirs();

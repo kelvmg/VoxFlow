@@ -395,15 +395,22 @@ final class JournalEntry {
     }
 
     /**
-     * Returns true when {@code title} is an auto-generated language-pair title
-     * (e.g. "Диалог RU ⇄ EN" or "Dialogue RU ⇄ EN"), so list/detail screens can
-     * avoid repeating the language pair already shown in badges or metadata.
+     * Returns true when {@code title} matches the exact auto-generated language-pair
+     * title produced by {@link DialogueActivity} for {@code langA}/{@code langB}
+     * (e.g. "Диалог RU ⇄ EN" or "Dialogue RU ⇄ EN"), preserving manual titles verbatim.
      */
-    static boolean isAutoDialogueTitle(String title) {
+    static boolean isAutoDialogueTitle(String title, String langA, String langB) {
         if (title == null) return true;
         String t = title.trim();
         if (t.isEmpty()) return true;
-        return t.matches("^(?:Диалог|Dialogue)\\s+[A-Z]{2,3}\\s*(?:\\u21C4|·|-)\\s*[A-Z]{2,3}$");
+        String codeA = DialogueSettings.shortCode(langA);
+        String codeB = DialogueSettings.shortCode(langB);
+        String pair = codeA + " \u21C4 " + codeB;
+        String revPair = codeB + " \u21C4 " + codeA;
+        return t.equals("Диалог " + pair)
+                || t.equals("Dialogue " + pair)
+                || t.equals("Диалог " + revPair)
+                || t.equals("Dialogue " + revPair);
     }
 
     /**

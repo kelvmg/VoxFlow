@@ -1117,6 +1117,7 @@
     <string name="processing_consent_style_body">Распознанный текст, инструкции стиля и непустой словарь будут отправляться на %1$s (%2$s). Распознавание речи всегда остаётся на телефоне.</string>
     <string name="processing_consent_translate_title">Включить перевод при диктовке?</string>
     <string name="processing_consent_translate_body">Распознанный текст будет оформлен и переведён на %1$s через %2$s (%3$s). Инструкции стиля и непустой словарь включаются в запрос. Распознавание речи остаётся на телефоне.</string>
+    <string name="processing_consent_glossary_count">Также в запрос войдут термины словаря (%1$d).</string>
     <string name="processing_server_required_title">Сервер ИИ не настроен</string>
     <string name="processing_server_required_body">Укажите адрес сервера и модель в «Подключении», прежде чем включать оформление или перевод.</string>
     <string name="processing_open_connection">Открыть подключение</string>

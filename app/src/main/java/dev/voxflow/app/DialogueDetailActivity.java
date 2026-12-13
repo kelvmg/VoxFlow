@@ -119,7 +119,7 @@ public class DialogueDetailActivity extends AppCompatActivity
         turns = entry.parseTurns();
         List<String> langTags = JournalEntry.distinctLanguageTags(entry.langA, entry.langB, turns);
         String titleText = entry.title == null ? "" : entry.title.trim();
-        titleView.setText(JournalEntry.isAutoDialogueTitle(titleText)
+        titleView.setText(JournalEntry.isAutoDialogueTitle(titleText, entry.langA, entry.langB)
                 ? getString(R.string.nav_dialogues) : titleText);
 
         StringBuilder langMeta = new StringBuilder();

@@ -1108,6 +1108,7 @@
     <string name="processing_consent_style_body">Dictated text, style instructions, and non-empty glossary terms will be sent to %1$s (%2$s). Speech recognition always stays on this phone.</string>
     <string name="processing_consent_translate_title">Enable dictation translation?</string>
     <string name="processing_consent_translate_body">Dictated text will be styled and translated to %1$s via %2$s (%3$s). Style instructions and non-empty glossary terms are included. Speech recognition stays on this phone.</string>
+    <string name="processing_consent_glossary_count">Your glossary terms (%1$d) will also be included in the request.</string>
     <string name="processing_server_required_title">AI server not configured</string>
     <string name="processing_server_required_body">Configure the server address and model in Connection before enabling text styling or translation.</string>
     <string name="processing_open_connection">Open connection</string>

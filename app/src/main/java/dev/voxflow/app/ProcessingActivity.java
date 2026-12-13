@@ -167,7 +167,7 @@ public class ProcessingActivity extends AppCompatActivity {
         int glossaryCount = VariantStore.glossaryCount(this);
         String body = getString(R.string.processing_consent_style_body, host, model);
         if (glossaryCount > 0) {
-            body = body + "\n\n" + getString(R.string.note_ai_disclosure_glossary, glossaryCount);
+            body = body + "\n\n" + getString(R.string.processing_consent_glossary_count, glossaryCount);
         }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.processing_consent_style_title)
@@ -226,7 +226,7 @@ public class ProcessingActivity extends AppCompatActivity {
         int glossaryCount = VariantStore.glossaryCount(this);
         String body = getString(R.string.processing_consent_translate_body, langName, host, model);
         if (glossaryCount > 0) {
-            body = body + "\n\n" + getString(R.string.note_ai_disclosure_glossary, glossaryCount);
+            body = body + "\n\n" + getString(R.string.processing_consent_glossary_count, glossaryCount);
         }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.processing_consent_translate_title)
