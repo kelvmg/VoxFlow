@@ -58,6 +58,7 @@ public class DialogueActivity extends AppCompatActivity
     private static final String STATE_NEXT_TURN_ID = "dialogue_next_turn_id";
     private static final String STATE_FACE_TO_FACE = "dialogue_face_to_face";
     private static final String STATE_SAVED_ENTRY_ID = "dialogue_saved_entry_id";
+    private static final String STATE_LOADED_REV = "dialogue_loaded_rev";
     private static final String STATE_SAVED_TITLE = "dialogue_saved_title";
     private static final String STATE_SAVED_SNAPSHOT = "dialogue_saved_snapshot";
 
@@ -146,6 +147,7 @@ public class DialogueActivity extends AppCompatActivity
 
     // Explicit save-to-journal state (dialogues stay ephemeral until saved)
     private long savedEntryId = -1L;
+    private int loadedEntryRevision = 0;
     private String savedTitle = "";
     private String lastSavedSnapshot = "";
 
@@ -200,6 +202,7 @@ public class DialogueActivity extends AppCompatActivity
             nextTurnId = savedInstanceState.getInt(STATE_NEXT_TURN_ID, turns.size() + 1);
             faceToFace = savedInstanceState.getBoolean(STATE_FACE_TO_FACE, false);
             savedEntryId = savedInstanceState.getLong(STATE_SAVED_ENTRY_ID, -1L);
+            loadedEntryRevision = savedInstanceState.getInt(STATE_LOADED_REV, 0);
             savedTitle = savedInstanceState.getString(STATE_SAVED_TITLE, "");
             lastSavedSnapshot = savedInstanceState.getString(STATE_SAVED_SNAPSHOT, "");
             offlineOnly = savedInstanceState.getBoolean("offline_only", DialogueSettings.isOfflineOnly(this));
@@ -222,6 +225,7 @@ public class DialogueActivity extends AppCompatActivity
                 if (existing != null && existing.isDialogue()) {
                     resumedFromSavedEntry = true;
                     savedEntryId = existing.id;
+                    loadedEntryRevision = existing.revision;
                     savedTitle = existing.title;
                     turns.addAll(existing.parseTurns());
                     int maxId = 0;
@@ -283,6 +287,7 @@ public class DialogueActivity extends AppCompatActivity
         outState.putInt(STATE_NEXT_TURN_ID, nextTurnId);
         outState.putBoolean(STATE_FACE_TO_FACE, faceToFace);
         outState.putLong(STATE_SAVED_ENTRY_ID, savedEntryId);
+        outState.putInt(STATE_LOADED_REV, loadedEntryRevision);
         outState.putString(STATE_SAVED_TITLE, savedTitle);
         outState.putString(STATE_SAVED_SNAPSHOT, lastSavedSnapshot);
         outState.putBoolean("offline_only", offlineOnly);
@@ -629,8 +634,20 @@ public class DialogueActivity extends AppCompatActivity
                 ? getString(R.string.dialogue_default_title,
                         DialogueSettings.shortCode(langA), DialogueSettings.shortCode(langB))
                 : savedTitle;
-        JournalStore.SaveDialogueResult res = JournalStore.get(this)
-                .saveDialogueChecked(savedEntryId, title, langA, langB, turns, forceNewCopy);
+        JournalStore store = JournalStore.get(this);
+        JournalStore.SaveDialogueResult res = (updating && loadedEntryRevision > 0)
+                ? store.saveDialogueIfRevisionMatches(savedEntryId, loadedEntryRevision, title, langA, langB, turns)
+                : store.saveDialogueChecked(savedEntryId, title, langA, langB, turns, forceNewCopy);
+        if (res.status == JournalStore.SaveDialogueStatus.REVISION_CONFLICT) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.dialogue_revision_conflict_title)
+                    .setMessage(R.string.dialogue_revision_conflict_save_body)
+                    .setNegativeButton(R.string.variant_cancel, null)
+                    .setPositiveButton(R.string.dialogue_save_as_new, (d, w) ->
+                            saveDialogueInternal(true))
+                    .show();
+            return false;
+        }
         if (res.status == JournalStore.SaveDialogueStatus.MISSING_ORIGINAL) {
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.dialogue_missing_original_title)
@@ -646,6 +663,8 @@ public class DialogueActivity extends AppCompatActivity
             return false;
         }
         savedEntryId = res.entryId;
+        JournalEntry fresh = store.getById(savedEntryId);
+        loadedEntryRevision = fresh == null ? Math.max(1, loadedEntryRevision + 1) : fresh.revision;
         savedTitle = title;
         lastSavedSnapshot = JournalEntry.encodeTurns(turns);
         Haptics.keyTap(saveButton);
@@ -710,6 +729,7 @@ public class DialogueActivity extends AppCompatActivity
         cancelActiveSession();
         turns.clear();
         savedEntryId = -1L;
+        loadedEntryRevision = 0;
         savedTitle = "";
         lastSavedSnapshot = "";
         resumedFromSavedEntry = false;

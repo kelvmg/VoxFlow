@@ -45,6 +45,19 @@
             android:focusable="true" />
 
         <ImageView
+            android:id="@+id/btn_recording_search"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:padding="9dp"
+            android:src="@drawable/vf_contour_search"
+            android:scaleType="fitCenter"
+            android:tint="?attr/colorOnSurfaceVariant"
+            android:background="@drawable/bg_ime_icon_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/recording_search_hint" />
+
+        <ImageView
             android:id="@+id/btn_recording_retranscribe"
             android:layout_width="40dp"
             android:layout_height="40dp"
@@ -95,6 +108,70 @@
             android:clickable="true"
             android:focusable="true"
             android:contentDescription="@string/journal_delete" />
+    </LinearLayout>
+
+    <!-- In-recording search bar (transcript, summary, tasks) -->
+    <LinearLayout
+        android:id="@+id/row_recording_search"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="16dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:background="@drawable/bg_search_field"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/vf_contour_search"
+                android:tint="?attr/colorOnSurfaceVariant" />
+
+            <EditText
+                android:id="@+id/input_recording_search"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:background="@null"
+                android:contentDescription="@string/recording_search_hint"
+                android:hint="@string/recording_search_hint"
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:maxLines="1"
+                android:textColor="?attr/colorOnSurface"
+                android:textColorHint="?attr/colorOnSurfaceVariant"
+                android:textSize="14sp" />
+
+            <ImageButton
+                android:id="@+id/btn_clear_recording_search"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/journal_search_clear"
+                android:padding="6dp"
+                android:src="@drawable/ic_close"
+                android:tint="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/txt_recording_search_counts"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginStart="4dp"
+            android:textColor="?attr/colorPrimary"
+            android:textSize="12.5sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- Scrollable transcript & AI summary workspace -->
@@ -449,6 +526,15 @@
                     android:textAppearance="?attr/textAppearanceBodyLarge"
                     android:textColor="?attr/colorOnSurface"
                     android:textIsSelectable="true"
+                    android:visibility="gone" />
+
+                <!-- Interactive parsed tasks checklist (from entry.tasksJson) -->
+                <LinearLayout
+                    android:id="@+id/recording_tasks_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical"
                     android:visibility="gone" />
 
                 <include

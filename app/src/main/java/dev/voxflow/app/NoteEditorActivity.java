@@ -33,8 +33,10 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -87,9 +89,15 @@ public class NoteEditorActivity extends AppCompatActivity {
 
     private TextView screenTitle;
     private ImageView modeToggleButton;
+    private ScrollView contentScroll;
     private View previewContainer;
     private TextView previewTitleView;
     private TextView previewBodyView;
+    private LinearLayout previewSectionsContainer;
+    private TextView outlineButton;
+    private EditText noteSearchInput;
+    private TextView noteSearchCount;
+    private View noteSearchClearBtn;
     private View editContainer;
     private EditText titleInput;
     private EditText bodyInput;
@@ -100,6 +108,9 @@ public class NoteEditorActivity extends AppCompatActivity {
     private View aiProgressCard;
     private WaveformView aiWaveform;
     private PostProcessor.Task aiTask;
+    private String noteSearchQuery = "";
+    private final Set<Integer> collapsedH2Sections = new HashSet<>();
+    private final List<View> renderedSectionViews = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -110,9 +121,15 @@ public class NoteEditorActivity extends AppCompatActivity {
 
         screenTitle = findViewById(R.id.txt_note_screen_title);
         modeToggleButton = findViewById(R.id.btn_note_mode_toggle);
+        contentScroll = findViewById(R.id.note_content_scroll);
         previewContainer = findViewById(R.id.note_preview_container);
         previewTitleView = findViewById(R.id.txt_note_title_preview);
         previewBodyView = findViewById(R.id.txt_note_body_preview);
+        previewSectionsContainer = findViewById(R.id.note_preview_sections_container);
+        outlineButton = findViewById(R.id.btn_note_outline);
+        noteSearchInput = findViewById(R.id.input_note_search);
+        noteSearchCount = findViewById(R.id.txt_note_search_count);
+        noteSearchClearBtn = findViewById(R.id.btn_clear_note_search);
         editContainer = findViewById(R.id.note_edit_container);
         titleInput = findViewById(R.id.input_note_title);
         bodyInput = findViewById(R.id.input_note_body);
@@ -141,10 +158,18 @@ public class NoteEditorActivity extends AppCompatActivity {
                 if (stored != null) {
                     initialTitle = stored.title;
                     initialBody = stored.body;
-                    baseRevision = stored.revision;
+                    if (baseRevision <= 0) baseRevision = stored.revision;
                     screenTitle.setText(R.string.note_editor_title_edit);
                     deleteButton.setVisibility(View.VISIBLE);
                 }
+            }
+            noteSearchQuery = savedInstanceState.getString("note_search_query", "");
+            int[] collapsedArr = savedInstanceState.getIntArray("collapsed_h2");
+            if (collapsedArr != null) {
+                for (int idx : collapsedArr) collapsedH2Sections.add(idx);
+            }
+            if (!noteSearchQuery.isEmpty() && noteSearchInput != null) {
+                noteSearchInput.setText(noteSearchQuery);
             }
             setTitleSilently(savedTitle);
             bodyInput.setText(savedBody);
@@ -169,6 +194,27 @@ public class NoteEditorActivity extends AppCompatActivity {
         findViewById(R.id.btn_note_copy).setOnClickListener(v -> copyNote());
         findViewById(R.id.btn_note_share).setOnClickListener(v -> shareNote());
         deleteButton.setOnClickListener(v -> confirmDelete());
+        if (outlineButton != null) {
+            outlineButton.setOnClickListener(v -> showOutlineSheet());
+        }
+        if (noteSearchInput != null) {
+            noteSearchInput.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                @Override public void afterTextChanged(Editable s) {
+                    noteSearchQuery = s == null ? "" : s.toString().trim();
+                    if (noteSearchClearBtn != null) {
+                        noteSearchClearBtn.setVisibility(noteSearchQuery.isEmpty() ? View.GONE : View.VISIBLE);
+                    }
+                    if (!editMode) renderPreview();
+                }
+            });
+        }
+        if (noteSearchClearBtn != null) {
+            noteSearchClearBtn.setOnClickListener(v -> {
+                if (noteSearchInput != null) noteSearchInput.setText("");
+            });
+        }
 
         titleInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -248,6 +294,8 @@ public class NoteEditorActivity extends AppCompatActivity {
                 if (existingDraft != null
                         && (!existingDraft.body.equals(entry.body) || !existingDraft.title.equals(entry.title))) {
                     draftUuid = existingDraft.draftUuid;
+                    // Preserve original draft revision so persist() detects concurrent DB edits!
+                    baseRevision = existingDraft.baseRevision > 0 ? existingDraft.baseRevision : entry.revision;
                     hasExplicitTitle = existingDraft.hasExplicitTitle;
                     setTitleSilently(existingDraft.title);
                     bodyInput.setText(existingDraft.body);
@@ -284,6 +332,11 @@ public class NoteEditorActivity extends AppCompatActivity {
         outState.putString(STATE_BODY, bodyInput.getText() == null ? "" : bodyInput.getText().toString());
         outState.putInt(STATE_CURSOR_START, Math.max(0, bodyInput.getSelectionStart()));
         outState.putInt(STATE_CURSOR_END, Math.max(0, bodyInput.getSelectionEnd()));
+        outState.putString("note_search_query", noteSearchQuery);
+        int[] arr = new int[collapsedH2Sections.size()];
+        int k = 0;
+        for (Integer idx : collapsedH2Sections) arr[k++] = idx;
+        outState.putIntArray("collapsed_h2", arr);
     }
 
     @Override
@@ -389,11 +442,148 @@ public class NoteEditorActivity extends AppCompatActivity {
         String resolvedTitle = JournalEntry.deriveNoteTitle(
                 title, body, getString(R.string.journal_note_untitled));
         previewTitleView.setText(resolvedTitle);
-        VoxFlowMarkdown.render(markwon, previewBodyView, body, updated -> {
-            bodyInput.setText(updated);
-            persistIfChanged();
-            updateStats();
-        });
+
+        NoteOutlineHelper.Document doc = NoteOutlineHelper.parse(body);
+        if (outlineButton != null) {
+            outlineButton.setVisibility(doc.headings.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+        int totalMatches = NoteOutlineHelper.countMatches(body, noteSearchQuery);
+        if (noteSearchCount != null) {
+            if (!noteSearchQuery.isEmpty()) {
+                noteSearchCount.setVisibility(View.VISIBLE);
+                noteSearchCount.setText(getString(R.string.note_search_matches, totalMatches));
+            } else {
+                noteSearchCount.setVisibility(View.GONE);
+            }
+        }
+
+        renderedSectionViews.clear();
+        if (doc.hasH2Sections && previewSectionsContainer != null) {
+            previewBodyView.setVisibility(View.GONE);
+            previewSectionsContainer.setVisibility(View.VISIBLE);
+            previewSectionsContainer.removeAllViews();
+
+            float d = getResources().getDisplayMetrics().density;
+            int onSurface = MaterialColors.getColor(previewSectionsContainer,
+                    com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
+            int muted = MaterialColors.getColor(previewSectionsContainer,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158);
+            int highlightBg = getColor(R.color.md_primary_container);
+            int highlightInk = getColor(R.color.md_on_primary_container);
+
+            for (NoteOutlineHelper.Section sec : doc.sections) {
+                LinearLayout secBox = new LinearLayout(this);
+                secBox.setOrientation(LinearLayout.VERTICAL);
+                boolean collapsed = NoteOutlineHelper.isCollapsed(sec, collapsedH2Sections, noteSearchQuery);
+
+                if (sec.isH2()) {
+                    LinearLayout header = new LinearLayout(this);
+                    header.setOrientation(LinearLayout.HORIZONTAL);
+                    header.setGravity(Gravity.CENTER_VERTICAL);
+                    header.setMinimumHeight(Math.round(44 * d));
+                    header.setPadding(0, Math.round(10 * d), 0, Math.round(6 * d));
+                    header.setClickable(true);
+                    header.setFocusable(true);
+
+                    TextView chevron = new TextView(this);
+                    chevron.setText(collapsed ? "\u25B8" : "\u25BE");
+                    chevron.setTextColor(muted);
+                    chevron.setTextSize(16f);
+                    chevron.setPadding(0, 0, Math.round(8 * d), 0);
+                    header.addView(chevron);
+
+                    TextView h2View = new TextView(this);
+                    h2View.setLayoutParams(new LinearLayout.LayoutParams(
+                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                    CharSequence h2Text = !noteSearchQuery.isEmpty()
+                            ? JournalSearchMatch.highlightMatch(sec.h2Title, noteSearchQuery, highlightBg, highlightInk)
+                            : sec.h2Title;
+                    h2View.setText(h2Text);
+                    h2View.setTextColor(onSurface);
+                    h2View.setTextSize(18f);
+                    h2View.setTypeface(null, android.graphics.Typeface.BOLD);
+                    header.addView(h2View);
+
+                    final int secIdx = sec.index;
+                    header.setOnClickListener(v -> {
+                        if (collapsedH2Sections.contains(secIdx)) {
+                            collapsedH2Sections.remove(secIdx);
+                        } else {
+                            collapsedH2Sections.add(secIdx);
+                        }
+                        renderPreview();
+                    });
+                    secBox.addView(header);
+                }
+
+                if (!collapsed && !sec.bodyMarkdown.trim().isEmpty()) {
+                    TextView secBody = new TextView(this);
+                    secBody.setTextColor(onSurface);
+                    secBody.setTextSize(16f);
+                    secBody.setLineSpacing(0f, 1.25f);
+                    secBody.setTextIsSelectable(true);
+                    final int secIdx = sec.index;
+                    if (!noteSearchQuery.isEmpty()) {
+                        secBody.setText(JournalSearchMatch.highlightMatch(
+                                sec.bodyMarkdown, noteSearchQuery, highlightBg, highlightInk));
+                    } else {
+                        VoxFlowMarkdown.render(markwon, secBody, sec.bodyMarkdown, updatedSec -> {
+                            String fullUpdated = NoteOutlineHelper.replaceSectionBody(doc, secIdx, updatedSec);
+                            bodyInput.setText(fullUpdated);
+                            persistIfChanged();
+                            updateStats();
+                        });
+                    }
+                    secBox.addView(secBody);
+                }
+                renderedSectionViews.add(secBox);
+                previewSectionsContainer.addView(secBox);
+            }
+        } else {
+            if (previewSectionsContainer != null) {
+                previewSectionsContainer.setVisibility(View.GONE);
+            }
+            previewBodyView.setVisibility(View.VISIBLE);
+            if (!noteSearchQuery.isEmpty()) {
+                previewBodyView.setText(JournalSearchMatch.highlightMatch(
+                        body,
+                        noteSearchQuery,
+                        getColor(R.color.md_primary_container),
+                        getColor(R.color.md_on_primary_container)));
+            } else {
+                VoxFlowMarkdown.render(markwon, previewBodyView, body, updated -> {
+                    bodyInput.setText(updated);
+                    persistIfChanged();
+                    updateStats();
+                });
+            }
+        }
+    }
+
+    private void showOutlineSheet() {
+        String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
+        NoteOutlineHelper.Document doc = NoteOutlineHelper.parse(body);
+        if (doc.headings.isEmpty()) return;
+        String[] labels = new String[doc.headings.size()];
+        for (int i = 0; i < doc.headings.size(); i++) {
+            NoteOutlineHelper.HeadingItem h = doc.headings.get(i);
+            String indent = h.level == 3 ? "    " : (h.level == 2 ? "  " : "");
+            labels[i] = indent + h.title;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.note_toc_title)
+                .setItems(labels, (d, which) -> {
+                    NoteOutlineHelper.HeadingItem item = doc.headings.get(which);
+                    collapsedH2Sections.remove(item.sectionIndex);
+                    renderPreview();
+                    if (contentScroll != null && item.sectionIndex >= 0
+                            && item.sectionIndex < renderedSectionViews.size()) {
+                        View target = renderedSectionViews.get(item.sectionIndex);
+                        contentScroll.post(() -> contentScroll.smoothScrollTo(0, target.getTop()));
+                    }
+                })
+                .setNegativeButton(R.string.variant_cancel, null)
+                .show();
     }
 
     private void hideKeyboard() {
@@ -483,6 +673,36 @@ public class NoteEditorActivity extends AppCompatActivity {
     }
 
     private void showSaveFailureBanner() {
+        JournalEntry live = entryId > 0 ? store.getById(entryId) : null;
+        if (entryId > 0 && (live == null || live.revision != baseRevision)) {
+            String title = hasExplicitTitle && titleInput.getText() != null
+                    ? titleInput.getText().toString().trim() : "";
+            String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.note_conflict_title)
+                    .setMessage(R.string.note_revision_conflict_save_body)
+                    .setNegativeButton(R.string.journal_copy, (d, w) -> copyNote())
+                    .setPositiveButton(R.string.note_conflict_save_copy, (d, w) -> {
+                        String copyTitle = JournalEntry.deriveNoteTitle(
+                                title, body, getString(R.string.journal_note_untitled));
+                        long copyId = store.insertNote(copyTitle, hasExplicitTitle, body);
+                        if (copyId > 0) {
+                            entryId = copyId;
+                            JournalEntry created = store.getById(copyId);
+                            baseRevision = created == null ? 1 : created.revision;
+                            initialTitle = copyTitle;
+                            initialBody = body;
+                            store.deleteDraft(draftUuid);
+                            Snackbar.make(saveButton, R.string.note_saved, Snackbar.LENGTH_SHORT).show();
+                        } else {
+                            Snackbar.make(saveButton, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG)
+                                    .setAction(R.string.journal_copy, v -> copyNote())
+                                    .show();
+                        }
+                    })
+                    .show();
+            return;
+        }
         Snackbar.make(saveButton, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG)
                 .setAction(R.string.journal_copy, v -> copyNote())
                 .show();

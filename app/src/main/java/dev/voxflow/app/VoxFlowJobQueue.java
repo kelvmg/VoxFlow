@@ -92,6 +92,7 @@ final class VoxFlowJobQueue {
     private static final LinkedList<QueuedRequest> pendingQueue = new LinkedList<>();
     private static final Map<String, QueuedRequest> requestsById = new ConcurrentHashMap<>();
     private static final Map<Long, JobSnapshot> latestByEntry = new ConcurrentHashMap<>();
+    private static final Map<Long, String> currentJobIdByEntry = new ConcurrentHashMap<>();
     private static volatile QueuedRequest runningRequest = null;
 
     private VoxFlowJobQueue() {}
@@ -166,6 +167,7 @@ final class VoxFlowJobQueue {
                 now));
 
         synchronized (VoxFlowJobQueue.class) {
+            currentJobIdByEntry.put(entryId, jobId);
             requestsById.put(jobId, req);
             pendingQueue.addLast(req);
         }
@@ -253,14 +255,23 @@ final class VoxFlowJobQueue {
     }
 
     static void clearFinishedEntrySnapshot(long entryId) {
-        JobSnapshot snap = latestByEntry.get(entryId);
-        if (snap != null && !snap.isActive()) {
-            latestByEntry.remove(entryId);
+        synchronized (VoxFlowJobQueue.class) {
+            JobSnapshot snap = latestByEntry.get(entryId);
+            if (snap != null && !snap.isActive()) {
+                latestByEntry.remove(entryId);
+            }
         }
     }
 
     private static void publish(JobSnapshot snapshot) {
-        latestByEntry.put(snapshot.entryId, snapshot);
+        synchronized (VoxFlowJobQueue.class) {
+            String activeId = currentJobIdByEntry.get(snapshot.entryId);
+            // Drop stale notifications from superseded/cancelled older jobs for the same entry.
+            if (activeId != null && !activeId.equals(snapshot.jobId)) {
+                return;
+            }
+            latestByEntry.put(snapshot.entryId, snapshot);
+        }
         MAIN.post(() -> {
             for (Listener l : listeners) {
                 l.onJobUpdated(snapshot);

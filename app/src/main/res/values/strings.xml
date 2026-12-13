@@ -1064,8 +1064,14 @@
     <string name="dialogue_single_retry_body_glossary">Only this single phrase and glossary (%3$d terms) will be sent to %1$s (%2$s), without conversation history.</string>
     <string name="dialogue_single_retry_btn">Translate phrase</string>
     <string name="dialogue_revision_conflict_notice">Dialogue was updated elsewhere. Reloaded the latest version without overwriting newer turns.</string>
+    <string name="dialogue_revision_conflict_title">Dialogue changed elsewhere</string>
+    <string name="dialogue_revision_conflict_save_body">This dialogue was updated in another window. Save this version as a new copy so nothing is overwritten?</string>
     <string name="ai_recipient_changed_abort">Server settings changed. Confirm sending again.</string>
     <string name="job_failed_revision_conflict">Recording changed while transcribing. Your newer edits were kept.</string>
+    <string name="recording_search_hint">Search transcript, summary, and tasks…</string>
+    <string name="recording_search_counts">Matches: transcript %1$d · summary %2$d · tasks %3$d</string>
+    <string name="note_search_matches">Matches: %1$d</string>
+    <string name="note_revision_conflict_save_body">This note was updated elsewhere since your draft was created. Save as a separate note or copy your text?</string>
     <string name="dialogue_unsaved_title">Unsaved dialogue</string>
     <string name="dialogue_unsaved_body">Save this conversation before leaving?</string>
     <string name="dialogue_unsaved_save">Save</string>

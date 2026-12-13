@@ -178,6 +178,38 @@ public class VoxFlow040LogicTest {
     }
 
     @Test
+    public void noteOutlineHelperSplitsH2IgnoresFencesAndAutoExpandsOnSearch() {
+        String md = "Вступление\n"
+                + "## Решения\n"
+                + "Аня, не переноси встречу на 15 мая.\n"
+                + "```\n## Не заголовок внутри кода\n```\n"
+                + "## Задачи\n"
+                + "- [ ] Проверить сборку\n"
+                + "### Детали\n"
+                + "Текст деталей";
+
+        NoteOutlineHelper.Document doc = NoteOutlineHelper.parse(md);
+        assertTrue(doc.hasH2Sections);
+        assertEquals(3, doc.sections.size()); // preamble + Решения + Задачи
+        assertEquals(3, doc.headings.size()); // Решения (2), Задачи (2), Детали (3)
+        assertEquals("Решения", doc.headings.get(0).title);
+        assertEquals("Задачи", doc.headings.get(1).title);
+        assertEquals("Детали", doc.headings.get(2).title);
+
+        java.util.Set<Integer> collapsed = new java.util.HashSet<>(Arrays.asList(1, 2));
+        assertTrue(NoteOutlineHelper.isCollapsed(doc.sections.get(1), collapsed, ""));
+        // Search query inside collapsed section 1 auto-expands section 1 while keeping section 2 collapsed!
+        assertFalse(NoteOutlineHelper.isCollapsed(doc.sections.get(1), collapsed, "15 мая"));
+        assertTrue(NoteOutlineHelper.isCollapsed(doc.sections.get(2), collapsed, "15 мая"));
+        assertEquals(1, NoteOutlineHelper.countMatches(md, "15 мая"));
+
+        // Replacing section body preserves H2 headings and other sections
+        String updated = NoteOutlineHelper.replaceSectionBody(doc, 2, "- [x] Проверить сборку\n### Детали\nТекст деталей");
+        assertTrue(updated.contains("## Задачи\n- [x] Проверить сборку"));
+        assertTrue(updated.contains("## Решения\nАня, не переноси встречу на 15 мая."));
+    }
+
+    @Test
     public void helpArticlesAreAvailableOfflineInRussianAndEnglish() {
         assertEquals(9, HelpArticles.all().size());
         assertFalse(HelpArticles.search("звонк", true).isEmpty());

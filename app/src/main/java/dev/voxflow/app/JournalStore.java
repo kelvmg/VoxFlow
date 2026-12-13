@@ -1249,7 +1249,7 @@ final class JournalStore extends SQLiteOpenHelper {
                 ? new String[]{String.valueOf(entryId)}
                 : new String[]{String.valueOf(entryId), kind};
         try (Cursor c = getReadableDatabase().query(
-                TABLE_JOBS, null, sel, args, null, null, "updated_at DESC", "1")) {
+                TABLE_JOBS, null, sel, args, null, null, "created_at DESC, rowid DESC", "1")) {
             if (c.moveToFirst()) return readJobRow(c);
         }
         return null;
