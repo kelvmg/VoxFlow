@@ -277,14 +277,26 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
     }
 
     private void confirmDiscard() {
-        new MaterialAlertDialogBuilder(this)
+        boolean paused = RecorderService.isPaused();
+        String elapsed = RecorderMark.formatTime(RecorderService.getElapsedMs());
+        int bodyRes = paused
+                ? R.string.recorder_cancel_confirm_body_paused
+                : R.string.recorder_cancel_confirm_body_active;
+        int keepRes = paused
+                ? R.string.recorder_cancel_keep_paused
+                : R.string.recorder_cancel_keep_recording;
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.recorder_cancel_confirm_title)
-                .setMessage(R.string.recorder_cancel_confirm_body)
-                .setNegativeButton(R.string.variant_cancel, null)
+                .setMessage(getString(bodyRes, elapsed))
+                .setNegativeButton(keepRes, null)
                 .setPositiveButton(R.string.recorder_discard, (d, w) -> {
                     RecorderService.cancelRecording(this);
                 })
                 .show();
+        android.widget.Button pos = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE);
+        if (pos != null) {
+            pos.setTextColor(getColor(R.color.md_error));
+        }
     }
 
     private void syncFromService() {

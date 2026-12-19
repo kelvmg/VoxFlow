@@ -183,6 +183,7 @@ public class HomeActivity extends AppCompatActivity
     private View emptyRecordings;
     private TextView emptyRecordingsTitle;
     private TextView emptyRecordingsBody;
+    private com.google.android.material.button.MaterialButton btnTabRecord;
     private View btnRecSearchAll;
     private View btnEmptyRecVoices;
     private boolean lastRecorderActiveState = false;
@@ -332,6 +333,10 @@ public class HomeActivity extends AppCompatActivity
     protected void onResume() {
         super.onResume();
         refreshAll();
+        DeletionFinalizer.PendingUndoNotice notice = DeletionFinalizer.consumePendingUndoNotice();
+        if (notice != null) {
+            showUndoDeleteSnackbar(notice.entryId, notice.messageRes, notice.remainingMs());
+        }
     }
 
     @Override
@@ -411,6 +416,7 @@ public class HomeActivity extends AppCompatActivity
         emptyRecordingsBody = findViewById(R.id.txt_empty_recordings_body);
         btnRecSearchAll = findViewById(R.id.btn_rec_search_all);
         btnEmptyRecVoices = findViewById(R.id.btn_empty_rec_voices);
+        btnTabRecord = findViewById(R.id.btn_tab_record);
 
         notesDraftsContainer = findViewById(R.id.notes_drafts_container);
         listNotesContainer = findViewById(R.id.list_notes_container);
@@ -524,6 +530,11 @@ public class HomeActivity extends AppCompatActivity
         });
         btnRootSearchSpeakers.setOnClickListener(v -> {
             Haptics.keyTap(v);
+            InputMethodManager imm = getSystemService(InputMethodManager.class);
+            if (imm != null && inputRootSearch != null) {
+                imm.hideSoftInputFromWindow(inputRootSearch.getWindowToken(), 0);
+            }
+            if (inputRootSearch != null) inputRootSearch.clearFocus();
             openSpeakerProfilesDialog();
         });
         inputRootSearch.addTextChangedListener(new TextWatcher() {
@@ -648,6 +659,7 @@ public class HomeActivity extends AppCompatActivity
         if (activeTab == TAB_SETTINGS) return;
         setActiveTabSearchOpen(true);
         syncRootHeader();
+        refreshQuickStartCards();
         inputRootSearch.requestFocus();
         inputRootSearch.setSelection(inputRootSearch.getText().length());
         InputMethodManager imm = getSystemService(InputMethodManager.class);
@@ -868,7 +880,8 @@ public class HomeActivity extends AppCompatActivity
         boolean allDone = done >= 4;
         int stepNum = Math.min(4, done + 1);
         String stepText = getString(R.string.settings_step_of_4, stepNum);
-        cardRecQuickstart.setVisibility(allDone ? View.GONE : View.VISIBLE);
+        boolean hideForSearch = searchOpenRecordings || !queryRecordings.trim().isEmpty();
+        cardRecQuickstart.setVisibility((allDone || hideForSearch) ? View.GONE : View.VISIBLE);
         txtRecQuickstartStep.setText(stepText);
         rowSettingsQuickstart.setVisibility(allDone ? View.GONE : View.VISIBLE);
         txtSettingsQuickstartStep.setText(stepText);
@@ -900,6 +913,7 @@ public class HomeActivity extends AppCompatActivity
         }
 
         renderActiveJobs();
+        refreshQuickStartCards();
 
         playingWaveView = null;
         listRecordingsContainer.removeAllViews();
@@ -1173,6 +1187,29 @@ public class HomeActivity extends AppCompatActivity
             audioRow.addView(durView);
 
             card.addView(audioRow);
+        }
+
+        if (!queryRecordings.trim().isEmpty()) {
+            JournalSearchMatch match = JournalSearchMatch.findMatch(entry, queryRecordings);
+            if (match != null && !match.snippet.isEmpty()) {
+                TextView snippetView = new TextView(this);
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                slp.topMargin = Math.round(10 * d);
+                snippetView.setLayoutParams(slp);
+                snippetView.setPadding(Math.round(10 * d), Math.round(7 * d), Math.round(10 * d), Math.round(7 * d));
+                snippetView.setBackgroundResource(R.drawable.bg_filter_chip);
+                snippetView.setTextColor(muted);
+                snippetView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                snippetView.setMaxLines(2);
+                snippetView.setEllipsize(TextUtils.TruncateAt.END);
+                snippetView.setText(JournalSearchMatch.highlightMatch(
+                        match.snippet,
+                        queryRecordings,
+                        getColor(R.color.md_primary_container),
+                        getColor(R.color.md_on_primary_container)));
+                card.addView(snippetView);
+            }
         }
 
         card.setOnClickListener(v -> openRecording(entry.id));
@@ -1785,16 +1822,45 @@ public class HomeActivity extends AppCompatActivity
                             mainHandler.post(() -> showMirrorDeleteFeedback(mirrorRes)));
                     if (timeoutMs <= 0) return;
                     refreshAll();
-                    Snackbar snackbar = Snackbar.make(homeRoot, deletedMessageRes, (int) Math.min(Integer.MAX_VALUE, timeoutMs));
-                    snackbar.setAction(R.string.undo_delete_action, v -> {
-                        if (DeletionFinalizer.undoDelete(this, entry.id)) {
-                            refreshAll();
-                            Toast.makeText(this, R.string.undo_restored, Toast.LENGTH_SHORT).show();
-                        }
-                    });
-                    snackbar.show();
+                    showUndoDeleteSnackbar(entry.id, deletedMessageRes, timeoutMs);
                 })
                 .show();
+    }
+
+    private View activeSnackbarAnchor() {
+        View candidate = null;
+        if (activeTab == TAB_RECORDINGS) {
+            candidate = findViewById(R.id.rec_bottom_actions);
+        } else if (activeTab == TAB_NOTES) {
+            candidate = findViewById(R.id.btn_tab_new_note);
+        } else if (activeTab == TAB_DIALOGUES) {
+            candidate = findViewById(R.id.btn_tab_new_dialogue);
+        }
+        if (candidate != null && candidate.getVisibility() == View.VISIBLE) {
+            return candidate;
+        }
+        return findViewById(R.id.bottom_nav_bar);
+    }
+
+    private void showUndoDeleteSnackbar(long entryId, int deletedMessageRes, long timeoutMs) {
+        Snackbar snackbar = Snackbar.make(homeRoot, deletedMessageRes,
+                (int) Math.min(Integer.MAX_VALUE, Math.max(1500L, timeoutMs)));
+        View anchor = activeSnackbarAnchor();
+        if (anchor != null) {
+            snackbar.setAnchorView(anchor);
+        }
+        snackbar.setAction(R.string.undo_delete_action, v -> {
+            if (DeletionFinalizer.undoDelete(this, entryId)) {
+                refreshAll();
+                Snackbar restored = Snackbar.make(homeRoot, R.string.undo_restored, Snackbar.LENGTH_SHORT);
+                View restoredAnchor = activeSnackbarAnchor();
+                if (restoredAnchor != null) {
+                    restored.setAnchorView(restoredAnchor);
+                }
+                restored.show();
+            }
+        });
+        snackbar.show();
     }
 
     private void showMirrorDeleteFeedback(MarkdownMirror.DeleteResult res) {
@@ -1888,6 +1954,7 @@ public class HomeActivity extends AppCompatActivity
     private void updateRecordingBanner(boolean active, boolean paused, long elapsedMs) {
         if (!active) {
             recordingBanner.setVisibility(View.GONE);
+            updateRecordPrimaryButton(false, false);
             return;
         }
         recordingBanner.setVisibility(View.VISIBLE);
@@ -1905,6 +1972,28 @@ public class HomeActivity extends AppCompatActivity
             recordingBannerDot.getBackground().mutate().setTint(accentColor);
         }
         recordingBanner.setBackgroundResource(paused ? R.drawable.bg_banner_warn : R.drawable.bg_error_banner);
+        updateRecordPrimaryButton(true, paused);
+    }
+
+    private void updateRecordPrimaryButton(boolean active, boolean paused) {
+        if (btnTabRecord == null) return;
+        if (!active) {
+            btnTabRecord.setText(R.string.home_tile_record);
+            btnTabRecord.setIconResource(R.drawable.vf_contour_record);
+            int bg = getColor(R.color.md_primary_container);
+            int fg = getColor(R.color.md_on_primary_container);
+            btnTabRecord.setBackgroundTintList(android.content.res.ColorStateList.valueOf(bg));
+            btnTabRecord.setTextColor(fg);
+            btnTabRecord.setIconTint(android.content.res.ColorStateList.valueOf(fg));
+            return;
+        }
+        btnTabRecord.setText(R.string.home_return_to_recording);
+        btnTabRecord.setIconResource(R.drawable.vf_contour_record);
+        int bg = getColor(paused ? R.color.status_warn : R.color.wave_rec_start);
+        int fg = paused ? 0xFF1B1204 : 0xFFFFFFFF;
+        btnTabRecord.setBackgroundTintList(android.content.res.ColorStateList.valueOf(bg));
+        btnTabRecord.setTextColor(fg);
+        btnTabRecord.setIconTint(android.content.res.ColorStateList.valueOf(fg));
     }
 
     @Override

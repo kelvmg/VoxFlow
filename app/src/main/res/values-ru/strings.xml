@@ -29,6 +29,13 @@
     <string name="models_test_dictation_hint">Нажмите сюда и продиктуйте фразу через VoxFlow…</string>
     <string name="models_test_dictation_active">Активна: %1$s · %2$s</string>
     <string name="models_test_dictation_clear">Очистить</string>
+    <string name="dictation_test_setup_intro">Чтобы проверить голосовой ввод, завершите подготовку:</string>
+    <string name="dictation_test_step_mic_title">Доступ к микрофону</string>
+    <string name="dictation_test_step_mic_body">Нужен для записи речи с клавиатуры</string>
+    <string name="dictation_test_step_model_title">Речевая модель</string>
+    <string name="dictation_test_step_model_body">Скачайте хотя бы одну модель на телефон</string>
+    <string name="dictation_test_step_model_cta">Выбрать</string>
+    <string name="dictation_test_setup_hint">Когда шаги выполнены, сразу откроется поле проверки и клавиатура.</string>
     <string name="models_test_dictation_switch_kb">Выбрать клавиатуру</string>
     <string name="models_engine_section">Настройки движка</string>
     <string name="models_language_fixed_hint">У активной модели (%1$s) язык фиксирован. Настройка влияет на многоязычные модели.</string>
@@ -636,6 +643,7 @@
     <string name="home_notes_sub">Голосом или вручную</string>
     <string name="home_notes_sub_setup">Текст и списки</string>
     <string name="home_tile_record">Новая запись</string>
+    <string name="home_return_to_recording">К записи</string>
     <string name="home_tile_new_note">+ Создать</string>
     <string name="home_dialogue_history">История</string>
     <string name="home_dialogue_history_count">История (%1$d)</string>
@@ -805,8 +813,12 @@
     <string name="recorder_pause">Пауза</string>
     <string name="recorder_resume">Продолжить</string>
     <string name="recorder_stop">Стоп</string>
-    <string name="recorder_cancel_confirm_title">Отменить запись?</string>
+    <string name="recorder_cancel_confirm_title">Удалить запись?</string>
     <string name="recorder_cancel_confirm_body">Текущая аудиозапись будет удалена без сохранения.</string>
+    <string name="recorder_cancel_confirm_body_active">Текущая запись (%1$s) будет удалена без сохранения. Пока открыто это окно, запись продолжается.</string>
+    <string name="recorder_cancel_confirm_body_paused">Приостановленная запись (%1$s) будет удалена без сохранения.</string>
+    <string name="recorder_cancel_keep_recording">Продолжить запись</string>
+    <string name="recorder_cancel_keep_paused">Оставить на паузе</string>
     <string name="recorder_discard">Удалить</string>
     <string name="recorder_default_title">Запись · %1$s</string>
     <string name="recorder_notif_channel">Диктофон</string>
@@ -862,6 +874,10 @@
     <string name="ai_btn_regenerate">Обновить итоги</string>
     <string name="ai_setup_needed_title">Подключите ИИ-сервер</string>
     <string name="ai_setup_needed_body">Для конспектов отправляется только текст расшифровки на ваш настроенный OpenAI-совместимый сервер.</string>
+    <string name="ai_setup_needed_body_note">Для обработки заметки на ваш настроенный OpenAI-совместимый сервер отправятся текст этой заметки и выбранная инструкция (при наличии также словарь). Отправка происходит только после вашего подтверждения.</string>
+    <string name="ai_setup_needed_body_dialogue">Для перевода реплики на ваш настроенный OpenAI-совместимый сервер отправятся текст реплики и выбранный язык (при наличии также словарь). Отправка происходит только после вашего подтверждения.</string>
+    <string name="dialogue_offline_banner_short">Только распознавание речи (без перевода)</string>
+    <string name="dialogue_split_offline_waiting_a">Только распознавание речи (без перевода)</string>
     <string name="ai_setup_open">Настроить подключение</string>
     <string name="ai_need_transcript">Сначала расшифруйте аудиозапись, чтобы собрать конспект</string>
     <string name="ai_error_prefix">Ошибка ИИ: %1$s</string>
@@ -1122,7 +1138,7 @@
     <string name="ai_recipient_changed_abort">Настройки сервера изменились. Подтвердите отправку заново.</string>
     <string name="job_failed_revision_conflict">Запись изменилась во время расшифровки. Новые правки сохранены.</string>
     <string name="recording_search_hint">Поиск по расшифровке, итогам и задачам…</string>
-    <string name="recording_search_counts">Совпадения: текст %1$d · итоги %2$d · задачи %3$d</string>
+    <string name="recording_search_counts">Совпадения: текст %1$d · резюме %2$d · задачи %3$d</string>
     <string name="note_search_matches">Совпадений: %1$d</string>
     <string name="note_revision_conflict_save_body">Заметка обновилась после создания черновика. Сохранить правки отдельной заметкой или скопировать текст?</string>
     <string name="dialogue_unsaved_title">Несохранённый диалог</string>

@@ -448,6 +448,13 @@ public class RecorderService extends Service {
         }
 
         if (!save || !stopOk || currentFile == null || !currentFile.exists() || currentFile.length() == 0L) {
+            synchronized (marks) {
+                marks.clear();
+            }
+            recordedPeakSamples.clear();
+            for (Listener l : listeners) {
+                l.onRecorderMarksChanged(java.util.Collections.emptyList());
+            }
             deleteCurrentFile();
             if (save && !stopOk) {
                 String msg = getString(R.string.recorder_error_too_short);

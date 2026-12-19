@@ -32,6 +32,13 @@
     <string name="models_test_dictation_hint">Tap here and dictate a phrase with VoxFlow…</string>
     <string name="models_test_dictation_active">Active: %1$s · %2$s</string>
     <string name="models_test_dictation_clear">Clear</string>
+    <string name="dictation_test_setup_intro">Complete setup before testing voice dictation:</string>
+    <string name="dictation_test_step_mic_title">Microphone access</string>
+    <string name="dictation_test_step_mic_body">Needed to capture speech from the keyboard</string>
+    <string name="dictation_test_step_model_title">Speech model</string>
+    <string name="dictation_test_step_model_body">Download at least one on-device model</string>
+    <string name="dictation_test_step_model_cta">Choose</string>
+    <string name="dictation_test_setup_hint">Once ready, the test field and keyboard open automatically.</string>
     <string name="models_test_dictation_switch_kb">Switch keyboard</string>
     <string name="models_engine_section">Engine settings</string>
     <string name="models_language_fixed_hint">Fixed for active model (%1$s). Used by multilingual models.</string>
@@ -637,6 +644,7 @@
     <string name="home_notes_sub">Voice or typing</string>
     <string name="home_notes_sub_setup">Text and lists</string>
     <string name="home_tile_record">New recording</string>
+    <string name="home_return_to_recording">To recording</string>
     <string name="home_tile_new_note">+ Create</string>
     <string name="home_dialogue_history">History</string>
     <string name="home_dialogue_history_count">History (%1$d)</string>
@@ -794,8 +802,12 @@
     <string name="recorder_pause">Pause</string>
     <string name="recorder_resume">Resume</string>
     <string name="recorder_stop">Stop</string>
-    <string name="recorder_cancel_confirm_title">Discard recording?</string>
+    <string name="recorder_cancel_confirm_title">Delete recording?</string>
     <string name="recorder_cancel_confirm_body">The current audio recording will be deleted without saving.</string>
+    <string name="recorder_cancel_confirm_body_active">The current recording (%1$s) will be deleted without saving. Recording continues while this dialog is open.</string>
+    <string name="recorder_cancel_confirm_body_paused">The paused recording (%1$s) will be deleted without saving.</string>
+    <string name="recorder_cancel_keep_recording">Continue recording</string>
+    <string name="recorder_cancel_keep_paused">Keep paused</string>
     <string name="recorder_discard">Discard</string>
     <string name="recorder_default_title">Recording · %1$s</string>
     <string name="recorder_notif_channel">Voice recorder</string>
@@ -851,6 +863,10 @@
     <string name="ai_btn_regenerate">Update summary</string>
     <string name="ai_setup_needed_title">Connect an AI server</string>
     <string name="ai_setup_needed_body">AI summaries send only the transcript text to your configured OpenAI-compatible server.</string>
+    <string name="ai_setup_needed_body_note">AI note processing sends this note text and the selected instruction (plus your glossary, if configured) to your OpenAI-compatible server only after your confirmation.</string>
+    <string name="ai_setup_needed_body_dialogue">Retrying translation sends this turn text and the target language (plus your glossary, if configured) to your OpenAI-compatible server only after your confirmation.</string>
+    <string name="dialogue_offline_banner_short">Speech recognition only (translation off)</string>
+    <string name="dialogue_split_offline_waiting_a">Speech recognition only (translation off)</string>
     <string name="ai_setup_open">Set up connection</string>
     <string name="ai_need_transcript">Transcribe the recording first to build an AI summary</string>
     <string name="ai_error_prefix">AI error: %1$s</string>

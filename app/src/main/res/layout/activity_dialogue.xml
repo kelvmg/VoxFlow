@@ -896,6 +896,108 @@
                     android:clickable="true"
                     android:focusable="true">
 
+                    <LinearLayout
+                        android:id="@+id/split_warning_card"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="10dp"
+                        android:orientation="vertical"
+                        android:padding="12dp"
+                        android:background="@drawable/bg_banner_warn"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/split_warning_title"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textAppearance="?attr/textAppearanceTitleSmall"
+                            android:textStyle="bold"
+                            android:textColor="@color/status_warn" />
+
+                        <TextView
+                            android:id="@+id/split_warning_body"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:orientation="horizontal"
+                            android:gravity="start">
+
+                            <TextView
+                                android:id="@+id/split_warning_action"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:minHeight="40dp"
+                                android:gravity="center"
+                                android:paddingHorizontal="12dp"
+                                android:paddingVertical="6dp"
+                                android:background="@drawable/bg_pill_lime"
+                                android:textAppearance="?attr/textAppearanceLabelLarge"
+                                android:textStyle="bold"
+                                android:textColor="@color/md_on_primary_container"
+                                android:clickable="true"
+                                android:focusable="true" />
+
+                            <TextView
+                                android:id="@+id/split_warning_secondary"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:minHeight="40dp"
+                                android:gravity="center"
+                                android:paddingHorizontal="12dp"
+                                android:paddingVertical="6dp"
+                                android:background="@drawable/bg_filter_chip"
+                                android:text="@string/dialogue_offline_action"
+                                android:textAppearance="?attr/textAppearanceLabelLarge"
+                                android:textColor="?attr/colorOnSurface"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:visibility="gone" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/split_offline_banner"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="8dp"
+                        android:background="@drawable/bg_banner_warn"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/dialogue_offline_banner_short"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="@color/status_warn" />
+
+                        <TextView
+                            android:id="@+id/btn_split_enable_translation"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="36dp"
+                            android:gravity="center"
+                            android:paddingHorizontal="10dp"
+                            android:text="@string/dialogue_enable_translation"
+                            android:textAppearance="?attr/textAppearanceLabelMedium"
+                            android:textStyle="bold"
+                            android:textColor="@color/md_primary"
+                            android:clickable="true"
+                            android:focusable="true" />
+                    </LinearLayout>
+
                     <TextView
                         android:id="@+id/split_text_a_primary"
                         android:layout_width="match_parent"

@@ -142,6 +142,8 @@ public class RustInputMethodService extends InputMethodService {
     // a genuine hidden -> shown transition, or a cursor tap starts a
     // recording the user never asked for.
     private boolean windowVisible = false;
+    private Object backInvokedCallback;
+    private boolean backCallbackRegistered = false;
     // Transcribed text waiting to be committed because no editor was focused
     // when transcription finished. This happens on long transcribes where the
     // target field (e.g. a web field in Firefox/Gemini) drops focus while we
@@ -354,6 +356,7 @@ public class RustInputMethodService extends InputMethodService {
                     new ImeSheetController.Host() {
                         @Override public void onSheetClosed(View target) {
                             updateUiState();
+                            syncBackInvokedCallback();
                             restoreFocus(target);
                         }
                         @Override public void onSelectLocalOnly() {
@@ -433,6 +436,7 @@ public class RustInputMethodService extends InputMethodService {
                         }
                         @Override public void onClosed(View target) {
                             updateUiState();
+                            syncBackInvokedCallback();
                             restoreFocus(target);
                         }
                     });
@@ -442,12 +446,14 @@ public class RustInputMethodService extends InputMethodService {
                 if (styleController.isOpen()) styleController.closeSilently();
                 if (sheetController.isOpen()) sheetController.closeSilently();
                 showEmojiRow(false);
+                if (mainHandler != null) mainHandler.post(this::syncBackInvokedCallback);
             }, new TranslationPanelController.Listener() {
                 @Override public void onLanguageChosen(String language) {
                     handleLanguageChosen(language);
                 }
                 @Override public void onClosed(View target) {
                     updateUiState();
+                    syncBackInvokedCallback();
                     restoreFocus(target);
                 }
             });
@@ -464,6 +470,7 @@ public class RustInputMethodService extends InputMethodService {
                     closeOverlayPanelsSilently();
                     showEmojiRow(false);
                     sheetController.showNetSheet(netButton);
+                    syncBackInvokedCallback();
                 }
             });
             Haptics.attachKeyTap(actionButton);
@@ -474,6 +481,7 @@ public class RustInputMethodService extends InputMethodService {
                     closeOverlayPanelsSilently();
                     showEmojiRow(false);
                     sheetController.showSettingsSheet(settingsButton);
+                    syncBackInvokedCallback();
                 }
             });
 
@@ -509,6 +517,7 @@ public class RustInputMethodService extends InputMethodService {
                         closeOverlayPanelsSilently();
                         showEmojiRow(false);
                         sheetController.showSettingsSheet(settingsButton);
+                        syncBackInvokedCallback();
                     }
                 }
                 @Override public void cancelProcessing() {
@@ -517,6 +526,10 @@ public class RustInputMethodService extends InputMethodService {
                 @Override public void openRecovery() {
                     setLettersOpen(false);
                     openActiveRecoverySheet();
+                    syncBackInvokedCallback();
+                }
+                @Override public void onOverlayStateChanged() {
+                    syncBackInvokedCallback();
                 }
             });
             ((LinearLayout) view).addView(letterKeyboard, LinearLayout.LayoutParams.MATCH_PARENT,
@@ -674,6 +687,78 @@ public class RustInputMethodService extends InputMethodService {
                 ColorStateList.valueOf(uiColor(R.color.ime_pressed)), face, null));
         emojiToggle.setImageTintList(ColorStateList.valueOf(
                 uiColor(open ? R.color.ime_selected : R.color.ime_text)));
+        syncBackInvokedCallback();
+    }
+
+    private boolean hasOpenImeOverlay() {
+        if (styleController != null && styleController.isOpen()) return true;
+        if (translationPanel != null && translationPanel.isOpen()) return true;
+        if (sheetController != null && sheetController.isOpen()) return true;
+        if (emojiToggle != null && emojiToggle.isSelected()) return true;
+        if (lettersOpen && letterKeyboard != null && letterKeyboard.isEmojiOpen()) return true;
+        return false;
+    }
+
+    private void syncBackInvokedCallback() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return;
+        android.app.Dialog dlg = getWindow();
+        if (dlg == null || dlg.getWindow() == null) return;
+        android.window.OnBackInvokedDispatcher dispatcher = dlg.getWindow().getOnBackInvokedDispatcher();
+        if (dispatcher == null) return;
+        boolean shouldIntercept = windowVisible && hasOpenImeOverlay();
+        if (shouldIntercept && !backCallbackRegistered) {
+            if (backInvokedCallback == null) {
+                backInvokedCallback = (android.window.OnBackInvokedCallback) () -> {
+                    dismissOpenImeOverlay();
+                    syncBackInvokedCallback();
+                };
+            }
+            dispatcher.registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    (android.window.OnBackInvokedCallback) backInvokedCallback);
+            backCallbackRegistered = true;
+        } else if (!shouldIntercept && backCallbackRegistered && backInvokedCallback != null) {
+            dispatcher.unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback) backInvokedCallback);
+            backCallbackRegistered = false;
+        }
+    }
+
+    private boolean dismissOpenImeOverlay() {
+        if (styleController != null && styleController.isOpen()) {
+            styleController.close();
+            syncBackInvokedCallback();
+            return true;
+        }
+        if (translationPanel != null && translationPanel.isOpen()) {
+            translationPanel.close();
+            syncBackInvokedCallback();
+            return true;
+        }
+        if (sheetController != null && sheetController.isOpen()) {
+            sheetController.close();
+            syncBackInvokedCallback();
+            return true;
+        }
+        if (emojiToggle != null && emojiToggle.isSelected()) {
+            showEmojiRow(false);
+            syncBackInvokedCallback();
+            return true;
+        }
+        if (lettersOpen && letterKeyboard != null && letterKeyboard.closeEmojiIfOpen()) {
+            syncBackInvokedCallback();
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, android.view.KeyEvent event) {
+        if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event != null && event.getRepeatCount() == 0) {
+            if (isInputViewShown() && dismissOpenImeOverlay()) {
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     private void closeOverlayPanelsSilently() {
@@ -681,6 +766,7 @@ public class RustInputMethodService extends InputMethodService {
         if (translationPanel != null && translationPanel.isOpen()) translationPanel.closeSilently();
         if (sheetController != null && sheetController.isOpen()) sheetController.closeSilently();
         if (mainPanel != null) mainPanel.setVisibility(View.VISIBLE);
+        syncBackInvokedCallback();
     }
 
     private void restoreFocus(View target) {
@@ -698,6 +784,7 @@ public class RustInputMethodService extends InputMethodService {
         if (sheetController != null) sheetController.closeSilently();
         showEmojiRow(false);
         styleController.open(opener);
+        syncBackInvokedCallback();
     }
 
     private void handleStyleChosen(int index) {
@@ -1389,6 +1476,7 @@ public class RustInputMethodService extends InputMethodService {
         if (letterKeyboard != null) letterKeyboard.leavePanel();
         showEmojiRow(false);
         windowVisible = false;
+        syncBackInvokedCallback();
         if (streaming != null) {
             if (isInRotationGrace()) {
                 enterStreamingRotationHold(ROTATION_GRACE_MS);

@@ -209,7 +209,7 @@ public class DialogueDetailActivity extends AppCompatActivity
         if (!PostProcessingSettings.isConfigured(this)) {
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.ai_setup_needed_title)
-                    .setMessage(R.string.ai_setup_needed_body)
+                    .setMessage(R.string.ai_setup_needed_body_dialogue)
                     .setNegativeButton(R.string.variant_cancel, null)
                     .setPositiveButton(R.string.ai_setup_open, (d, w) ->
                             startActivity(new Intent(this, ConnectionActivity.class)))

@@ -58,6 +58,7 @@ public final class LetterKeyboardView extends LinearLayout {
         default void openSettings() {}
         default void cancelProcessing() {}
         default void openRecovery() {}
+        default void onOverlayStateChanged() {}
     }
 
     static final int MODE_NORMAL = 0;
@@ -154,6 +155,19 @@ public final class LetterKeyboardView extends LinearLayout {
         setLayoutDirection(LAYOUT_DIRECTION_LTR);
         setPadding(dp(6), dp(5), dp(6), dp(6));
         setBaselineAligned(false);
+    }
+
+    /** Returns whether the A2 emoji grid is currently visible. */
+    public boolean isEmojiOpen() {
+        return emojiOpen;
+    }
+
+    /** Closes the A2 emoji grid if open; returns true when consumed. */
+    public boolean closeEmojiIfOpen() {
+        if (!emojiOpen) return false;
+        emojiOpen = false;
+        rebuild();
+        return true;
     }
 
     /** End an in-flight press or repeat before the IME changes editors or hides this panel. */
@@ -514,6 +528,7 @@ public final class LetterKeyboardView extends LinearLayout {
                 emojiOpen ? R.string.letter_close_emoji : R.string.ime_emojis, () -> {
                     emojiOpen = !emojiOpen;
                     rebuild();
+                    listener.onOverlayStateChanged();
                 });
         emoji.setSelected(emojiOpen);
         paintEmojiKey(emoji, emojiOpen);
@@ -523,7 +538,6 @@ public final class LetterKeyboardView extends LinearLayout {
                 english ? R.string.letter_to_ru : R.string.letter_to_en, () -> {
                     emojiOpen = false;
                     english = !english;
-                    symbols = false;
                     prefs.edit().putBoolean("english", english).apply();
                     rebuild();
                 });

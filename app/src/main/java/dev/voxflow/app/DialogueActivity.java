@@ -144,6 +144,13 @@ public class DialogueActivity extends AppCompatActivity
     private TextView splitLangPairText;
     private TextView splitTextAPrimary;
     private TextView splitTextASecondary;
+    private View splitWarningCard;
+    private TextView splitWarningTitle;
+    private TextView splitWarningBody;
+    private TextView splitWarningAction;
+    private TextView splitWarningSecondary;
+    private View splitOfflineBanner;
+    private View splitEnableTranslationBtn;
     private RecordPadView splitPadA;
     private ImageView splitIconA;
     private TextView splitLabelA;
@@ -404,6 +411,13 @@ public class DialogueActivity extends AppCompatActivity
         }
         splitTextAPrimary = findViewById(R.id.split_text_a_primary);
         splitTextASecondary = findViewById(R.id.split_text_a_secondary);
+        splitWarningCard = findViewById(R.id.split_warning_card);
+        splitWarningTitle = findViewById(R.id.split_warning_title);
+        splitWarningBody = findViewById(R.id.split_warning_body);
+        splitWarningAction = findViewById(R.id.split_warning_action);
+        splitWarningSecondary = findViewById(R.id.split_warning_secondary);
+        splitOfflineBanner = findViewById(R.id.split_offline_banner);
+        splitEnableTranslationBtn = findViewById(R.id.btn_split_enable_translation);
         splitPadA = findViewById(R.id.split_pad_a);
         splitIconA = findViewById(R.id.split_icon_a);
         splitLabelA = findViewById(R.id.split_label_a);
@@ -426,8 +440,14 @@ public class DialogueActivity extends AppCompatActivity
         if (warningSecondary != null) {
             warningSecondary.setOnClickListener(v -> enableOfflineOnlyMode());
         }
+        if (splitWarningSecondary != null) {
+            splitWarningSecondary.setOnClickListener(v -> enableOfflineOnlyMode());
+        }
         if (enableTranslationBtn != null) {
             enableTranslationBtn.setOnClickListener(v -> requestEnableTranslation());
+        }
+        if (splitEnableTranslationBtn != null) {
+            splitEnableTranslationBtn.setOnClickListener(v -> requestEnableTranslation());
         }
         chatCancelBtn.setOnClickListener(v -> cancelActiveSession());
         splitCancelBtn.setOnClickListener(v -> cancelActiveSession());
@@ -565,56 +585,101 @@ public class DialogueActivity extends AppCompatActivity
         return warningCard != null && warningCard.getVisibility() == View.VISIBLE;
     }
 
+    private void syncSplitWarningState(boolean showCard, CharSequence title, CharSequence body,
+                                       CharSequence actionLabel, View.OnClickListener actionListener,
+                                       boolean showSecondary, boolean showOffline) {
+        if (splitWarningCard != null) {
+            splitWarningCard.setVisibility(showCard ? View.VISIBLE : View.GONE);
+            if (showCard) {
+                if (splitWarningTitle != null) splitWarningTitle.setText(title);
+                if (splitWarningBody != null) splitWarningBody.setText(body);
+                if (splitWarningAction != null) {
+                    splitWarningAction.setText(actionLabel);
+                    splitWarningAction.setOnClickListener(actionListener);
+                }
+                if (splitWarningSecondary != null) {
+                    splitWarningSecondary.setVisibility(showSecondary ? View.VISIBLE : View.GONE);
+                }
+            }
+        }
+        if (splitOfflineBanner != null) {
+            splitOfflineBanner.setVisibility(showOffline ? View.VISIBLE : View.GONE);
+        }
+        updateSplitTexts();
+    }
+
     private void updateWarningBanner() {
         if (warningSecondary != null) warningSecondary.setVisibility(View.GONE);
         if (offlineBanner != null) offlineBanner.setVisibility(View.GONE);
         if (installedModels.isEmpty()) {
+            CharSequence title = getString(R.string.dialogue_no_model_title);
+            CharSequence body = getString(R.string.dialogue_no_model_body);
+            CharSequence action = getString(R.string.dialogue_open_models);
+            View.OnClickListener onClick = v -> startActivity(new Intent(this, ModelsActivity.class));
             warningCard.setVisibility(View.VISIBLE);
-            warningTitle.setText(R.string.dialogue_no_model_title);
-            warningBody.setText(R.string.dialogue_no_model_body);
-            warningAction.setText(R.string.dialogue_open_models);
-            warningAction.setOnClickListener(v -> startActivity(new Intent(this, ModelsActivity.class)));
+            warningTitle.setText(title);
+            warningBody.setText(body);
+            warningAction.setText(action);
+            warningAction.setOnClickListener(onClick);
             updateEmptyStateView();
+            syncSplitWarningState(true, title, body, action, onClick, false, false);
             return;
         }
         if (modelA == null || modelB == null) {
             String missingLang = modelA == null ? langA : langB;
+            CharSequence title = getString(R.string.dialogue_missing_lang_banner_title,
+                    DialogueSettings.buttonLabel(this, missingLang));
+            CharSequence body = getString(R.string.dialogue_missing_lang_banner_body);
+            CharSequence action = getString(R.string.dialogue_open_models);
+            View.OnClickListener onClick = v -> openModelsCatalogForLanguage(missingLang);
             warningCard.setVisibility(View.VISIBLE);
-            warningTitle.setText(getString(R.string.dialogue_missing_lang_banner_title,
-                    DialogueSettings.buttonLabel(this, missingLang)));
-            warningBody.setText(R.string.dialogue_missing_lang_banner_body);
-            warningAction.setText(R.string.dialogue_open_models);
-            warningAction.setOnClickListener(v -> openModelsCatalogForLanguage(missingLang));
+            warningTitle.setText(title);
+            warningBody.setText(body);
+            warningAction.setText(action);
+            warningAction.setOnClickListener(onClick);
             updateEmptyStateView();
+            syncSplitWarningState(true, title, body, action, onClick, false, false);
             return;
         }
         if (!hasMicPermission()) {
+            CharSequence title = getString(R.string.recording_mic_missing_title);
+            CharSequence body = getString(R.string.dialogue_no_mic_banner);
+            CharSequence action = getString(R.string.recording_mic_allow);
+            View.OnClickListener onClick = v -> requestMicPermission();
             warningCard.setVisibility(View.VISIBLE);
-            warningTitle.setText(R.string.recording_mic_missing_title);
-            warningBody.setText(R.string.dialogue_no_mic_banner);
-            warningAction.setText(R.string.recording_mic_allow);
-            warningAction.setOnClickListener(v -> requestMicPermission());
+            warningTitle.setText(title);
+            warningBody.setText(body);
+            warningAction.setText(action);
+            warningAction.setOnClickListener(onClick);
             updateEmptyStateView();
+            syncSplitWarningState(true, title, body, action, onClick, false, false);
             return;
         }
         if (offlineOnly) {
             warningCard.setVisibility(View.GONE);
             if (offlineBanner != null) offlineBanner.setVisibility(View.VISIBLE);
             updateEmptyStateView();
+            syncSplitWarningState(false, "", "", "", null, false, true);
             return;
         }
         if (!PostProcessingSettings.isConfigured(this)) {
+            CharSequence title = getString(R.string.dialogue_no_server_title);
+            CharSequence body = getString(R.string.dialogue_no_server_body);
+            CharSequence action = getString(R.string.dialogue_open_connection);
+            View.OnClickListener onClick = v -> startActivity(new Intent(this, ConnectionActivity.class));
             warningCard.setVisibility(View.VISIBLE);
-            warningTitle.setText(R.string.dialogue_no_server_title);
-            warningBody.setText(R.string.dialogue_no_server_body);
-            warningAction.setText(R.string.dialogue_open_connection);
-            warningAction.setOnClickListener(v -> startActivity(new Intent(this, ConnectionActivity.class)));
+            warningTitle.setText(title);
+            warningBody.setText(body);
+            warningAction.setText(action);
+            warningAction.setOnClickListener(onClick);
             if (warningSecondary != null) warningSecondary.setVisibility(View.VISIBLE);
             updateEmptyStateView();
+            syncSplitWarningState(true, title, body, action, onClick, true, false);
             return;
         }
         warningCard.setVisibility(View.GONE);
         updateEmptyStateView();
+        syncSplitWarningState(false, "", "", "", null, false, false);
     }
 
     private void updateEmptyStateView() {
@@ -1343,7 +1408,43 @@ public class DialogueActivity extends AppCompatActivity
         chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
     }
 
+    private String localizedPartnerSplitPrompt(String partnerLangTag, boolean translationReady) {
+        String code = partnerLangTag == null ? "" : partnerLangTag.toLowerCase(java.util.Locale.ROOT);
+        if (code.startsWith("zh")) {
+            return translationReady ? "点击说话，译文会显示在这里" : "仅语音识别，未开启翻译";
+        }
+        if (code.startsWith("en")) {
+            return translationReady ? "Tap to speak; translation appears here" : "Speech recognition only, translation off";
+        }
+        if (code.startsWith("es")) {
+            return translationReady ? "Pulsa para hablar; la traducción aparecerá aquí" : "Solo reconocimiento de voz, sin traducción";
+        }
+        if (code.startsWith("de")) {
+            return translationReady ? "Zum Sprechen tippen; Übersetzung erscheint hier" : "Nur Spracherkennung, Übersetzung aus";
+        }
+        if (code.startsWith("fr")) {
+            return translationReady ? "Appuyez pour parler ; la traduction s'affichera ici" : "Reconnaissance vocale uniquement, sans traduction";
+        }
+        if (code.startsWith("ja")) {
+            return translationReady ? "タップして話すと翻訳がここに表示されます" : "音声認識のみ（翻訳オフ）";
+        }
+        if (code.startsWith("ko")) {
+            return translationReady ? "눌러서 말하면 번역이 여기에 표시됩니다" : "음성 인식만 사용 중 (번역 꺼짐)";
+        }
+        if (code.startsWith("ru")) {
+            return translationReady
+                    ? getString(R.string.dialogue_split_waiting_a)
+                    : getString(R.string.dialogue_split_offline_waiting_a);
+        }
+        return translationReady
+                ? getString(R.string.dialogue_split_waiting_b, DialogueSettings.buttonLabel(this, langA))
+                : getString(R.string.dialogue_split_offline_waiting_a);
+    }
+
     private void updateSplitTexts() {
+        if (splitTextBPrimary == null || splitTextAPrimary == null) return;
+        boolean translationAvailable = !offlineOnly && PostProcessingSettings.isConfigured(this)
+                && !installedModels.isEmpty() && modelA != null && modelB != null && hasMicPermission();
         DialogueTurn lastFromA = null;
         DialogueTurn lastFromB = null;
         for (int i = turns.size() - 1; i >= 0; i--) {
@@ -1363,10 +1464,10 @@ public class DialogueActivity extends AppCompatActivity
                 splitTurnBId = speakTurn.id;
                 splitBtnSpeakB.setVisibility(View.VISIBLE);
                 if (latestSpeakBtn != null) {
-            applySpeakTint(latestSpeakBtn,
-                    latestTurnId != DialogueTts.TURN_NONE && speakingTurnId == latestTurnId, true);
-        }
-        applySpeakTint(splitBtnSpeakB, speakingTurnId == speakTurn.id, true);
+                    applySpeakTint(latestSpeakBtn,
+                            latestTurnId != DialogueTts.TURN_NONE && speakingTurnId == latestTurnId, true);
+                }
+                applySpeakTint(splitBtnSpeakB, speakingTurnId == speakTurn.id, true);
                 splitBtnSpeakB.setOnClickListener(v -> onToggleSpeakTurn(
                         speakTurn.translatedText, speakTurn.targetLang, speakTurn.id));
             } else {
@@ -1376,12 +1477,12 @@ public class DialogueActivity extends AppCompatActivity
         } else {
             splitTurnBId = DialogueTts.TURN_NONE;
             splitBtnSpeakB.setVisibility(View.GONE);
-            splitTextBPrimary.setText(getString(R.string.dialogue_split_waiting_b,
-                    DialogueSettings.buttonLabel(this, langA)));
+            splitTextBPrimary.setText(localizedPartnerSplitPrompt(langB, translationAvailable));
             splitTextBSecondary.setText("");
         }
         // Bottom half (user A) shows what B said translated into A's language!
         if (lastFromB != null) {
+            splitTextAPrimary.setVisibility(View.VISIBLE);
             splitTextAPrimary.setText(lastFromB.hasTranslation()
                     ? lastFromB.translatedText
                     : (lastFromB.translating ? getString(R.string.dialogue_translating) : lastFromB.originalText));
@@ -1400,8 +1501,16 @@ public class DialogueActivity extends AppCompatActivity
         } else {
             splitTurnAId = DialogueTts.TURN_NONE;
             splitBtnSpeakA.setVisibility(View.GONE);
-            splitTextAPrimary.setText(R.string.dialogue_split_waiting_a);
-            splitTextASecondary.setText("");
+            if (isWarningBlockingReady()) {
+                splitTextAPrimary.setVisibility(View.GONE);
+                splitTextASecondary.setText("");
+            } else {
+                splitTextAPrimary.setVisibility(View.VISIBLE);
+                splitTextAPrimary.setText(offlineOnly
+                        ? R.string.dialogue_split_offline_waiting_a
+                        : R.string.dialogue_split_waiting_a);
+                splitTextASecondary.setText("");
+            }
         }
     }
 

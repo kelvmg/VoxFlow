@@ -110,6 +110,7 @@ public class NoteEditorActivity extends AppCompatActivity {
     private EditText bodyInput;
     private View mdToolbar;
     private TextView statsText;
+    private View bottomBar;
     private MaterialButton saveButton;
     private View aiProgressCard;
     private WaveformView aiWaveform;
@@ -161,6 +162,7 @@ public class NoteEditorActivity extends AppCompatActivity {
         bodyInput = findViewById(R.id.input_note_body);
         mdToolbar = findViewById(R.id.note_md_toolbar);
         statsText = findViewById(R.id.txt_note_stats);
+        bottomBar = findViewById(R.id.note_bottom_bar);
         saveButton = findViewById(R.id.btn_note_save);
         aiProgressCard = findViewById(R.id.card_note_ai_progress);
         aiWaveform = findViewById(R.id.note_ai_waveform);
@@ -338,7 +340,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                     }
                 }
                 editMode = true;
-                Snackbar.make(saveButton, R.string.note_draft_restored, Snackbar.LENGTH_SHORT).show();
+                makeAnchoredSnackbar(R.string.note_draft_restored, Snackbar.LENGTH_SHORT).show();
                 return;
             }
         }
@@ -364,7 +366,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                     setTitleSilently(existingDraft.hasExplicitTitle ? existingDraft.title : "");
                     bodyInput.setText(existingDraft.body);
                     editMode = true;
-                    Snackbar.make(saveButton, R.string.note_draft_restored, Snackbar.LENGTH_SHORT).show();
+                    makeAnchoredSnackbar(R.string.note_draft_restored, Snackbar.LENGTH_SHORT).show();
                 } else {
                     if (existingDraft != null) {
                         // Clean up stale/false drafts that match the saved note canonically.
@@ -947,7 +949,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                 ? titleInput.getText().toString().trim() : "";
         String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString();
         if (title.isEmpty() && body.trim().isEmpty()) {
-            Snackbar.make(saveButton, R.string.note_empty_warning, Snackbar.LENGTH_SHORT).show();
+            makeAnchoredSnackbar(R.string.note_empty_warning, Snackbar.LENGTH_SHORT).show();
             return;
         }
         if (entryId > 0 && !hasNoteEdits(
@@ -964,7 +966,7 @@ public class NoteEditorActivity extends AppCompatActivity {
         }
         Haptics.keyTap(saveButton);
         setEditMode(false);
-        Snackbar.make(saveButton, R.string.note_saved, Snackbar.LENGTH_SHORT).show();
+        makeAnchoredSnackbar(R.string.note_saved, Snackbar.LENGTH_SHORT).show();
     }
 
     private boolean persistIfChanged() {
@@ -1044,9 +1046,9 @@ public class NoteEditorActivity extends AppCompatActivity {
                             initialHasExplicitTitle = hasExplicitTitle;
                             initialBody = body;
                             store.deleteDraft(draftUuid);
-                            Snackbar.make(saveButton, R.string.note_saved, Snackbar.LENGTH_SHORT).show();
+                            makeAnchoredSnackbar(R.string.note_saved, Snackbar.LENGTH_SHORT).show();
                         } else {
-                            Snackbar.make(saveButton, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG)
+                            makeAnchoredSnackbar(R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG)
                                     .setAction(R.string.journal_copy, v -> copyNote())
                                     .show();
                         }
@@ -1054,7 +1056,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                     .show();
             return;
         }
-        Snackbar.make(saveButton, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG)
+        makeAnchoredSnackbar(R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG)
                 .setAction(R.string.journal_copy, v -> copyNote())
                 .show();
     }
@@ -1087,20 +1089,20 @@ public class NoteEditorActivity extends AppCompatActivity {
     private void copyNote() {
         String text = composeExportText();
         if (text.isEmpty()) {
-            Snackbar.make(saveButton, R.string.note_empty_warning, Snackbar.LENGTH_SHORT).show();
+            makeAnchoredSnackbar(R.string.note_empty_warning, Snackbar.LENGTH_SHORT).show();
             return;
         }
         ClipboardManager cm = getSystemService(ClipboardManager.class);
         if (cm != null) {
             cm.setPrimaryClip(ClipData.newPlainText("VoxFlow note", text));
-            Snackbar.make(saveButton, R.string.note_copied, Snackbar.LENGTH_SHORT).show();
+            makeAnchoredSnackbar(R.string.note_copied, Snackbar.LENGTH_SHORT).show();
         }
     }
 
     private void shareNote() {
         String text = composeExportText();
         if (text.isEmpty()) {
-            Snackbar.make(saveButton, R.string.note_empty_warning, Snackbar.LENGTH_SHORT).show();
+            makeAnchoredSnackbar(R.string.note_empty_warning, Snackbar.LENGTH_SHORT).show();
             return;
         }
         CharSequence[] items = {
@@ -1119,7 +1121,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                         boolean ok = VoxFlowMarkdown.shareAsMarkdownFile(
                                 this, buildCurrentEntrySnapshot(), getString(R.string.note_share));
                         if (!ok) {
-                            Snackbar.make(saveButton, R.string.md_share_failed, Snackbar.LENGTH_SHORT).show();
+                            makeAnchoredSnackbar(R.string.md_share_failed, Snackbar.LENGTH_SHORT).show();
                         }
                     }
                 })
@@ -1137,13 +1139,13 @@ public class NoteEditorActivity extends AppCompatActivity {
         if (aiTask != null) return;
         String body = bodyInput.getText() == null ? "" : bodyInput.getText().toString().trim();
         if (body.isEmpty()) {
-            Snackbar.make(saveButton, R.string.note_empty_warning, Snackbar.LENGTH_SHORT).show();
+            makeAnchoredSnackbar(R.string.note_empty_warning, Snackbar.LENGTH_SHORT).show();
             return;
         }
         if (!PostProcessingSettings.isConfigured(this)) {
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.ai_setup_needed_title)
-                    .setMessage(R.string.ai_setup_needed_body)
+                    .setMessage(R.string.ai_setup_needed_body_note)
                     .setNegativeButton(R.string.variant_cancel, null)
                     .setPositiveButton(R.string.ai_setup_open, (d, w) ->
                             startActivity(new Intent(this, ConnectionActivity.class)))
@@ -1300,7 +1302,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                 .setNegativeButton(R.string.variant_cancel, null)
                 .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
                     if (!consentedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
-                        Snackbar.make(saveButton, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                        makeAnchoredSnackbar(R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
                         return;
                     }
                     runAiOnNote(templateLabel, instruction, body, consentedRecipient, consentedConfig);
@@ -1343,7 +1345,7 @@ public class NoteEditorActivity extends AppCompatActivity {
         final long reqId = ++aiRequestSeq;
 
         if (!sentRecipient.equals(PostProcessingSettings.recipientKey(this))) {
-            Snackbar.make(saveButton, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+            makeAnchoredSnackbar(R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
             return;
         }
 
@@ -1364,7 +1366,7 @@ public class NoteEditorActivity extends AppCompatActivity {
             }
             if (error != null) {
                 String friendly = PostProcessingFailure.describe(this, error, config.timeoutMs);
-                Snackbar.make(saveButton, getString(R.string.ai_error_prefix, friendly), Snackbar.LENGTH_LONG).show();
+                makeAnchoredSnackbar(getString(R.string.ai_error_prefix, friendly), Snackbar.LENGTH_LONG).show();
                 return;
             }
             String cleaned = resultText == null ? "" : resultText.trim();
@@ -1466,7 +1468,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                 long newId = store.insertNote(copyTitle, false, result);
                 sheet.dismiss();
                 if (newId > 0) {
-                    Snackbar.make(saveButton, R.string.note_saved, Snackbar.LENGTH_SHORT).show();
+                    makeAnchoredSnackbar(R.string.note_saved, Snackbar.LENGTH_SHORT).show();
                 } else {
                     showSaveFailureBanner();
                 }
@@ -1487,7 +1489,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                 ClipboardManager cm = getSystemService(ClipboardManager.class);
                 if (cm != null) {
                     cm.setPrimaryClip(ClipData.newPlainText("VoxFlow AI", result));
-                    Snackbar.make(saveButton, R.string.ai_summary_copied, Snackbar.LENGTH_SHORT).show();
+                    makeAnchoredSnackbar(R.string.ai_summary_copied, Snackbar.LENGTH_SHORT).show();
                 }
                 sheet.dismiss();
             });
@@ -1557,7 +1559,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                 ClipboardManager cm = getSystemService(ClipboardManager.class);
                 if (cm != null) {
                     cm.setPrimaryClip(ClipData.newPlainText("VoxFlow AI", result));
-                    Snackbar.make(saveButton, R.string.ai_summary_copied, Snackbar.LENGTH_SHORT).show();
+                    makeAnchoredSnackbar(R.string.ai_summary_copied, Snackbar.LENGTH_SHORT).show();
                 }
                 sheet.dismiss();
             });
@@ -1654,7 +1656,7 @@ public class NoteEditorActivity extends AppCompatActivity {
         Haptics.keyTap(saveButton);
         setEditMode(false);
         final String revertTo = lastPreAiBody;
-        Snackbar bar = Snackbar.make(saveButton, R.string.note_saved, Snackbar.LENGTH_LONG);
+        Snackbar bar = makeAnchoredSnackbar(R.string.note_saved, Snackbar.LENGTH_LONG);
         if (revertTo != null) {
             bar.setAction(R.string.note_ai_undo_last, v -> {
                 bodyInput.setText(revertTo);
@@ -1687,6 +1689,18 @@ public class NoteEditorActivity extends AppCompatActivity {
         }
     }
 
+    private Snackbar makeAnchoredSnackbar(int messageRes, int duration) {
+        return makeAnchoredSnackbar(getString(messageRes), duration);
+    }
+
+    private Snackbar makeAnchoredSnackbar(CharSequence message, int duration) {
+        Snackbar bar = Snackbar.make(saveButton, message, duration);
+        if (bottomBar != null && bottomBar.getVisibility() == View.VISIBLE) {
+            bar.setAnchorView(bottomBar);
+        }
+        return bar;
+    }
+
     private void confirmDelete() {
         if (entryId <= 0) return;
         new MaterialAlertDialogBuilder(this)
@@ -1699,23 +1713,8 @@ public class NoteEditorActivity extends AppCompatActivity {
                     if (timeoutMs <= 0) return;
                     deleted = true;
                     store.deleteDraft(draftUuid);
-                    Snackbar snackbar = Snackbar.make(saveButton, R.string.undo_deleted_note,
-                            (int) Math.min(Integer.MAX_VALUE, timeoutMs));
-                    snackbar.setAction(R.string.undo_delete_action, v -> {
-                        if (DeletionFinalizer.undoDelete(this, entryId)) {
-                            deleted = false;
-                            Snackbar.make(saveButton, R.string.undo_restored, Snackbar.LENGTH_SHORT).show();
-                        }
-                    });
-                    snackbar.addCallback(new Snackbar.Callback() {
-                        @Override
-                        public void onDismissed(Snackbar transientBottomBar, int event) {
-                            if (deleted && !isFinishing() && !isDestroyed()) {
-                                finish();
-                            }
-                        }
-                    });
-                    snackbar.show();
+                    DeletionFinalizer.setPendingUndoNotice(entryId, R.string.undo_deleted_note, timeoutMs);
+                    finish();
                 })
                 .show();
     }

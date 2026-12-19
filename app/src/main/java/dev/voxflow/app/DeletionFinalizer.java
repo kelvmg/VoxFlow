@@ -23,10 +23,42 @@ final class DeletionFinalizer {
         void onDeletionFinalized(long entryId, MarkdownMirror.DeleteResult mirrorResult);
     }
 
+    static final class PendingUndoNotice {
+        final long entryId;
+        final int messageRes;
+        final long deadlineAtMs;
+
+        PendingUndoNotice(long entryId, int messageRes, long deadlineAtMs) {
+            this.entryId = entryId;
+            this.messageRes = messageRes;
+            this.deadlineAtMs = deadlineAtMs;
+        }
+
+        long remainingMs() {
+            return Math.max(0L, deadlineAtMs - System.currentTimeMillis());
+        }
+    }
+
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<Long, Runnable> PENDING_TIMERS = new HashMap<>();
+    private static PendingUndoNotice pendingUndoNotice;
 
     private DeletionFinalizer() {}
+
+    static synchronized void setPendingUndoNotice(long entryId, int messageRes, long timeoutMs) {
+        pendingUndoNotice = new PendingUndoNotice(
+                entryId, messageRes, System.currentTimeMillis() + Math.max(1000L, timeoutMs));
+    }
+
+    @Nullable
+    static synchronized PendingUndoNotice consumePendingUndoNotice() {
+        PendingUndoNotice notice = pendingUndoNotice;
+        pendingUndoNotice = null;
+        if (notice == null || notice.remainingMs() <= 500L) {
+            return null;
+        }
+        return notice;
+    }
 
     /**
      * Soft-deletes {@code entryId} for {@link JournalStore#undoDeleteTimeoutMs(Context)}

@@ -338,6 +338,7 @@
 
     <!-- Bottom action bar: Sections (when headings exist in reading mode) + Edit / Save -->
     <LinearLayout
+        android:id="@+id/note_bottom_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:baselineAligned="false"

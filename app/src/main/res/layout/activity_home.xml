@@ -119,18 +119,6 @@
                 android:visibility="gone" />
 
             <ImageButton
-                android:id="@+id/btn_root_search_speakers"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/diar_cd"
-                android:padding="12dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_people"
-                android:visibility="gone"
-                app:tint="?attr/colorOnSurfaceVariant" />
-
-            <ImageButton
                 android:id="@+id/btn_root_search_clear"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
@@ -139,6 +127,18 @@
                 android:padding="12dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/vf_close"
+                android:visibility="gone"
+                app:tint="?attr/colorOnSurfaceVariant" />
+
+            <ImageButton
+                android:id="@+id/btn_root_search_speakers"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/diar_cd"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_people"
                 android:visibility="gone"
                 app:tint="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
