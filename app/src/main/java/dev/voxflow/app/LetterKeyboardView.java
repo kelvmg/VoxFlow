@@ -59,6 +59,9 @@ public final class LetterKeyboardView extends LinearLayout {
         default void cancelProcessing() {}
         default void openRecovery() {}
         default void onOverlayStateChanged() {}
+        default void deleteSlideSelect(int wordCount) {}
+        default void deleteSlideCommit(int wordCount) {}
+        default void deleteSlideCancel() {}
     }
 
     static final int MODE_NORMAL = 0;
@@ -825,16 +828,24 @@ public final class LetterKeyboardView extends LinearLayout {
     private ImageButton deleteKey() {
         ImageButton key = iconKey(R.drawable.vf_erase, R.id.letter_delete, R.string.ime_backspace, listener::backspace);
         int longPressMs = ViewConfiguration.getLongPressTimeout();
+        DeleteSlideController slide = new DeleteSlideController(dp(20), dp(28), dp(14), dp(10));
+        final boolean[] repeatFired = {false};
+        final int[] lastWords = {0};
+        final boolean[] slideActive = {false};
         key.setOnTouchListener((v, event) -> {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     v.setPressed(true);
                     Haptics.keyTap(v);
-                    listener.backspace();
+                    slide.onDown(event.getRawX());
+                    repeatFired[0] = false;
+                    lastWords[0] = 0;
+                    slideActive[0] = false;
                     stopDeleteRepeat();
                     activeDeleteRepeat = new Runnable() {
                         @Override public void run() {
-                            if (!v.isPressed()) return;
+                            if (!v.isPressed() || !slide.isStill()) return;
+                            repeatFired[0] = true;
                             Haptics.cursorTick(v);
                             listener.backspace();
                             repeatHandler.postDelayed(this, DELETE_REPEAT_MS);
@@ -842,10 +853,50 @@ public final class LetterKeyboardView extends LinearLayout {
                     };
                     repeatHandler.postDelayed(activeDeleteRepeat, longPressMs);
                     return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (repeatFired[0]) return true;
+                    int words = slide.onMove(event.getRawX());
+                    if (!slide.isStill()) {
+                        stopDeleteRepeat();
+                    }
+                    if (words > 0) slideActive[0] = true;
+                    if (words != lastWords[0]) {
+                        lastWords[0] = words;
+                        Haptics.cursorTick(v);
+                        if (words > 0) {
+                            paintKey(key, 0xFFE04F4F, Color.WHITE, KEY_RADIUS_DP);
+                            listener.deleteSlideSelect(words);
+                        } else {
+                            paintKey(key, actionFill, ink, KEY_RADIUS_DP);
+                            listener.deleteSlideCancel();
+                        }
+                    }
+                    return true;
                 case MotionEvent.ACTION_UP:
+                    v.setPressed(false);
+                    stopDeleteRepeat();
+                    paintKey(key, actionFill, ink, KEY_RADIUS_DP);
+                    if (lastWords[0] > 0) {
+                        int commitWords = lastWords[0];
+                        lastWords[0] = 0;
+                        slideActive[0] = false;
+                        listener.deleteSlideCommit(commitWords);
+                    } else if (slideActive[0]) {
+                        slideActive[0] = false;
+                        listener.deleteSlideCancel();
+                    } else if (!repeatFired[0] && slide.isTap()) {
+                        listener.backspace();
+                    }
+                    return true;
                 case MotionEvent.ACTION_CANCEL:
                     v.setPressed(false);
                     stopDeleteRepeat();
+                    paintKey(key, actionFill, ink, KEY_RADIUS_DP);
+                    if (slideActive[0] || lastWords[0] > 0) {
+                        lastWords[0] = 0;
+                        slideActive[0] = false;
+                        listener.deleteSlideCancel();
+                    }
                     return true;
                 default:
                     return false;

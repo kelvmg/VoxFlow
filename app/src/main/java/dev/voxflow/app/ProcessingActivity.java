@@ -41,6 +41,7 @@ public class ProcessingActivity extends AppCompatActivity {
     private TextView variant;
     private TextView commonRules;
     private TextView glossary;
+    private TextView appStyles;
     private TextView connection;
     private View connectionDot;
 
@@ -122,6 +123,8 @@ public class ProcessingActivity extends AppCompatActivity {
                 v -> startActivity(new Intent(this, CommonRulesActivity.class)));
         glossary = settingRow(R.id.btn_glossary, R.string.glossary_title, R.drawable.ic_style_notebook,
                 v -> startActivity(new Intent(this, GlossaryActivity.class)));
+        appStyles = settingRow(R.id.row_app_styles, R.string.app_styles_title, R.drawable.ic_style_list,
+                v -> startActivity(new Intent(this, AppStyleRulesActivity.class)));
 
         connection = findViewById(R.id.text_connection_value);
         connectionDot = findViewById(R.id.dot_connection);
@@ -298,6 +301,12 @@ public class ProcessingActivity extends AppCompatActivity {
                 ? getString(R.string.processing_glossary_empty)
                 : getResources().getQuantityString(R.plurals.processing_glossary_count, count, count);
         glossary.setText(glossaryText);
+        if (appStyles != null) {
+            int rulesCount = AppStyleRules.count(this);
+            appStyles.setText(rulesCount == 0
+                    ? getString(R.string.app_styles_none)
+                    : getString(R.string.app_styles_count, rulesCount));
+        }
         if (txtTextSettingsSummary != null) {
             txtTextSettingsSummary.setText(activeStyle + " · " + glossaryText);
         }

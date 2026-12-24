@@ -35,6 +35,8 @@ public class GlossaryActivity extends AppCompatActivity {
     private View bulkButton;
     private View emptyArea;
     private View noMatchesView;
+    private TextView learnedFixesSummary;
+    private com.google.android.material.materialswitch.MaterialSwitch switchLearnFixes;
     private ArrayAdapter<String> adapter;
     private String[] lines = {};
     private final List<Integer> sorted = new ArrayList<>();
@@ -71,6 +73,19 @@ public class GlossaryActivity extends AppCompatActivity {
         bulkButton = findViewById(R.id.btn_glossary_bulk);
         emptyArea = findViewById(R.id.glossary_empty_area);
         noMatchesView = findViewById(R.id.glossary_no_matches_view);
+        learnedFixesSummary = findViewById(R.id.txt_learned_fixes_summary);
+        switchLearnFixes = findViewById(R.id.switch_learn_fixes);
+        if (switchLearnFixes != null) {
+            switchLearnFixes.setChecked(DictationFixStore.isLearningEnabled(this));
+            switchLearnFixes.setOnCheckedChangeListener((b, checked) -> {
+                DictationFixStore.setLearningEnabled(this, checked);
+                refreshLearnedFixesCard();
+            });
+        }
+        View learnedCard = findViewById(R.id.card_learned_fixes);
+        if (learnedCard != null) {
+            learnedCard.setOnClickListener(v -> showLearnedFixesSheet());
+        }
 
         adapter = new ArrayAdapter<>(this, R.layout.item_glossary_term);
         list.setAdapter(adapter);
@@ -112,6 +127,115 @@ public class GlossaryActivity extends AppCompatActivity {
         Collator order = Collator.getInstance(getResources().getConfiguration().getLocales().get(0));
         sorted.sort((a, b) -> order.compare(lines[a].trim(), lines[b].trim()));
         filter();
+        refreshLearnedFixesCard();
+    }
+
+    private void refreshLearnedFixesCard() {
+        if (learnedFixesSummary == null) return;
+        boolean on = DictationFixStore.isLearningEnabled(this);
+        if (switchLearnFixes != null && switchLearnFixes.isChecked() != on) {
+            switchLearnFixes.setChecked(on);
+        }
+        List<DictationFixStore.LearnedFix> fixes = DictationFixStore.list(this);
+        if (!on) {
+            learnedFixesSummary.setText(R.string.learned_fixes_subtitle_off);
+            return;
+        }
+        if (fixes.isEmpty()) {
+            learnedFixesSummary.setText(R.string.learned_fixes_subtitle_empty);
+            return;
+        }
+        int activeCount = 0;
+        for (DictationFixStore.LearnedFix f : fixes) {
+            if (f.isActive()) activeCount++;
+        }
+        learnedFixesSummary.setText(getString(R.string.learned_fixes_subtitle_count, activeCount, fixes.size()));
+    }
+
+    private void showLearnedFixesSheet() {
+        BottomSheetDialog dialog = new BottomSheetDialog(this);
+        View sheet = getLayoutInflater().inflate(R.layout.sheet_picker_list, null);
+        ((TextView) sheet.findViewById(R.id.picker_title)).setText(R.string.learned_fixes_sheet_title);
+        sheet.findViewById(R.id.picker_close).setOnClickListener(v -> dialog.dismiss());
+        LinearLayout items = sheet.findViewById(R.id.picker_items);
+        populateLearnedFixesList(items, dialog);
+        dialog.setContentView(sheet);
+        dialog.show();
+    }
+
+    private void populateLearnedFixesList(LinearLayout items, BottomSheetDialog dialog) {
+        items.removeAllViews();
+        List<DictationFixStore.LearnedFix> fixes = DictationFixStore.list(this);
+        float d = getResources().getDisplayMetrics().density;
+        int onSurface = com.google.android.material.color.MaterialColors.getColor(
+                items, com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
+        int muted = com.google.android.material.color.MaterialColors.getColor(
+                items, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF666A73);
+        if (fixes.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText(R.string.learned_fixes_empty_sheet);
+            empty.setTextColor(muted);
+            empty.setPadding(Math.round(20 * d), Math.round(16 * d), Math.round(20 * d), Math.round(24 * d));
+            items.addView(empty);
+            return;
+        }
+        for (DictationFixStore.LearnedFix fix : fixes) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(Math.round(18 * d), Math.round(10 * d), Math.round(12 * d), Math.round(10 * d));
+
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView pair = new TextView(this);
+            pair.setText(fix.heard + " \u2192 " + fix.meant);
+            pair.setTextColor(onSurface);
+            pair.setTextSize(15f);
+            pair.setTypeface(null, android.graphics.Typeface.BOLD);
+            col.addView(pair);
+
+            TextView meta = new TextView(this);
+            if (fix.isActive()) {
+                meta.setText(getString(R.string.learned_fix_status_active, fix.count));
+            } else if (!fix.enabled) {
+                meta.setText(R.string.learned_fix_status_disabled);
+            } else {
+                meta.setText(getString(R.string.learned_fix_status_pending, fix.count, DictationFixStore.MIN_CONFIRMATIONS));
+            }
+            meta.setTextColor(muted);
+            meta.setTextSize(12.5f);
+            col.addView(meta);
+            row.addView(col);
+
+            com.google.android.material.materialswitch.MaterialSwitch sw =
+                    new com.google.android.material.materialswitch.MaterialSwitch(this);
+            sw.setChecked(fix.enabled);
+            sw.setOnCheckedChangeListener((b, checked) -> {
+                DictationFixStore.setFixEnabled(this, fix.id(), checked);
+                refreshLearnedFixesCard();
+                populateLearnedFixesList(items, dialog);
+            });
+            row.addView(sw);
+
+            android.widget.ImageButton del = new android.widget.ImageButton(this);
+            del.setImageResource(R.drawable.ic_delete);
+            del.setBackgroundResource(R.drawable.bg_ime_icon_button);
+            del.setColorFilter(muted);
+            del.setContentDescription(getString(R.string.journal_delete));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Math.round(44 * d), Math.round(44 * d));
+            dlp.setMarginStart(Math.round(4 * d));
+            del.setLayoutParams(dlp);
+            del.setOnClickListener(v -> {
+                DictationFixStore.deleteFix(this, fix.id());
+                refreshLearnedFixesCard();
+                populateLearnedFixesList(items, dialog);
+            });
+            row.addView(del);
+
+            items.addView(row);
+        }
     }
 
     private void filter() {

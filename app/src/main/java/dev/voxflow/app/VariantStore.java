@@ -229,10 +229,14 @@ final class VariantStore {
 
     /** The editable instruction of the selected variant. */
     static String getSelectedPrompt(Context context) {
-        int index = getSelected(context);
-        String legacy = legacyPrompt(context, index);
+        return getPromptForIndex(context, getSelected(context));
+    }
+
+    static String getPromptForIndex(Context context, int index) {
+        int clamped = clamp(index);
+        String legacy = legacyPrompt(context, clamped);
         if (legacy != null) return legacy;
-        return buildPromptForTask(context, index, styleTask(context, index), false);
+        return buildPromptForTask(context, clamped, styleTask(context, clamped), false);
     }
 
     static CharSequence shortLabel(Context context, int index) {

@@ -10,10 +10,14 @@
     <!-- Optional post-processing: only the recognised text is sent. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Required on Android 11+ (targetSdk 36) to bind system Text-to-Speech engines. -->
+    <!-- Required on Android 11+ (targetSdk 36) to bind system Text-to-Speech engines and pick apps for per-app styles. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
 
@@ -108,6 +112,13 @@
         <activity
             android:name=".VariantsActivity"
             android:label="@string/variants_title"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
+            android:exported="false" />
+
+        <activity
+            android:name=".AppStyleRulesActivity"
+            android:label="@string/app_styles_title"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
             android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />
 

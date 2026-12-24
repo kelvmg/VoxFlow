@@ -532,12 +532,24 @@ final class PostProcessor {
         final String targetLanguage;
         /** True for background dictation requests requiring keyboard consent. */
         final boolean requiresKeyboardConsent;
+        /** Optional per-app style/local rule captured at dictation start. */
+        final AppStyleRules.Rule appRule;
 
         private Config(Context app, boolean enabled, String endpoint, String model,
                        String apiKey, String prompt, int timeoutMs, ModelParams params,
                        long consentEpoch, long revocationEpoch, long translationEpoch,
                        String targetLanguage, String glossaryPrefix,
                        boolean requiresKeyboardConsent) {
+            this(app, enabled, endpoint, model, apiKey, prompt, timeoutMs, params,
+                    consentEpoch, revocationEpoch, translationEpoch, targetLanguage,
+                    glossaryPrefix, requiresKeyboardConsent, null);
+        }
+
+        private Config(Context app, boolean enabled, String endpoint, String model,
+                       String apiKey, String prompt, int timeoutMs, ModelParams params,
+                       long consentEpoch, long revocationEpoch, long translationEpoch,
+                       String targetLanguage, String glossaryPrefix,
+                       boolean requiresKeyboardConsent, AppStyleRules.Rule appRule) {
             this.app = app;
             this.enabled = enabled;
             this.consentEpoch = consentEpoch;
@@ -553,6 +565,7 @@ final class PostProcessor {
             this.timeoutMs = timeoutMs;
             this.params = params == null ? new ModelParams() : params.copy();
             this.requiresKeyboardConsent = requiresKeyboardConsent;
+            this.appRule = appRule;
         }
 
         /** True when the capture holds enough to send a request. */
@@ -563,7 +576,7 @@ final class PostProcessor {
 
         /** Retry the same dictation with its original language and current connection settings. */
         Config forRetry() {
-            return freeze(app, PostProcessingSettings.getTimeoutMs(app), this);
+            return freeze(app, PostProcessingSettings.getTimeoutMs(app), this, this.appRule);
         }
 
         /**
@@ -688,10 +701,18 @@ final class PostProcessor {
         }
 
         static Config freeze(Context context, int timeoutMs) {
-            return freeze(context, timeoutMs, null);
+            return freeze(context, timeoutMs, null, null);
+        }
+
+        static Config freeze(Context context, AppStyleRules.Rule appRule) {
+            return freeze(context, PostProcessingSettings.getTimeoutMs(context), null, appRule);
         }
 
         private static Config freeze(Context context, int timeoutMs, Config retry) {
+            return freeze(context, timeoutMs, retry, null);
+        }
+
+        private static Config freeze(Context context, int timeoutMs, Config retry, AppStyleRules.Rule appRule) {
             Context app = context.getApplicationContext();
             String endpoint = PostProcessingSettings.getEndpoint(app);
             String model = PostProcessingSettings.getModel(app);
@@ -703,6 +724,9 @@ final class PostProcessor {
             long revocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(app);
             boolean enabled = PostProcessingSettings.isEnabled(app)
                     && PostProcessingSettings.hasProcessingConsentFor(app, recipient);
+            if (appRule != null && appRule.isLocal()) {
+                enabled = false;
+            }
             long translationEpoch = TranslationSettings.epoch(app);
             String language = TranslationSettings.ORIGINAL;
             if (enabled && TranslationSettings.featureEnabled(app)
@@ -715,17 +739,20 @@ final class PostProcessor {
                     language = retry.targetLanguage;
                 }
             }
+            String prompt = (appRule != null && !appRule.isLocal())
+                    ? VariantStore.getPromptForIndex(app, appRule.variantIndex)
+                    : PostProcessingSettings.getPrompt(app);
             return new Config(
                     app,
                     enabled,
                     endpoint,
                     model,
                     PostProcessingSettings.getApiKeyFor(app, endpoint),
-                    PostProcessingSettings.getPrompt(app),
+                    prompt,
                     timeoutMs,
                     ModelParams.load(app, endpoint, model),
                     consentEpoch, revocationEpoch, translationEpoch, language,
-                    VariantStore.glossaryPrefix(app), true);
+                    VariantStore.glossaryPrefix(app), true, appRule);
         }
     }
 

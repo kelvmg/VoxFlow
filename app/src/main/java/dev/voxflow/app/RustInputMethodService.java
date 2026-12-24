@@ -144,6 +144,10 @@ public class RustInputMethodService extends InputMethodService {
     private boolean windowVisible = false;
     private Object backInvokedCallback;
     private boolean backCallbackRegistered = false;
+    private boolean deleteSlideInProgress = false;
+    private int deleteSlideBaseCursor = -1;
+    private String deleteSlideTextBefore = null;
+    private int deleteSlideSelectedChars = 0;
     // Transcribed text waiting to be committed because no editor was focused
     // when transcription finished. This happens on long transcribes where the
     // target field (e.g. a web field in Firefox/Gemini) drops focus while we
@@ -192,6 +196,19 @@ public class RustInputMethodService extends InputMethodService {
     // status line over the new state.
     private int noticeToken = 0;
     private int[] initialDictationSelection = null;
+
+    // Per-app style/mode routing (AppStyleRules): resolved on editor package change,
+    // overridden for the current app session if the user picks a style/mode manually in M2.
+    private String currentEditorPackage = "";
+    private AppStyleRules.Rule activeAppRule = null;
+    private boolean sessionManualStyleOverride = false;
+
+    // Local learned dictation fixes (DictationFixStore): observes manual post-dictation
+    // corrections in non-password fields when user finishes editing or starts next dictation.
+    private String pendingFixInsertedText = null;
+    private int pendingFixSession = -1;
+    private int pendingFixAnchorStart = -1;
+    private boolean pendingFixFieldSensitive = false;
 
     // Rotation / foldable screen-change resilience: keeps live streaming and
     // offline dictation alive across portrait <-> landscape tilts and Z Fold
@@ -360,6 +377,7 @@ public class RustInputMethodService extends InputMethodService {
                             restoreFocus(target);
                         }
                         @Override public void onSelectLocalOnly() {
+                            sessionManualStyleOverride = true;
                             PostProcessingSettings.setLocalMode(RustInputMethodService.this);
                             if (postProcessingActive) {
                                 invalidateDictation();
@@ -530,6 +548,17 @@ public class RustInputMethodService extends InputMethodService {
                 }
                 @Override public void onOverlayStateChanged() {
                     syncBackInvokedCallback();
+                }
+                @Override public void deleteSlideSelect(int wordCount) {
+                    if (!canEditLetters()) return;
+                    onDeleteSlideSelect(wordCount);
+                }
+                @Override public void deleteSlideCommit(int wordCount) {
+                    if (!canEditLetters()) return;
+                    onDeleteSlideCommit(wordCount);
+                }
+                @Override public void deleteSlideCancel() {
+                    onDeleteSlideCancel();
                 }
             });
             ((LinearLayout) view).addView(letterKeyboard, LinearLayout.LayoutParams.MATCH_PARENT,
@@ -793,6 +822,7 @@ public class RustInputMethodService extends InputMethodService {
             sheetController.showIssueSheet(ImeSheetController.SheetKind.NO_SERVER, statusGroup, null);
             return;
         }
+        sessionManualStyleOverride = true;
         if (PostProcessingSettings.isEnabled(this)) {
             VariantStore.setSelected(this, index);
             styleController.close();
@@ -815,6 +845,7 @@ public class RustInputMethodService extends InputMethodService {
             sheetController.showIssueSheet(ImeSheetController.SheetKind.NO_SERVER, opener, null);
             return;
         }
+        sessionManualStyleOverride = true;
         if (PostProcessingSettings.isEnabled(this)) {
             if (styleIndex >= 0) VariantStore.setSelected(this, styleIndex);
             sheetController.close();
@@ -873,11 +904,14 @@ public class RustInputMethodService extends InputMethodService {
             return;
         }
         if (mode == ImeSheetController.ConsentMode.PROCESSING_ONLY) {
+            sessionManualStyleOverride = true;
             PostProcessingSettings.enableProcessingMode(this, currentRecipient);
             if (styleIndex >= 0) VariantStore.setSelected(this, styleIndex);
         } else if (mode == ImeSheetController.ConsentMode.TRANSLATION_ONLY) {
+            sessionManualStyleOverride = true;
             PostProcessingSettings.enableTranslationMode(this, currentRecipient, language);
         } else {
+            sessionManualStyleOverride = true;
             PostProcessingSettings.enableTranslationMode(this, currentRecipient, language);
         }
         sheetController.close();
@@ -1193,6 +1227,7 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void pressEnter() {
+        flushPendingFixObservation();
         if (streaming != null) cancelStreaming(true);
         clearRecoveryAndRetryOnEdit();
         InputConnection connection = getCurrentInputConnection();
@@ -1231,6 +1266,187 @@ public class RustInputMethodService extends InputMethodService {
         }
     }
 
+    private void onDeleteSlideSelect(int wordCount) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || wordCount <= 0) return;
+        if (streaming != null) cancelStreaming(true);
+        if (!deleteSlideInProgress) {
+            CharSequence before = ic.getTextBeforeCursor(512, 0);
+            if (before == null || before.length() == 0) return;
+            deleteSlideTextBefore = before.toString();
+            android.view.inputmethod.ExtractedText et =
+                    ic.getExtractedText(new android.view.inputmethod.ExtractedTextRequest(), 0);
+            if (et != null && et.selectionEnd >= 0) {
+                deleteSlideBaseCursor = et.selectionEnd;
+            } else {
+                deleteSlideBaseCursor = -1;
+            }
+            deleteSlideInProgress = true;
+        }
+        if (deleteSlideTextBefore == null) return;
+        int startInBefore = DeleteSlideController.selectStartForWords(deleteSlideTextBefore, wordCount);
+        int charsToDelete = Math.max(0, deleteSlideTextBefore.length() - startInBefore);
+        deleteSlideSelectedChars = charsToDelete;
+        if (deleteSlideBaseCursor >= 0) {
+            int selStart = Math.max(0, deleteSlideBaseCursor - charsToDelete);
+            ic.setSelection(selStart, deleteSlideBaseCursor);
+        }
+    }
+
+    private void onDeleteSlideCommit(int wordCount) {
+        if (!deleteSlideInProgress) return;
+        InputConnection ic = getCurrentInputConnection();
+        int chars = deleteSlideSelectedChars;
+        int baseCursor = deleteSlideBaseCursor;
+        resetDeleteSlideState();
+        if (ic == null || chars <= 0) return;
+        cancelBatchPostProcessingOnManualEdit();
+        clearRecoveryAndRetryOnEdit();
+        if (baseCursor >= 0) {
+            CharSequence selected = ic.getSelectedText(0);
+            if (selected != null && selected.length() > 0) {
+                ic.commitText("", 1);
+                return;
+            }
+        }
+        ic.deleteSurroundingText(chars, 0);
+    }
+
+    private void onDeleteSlideCancel() {
+        if (!deleteSlideInProgress) return;
+        InputConnection ic = getCurrentInputConnection();
+        int baseCursor = deleteSlideBaseCursor;
+        resetDeleteSlideState();
+        if (ic != null && baseCursor >= 0) {
+            ic.setSelection(baseCursor, baseCursor);
+        }
+    }
+
+    private void resetDeleteSlideState() {
+        deleteSlideInProgress = false;
+        deleteSlideBaseCursor = -1;
+        deleteSlideTextBefore = null;
+        deleteSlideSelectedChars = 0;
+    }
+
+    /**
+     * Holds FLAG_KEEP_SCREEN_ON on the IME window during active recording, recognition,
+     * or post-processing (requires no permission) so screen timeout never kills dictation.
+     */
+    private void syncKeepScreenOn() {
+        boolean keepOn = windowVisible && (isRecording || awaitingTranscript
+                || recordPendingLoad || postProcessingActive || streaming != null);
+        if (inputView != null) {
+            inputView.setKeepScreenOn(keepOn);
+        }
+        android.app.Dialog dlg = getWindow();
+        if (dlg == null || dlg.getWindow() == null) return;
+        android.view.Window win = dlg.getWindow();
+        int flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        boolean currentlyOn = (win.getAttributes().flags & flag) != 0;
+        if (currentlyOn == keepOn) return;
+        if (keepOn) {
+            win.addFlags(flag);
+        } else {
+            win.clearFlags(flag);
+        }
+    }
+
+    private AppStyleRules.Rule effectiveAppRule() {
+        return sessionManualStyleOverride ? null : activeAppRule;
+    }
+
+    private boolean effectiveProcessingEnabled() {
+        if (!PostProcessingSettings.isEnabled(this)) return false;
+        AppStyleRules.Rule rule = effectiveAppRule();
+        if (rule != null && rule.isLocal()) return false;
+        return true;
+    }
+
+    private int effectiveStyleIndex() {
+        AppStyleRules.Rule rule = effectiveAppRule();
+        if (rule != null && !rule.isLocal()) return rule.variantIndex;
+        return VariantStore.getSelected(this);
+    }
+
+    private static boolean isPasswordEditor(EditorInfo info) {
+        if (info == null) return false;
+        int cls = info.inputType & InputType.TYPE_MASK_CLASS;
+        int var = info.inputType & InputType.TYPE_MASK_VARIATION;
+        if (cls == InputType.TYPE_CLASS_TEXT) {
+            return var == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    || var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    || var == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD;
+        }
+        if (cls == InputType.TYPE_CLASS_NUMBER) {
+            return var == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
+        }
+        return false;
+    }
+
+    private void recordPendingFixAnchor(InputConnection ic, EditorInfo info, String committed) {
+        if (ic == null || committed == null || committed.trim().isEmpty()) {
+            clearPendingFixObservation();
+            return;
+        }
+        if (isPasswordEditor(info) || !DictationFixStore.isLearningEnabled(this)) {
+            clearPendingFixObservation();
+            return;
+        }
+        int anchor = -1;
+        android.view.inputmethod.ExtractedText et =
+                ic.getExtractedText(new android.view.inputmethod.ExtractedTextRequest(), 0);
+        if (et != null && et.selectionEnd >= 0) {
+            anchor = Math.max(0, et.selectionEnd - committed.length());
+        }
+        pendingFixInsertedText = committed.trim();
+        pendingFixSession = inputSession;
+        pendingFixAnchorStart = anchor;
+        pendingFixFieldSensitive = false;
+    }
+
+    private void flushPendingFixObservation() {
+        String inserted = pendingFixInsertedText;
+        int session = pendingFixSession;
+        int anchor = pendingFixAnchorStart;
+        boolean sensitive = pendingFixFieldSensitive;
+        clearPendingFixObservation();
+        if (inserted == null || inserted.isEmpty() || sensitive || session != inputSession) return;
+        if (!DictationFixStore.isLearningEnabled(this)) return;
+        InputConnection ic = getCurrentInputConnection();
+        EditorInfo info = getCurrentInputEditorInfo();
+        if (ic == null || isPasswordEditor(info)) return;
+
+        String editedSegment = null;
+        android.view.inputmethod.ExtractedText et =
+                ic.getExtractedText(new android.view.inputmethod.ExtractedTextRequest(), 0);
+        if (et != null && et.text != null && anchor >= 0 && anchor <= et.text.length()) {
+            String full = et.text.toString();
+            int end = Math.min(full.length(), anchor + inserted.length() + 64);
+            int nl = full.indexOf('\n', anchor);
+            if (nl >= anchor && nl < end) end = nl;
+            editedSegment = full.substring(anchor, end).trim();
+        } else {
+            CharSequence before = ic.getTextBeforeCursor(inserted.length() + 48, 0);
+            if (before != null && before.length() > 0) {
+                String s = before.toString();
+                int nl = s.lastIndexOf('\n');
+                if (nl >= 0) s = s.substring(nl + 1);
+                editedSegment = s.trim();
+            }
+        }
+        if (editedSegment != null && !editedSegment.isEmpty()) {
+            DictationFixStore.observeEdit(this, inserted, editedSegment);
+        }
+    }
+
+    private void clearPendingFixObservation() {
+        pendingFixInsertedText = null;
+        pendingFixSession = -1;
+        pendingFixAnchorStart = -1;
+        pendingFixFieldSensitive = false;
+    }
+
     private void insertSpace() {
         if (streaming != null) cancelStreaming(true);
         clearRecoveryAndRetryOnEdit();
@@ -1253,6 +1469,7 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void startCapture() {
+        flushPendingFixObservation();
         MicrophoneArbiter.Conflict conflict =
                 MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.KEYBOARD);
         if (conflict != MicrophoneArbiter.Conflict.NONE) {
@@ -1477,6 +1694,8 @@ public class RustInputMethodService extends InputMethodService {
         showEmojiRow(false);
         windowVisible = false;
         syncBackInvokedCallback();
+        syncKeepScreenOn();
+        resetDeleteSlideState();
         if (streaming != null) {
             if (isInRotationGrace()) {
                 enterStreamingRotationHold(ROTATION_GRACE_MS);
@@ -1526,7 +1745,17 @@ public class RustInputMethodService extends InputMethodService {
 
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
+        if (!restarting) {
+            clearPendingFixObservation();
+        }
         super.onStartInput(attribute, restarting);
+        String pkg = (attribute != null && attribute.packageName != null)
+                ? attribute.packageName : "";
+        if (!pkg.equals(currentEditorPackage)) {
+            currentEditorPackage = pkg;
+            sessionManualStyleOverride = false;
+        }
+        activeAppRule = AppStyleRules.findForPackage(this, currentEditorPackage);
         if (letterKeyboard != null) letterKeyboard.leavePanel();
         if (translationPanel != null) translationPanel.close();
         showEmojiRow(false);
@@ -1667,6 +1896,7 @@ public class RustInputMethodService extends InputMethodService {
             }
         }
         Haptics.refresh(this);
+        activeAppRule = AppStyleRules.findForPackage(this, currentEditorPackage);
         // Rebuild the keyboard if the theme preference changed while this
         // (long-lived) keyboard service stayed alive, so it matches the app
         // setting.
@@ -1694,6 +1924,9 @@ public class RustInputMethodService extends InputMethodService {
 
     @Override
     public void onFinishInput() {
+        if (!isInRotationGrace()) {
+            flushPendingFixObservation();
+        }
         if (streaming != null) {
             // Host app may rotate slightly before or after onConfigurationChanged;
             // hold briefly so rotation can reattach, while genuine exits cancel promptly.
@@ -1705,6 +1938,9 @@ public class RustInputMethodService extends InputMethodService {
 
     @Override
     public void onFinishInputView(boolean finishingInput) {
+        if (finishingInput && !isInRotationGrace()) {
+            flushPendingFixObservation();
+        }
         stopKeyRepeats();
         if (voiceSpaceController != null) voiceSpaceController.cancelGesture(spaceButton);
         if (letterKeyboard != null) letterKeyboard.leavePanel();
@@ -1935,13 +2171,15 @@ public class RustInputMethodService extends InputMethodService {
             handleNoSpeech();
             return;
         }
+        String fixedText = DictationFixStore.applyToDictation(this, text);
         InputConnection connection = streaming.connection;
-        String committed = streaming.prepareFinal(text);
+        String committed = streaming.prepareFinal(fixedText);
         if (committed == null || !connection.commitText(committed, 1)) {
             cancelStreaming(true);
             showNotice(getString(R.string.streaming_editor_unavailable));
             return;
         }
+        recordPendingFixAnchor(connection, getCurrentInputEditorInfo(), committed);
         PostProcessor.Config config = dictationConfig;
         StreamingComposition.CommittedText inserted = config.enabled
                 ? streaming.trackCommit(committed) : null;
@@ -1953,7 +2191,7 @@ public class RustInputMethodService extends InputMethodService {
         if (inserted != null && config.isConfigured()) {
             // Keep the original editor attached until processing finishes.
             awaitingTranscript = false;
-            startPostProcessing(text, captureId, targetEditor, committed, config, inserted);
+            startPostProcessing(fixedText, captureId, targetEditor, committed, config, inserted);
             return;
         }
         finishDictationUi();
@@ -2011,6 +2249,7 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void updateUiState() {
+        syncKeepScreenOn();
         if (statusView == null) return;
         updateStatusRow();
         updateRecordVisual();
@@ -2063,11 +2302,11 @@ public class RustInputMethodService extends InputMethodService {
 
     private void updateStatusRow() {
         if (statusView == null || styleChipView == null) return;
-        boolean enabled = PostProcessingSettings.isEnabled(this);
+        boolean enabled = effectiveProcessingEnabled();
         boolean busy = recordPendingLoad || isRecording || awaitingTranscript || postProcessingActive;
         boolean serverVisual = enabled || postProcessingActive;
 
-        CharSequence chip = VariantStore.shortLabel(this, VariantStore.getSelected(this));
+        CharSequence chip = VariantStore.shortLabel(this, effectiveStyleIndex());
         styleChipView.setText(chip);
 
         int styleFg = uiColor(serverVisual ? R.color.ime_selected : R.color.ime_text_secondary);
@@ -2200,7 +2439,7 @@ public class RustInputMethodService extends InputMethodService {
 
     /** TalkBack wording for the chip; the chip itself shows number and icon. */
     private String chipDescription() {
-        int index = VariantStore.getSelected(this);
+        int index = effectiveStyleIndex();
         return getString(R.string.variant_title, index + 1)
                 + ", " + VariantStore.getName(this, index)
                 + ", " + getString(R.string.ime_style_title);
@@ -2226,24 +2465,25 @@ public class RustInputMethodService extends InputMethodService {
                 handleNoSpeech();
                 return;
             }
+            String fixedText = DictationFixStore.applyToDictation(this, text);
 
             PostProcessor.Config config = dictationConfig != null
-                    ? dictationConfig : PostProcessor.Config.freeze(this);
+                    ? dictationConfig : PostProcessor.Config.freeze(this, effectiveAppRule());
             // The switch is locked during a capture; this also covers a change,
             // reset, or host/model change made while text was being recognised.
             if (!config.enabled
                     || !PostProcessingSettings.isConsentedProcessingActive(
                             this, config.consentEpoch, config.recipientKey)
                     || PostProcessingSettings.getGlobalRevocationEpoch(this) != config.revocationEpoch) {
-                deliverDictationText(text, seq, targetEditor);
+                deliverDictationText(fixedText, seq, targetEditor);
                 return;
             }
             if (!config.isConfigured()) {
-                deliverDictationText(text, seq, targetEditor);
+                deliverDictationText(fixedText, seq, targetEditor);
                 showNotice(getString(R.string.ime_not_configured));
                 return;
             }
-            startPostProcessing(text, seq, targetEditor, null, config, null);
+            startPostProcessing(fixedText, seq, targetEditor, null, config, null);
         });
     }
 
@@ -2438,6 +2678,12 @@ public class RustInputMethodService extends InputMethodService {
                 if (updated != null) {
                     committedGuard = updated;
                     committedText = updated.expectedText;
+                    if (dictationConfig != null && dictationConfig.targetLanguage != null
+                            && !dictationConfig.targetLanguage.isEmpty()) {
+                        clearPendingFixObservation();
+                    } else {
+                        recordPendingFixAnchor(ic, info, updated.expectedText);
+                    }
                     finishDictationUi();
                     return true;
                 }
@@ -2447,6 +2693,12 @@ public class RustInputMethodService extends InputMethodService {
                 if (replacement != null) {
                     committedText = replacement;
                     committedGuard = DictationRangeGuard.captureAfterCommit(seq, ic, replacement, selectAfter);
+                    if (dictationConfig != null && dictationConfig.targetLanguage != null
+                            && !dictationConfig.targetLanguage.isEmpty()) {
+                        clearPendingFixObservation();
+                    } else {
+                        recordPendingFixAnchor(ic, info, replacement);
+                    }
                     finishDictationUi();
                     return true;
                 }
@@ -2641,7 +2893,7 @@ public class RustInputMethodService extends InputMethodService {
         initialDictationSelection = DictationRangeGuard.captureLiveSelection(getCurrentInputConnection());
         // The variant and the server settings belong to this dictation. A
         // change made in the panel while it runs must not rewrite the request.
-        dictationConfig = PostProcessor.Config.freeze(this);
+        dictationConfig = PostProcessor.Config.freeze(this, effectiveAppRule());
     }
 
     /** Cancels the current dictation and every late result it could produce. */
@@ -2684,6 +2936,12 @@ public class RustInputMethodService extends InputMethodService {
         committedText = committed;
         boolean selectAfter = new File(getFilesDir(), "select_transcription").exists();
         committedGuard = DictationRangeGuard.captureAfterCommit(seq, ic, committed, selectAfter);
+        if (dictationConfig != null && dictationConfig.targetLanguage != null
+                && !dictationConfig.targetLanguage.isEmpty()) {
+            clearPendingFixObservation();
+        } else {
+            recordPendingFixAnchor(ic, info, committed);
+        }
         return true;
     }
 

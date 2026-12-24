@@ -332,6 +332,12 @@
                     android:layout_marginStart="64dp"
                     android:background="?attr/colorOutlineVariant" />
                 <include android:id="@+id/btn_glossary" layout="@layout/item_processing_setting" />
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="64dp"
+                    android:background="?attr/colorOutlineVariant" />
+                <include android:id="@+id/row_app_styles" layout="@layout/item_processing_setting" />
             </LinearLayout>
 
             <LinearLayout
