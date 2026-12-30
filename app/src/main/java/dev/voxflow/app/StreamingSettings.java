@@ -71,22 +71,29 @@ final class StreamingSettings {
         return bytes;
     }
 
-    static void cleanupIncompleteInstall(Context context) {
+    static synchronized void cleanupIncompleteInstall(Context context) {
         ModelCatalog.Entry model = catalogModel(context);
         if (model == null) return;
-        File directory = modelDirectory(context, model);
-        try {
-            if (!hasFiles(directory, model)) {
-                MarkerPrefs.setEnabled(context, MarkerPrefs.STREAMING_MODE, false, false);
-                ModelStore.deleteDirectory(directory);
-            }
-            ModelStore.deleteDirectory(new File(directory.getPath() + ".part"));
-        } catch (IOException | RuntimeException e) {
-            Log.w(TAG, "Failed to clean up an incomplete streaming model", e);
-        }
         File archive = new File(context.getCacheDir(), model.file);
-        ModelDownloader.deleteQuietly(archive);
-        ModelDownloader.deleteQuietly(new File(archive.getPath() + ".part"));
+        // Never remove files belonging to a streaming model download already started
+        // in this process (important now that App startup maintenance runs async).
+        if (!ModelStore.claimTarget(archive)) return;
+        try {
+            File directory = modelDirectory(context, model);
+            try {
+                if (!hasFiles(directory, model)) {
+                    MarkerPrefs.setEnabled(context, MarkerPrefs.STREAMING_MODE, false, false);
+                    ModelStore.deleteDirectory(directory);
+                }
+                ModelStore.deleteDirectory(new File(directory.getPath() + ".part"));
+            } catch (IOException | RuntimeException e) {
+                Log.w(TAG, "Failed to clean up an incomplete streaming model", e);
+            }
+            ModelDownloader.deleteQuietly(archive);
+            ModelDownloader.deleteQuietly(new File(archive.getPath() + ".part"));
+        } finally {
+            ModelStore.releaseTarget(archive);
+        }
     }
 
     /** Publishes the complete model atomically after ModelDownloader verified the archive. */

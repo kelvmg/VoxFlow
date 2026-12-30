@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -40,46 +41,57 @@ public final class ModelStore {
     /** Final paths a download or import is about to publish to. */
     private static final Set<String> ACTIVE_TARGETS =
             Collections.synchronizedSet(new HashSet<>());
+    /** Serializes legacy model migration and active_model updates against background startup. */
+    private static final Object SELECTION_LOCK = new Object();
 
     private ModelStore() {}
 
+    /** Fast path for callers about to initialize the native engine on cold start. */
+    static void migrateLegacyModelIfPresent(Context ctx) {
+        File marker = new File(new File(ctx.getFilesDir(), LEGACY_MODEL_DIR), ".extraction_complete");
+        if (!marker.isFile()) return;
+        migrateLegacyModel(ctx);
+    }
+
     /** Reuses an already extracted GigaAM v3 from 0.7.0 without a download. */
     static void migrateLegacyModel(Context ctx) {
-        File filesDir = ctx.getFilesDir();
-        try {
-            deleteDirectory(new File(filesDir, ".builtin-model.tmp"));
-            Files.deleteIfExists(new File(filesDir, ".builtin-model.lock").toPath());
-        } catch (IOException | RuntimeException e) {
-            Log.w(TAG, "Failed to clean up old extraction files", e);
-        }
-        File legacy = new File(filesDir, LEGACY_MODEL_DIR);
-        File marker = new File(legacy, ".extraction_complete");
-        if (!marker.isFile()) return;
-        try {
-            for (ModelCatalog.Entry entry : ModelCatalog.load(ctx)) {
-                if (!entry.id.equals("gigaam-v3-e2e-rnnt")) continue;
-                File source = new File(legacy, entry.file);
-                File target = new File(modelsDir(ctx), entry.file);
-                if (source.isFile() && source.length() == entry.bytes) {
-                    if (target.isFile()) {
-                        // Keep the user's existing download or import.
-                        Files.delete(source.toPath());
-                    } else {
-                        Files.move(source.toPath(), target.toPath());
-                    }
-                } else {
-                    Files.deleteIfExists(source.toPath());
-                }
-                if (target.isFile() && activeModel(ctx).isEmpty()) {
-                    setActiveModel(ctx, entry.file);
-                    if (!entry.file.equals(activeModel(ctx))) return;
-                }
-                Files.deleteIfExists(marker.toPath());
-                legacy.delete();
-                return;
+        synchronized (SELECTION_LOCK) {
+            File filesDir = ctx.getFilesDir();
+            try {
+                deleteDirectory(new File(filesDir, ".builtin-model.tmp"));
+                Files.deleteIfExists(new File(filesDir, ".builtin-model.lock").toPath());
+            } catch (IOException | RuntimeException e) {
+                Log.w(TAG, "Failed to clean up old extraction files", e);
             }
-        } catch (IOException | org.json.JSONException e) {
-            Log.w(TAG, "Failed to move the prepared GigaAM v3 model", e);
+            File legacy = new File(filesDir, LEGACY_MODEL_DIR);
+            File marker = new File(legacy, ".extraction_complete");
+            if (!marker.isFile()) return;
+            try {
+                for (ModelCatalog.Entry entry : ModelCatalog.load(ctx)) {
+                    if (!entry.id.equals("gigaam-v3-e2e-rnnt")) continue;
+                    File source = new File(legacy, entry.file);
+                    File target = new File(modelsDir(ctx), entry.file);
+                    if (source.isFile() && source.length() == entry.bytes) {
+                        if (target.isFile()) {
+                            // Keep the user's existing download or import.
+                            Files.delete(source.toPath());
+                        } else {
+                            Files.move(source.toPath(), target.toPath());
+                        }
+                    } else {
+                        Files.deleteIfExists(source.toPath());
+                    }
+                    if (target.isFile() && activeModel(ctx).isEmpty()) {
+                        setActiveModelLocked(ctx, entry.file);
+                        if (!entry.file.equals(activeModel(ctx))) return;
+                    }
+                    Files.deleteIfExists(marker.toPath());
+                    legacy.delete();
+                    return;
+                }
+            } catch (IOException | org.json.JSONException e) {
+                Log.w(TAG, "Failed to move the prepared GigaAM v3 model", e);
+            }
         }
     }
 
@@ -245,15 +257,30 @@ public final class ModelStore {
 
     /** Selects an ordinary model; null or "" clears the selection. */
     public static void setActiveModel(Context ctx, String fileName) {
-        File f = new File(ctx.getFilesDir(), ACTIVE_MODEL_FILE);
+        synchronized (SELECTION_LOCK) {
+            setActiveModelLocked(ctx, fileName);
+        }
+    }
+
+    private static void setActiveModelLocked(Context ctx, String fileName) {
+        File filesDir = ctx.getFilesDir();
+        File f = new File(filesDir, ACTIVE_MODEL_FILE);
         if (fileName == null || fileName.isEmpty()) {
             f.delete();
             return;
         }
+        File tmp = new File(filesDir, ACTIVE_MODEL_FILE + "." + UUID.randomUUID().toString() + ".tmp");
         try {
-            Files.write(f.toPath(), fileName.getBytes(StandardCharsets.UTF_8));
+            Files.write(tmp.toPath(), fileName.getBytes(StandardCharsets.UTF_8));
+            try {
+                Files.move(tmp.toPath(), f.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException atomicUnsupported) {
+                Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
             Log.e(TAG, "Failed to write " + ACTIVE_MODEL_FILE, e);
+            tmp.delete();
         }
     }
 
@@ -305,14 +332,18 @@ public final class ModelStore {
 
     /**
      * Keeps the selection pointing at a model that exists. A deleted model
-     * falls back to the first available ordinary model.
+     * falls back to the first available ordinary model. Serialized with
+     * {@link #setActiveModel(Context, String)} so background startup never
+     * overwrites a newer user selection.
      */
     public static String ensureValidSelection(Context ctx) {
-        String active = activeModel(ctx);
-        List<String> names = importedModels(ctx);
-        if (!active.isEmpty() && names.contains(active)) return active;
-        String fallback = names.isEmpty() ? "" : names.get(0);
-        if (!fallback.equals(active)) setActiveModel(ctx, fallback);
-        return fallback;
+        synchronized (SELECTION_LOCK) {
+            String active = activeModel(ctx);
+            List<String> names = importedModels(ctx);
+            if (!active.isEmpty() && names.contains(active)) return active;
+            String fallback = names.isEmpty() ? "" : names.get(0);
+            if (!fallback.equals(active)) setActiveModelLocked(ctx, fallback);
+            return fallback;
+        }
     }
 }

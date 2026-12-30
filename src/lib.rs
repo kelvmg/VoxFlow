@@ -6,6 +6,7 @@ pub mod engine;
 mod gigaam_ctc;
 mod gigaam_multilingual;
 pub mod ime;
+pub mod memory;
 pub mod models;
 mod ort_runtime;
 mod phrase_boost;

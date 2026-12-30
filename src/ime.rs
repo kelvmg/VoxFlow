@@ -5,13 +5,12 @@ use once_cell::sync::Lazy;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
-use crate::streaming_capture::{self, Capture, ModelCache};
+use crate::streaming_capture::{self, Capture};
 use crate::voice_session::{self, VoiceSessionState};
 
 struct ImeState {
     voice: VoiceSessionState,
     streaming: Option<Capture>,
-    streaming_model: ModelCache,
 }
 
 static IME_STATE: Lazy<Mutex<Option<ImeState>>> = Lazy::new(|| Mutex::new(None));
@@ -39,7 +38,6 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_initNa
     *lock_ime() = Some(ImeState {
         voice,
         streaming: None,
-        streaming_model: ModelCache::default(),
     });
 }
 
@@ -76,7 +74,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_startR
     let mut guard = lock_ime();
     if let Some(state) = guard.as_mut() {
         state.streaming = None;
-        state.streaming_model = ModelCache::default();
+        streaming_capture::try_evict_streaming_model_async();
         voice_session::start_recording(env, &mut state.voice, capture_id);
     }
 }
@@ -98,7 +96,6 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_startS
             Capture::start(
                 &state.voice,
                 capture_id,
-                state.streaming_model.clone(),
                 directory,
                 library,
                 true,
@@ -127,9 +124,7 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_RustInputMethodService_releas
     _env: JNIEnv,
     _class: JClass,
 ) {
-    if let Some(state) = lock_ime().as_mut() {
-        state.streaming_model = ModelCache::default();
-    }
+    streaming_capture::try_evict_streaming_model_async();
 }
 
 #[no_mangle]

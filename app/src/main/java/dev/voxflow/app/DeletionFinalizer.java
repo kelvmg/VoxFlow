@@ -94,6 +94,8 @@ final class DeletionFinalizer {
         store.finalizeExpiredDeletions(now, null);
         List<JournalEntry> remaining = store.listPendingDeletions();
         for (JournalEntry entry : remaining) {
+            // Preserve timers armed in this process (which may carry an active UI MirrorStatusListener).
+            if (PENDING_TIMERS.containsKey(entry.id)) continue;
             long delay = Math.max(500L, entry.deleteDeadlineAt - now);
             scheduleTimerLocked(app, entry.id, delay, null);
         }

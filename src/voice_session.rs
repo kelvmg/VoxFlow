@@ -9,12 +9,40 @@ use jni::JNIEnv;
 
 use crate::engine;
 
+/// Upper bound for in-memory ordinary dictation / dialogue audio capture:
+/// 10 minutes at 16 kHz mono (~36.6 MiB of f32 samples). Prevents unbounded
+/// RAM growth if recording is left running indefinitely.
+pub const MAX_CAPTURE_SAMPLES: usize = 10 * 60 * 16_000;
+
+/// Typed capture status codes shared with `NativeCaptureStatus.java`.
+pub const CAPTURE_STATUS_LISTENING: i32 = 1;
+pub const CAPTURE_STATUS_TRANSCRIBING: i32 = 2;
+pub const CAPTURE_STATUS_READY: i32 = 3;
+pub const CAPTURE_STATUS_CANCELED: i32 = 4;
+pub const CAPTURE_STATUS_ERROR_NO_AUDIO: i32 = 5;
+pub const CAPTURE_STATUS_ERROR_MODEL_LOAD: i32 = 6;
+pub const CAPTURE_STATUS_ERROR_TRANSCRIBE: i32 = 7;
+pub const CAPTURE_STATUS_BUFFER_LIMIT_REACHED: i32 = 8;
+
+/// Appends captured PCM samples up to `cap` samples. Returns `true` once the
+/// buffer has reached `cap` (including when already full).
+pub(crate) fn append_capture_samples(buf: &mut Vec<f32>, data: &[f32], cap: usize) -> bool {
+    if buf.len() >= cap {
+        return true;
+    }
+    let remaining = cap - buf.len();
+    let take = data.len().min(remaining);
+    buf.extend_from_slice(&data[..take]);
+    buf.len() >= cap
+}
+
 fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 enum VoiceControlEvent {
     StreamError { capture_id: i32 },
+    BufferLimitReached { capture_id: i32 },
 }
 
 pub struct SendStream(#[allow(dead_code)] pub cpal::Stream);
@@ -40,14 +68,22 @@ pub struct VoiceSessionState {
     pub capture_id: i32,
 }
 
-fn notify_status(env: &mut JNIEnv, obj: &JObject, msg: &str) {
+/// Reports a typed capture-scoped status tied to `capture_id` so late events
+/// from an aborted or older dictation can never interfere with a newer one.
+pub(crate) fn notify_capture_status(
+    env: &mut JNIEnv,
+    obj: &JObject,
+    capture_id: i32,
+    status_code: i32,
+    detail: &str,
+) {
     let res = env.with_local_frame(8, |env| {
-        let jmsg = env.new_string(msg)?;
+        let jdetail = env.new_string(detail)?;
         env.call_method(
             obj,
-            "onStatusUpdate",
-            "(Ljava/lang/String;)V",
-            &[(&jmsg).into()],
+            "onCaptureStatus",
+            "(IILjava/lang/String;)V",
+            &[capture_id.into(), status_code.into(), (&jdetail).into()],
         )?;
         Ok::<(), jni::errors::Error>(())
     });
@@ -112,18 +148,12 @@ fn spawn_voice_reporter(
             while levels_open || control_open {
                 // Always drain pending control events before level updates.
                 while let Ok(event) = control_rx.try_recv() {
-                    match event {
-                        VoiceControlEvent::StreamError { capture_id } => {
-                            notify_capture_error(&mut env, target.as_obj(), capture_id);
-                        }
-                    }
+                    dispatch_control_event(&mut env, target.as_obj(), event);
                 }
                 if levels_open && control_open {
                     select! {
                         recv(control_rx) -> msg => match msg {
-                            Ok(VoiceControlEvent::StreamError { capture_id }) => {
-                                notify_capture_error(&mut env, target.as_obj(), capture_id);
-                            }
+                            Ok(event) => dispatch_control_event(&mut env, target.as_obj(), event),
                             Err(_) => control_open = false,
                         },
                         recv(level_rx) -> msg => match msg {
@@ -133,9 +163,7 @@ fn spawn_voice_reporter(
                     }
                 } else if control_open {
                     match control_rx.recv() {
-                        Ok(VoiceControlEvent::StreamError { capture_id }) => {
-                            notify_capture_error(&mut env, target.as_obj(), capture_id);
-                        }
+                        Ok(event) => dispatch_control_event(&mut env, target.as_obj(), event),
                         Err(_) => control_open = false,
                     }
                 } else {
@@ -156,6 +184,17 @@ fn spawn_voice_reporter(
     Ok((level_tx, control_tx))
 }
 
+fn dispatch_control_event(env: &mut JNIEnv, obj: &JObject, event: VoiceControlEvent) {
+    match event {
+        VoiceControlEvent::StreamError { capture_id } => {
+            notify_capture_error(env, obj, capture_id);
+        }
+        VoiceControlEvent::BufferLimitReached { capture_id } => {
+            notify_capture_status(env, obj, capture_id, CAPTURE_STATUS_BUFFER_LIMIT_REACHED, "");
+        }
+    }
+}
+
 fn notify_text(env: &mut JNIEnv, obj: &JObject, text: &str, capture_id: i32) {
     let res = env.with_local_frame(8, |env| {
         let jtxt = env.new_string(text)?;
@@ -168,22 +207,6 @@ fn notify_text(env: &mut JNIEnv, obj: &JObject, text: &str, capture_id: i32) {
         Ok::<(), jni::errors::Error>(())
     });
     if res.is_err() {
-        let _ = env.exception_clear();
-    }
-}
-
-/// Tells Java that a capture produced no text, so the waiting state can be
-/// cleared without touching a newer dictation.
-fn notify_no_text(env: &mut JNIEnv, obj: &JObject, capture_id: i32) {
-    if env
-        .call_method(
-            obj,
-            "onTranscriptionFinished",
-            "(I)V",
-            &[capture_id.into()],
-        )
-        .is_err()
-    {
         let _ = env.exception_clear();
     }
 }
@@ -300,12 +323,26 @@ pub fn start_recording_with_override(
     let mut last_sent = Instant::now();
 
     let err_active = session_active.clone();
-    let err_control_tx = control_tx;
+    let err_control_tx = control_tx.clone();
+    let limit_notified = Arc::new(AtomicBool::new(false));
+    let limit_control_tx = control_tx;
 
     let stream = device.build_input_stream(
         &config,
         move |data: &[f32], _: &_| {
-            lock_unpoisoned(&buffer_clone).extend_from_slice(data);
+            let limit_hit = {
+                let mut buf = lock_unpoisoned(&buffer_clone);
+                append_capture_samples(&mut buf, data, MAX_CAPTURE_SAMPLES)
+            };
+            if limit_hit && !limit_notified.swap(true, Ordering::SeqCst) {
+                log::warn!(
+                    "Capture {} reached max buffer limit ({} samples); stopping capture",
+                    capture_id,
+                    MAX_CAPTURE_SAMPLES
+                );
+                let _ = limit_control_tx
+                    .try_send(VoiceControlEvent::BufferLimitReached { capture_id });
+            }
 
             // compute RMS
             let mut sum = 0.0f32;
@@ -339,7 +376,13 @@ pub fn start_recording_with_override(
                 return;
             }
             state.stream = Some(SendStream(s));
-            notify_status(&mut env, state.target_ref.as_obj(), "Listening...");
+            notify_capture_status(
+                &mut env,
+                state.target_ref.as_obj(),
+                capture_id,
+                CAPTURE_STATUS_LISTENING,
+                "",
+            );
 
             // Settings changed in the app since this process loaded the
             // model: reload while the user speaks rather than after.
@@ -395,12 +438,13 @@ pub fn stop_recording_with_override(
 
     // Guard against empty buffer (mic permission denied, instant stop, etc.)
     if buffer.is_empty() {
-        notify_status(
+        notify_capture_status(
             &mut env,
             state.target_ref.as_obj(),
-            "Error: no audio recorded. Check microphone permissions.",
+            capture_id,
+            CAPTURE_STATUS_ERROR_NO_AUDIO,
+            "no audio recorded",
         );
-        notify_no_text(&mut env, state.target_ref.as_obj(), capture_id);
         return;
     }
 
@@ -408,7 +452,13 @@ pub fn stop_recording_with_override(
     let target_ref = state.target_ref.clone();
     let cancel_flag = state.transcribe_cancel.clone();
 
-    notify_status(&mut env, target_ref.as_obj(), "Transcribing...");
+    notify_capture_status(
+        &mut env,
+        target_ref.as_obj(),
+        capture_id,
+        CAPTURE_STATUS_TRANSCRIBING,
+        "",
+    );
 
     let spawn_result = std::thread::Builder::new()
         .name("voxflow-transcribe".into())
@@ -422,45 +472,53 @@ pub fn stop_recording_with_override(
             };
             let obj = target_ref.as_obj();
 
-            // Wait for the engine if it is still loading, or switch to the
-            // requested override model/language.
+            // Atomically acquire a strong Arc<Mutex<Engine>> (loading if needed)
+            // so concurrent memory trim cannot evict the model before we run.
             let load_res = if let Some(ref model_file) = model_override {
                 engine::ensure_loaded_for(&mut env, obj, model_file, language_override)
-            } else if !engine::is_current() {
-                engine::ensure_loaded(&mut env, obj)
+            } else if let Some(eng) = engine::acquire_if_current() {
+                Ok(eng)
             } else {
-                Ok(())
+                engine::ensure_loaded(&mut env, obj)
             };
-            if load_res.is_err() {
-                if !cancel_flag.load(Ordering::Acquire) {
-                    notify_no_text(&mut env, obj, capture_id);
+            let eng_arc = match load_res {
+                Ok(eng) => eng,
+                Err(err) => {
+                    if !cancel_flag.load(Ordering::Acquire) {
+                        notify_capture_status(
+                            &mut env,
+                            obj,
+                            capture_id,
+                            CAPTURE_STATUS_ERROR_MODEL_LOAD,
+                            &err,
+                        );
+                    }
+                    return;
                 }
-                return;
-            }
+            };
 
             if cancel_flag.load(Ordering::Acquire) {
                 return;
             }
 
-            if let Some(eng_arc) = engine::get_engine() {
-                let res = engine::transcribe_speech_cancellable(&eng_arc, buffer, &cancel_flag);
-
-                match res {
-                    Ok(Some(text)) => {
-                        notify_status(&mut env, obj, "Ready");
-                        notify_text(&mut env, obj, &text, capture_id);
-                    }
-                    Ok(None) => {
-                        log::info!("transcription canceled for capture {}", capture_id);
-                    }
-                    Err(e) => {
-                        notify_status(&mut env, obj, &format!("Error: {}", e));
-                        notify_no_text(&mut env, obj, capture_id);
-                    }
+            let res = engine::transcribe_speech_cancellable(&eng_arc, buffer, &cancel_flag);
+            match res {
+                Ok(Some(text)) => {
+                    notify_capture_status(&mut env, obj, capture_id, CAPTURE_STATUS_READY, "");
+                    notify_text(&mut env, obj, &text, capture_id);
                 }
-            } else {
-                notify_status(&mut env, obj, "Error: model not loaded");
-                notify_no_text(&mut env, obj, capture_id);
+                Ok(None) => {
+                    log::info!("transcription canceled for capture {}", capture_id);
+                }
+                Err(e) => {
+                    notify_capture_status(
+                        &mut env,
+                        obj,
+                        capture_id,
+                        CAPTURE_STATUS_ERROR_TRANSCRIBE,
+                        &e,
+                    );
+                }
             }
         });
     if let Err(e) = spawn_result {
@@ -473,6 +531,38 @@ pub fn cancel_recording(mut env: JNIEnv, state: &mut VoiceSessionState) {
     state.session_active.store(false, Ordering::SeqCst);
     state.transcribe_cancel.store(true, Ordering::SeqCst);
     state.stream = None;
-    lock_unpoisoned(&state.audio_buffer).clear();
-    notify_status(&mut env, state.target_ref.as_obj(), "Canceled");
+    let _ = std::mem::take(&mut *lock_unpoisoned(&state.audio_buffer));
+    notify_capture_status(
+        &mut env,
+        state.target_ref.as_obj(),
+        state.capture_id,
+        CAPTURE_STATUS_CANCELED,
+        "",
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn append_capture_samples_stops_at_cap() {
+        let mut buf = Vec::new();
+        assert!(!append_capture_samples(&mut buf, &[1.0, 2.0, 3.0], 5));
+        assert_eq!(buf, vec![1.0, 2.0, 3.0]);
+
+        assert!(append_capture_samples(&mut buf, &[4.0, 5.0, 6.0, 7.0], 5));
+        assert_eq!(buf, vec![1.0, 2.0, 3.0, 4.0, 5.0]);
+
+        // Subsequent appends are no-ops and keep reporting the cap.
+        assert!(append_capture_samples(&mut buf, &[8.0, 9.0], 5));
+        assert_eq!(buf.len(), 5);
+    }
+
+    #[test]
+    fn append_capture_samples_exact_boundary() {
+        let mut buf = Vec::new();
+        assert!(append_capture_samples(&mut buf, &[0.5; 4], 4));
+        assert_eq!(buf.len(), 4);
+    }
 }

@@ -69,6 +69,7 @@ public class DialogueActivity extends AppCompatActivity
             Log.w(TAG, "Failed to load c++_shared", e);
         }
         System.loadLibrary("voxflow");
+        NativeMemoryTrimmer.markNativeLoaded();
     }
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -996,11 +997,35 @@ public class DialogueActivity extends AppCompatActivity
     public void onStatusUpdate(String status) {
         mainHandler.post(() -> {
             lastNativeStatus = status == null ? "" : status;
-            if (lastNativeStatus.startsWith("Error") && awaitingTranscript) {
+            updateVisualState();
+        });
+    }
+
+    public void onCaptureStatus(int captureId, int statusCode, String detail) {
+        mainHandler.post(() -> {
+            if (captureId != activeCaptureId) return;
+            lastNativeStatus = NativeCaptureStatus.toLegacyLabel(statusCode);
+            if (statusCode == NativeCaptureStatus.BUFFER_LIMIT_REACHED) {
+                if (recording && !streamingCapture) {
+                    stopActiveRecording();
+                }
+                return;
+            }
+            if (NativeCaptureStatus.isError(statusCode)) {
+                boolean wasRecording = recording;
+                activeCaptureId = -1;
+                recording = false;
+                streamingCapture = false;
                 awaitingTranscript = false;
+                liveStreamingTurn = null;
+                mainHandler.removeCallbacks(timerTick);
+                if (wasRecording) {
+                    cancelRecording();
+                }
                 releaseAudioFocus();
-                Snackbar.make(faceToFace ? splitRoot : chatRoot,
-                        R.string.ime_recognize_failed, Snackbar.LENGTH_SHORT).show();
+                int msgRes = statusCode == NativeCaptureStatus.ERROR_NO_AUDIO
+                        ? R.string.voice_no_speech : R.string.ime_recognize_failed;
+                Snackbar.make(faceToFace ? splitRoot : chatRoot, msgRes, Snackbar.LENGTH_SHORT).show();
             }
             updateVisualState();
         });
@@ -1019,10 +1044,13 @@ public class DialogueActivity extends AppCompatActivity
             if (captureId != activeCaptureId) return;
             String trimmed = text == null ? "" : text.trim();
             if (failed) {
+                activeCaptureId = -1;
                 recording = false;
                 streamingCapture = false;
                 awaitingTranscript = false;
                 liveStreamingTurn = null;
+                mainHandler.removeCallbacks(timerTick);
+                cancelRecording();
                 releaseAudioFocus();
                 Snackbar.make(faceToFace ? splitRoot : chatRoot,
                         R.string.ime_recognize_failed, Snackbar.LENGTH_SHORT).show();
@@ -1112,10 +1140,13 @@ public class DialogueActivity extends AppCompatActivity
     public void onCaptureError(int captureId) {
         mainHandler.post(() -> {
             if (captureId != activeCaptureId) return;
+            activeCaptureId = -1;
             recording = false;
             streamingCapture = false;
             awaitingTranscript = false;
             liveStreamingTurn = null;
+            mainHandler.removeCallbacks(timerTick);
+            cancelRecording();
             releaseAudioFocus();
             Snackbar.make(faceToFace ? splitRoot : chatRoot,
                     R.string.ime_recognize_failed, Snackbar.LENGTH_SHORT).show();

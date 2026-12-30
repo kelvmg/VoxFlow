@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Local on-device SQLite storage for VoxFlow journal items (text notes, saved
@@ -160,6 +161,7 @@ final class JournalStore extends SQLiteOpenHelper {
     private static volatile JournalStore instance;
     private final Context appContext;
     private final boolean mirrorEnabled;
+    private final AtomicBoolean interruptedJobsReconciled = new AtomicBoolean(false);
 
     static JournalStore get(Context context) {
         if (instance == null) {
@@ -917,8 +919,26 @@ final class JournalStore extends SQLiteOpenHelper {
                                                                  String transcript,
                                                                  @Nullable String modelName,
                                                                  @Nullable String speakersJson) {
+        return applyTranscriptionAndCompleteJobIfRevisionMatches(
+                id, expectedRevision, transcript, modelName, speakersJson, null);
+    }
+
+    /**
+     * Atomically applies transcription results to {@code entries} and (when
+     * {@code jobId} is provided) marks that background job {@code completed} in
+     * the same SQLite transaction so the entry body and job status can never
+     * diverge on SQLite error or process death.
+     */
+    TranscriptionApplyResult applyTranscriptionAndCompleteJobIfRevisionMatches(
+            long id,
+            int expectedRevision,
+            String transcript,
+            @Nullable String modelName,
+            @Nullable String speakersJson,
+            @Nullable String jobId) {
         if (id <= 0) return TranscriptionApplyResult.MISSING_OR_DELETED;
         SQLiteDatabase db = null;
+        boolean committed = false;
         try {
             db = getWritableDatabase();
             db.beginTransaction();
@@ -937,6 +957,7 @@ final class JournalStore extends SQLiteOpenHelper {
             if (expectedRevision > 0 && liveRev != expectedRevision) {
                 return TranscriptionApplyResult.REVISION_CONFLICT;
             }
+            long now = System.currentTimeMillis();
             ContentValues cv = new ContentValues();
             cv.put("body", transcript == null ? "" : transcript);
             if (modelName != null) {
@@ -946,25 +967,47 @@ final class JournalStore extends SQLiteOpenHelper {
                 cv.put("speakers_json", speakersJson);
             }
             cv.put("revision", liveRev + 1);
-            cv.put("updated_at", System.currentTimeMillis());
+            cv.put("updated_at", now);
             int rows = db.update(TABLE, cv, "id = ? AND revision = ? AND deleted_at = 0",
                     new String[]{String.valueOf(id), String.valueOf(liveRev)});
             if (rows != 1) {
                 return TranscriptionApplyResult.REVISION_CONFLICT;
             }
+            if (jobId != null && !jobId.isEmpty()) {
+                ContentValues jobCv = new ContentValues();
+                jobCv.put("status", BackgroundJob.STATUS_COMPLETED);
+                jobCv.put("progress_done", 1);
+                jobCv.put("progress_total", 1);
+                jobCv.put("error_message", "");
+                jobCv.put("updated_at", now);
+                int jobRows = db.update(TABLE_JOBS, jobCv, "job_id = ?", new String[]{jobId});
+                if (jobRows <= 0) {
+                    return TranscriptionApplyResult.WRITE_FAILED;
+                }
+            }
             db.setTransactionSuccessful();
-            notifyMirrorUpdated(id);
-            return TranscriptionApplyResult.APPLIED;
-        } catch (SQLiteException e) {
-            return TranscriptionApplyResult.WRITE_FAILED;
+            // Commit explicitly inside try so any SQLite commit failure is caught
+            // and returned as WRITE_FAILED rather than swallowed in finally.
+            db.endTransaction();
+            committed = true;
+        } catch (RuntimeException e) {
+            if (!committed) {
+                return TranscriptionApplyResult.WRITE_FAILED;
+            }
         } finally {
-            if (db != null && db.inTransaction()) {
+            if (!committed && db != null && db.inTransaction()) {
                 try {
                     db.endTransaction();
                 } catch (RuntimeException ignored) {
                 }
             }
         }
+        try {
+            notifyMirrorUpdated(id);
+        } catch (Throwable t) {
+            android.util.Log.w("JournalStore", "Mirror sync failed after transcription commit", t);
+        }
+        return TranscriptionApplyResult.APPLIED;
     }
 
     File audioFileFor(JournalEntry entry) {
@@ -1387,6 +1430,7 @@ final class JournalStore extends SQLiteOpenHelper {
 
     boolean upsertJob(BackgroundJob job) {
         if (job == null || job.jobId.isEmpty()) return false;
+        if (!reconcileInterruptedJobsOnce()) return false;
         try {
             ContentValues cv = new ContentValues();
             cv.put("job_id", job.jobId);
@@ -1424,13 +1468,46 @@ final class JournalStore extends SQLiteOpenHelper {
         }
     }
 
+    /**
+     * Updates non-terminal progress only while the row is still active in SQLite,
+     * so a late progress tick can never overwrite an already persisted
+     * {@code cancelled}, {@code completed}, or {@code failed} row.
+     */
+    boolean updateActiveJobProgress(String jobId, String status, int done, int total) {
+        if (jobId == null || jobId.isEmpty()) return false;
+        try {
+            ContentValues cv = new ContentValues();
+            cv.put("status", status);
+            cv.put("progress_done", Math.max(0, done));
+            cv.put("progress_total", Math.max(0, total));
+            cv.put("updated_at", System.currentTimeMillis());
+            return getWritableDatabase().update(
+                    TABLE_JOBS,
+                    cv,
+                    "job_id = ? AND status IN (?, ?, ?)",
+                    new String[]{
+                            jobId,
+                            BackgroundJob.STATUS_QUEUED,
+                            BackgroundJob.STATUS_DIARIZING,
+                            BackgroundJob.STATUS_RUNNING
+                    }) > 0;
+        } catch (SQLiteException e) {
+            return false;
+        }
+    }
+
     @Nullable
     BackgroundJob getJob(String jobId) {
         if (jobId == null || jobId.isEmpty()) return null;
+        boolean reconciled = reconcileInterruptedJobsOnce();
         try (Cursor c = getReadableDatabase().query(
                 TABLE_JOBS, null, "job_id = ?", new String[]{jobId},
                 null, null, null, "1")) {
-            if (c.moveToFirst()) return readJobRow(c);
+            if (c.moveToFirst()) {
+                return sanitizeUnreconciledJob(readJobRow(c), reconciled);
+            }
+        } catch (SQLiteException e) {
+            return null;
         }
         return null;
     }
@@ -1438,13 +1515,18 @@ final class JournalStore extends SQLiteOpenHelper {
     @Nullable
     BackgroundJob getLatestJobForEntry(long entryId, String kind) {
         if (entryId <= 0) return null;
+        boolean reconciled = reconcileInterruptedJobsOnce();
         String sel = kind == null ? "entry_id = ?" : "entry_id = ? AND kind = ?";
         String[] args = kind == null
                 ? new String[]{String.valueOf(entryId)}
                 : new String[]{String.valueOf(entryId), kind};
         try (Cursor c = getReadableDatabase().query(
                 TABLE_JOBS, null, sel, args, null, null, "created_at DESC, rowid DESC", "1")) {
-            if (c.moveToFirst()) return readJobRow(c);
+            if (c.moveToFirst()) {
+                return sanitizeUnreconciledJob(readJobRow(c), reconciled);
+            }
+        } catch (SQLiteException e) {
+            return null;
         }
         return null;
     }
@@ -1452,6 +1534,7 @@ final class JournalStore extends SQLiteOpenHelper {
     List<BackgroundJob> listJobsByStatus(String... statuses) {
         List<BackgroundJob> out = new ArrayList<>();
         if (statuses == null || statuses.length == 0) return out;
+        boolean reconciled = reconcileInterruptedJobsOnce();
         StringBuilder placeholders = new StringBuilder();
         for (int i = 0; i < statuses.length; i++) {
             if (i > 0) placeholders.append(',');
@@ -1461,32 +1544,91 @@ final class JournalStore extends SQLiteOpenHelper {
                 TABLE_JOBS, null, "status IN (" + placeholders + ")", statuses,
                 null, null, "created_at ASC")) {
             while (c.moveToNext()) {
-                out.add(readJobRow(c));
+                BackgroundJob row = readJobRow(c);
+                // If startup reconciliation failed (transient SQLite write error), never
+                // expose stale queued/diarizing/running rows from a prior process as active.
+                if (!reconciled && isActiveJobStatus(row.status)) {
+                    continue;
+                }
+                out.add(row);
             }
+        } catch (SQLiteException e) {
+            return out;
         }
         return out;
     }
 
+    static boolean isActiveJobStatus(String status) {
+        return BackgroundJob.STATUS_QUEUED.equals(status)
+                || BackgroundJob.STATUS_DIARIZING.equals(status)
+                || BackgroundJob.STATUS_RUNNING.equals(status);
+    }
+
+    static BackgroundJob sanitizeUnreconciledJob(BackgroundJob job, boolean reconciled) {
+        if (job == null || reconciled || !isActiveJobStatus(job.status)) {
+            return job;
+        }
+        return new BackgroundJob(
+                job.jobId,
+                job.kind,
+                job.entryId,
+                job.draftUuid,
+                job.baseRevision,
+                job.recipientKey,
+                BackgroundJob.STATUS_INTERRUPTED,
+                job.progressDone,
+                job.progressTotal,
+                job.errorMessage,
+                job.payloadJson,
+                job.createdAt,
+                job.updatedAt);
+    }
+
     /**
-     * Called on process start: marks any jobs that were left {@code queued},
-     * {@code diarizing}, or {@code running} when the OS killed the process as
+     * Ensures stale active jobs from a previous process are marked
+     * {@code interrupted_by_system} exactly once, strictly before any new job
+     * is inserted or queried in this process. Returns {@code true} once
+     * reconciliation succeeded (even if 0 rows changed), or {@code false} on
+     * transient SQLite failure so callers refuse to insert a new job until
+     * stale rows are reconciled.
+     */
+    synchronized boolean reconcileInterruptedJobsOnce() {
+        if (interruptedJobsReconciled.get()) {
+            return true;
+        }
+        return markActiveJobsInterruptedBySystemInternal(true) >= 0;
+    }
+
+    /**
+     * Called on process start (or directly in tests): marks any jobs that were
+     * left {@code queued}, {@code diarizing}, or {@code running} as
      * {@code interrupted_by_system} so the UI offers explicit "Retry" without
      * auto-replaying network requests.
      */
-    int markActiveJobsInterruptedBySystem() {
+    synchronized int markActiveJobsInterruptedBySystem() {
+        int rows = markActiveJobsInterruptedBySystemInternal(true);
+        return Math.max(0, rows);
+    }
+
+    /** Returns updated row count (>= 0) on success, or -1 on SQLiteException. */
+    private int markActiveJobsInterruptedBySystemInternal(boolean markReconciledOnSuccess) {
         try {
             ContentValues cv = new ContentValues();
             cv.put("status", BackgroundJob.STATUS_INTERRUPTED);
             cv.put("updated_at", System.currentTimeMillis());
-            return getWritableDatabase().update(
+            int rows = getWritableDatabase().update(
                     TABLE_JOBS, cv, "status IN (?, ?, ?)",
                     new String[]{
                             BackgroundJob.STATUS_QUEUED,
                             BackgroundJob.STATUS_DIARIZING,
                             BackgroundJob.STATUS_RUNNING
                     });
+            if (markReconciledOnSuccess) {
+                interruptedJobsReconciled.set(true);
+            }
+            return rows;
         } catch (SQLiteException e) {
-            return 0;
+            return -1;
         }
     }
 

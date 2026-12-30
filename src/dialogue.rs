@@ -4,13 +4,12 @@ use once_cell::sync::Lazy;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
-use crate::streaming_capture::{self, Capture, ModelCache};
+use crate::streaming_capture::{self, Capture};
 use crate::voice_session::{self, VoiceSessionState};
 
 struct DialogueState {
     voice: VoiceSessionState,
     streaming: Option<Capture>,
-    streaming_model: ModelCache,
     active_model: Option<String>,
     active_language: Option<String>,
 }
@@ -39,7 +38,6 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_DialogueActivity_initNative(
     *lock_dialogue() = Some(DialogueState {
         voice,
         streaming: None,
-        streaming_model: ModelCache::default(),
         active_model: None,
         active_language: None,
     });
@@ -123,7 +121,6 @@ pub unsafe extern "system" fn Java_dev_voxflow_app_DialogueActivity_startStreami
             Capture::start(
                 &state.voice,
                 capture_id,
-                state.streaming_model.clone(),
                 directory,
                 library,
                 false,

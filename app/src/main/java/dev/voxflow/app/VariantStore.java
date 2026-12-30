@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.UUID;
 
 /** Shared rules, per-style tasks and backward-compatible full instructions. */
 final class VariantStore {
@@ -20,6 +21,7 @@ final class VariantStore {
     private static final String TAG = "VariantStore";
     private static final String PREFS = "processing_variants";
     private static final String KEY_SELECTED = "selected";
+    private static final Object GLOSSARY_LOCK = new Object();
 
     private static final int[] NAME_IDS = {
             R.string.variant_name_1, R.string.variant_name_2,
@@ -140,13 +142,17 @@ final class VariantStore {
 
     static void saveGlossary(Context context, String terms) {
         String clean = terms == null ? "" : terms.trim();
-        prefs(context).edit().putString("term_dictionary", clean).apply();
-        writeNativeGlossaryFile(context.getFilesDir(), clean);
+        synchronized (GLOSSARY_LOCK) {
+            prefs(context).edit().putString("term_dictionary", clean).apply();
+            writeNativeGlossaryFileLocked(context.getFilesDir(), clean);
+        }
     }
 
     /** Mirrors the stored SharedPreferences dictionary to {@code filesDir/model_glossary} on startup. */
     static void syncNativeGlossary(Context context) {
-        writeNativeGlossaryFile(context.getFilesDir(), getGlossary(context));
+        synchronized (GLOSSARY_LOCK) {
+            writeNativeGlossaryFileLocked(context.getFilesDir(), getGlossary(context));
+        }
     }
 
     /**
@@ -155,6 +161,12 @@ final class VariantStore {
      * dictation without reloading the speech model or racing an active read.
      */
     static void writeNativeGlossaryFile(File filesDir, String rawTerms) {
+        synchronized (GLOSSARY_LOCK) {
+            writeNativeGlossaryFileLocked(filesDir, rawTerms);
+        }
+    }
+
+    private static void writeNativeGlossaryFileLocked(File filesDir, String rawTerms) {
         if (filesDir == null) return;
         File target = new File(filesDir, NATIVE_GLOSSARY_FILE);
         String compact = compactGlossary(rawTerms);
@@ -164,7 +176,7 @@ final class VariantStore {
             }
             return;
         }
-        File tmp = new File(filesDir, NATIVE_GLOSSARY_FILE + ".tmp");
+        File tmp = new File(filesDir, NATIVE_GLOSSARY_FILE + "." + UUID.randomUUID().toString() + ".tmp");
         try {
             Files.write(tmp.toPath(), compact.getBytes(StandardCharsets.UTF_8));
             try {

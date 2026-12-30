@@ -10,12 +10,12 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
+import android.util.Log;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
 import java.io.File;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * jobs concurrently.
  */
 public class TranscriptionService extends Service {
+    private static final String TAG = "VoxFlowTranscribeSvc";
     private static final String CHANNEL_ID = "voxflow_transcription";
     private static final int NOTIFICATION_ID = 4103;
     private static final String ACTION_PROCESS = "dev.voxflow.app.transcribe.PROCESS";
@@ -83,8 +84,42 @@ public class TranscriptionService extends Service {
                 while (true) {
                     VoxFlowJobQueue.QueuedRequest req = VoxFlowJobQueue.pollNextRequest();
                     if (req == null) break;
-                    runSingleJob(req);
-                    VoxFlowJobQueue.finishRunningRequest(req);
+                    try {
+                        VoxFlowJobQueue.flushUnpersistedCancellations(this);
+                        runSingleJob(req);
+                    } catch (Throwable t) {
+                        Log.e(TAG, "Unhandled error while running transcription job " + req.jobId, t);
+                        try {
+                            if (VoxFlowJobQueue.tryTransitionError(req)) {
+                                VoxFlowJobQueue.updateProgress(this, req,
+                                        JournalStore.BackgroundJob.STATUS_FAILED, 0, 0, "",
+                                        getString(R.string.recorder_error_transcribe));
+                            } else {
+                                VoxFlowJobQueue.RequestLifecycle state = VoxFlowJobQueue.getLifecycle(req);
+                                if (state == VoxFlowJobQueue.RequestLifecycle.CANCELLED) {
+                                    VoxFlowJobQueue.ensureTerminalPersisted(this, req,
+                                            JournalStore.BackgroundJob.STATUS_CANCELLED, "");
+                                } else if (state == VoxFlowJobQueue.RequestLifecycle.FAILED) {
+                                    VoxFlowJobQueue.ensureTerminalPersisted(this, req,
+                                            JournalStore.BackgroundJob.STATUS_FAILED,
+                                            getString(R.string.recorder_error_transcribe));
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                    } finally {
+                        VoxFlowJobQueue.finishRunningRequest(req);
+                        try {
+                            VoxFlowJobQueue.flushUnpersistedCancellations(this);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    // If this pump cycle was interrupted, clear the flag and exit
+                    // so the finally block schedules a fresh pump task instead of
+                    // carrying the interrupt onto the next queued job.
+                    if (Thread.interrupted()) {
+                        break;
+                    }
                 }
             } finally {
                 pumping.set(false);
@@ -102,13 +137,21 @@ public class TranscriptionService extends Service {
         JournalStore store = JournalStore.get(this);
         JournalEntry entry = store.getById(req.entryId);
         if (entry == null || entry.isDeleted()) {
-            VoxFlowJobQueue.updateProgress(this, req, JournalStore.BackgroundJob.STATUS_CANCELLED, 0, 0, "", "");
+            if (VoxFlowJobQueue.tryTransitionCancel(req)) {
+                VoxFlowJobQueue.updateProgress(this, req, JournalStore.BackgroundJob.STATUS_CANCELLED, 0, 0, "", "");
+            } else {
+                VoxFlowJobQueue.ensureTerminalPersisted(this, req, JournalStore.BackgroundJob.STATUS_CANCELLED, "");
+            }
             return;
         }
         File audioFile = store.audioFileFor(entry);
         if (audioFile == null || !audioFile.exists() || audioFile.length() == 0L) {
-            VoxFlowJobQueue.updateProgress(this, req, JournalStore.BackgroundJob.STATUS_FAILED, 0, 0, "",
-                    getString(R.string.recorder_error_no_audio));
+            if (VoxFlowJobQueue.tryTransitionError(req)) {
+                VoxFlowJobQueue.updateProgress(this, req, JournalStore.BackgroundJob.STATUS_FAILED, 0, 0, "",
+                        getString(R.string.recorder_error_no_audio));
+            } else {
+                VoxFlowJobQueue.ensureTerminalPersisted(this, req, JournalStore.BackgroundJob.STATUS_CANCELLED, "");
+            }
             return;
         }
 
@@ -116,17 +159,21 @@ public class TranscriptionService extends Service {
         while (MicrophoneArbiter.isInteractiveDictationActive() && !req.cancelled) {
             try {
                 Thread.sleep(200L);
-            } catch (InterruptedException ignored) {
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 break;
             }
         }
         if (req.cancelled) {
-            VoxFlowJobQueue.updateProgress(this, req, JournalStore.BackgroundJob.STATUS_CANCELLED, 0, 0, "", "");
+            if (VoxFlowJobQueue.tryTransitionCancel(req)) {
+                VoxFlowJobQueue.updateProgress(this, req, JournalStore.BackgroundJob.STATUS_CANCELLED, 0, 0, "", "");
+            } else {
+                VoxFlowJobQueue.ensureTerminalPersisted(this, req, JournalStore.BackgroundJob.STATUS_CANCELLED, "");
+            }
             return;
         }
 
         updateNotification(req, getString(R.string.transcribe_notif_starting), -1, -1);
-        CountDownLatch latch = new CountDownLatch(1);
         AudioTranscriber.Handle handle = AudioTranscriber.transcribeFile(
                 this,
                 audioFile,
@@ -134,82 +181,161 @@ public class TranscriptionService extends Service {
                 req.languageTag,
                 req.enableDiarization,
                 req.speakerCountHint,
+                /* dispatchOnMainThread= */ false,
                 new AudioTranscriber.Callback() {
                     @Override
                     public void onDiarizing() {
-                        if (req.cancelled) return;
-                        VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
-                                JournalStore.BackgroundJob.STATUS_DIARIZING, 0, 0, "", "");
-                        updateNotification(req, getString(R.string.diar_status_diarizing), -1, -1);
+                        try {
+                            if (!VoxFlowJobQueue.updateNonTerminalProgress(
+                                    TranscriptionService.this, req,
+                                    JournalStore.BackgroundJob.STATUS_DIARIZING, 0, 0, "")) {
+                                return;
+                            }
+                            updateNotification(req, getString(R.string.diar_status_diarizing), -1, -1);
+                        } catch (Throwable t) {
+                            Log.w(TAG, "onDiarizing callback failed", t);
+                        }
                     }
 
                     @Override
                     public void onProgress(int doneChunks, int totalChunks, String partialTranscript) {
-                        if (req.cancelled) return;
-                        VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
-                                JournalStore.BackgroundJob.STATUS_RUNNING, doneChunks, totalChunks,
-                                partialTranscript, "");
-                        int pct = totalChunks > 0 ? Math.min(100, (doneChunks * 100) / totalChunks) : 0;
-                        updateNotification(req,
-                                getString(R.string.transcribe_notif_progress, pct),
-                                doneChunks, totalChunks);
+                        try {
+                            if (!VoxFlowJobQueue.updateNonTerminalProgress(
+                                    TranscriptionService.this, req,
+                                    JournalStore.BackgroundJob.STATUS_RUNNING, doneChunks, totalChunks,
+                                    partialTranscript)) {
+                                return;
+                            }
+                            int pct = totalChunks > 0 ? Math.min(100, (doneChunks * 100) / totalChunks) : 0;
+                            updateNotification(req,
+                                    getString(R.string.transcribe_notif_progress, pct),
+                                    doneChunks, totalChunks);
+                        } catch (Throwable t) {
+                            Log.w(TAG, "onProgress callback failed", t);
+                        }
                     }
 
                     @Override
                     public void onCompleted(String transcript, String modelName, String speakersJson) {
                         try {
-                            if (req.cancelled) {
-                                VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
-                                        JournalStore.BackgroundJob.STATUS_CANCELLED, 0, 0, "", "");
+                            // Atomically claim commit rights; if cancellation already won,
+                            // never overwrite the entry in JournalStore.
+                            if (!VoxFlowJobQueue.tryBeginCommit(req)) {
+                                VoxFlowJobQueue.ensureTerminalPersisted(
+                                        TranscriptionService.this, req,
+                                        JournalStore.BackgroundJob.STATUS_CANCELLED, "");
                                 return;
                             }
                             JournalStore.TranscriptionApplyResult res =
-                                    store.applyTranscriptionIfRevisionMatches(
+                                    store.applyTranscriptionAndCompleteJobIfRevisionMatches(
                                             req.entryId, req.expectedRevision,
-                                            transcript, modelName, speakersJson);
+                                            transcript, modelName, speakersJson, req.jobId);
                             if (res == JournalStore.TranscriptionApplyResult.APPLIED) {
-                                VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
-                                        JournalStore.BackgroundJob.STATUS_COMPLETED, 1, 1, transcript, "");
+                                VoxFlowJobQueue.finishCommitState(req, VoxFlowJobQueue.RequestLifecycle.COMPLETED);
+                                VoxFlowJobQueue.publishCompletedSnapshot(req, transcript);
                             } else if (res == JournalStore.TranscriptionApplyResult.MISSING_OR_DELETED) {
+                                VoxFlowJobQueue.finishCommitState(req, VoxFlowJobQueue.RequestLifecycle.CANCELLED);
                                 VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
                                         JournalStore.BackgroundJob.STATUS_CANCELLED, 0, 0, "", "");
                             } else if (res == JournalStore.TranscriptionApplyResult.REVISION_CONFLICT) {
+                                VoxFlowJobQueue.finishCommitState(req, VoxFlowJobQueue.RequestLifecycle.FAILED);
                                 VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
                                         JournalStore.BackgroundJob.STATUS_FAILED, 0, 0, "",
                                         getString(R.string.job_failed_revision_conflict));
                             } else {
+                                VoxFlowJobQueue.finishCommitState(req, VoxFlowJobQueue.RequestLifecycle.FAILED);
                                 VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
                                         JournalStore.BackgroundJob.STATUS_FAILED, 0, 0, "",
                                         getString(R.string.note_save_failed_sqlite));
                             }
-                        } finally {
-                            latch.countDown();
+                        } catch (Throwable t) {
+                            Log.e(TAG, "onCompleted callback failed", t);
+                            VoxFlowJobQueue.finishCommitState(req, VoxFlowJobQueue.RequestLifecycle.FAILED);
                         }
                     }
 
                     @Override
                     public void onCancelled() {
-                        VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
-                                JournalStore.BackgroundJob.STATUS_CANCELLED, 0, 0, "", "");
-                        latch.countDown();
+                        try {
+                            if (VoxFlowJobQueue.tryTransitionCancel(req)) {
+                                VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
+                                        JournalStore.BackgroundJob.STATUS_CANCELLED, 0, 0, "", "");
+                            } else {
+                                VoxFlowJobQueue.ensureTerminalPersisted(
+                                        TranscriptionService.this, req,
+                                        JournalStore.BackgroundJob.STATUS_CANCELLED, "");
+                            }
+                        } catch (Throwable t) {
+                            Log.e(TAG, "onCancelled callback failed", t);
+                        }
                     }
 
                     @Override
                     public void onError(String message) {
-                        VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
-                                JournalStore.BackgroundJob.STATUS_FAILED, 0, 0, "",
-                                message == null ? getString(R.string.recorder_error_transcribe) : message);
-                        latch.countDown();
+                        try {
+                            if (!VoxFlowJobQueue.tryTransitionError(req)) {
+                                boolean cancelled = req.cancelled
+                                        || req.lifecycle == VoxFlowJobQueue.RequestLifecycle.CANCELLED;
+                                if (cancelled) {
+                                    VoxFlowJobQueue.ensureTerminalPersisted(
+                                            TranscriptionService.this, req,
+                                            JournalStore.BackgroundJob.STATUS_CANCELLED, "");
+                                }
+                                return;
+                            }
+                            VoxFlowJobQueue.updateProgress(TranscriptionService.this, req,
+                                    JournalStore.BackgroundJob.STATUS_FAILED, 0, 0, "",
+                                    message == null ? getString(R.string.recorder_error_transcribe) : message);
+                        } catch (Throwable t) {
+                            Log.e(TAG, "onError callback failed", t);
+                        }
                     }
                 });
-        req.activeHandle = handle;
-        if (req.cancelled) {
-            handle.cancel();
-        }
+        VoxFlowJobQueue.attachActiveHandle(req, handle);
+        boolean interrupted = false;
         try {
-            latch.await();
-        } catch (InterruptedException ignored) {
-            handle.cancel();
+            // Wait unconditionally until WORKER finishes its finally block so late
+            // callbacks can never collide with fallback status or the next job.
+            while (true) {
+                try {
+                    handle.awaitWorkerDone();
+                    break;
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                    handle.cancel();
+                }
+            }
+        } finally {
+            VoxFlowJobQueue.detachActiveHandle(req, handle);
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        if (!req.terminalPersisted) {
+            if (VoxFlowJobQueue.tryTransitionError(req)) {
+                if (!VoxFlowJobQueue.updateProgress(this, req,
+                        JournalStore.BackgroundJob.STATUS_FAILED, 0, 0, "",
+                        getString(R.string.recorder_error_transcribe))) {
+                    Log.w(TAG, "Could not persist fallback FAILED status for job " + req.jobId);
+                }
+            } else {
+                // Determine the authoritative terminal status AFTER the synchronized
+                // transition check so a concurrent cancelJob() can never be overwritten
+                // with FAILED.
+                VoxFlowJobQueue.RequestLifecycle state = VoxFlowJobQueue.getLifecycle(req);
+                if (state == VoxFlowJobQueue.RequestLifecycle.CANCELLED) {
+                    if (!VoxFlowJobQueue.ensureTerminalPersisted(
+                            this, req, JournalStore.BackgroundJob.STATUS_CANCELLED, "")) {
+                        Log.w(TAG, "Could not persist fallback CANCELLED status for job " + req.jobId);
+                    }
+                } else if (state == VoxFlowJobQueue.RequestLifecycle.FAILED) {
+                    if (!VoxFlowJobQueue.ensureTerminalPersisted(
+                            this, req, JournalStore.BackgroundJob.STATUS_FAILED,
+                            getString(R.string.recorder_error_transcribe))) {
+                        Log.w(TAG, "Could not persist fallback FAILED status for job " + req.jobId);
+                    }
+                }
+            }
         }
     }
 

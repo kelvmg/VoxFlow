@@ -5,6 +5,7 @@
 # callback the native layer still calls.
 -keepclassmembers class dev.voxflow.app.** {
     void onStatusUpdate(...);
+    void onCaptureStatus(...);
     void onAudioLevel(...);
     void onTextTranscribed(...);
     void onTranscriptionFinished(...);

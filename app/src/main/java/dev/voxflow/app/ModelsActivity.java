@@ -65,6 +65,7 @@ public class ModelsActivity extends AppCompatActivity {
             Log.w(TAG, "Failed to load c++_shared", e);
         }
         System.loadLibrary("voxflow");
+        NativeMemoryTrimmer.markNativeLoaded();
     }
 
     private LinearLayout modelList;

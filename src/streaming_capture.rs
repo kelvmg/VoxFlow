@@ -1,12 +1,13 @@
+use once_cell::sync::Lazy;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use crossbeam_channel::{bounded, Receiver, RecvTimeoutError, TrySendError};
+use crossbeam_channel::{bounded, unbounded, Receiver, RecvTimeoutError, Sender, TrySendError};
 use jni::objects::GlobalRef;
 use jni::{JNIEnv, JavaVM};
 
@@ -20,7 +21,113 @@ use crate::voice_session::{spawn_level_reporter, SendStream, VoiceSessionState};
 const STREAM_QUEUE_PACKETS: usize = 4096;
 const MAX_QUEUED_SAMPLES: usize = 30 * SAMPLE_RATE as usize;
 
-pub type ModelCache = Arc<Mutex<Option<Model>>>;
+pub struct CachedStreamingModel {
+    pub directory: PathBuf,
+    pub model: Model,
+}
+
+static SHARED_STREAMING_MODEL: Lazy<Mutex<Option<CachedStreamingModel>>> =
+    Lazy::new(|| Mutex::new(None));
+
+pub fn lock_shared_streaming_model() -> MutexGuard<'static, Option<CachedStreamingModel>> {
+    SHARED_STREAMING_MODEL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+static DROPPER_ALIVE: AtomicBool = AtomicBool::new(false);
+
+/// Dedicated long-lived background thread for tearing down evicted streaming
+/// ONNX models so main-thread IME calls never execute heavy session Drops.
+static STREAMING_DROP_TX: Lazy<Option<Sender<CachedStreamingModel>>> = Lazy::new(|| {
+    let (tx, rx) = unbounded::<CachedStreamingModel>();
+    match thread::Builder::new()
+        .name("voxflow-stream-dropper".into())
+        .spawn(move || {
+            DROPPER_ALIVE.store(true, Ordering::Release);
+            while let Ok(model) = rx.recv() {
+                drop(model);
+            }
+            DROPPER_ALIVE.store(false, Ordering::Release);
+        }) {
+        Ok(_) => {
+            DROPPER_ALIVE.store(true, Ordering::Release);
+            Some(tx)
+        }
+        Err(err) => {
+            log::warn!("Cannot start streaming model dropper thread: {err}");
+            None
+        }
+    }
+});
+
+/// Acquires the shared streaming model mutex while polling `cancel` every
+/// 25 ms so a background recorder job can cancel promptly if interactive
+/// keyboard/dialogue dictation currently holds the streaming model.
+pub fn try_lock_shared_streaming_model_cancellable(
+    cancel: &AtomicBool,
+) -> Option<MutexGuard<'static, Option<CachedStreamingModel>>> {
+    try_lock_shared_streaming_model_cancellable_with_hook(cancel, || {})
+}
+
+fn try_lock_shared_streaming_model_cancellable_with_hook(
+    cancel: &AtomicBool,
+    mut on_would_block: impl FnMut(),
+) -> Option<MutexGuard<'static, Option<CachedStreamingModel>>> {
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            return None;
+        }
+        match SHARED_STREAMING_MODEL.try_lock() {
+            Ok(guard) => return Some(guard),
+            Err(TryLockError::Poisoned(poisoned)) => return Some(poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) => {
+                on_would_block();
+                thread::sleep(Duration::from_millis(25));
+            }
+        }
+    }
+}
+
+/// Drops the shared streaming model cache if it is not currently in use.
+/// Never blocks on an active streaming dictation or background transcription.
+pub fn try_evict_streaming_model() -> bool {
+    let dropped = match SHARED_STREAMING_MODEL.try_lock() {
+        Ok(mut guard) => guard.take(),
+        Err(_) => return false,
+    };
+    let evicted = dropped.is_some();
+    drop(dropped);
+    evicted
+}
+
+/// Removes the shared streaming model from cache without blocking and tears
+/// down its ONNX sessions on the dedicated background dropper thread so
+/// main-thread IME calls (`startRecording` / `releaseStreamingModel`) never
+/// stall the UI.
+pub fn try_evict_streaming_model_async() -> bool {
+    let Some(tx) = STREAMING_DROP_TX.as_ref() else {
+        return false;
+    };
+    if !DROPPER_ALIVE.load(Ordering::Acquire) {
+        return false;
+    }
+    let mut guard = match SHARED_STREAMING_MODEL.try_lock() {
+        Ok(guard) => guard,
+        Err(_) => return false,
+    };
+    let Some(model) = guard.take() else {
+        return false;
+    };
+    if let Err(err) = tx.send(model) {
+        // Restore into cache under the lock we still hold so the model is never
+        // dropped synchronously on the caller's thread.
+        *guard = Some(err.0);
+        DROPPER_ALIVE.store(false, Ordering::Release);
+        return false;
+    }
+    true
+}
 
 pub struct Capture {
     stream: Option<SendStream>,
@@ -31,7 +138,6 @@ impl Capture {
     pub fn start(
         session: &VoiceSessionState,
         capture_id: i32,
-        cache: ModelCache,
         directory: PathBuf,
         library: PathBuf,
         drop_offline: bool,
@@ -101,7 +207,7 @@ impl Capture {
             .spawn(move || {
                 let mut env = worker.vm.attach_current_thread().ok();
                 if let Err(error) =
-                    worker.run(cache, directory, library, drop_offline, env.as_deref_mut())
+                    worker.run(directory, library, drop_offline, env.as_deref_mut())
                 {
                     log::error!("Streaming recognition: {error:#}");
                     worker.notify(env.as_deref_mut(), "", true, true);
@@ -139,30 +245,36 @@ struct Worker {
 impl Worker {
     fn run(
         &self,
-        cache: ModelCache,
         directory: PathBuf,
         library: PathBuf,
         drop_offline: bool,
         mut env: Option<&mut JNIEnv>,
     ) -> Result<()> {
-        let mut cache = cache
-            .lock()
-            .map_err(|_| anyhow!("streaming model lock poisoned"))?;
+        let mut cache = lock_shared_streaming_model();
         if self.canceled.load(Ordering::Relaxed) {
             return Ok(());
         }
-        if cache.is_none() {
+        let needs_load = cache
+            .as_ref()
+            .map(|entry| entry.directory != directory)
+            .unwrap_or(true);
+        if needs_load {
+            *cache = None;
             if drop_offline {
                 engine::reset();
             }
             let started = Instant::now();
-            *cache = Some(Model::load(&directory, &library)?);
+            let model = Model::load(&directory, &library)?;
             log::info!(
                 "Streaming GigaAM loaded in {} ms",
                 started.elapsed().as_millis()
             );
+            *cache = Some(CachedStreamingModel {
+                directory: directory.clone(),
+                model,
+            });
         }
-        let model = cache.as_mut().expect("streaming model is loaded");
+        let model = &mut cache.as_mut().expect("streaming model is loaded").model;
         let terms = env
             .as_deref_mut()
             .map(|e| engine::read_glossary_from_context(e, self.target.as_obj()))
@@ -251,5 +363,64 @@ pub fn notify(
     });
     if res.is_err() {
         let _ = env.exception_clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn try_evict_streaming_model_is_non_blocking_when_locked_or_empty() {
+        // When unloaded, eviction is a safe no-op returning false.
+        assert!(!try_evict_streaming_model());
+        assert!(!try_evict_streaming_model_async());
+
+        // While the shared cache mutex is held by an active session, eviction
+        // must immediately return false without blocking or deadlocking.
+        let guard = lock_shared_streaming_model();
+        assert!(!try_evict_streaming_model());
+        assert!(!try_evict_streaming_model_async());
+
+        // Deterministic multi-threaded test: waiter signals immediately upon
+        // hitting TryLockError::WouldBlock, main thread then flips cancel from
+        // false -> true while still holding the mutex, and asserts the waiter
+        // returns None BEFORE the mutex is released.
+        let cancel_live = Arc::new(AtomicBool::new(false));
+        let cancel_worker = cancel_live.clone();
+        let (blocked_tx, blocked_rx) = bounded::<()>(1);
+        let (done_tx, done_rx) = bounded::<bool>(1);
+        let handle = thread::spawn(move || {
+            let mut signaled = false;
+            let acquired = try_lock_shared_streaming_model_cancellable_with_hook(
+                &cancel_worker,
+                || {
+                    if !signaled {
+                        signaled = true;
+                        let _ = blocked_tx.send(());
+                    }
+                },
+            )
+            .is_some();
+            let _ = done_tx.send(acquired);
+        });
+
+        blocked_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("waiter must observe WouldBlock while mutex is held");
+        assert!(
+            done_rx.try_recv().is_err(),
+            "waiter must remain blocked while cancel=false"
+        );
+        cancel_live.store(true, Ordering::Release);
+        let acquired = done_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("waiter must exit promptly after cancel becomes true while mutex is still held");
+        assert!(!acquired);
+        handle.join().expect("waiter thread panicked");
+        drop(guard);
+
+        let not_canceled = AtomicBool::new(false);
+        assert!(try_lock_shared_streaming_model_cancellable(&not_canceled).is_some());
     }
 }

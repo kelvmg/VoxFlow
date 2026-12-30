@@ -94,6 +94,30 @@ struct EmbeddingOnlySession {
 static DIARIZATION_CACHE: Lazy<Mutex<Option<DiarizationSessions>>> = Lazy::new(|| Mutex::new(None));
 static EMB_ONLY_CACHE: Lazy<Mutex<Option<EmbeddingOnlySession>>> = Lazy::new(|| Mutex::new(None));
 
+/// Non-blocking eviction of the full pyannote+CAM++ diarization session cache.
+/// Drops the ONNX sessions outside the lock so active diarization is never blocked.
+pub fn try_evict_diarization_only() -> bool {
+    let dropped = match DIARIZATION_CACHE.try_lock() {
+        Ok(mut guard) => guard.take(),
+        Err(_) => return false,
+    };
+    let evicted = dropped.is_some();
+    drop(dropped);
+    evicted
+}
+
+/// Non-blocking eviction of both diarization and standalone voiceprint caches.
+pub fn try_evict_caches() -> bool {
+    let diar_evicted = try_evict_diarization_only();
+    let dropped_emb = match EMB_ONLY_CACHE.try_lock() {
+        Ok(mut guard) => guard.take(),
+        Err(_) => None,
+    };
+    let emb_evicted = dropped_emb.is_some();
+    drop(dropped_emb);
+    diar_evicted || emb_evicted
+}
+
 const SINGLE_EMB_MIN_SAMPLES: usize = 16_000; // 1.0 s minimum for a reliable single-turn voiceprint
 const SINGLE_EMB_MAX_SAMPLES: usize = 20 * SAMPLE_RATE; // cap at 20 s to stay <150 ms
 
@@ -1447,5 +1471,18 @@ mod tests {
         let short = vec![0.0f32; 8_000]; // 0.5 s < 1.0 s minimum
         let err = extract_embedding(&short, Path::new("missing.onnx"), Path::new("missing.so"));
         assert!(err.is_err());
+    }
+
+    #[test]
+    fn try_evict_caches_is_non_blocking_when_empty_or_locked() {
+        assert!(!try_evict_diarization_only());
+        assert!(!try_evict_caches());
+
+        let g1 = DIARIZATION_CACHE.lock().unwrap();
+        let g2 = EMB_ONLY_CACHE.lock().unwrap();
+        assert!(!try_evict_diarization_only());
+        assert!(!try_evict_caches());
+        drop(g2);
+        drop(g1);
     }
 }

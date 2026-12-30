@@ -38,6 +38,7 @@ public class RustInputMethodService extends InputMethodService {
         try {
             System.loadLibrary("c++_shared");
             System.loadLibrary("voxflow");
+            NativeMemoryTrimmer.markNativeLoaded();
         } catch (UnsatisfiedLinkError e) {
             Log.e(TAG, "Failed to load native libraries", e);
         }
@@ -269,6 +270,7 @@ public class RustInputMethodService extends InputMethodService {
         lastConfigSmallestWidthDp = cfg.smallestScreenWidthDp;
         Log.d(TAG, "Service onCreate");
         try {
+            ModelStore.migrateLegacyModelIfPresent(this);
             initNative(this, !StreamingSettings.enabled(this));
         } catch (Throwable t) {
             // Native may be unavailable (e.g. wrong-ABI emulator); don't crash the IME.
@@ -2428,14 +2430,15 @@ public class RustInputMethodService extends InputMethodService {
             bufferedStreamingFinal = bufferedStreamingFinal || finished;
             return;
         }
-        if (!inputActive || targetInputSession != inputSession) return;
-        if (finished && !failed && captureId != pendingTranscriptSeq) return;
-        if (!finished && !isRecording) return;
         if (failed) {
-            cancelStreaming(true);
+            boolean canRestore = inputActive && targetInputSession == inputSession;
+            cancelStreaming(canRestore);
             showNotice(getString(R.string.ime_recognize_failed));
             return;
         }
+        if (!inputActive || targetInputSession != inputSession) return;
+        if (finished && captureId != pendingTranscriptSeq) return;
+        if (!finished && !isRecording) return;
 
         if (streaming.awaitingEditor()) {
             // Each partial is the entire draft. Keep only the newest result, including the final.
@@ -2519,7 +2522,8 @@ public class RustInputMethodService extends InputMethodService {
         }, EDITOR_CONFIRM_INTERVAL_MS);
     }
 
-    // Called from Rust
+    // Called from Rust for process-wide model lifecycle events ("Loading...", "Ready", "Error...").
+    // Capture-specific errors and state transitions arrive via onCaptureStatus(captureId, ...).
     public void onStatusUpdate(String status) {
         mainHandler.post(() -> {
             Log.d(TAG, "Status: " + status);
@@ -2527,9 +2531,16 @@ public class RustInputMethodService extends InputMethodService {
             boolean failed = status != null && status.startsWith("Error")
                     && !ModelStore.NO_MODEL_STATUS.equals(status);
             if (failed) {
-                clearRecordPendingLoad();
-                releaseAudioFocus();
-                presentIssueSheetOrLetterState(ImeSheetController.SheetKind.SPEECH, null);
+                // Only handle untagged model-load errors when this IME is actively
+                // waiting for the model to load before starting a dictation. Active
+                // captures are governed strictly by captureId-tagged callbacks so a
+                // late error from an older session never drops current audio focus.
+                if (recordPendingLoad) {
+                    clearRecordPendingLoad();
+                    presentIssueSheetOrLetterState(ImeSheetController.SheetKind.SPEECH, null);
+                    return;
+                }
+                updateUiState();
                 return;
             }
             if (recordPendingLoad && status != null && !status.startsWith("Loading")) {
@@ -2546,6 +2557,50 @@ public class RustInputMethodService extends InputMethodService {
                     return;
                 }
             }
+            updateUiState();
+        });
+    }
+
+    /**
+     * Typed capture-scoped status callback from {@code src/voice_session.rs}.
+     * Always validated against {@code captureId} so late status or error events
+     * from an earlier dictation never clear audio focus or UI of a newer one.
+     */
+    public void onCaptureStatus(int captureId, int statusCode, String detail) {
+        mainHandler.post(() -> {
+            if (statusCode == NativeCaptureStatus.BUFFER_LIMIT_REACHED) {
+                if (isRecording && streaming == null && captureId == dictationSeq) {
+                    finishCapture();
+                }
+                return;
+            }
+            if (NativeCaptureStatus.isError(statusCode)) {
+                boolean matchesPending = captureId == pendingTranscriptSeq;
+                boolean matchesRecording = isRecording && streaming == null && captureId == dictationSeq;
+                if (!matchesPending && !matchesRecording) {
+                    return;
+                }
+                lastStatus = NativeCaptureStatus.toLegacyLabel(statusCode);
+                if (matchesRecording) {
+                    cancelRecording();
+                }
+                pendingTranscriptSeq = -1;
+                awaitingTranscript = false;
+                micSilenceMonitor.stop();
+                micSilenceMonitor.resetCapture();
+                releaseAudioFocus();
+                updateRecordButtonUI(false);
+                if (statusCode == NativeCaptureStatus.ERROR_NO_AUDIO) {
+                    presentIssueSheetOrLetterState(ImeSheetController.SheetKind.SPEECH, null);
+                } else {
+                    showNotice(getString(R.string.ime_recognize_failed));
+                }
+                return;
+            }
+            if (captureId != dictationSeq && captureId != pendingTranscriptSeq) {
+                return;
+            }
+            lastStatus = NativeCaptureStatus.toLegacyLabel(statusCode);
             updateUiState();
         });
     }

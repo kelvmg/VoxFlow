@@ -384,26 +384,25 @@ fn config_is_stale() -> bool {
     }
 }
 
-/// Drops the engine if its settings are outdated, so the next load picks up
-/// the current ones. Re-checked under the load lock, so concurrent callers
-/// don't throw away a load that already uses the new settings.
-fn reset_if_stale() {
-    let (lock, cvar) = &*LOAD_STATE;
-    let mut state = lock_unpoisoned(lock);
-    while *state == LoadState::Loading {
-        state = wait_unpoisoned(cvar, state);
-    }
-    if config_is_stale() {
-        log::info!("model settings changed; reloading the engine");
-        *lock_unpoisoned(&GLOBAL_ENGINE) = None;
-        *lock_unpoisoned(&LOADED_CONFIG) = None;
-        *state = LoadState::Idle;
-    }
-}
-
 /// True if the engine is loaded and matches the current settings.
 pub fn is_current() -> bool {
     is_engine_loaded() && !config_is_stale()
+}
+
+/// Atomically returns a strong reference to the currently loaded engine if it
+/// matches the on-disk config and no reload is in progress. Holding the
+/// returned `Arc` prevents `try_evict_if_idle()` from dropping the engine
+/// before transcription starts.
+pub fn acquire_if_current() -> Option<Arc<Mutex<Engine>>> {
+    let (lock, _cvar) = &*LOAD_STATE;
+    let state = lock_unpoisoned(lock);
+    if *state == LoadState::Loading {
+        return None;
+    }
+    if config_is_stale() {
+        return None;
+    }
+    lock_unpoisoned(&GLOBAL_ENGINE).clone()
 }
 
 /// Loading coordination state + condvar for waiters.
@@ -506,6 +505,47 @@ pub fn reset() {
     *state = LoadState::Idle;
 }
 
+/// Non-blocking eviction of `GLOBAL_ENGINE` for memory trim callbacks.
+///
+/// Only evicts when no model load is in progress and no caller holds a cloned
+/// `Arc<Mutex<Engine>>` (`Arc::strong_count == 1`). Heavy model teardown runs
+/// after releasing all locks.
+pub fn try_evict_if_idle() -> bool {
+    let (lock, _cvar) = &*LOAD_STATE;
+    let Ok(mut state) = lock.try_lock() else {
+        return false;
+    };
+    if *state == LoadState::Loading {
+        return false;
+    }
+    let Ok(mut loaded_cfg) = LOADED_CONFIG.try_lock() else {
+        return false;
+    };
+    let Ok(mut global_engine) = GLOBAL_ENGINE.try_lock() else {
+        return false;
+    };
+    let dropped = match global_engine.as_ref() {
+        Some(eng_arc) => {
+            if Arc::strong_count(eng_arc) != 1 {
+                return false;
+            }
+            if eng_arc.try_lock().is_err() {
+                return false;
+            }
+            *loaded_cfg = None;
+            *state = LoadState::Idle;
+            global_engine.take()
+        }
+        None => return false,
+    };
+    drop(global_engine);
+    drop(loaded_cfg);
+    drop(state);
+    let evicted = dropped.is_some();
+    drop(dropped);
+    evicted
+}
+
 fn notify_status(env: &mut JNIEnv, obj: &JObject, msg: &str) {
     if let Ok(jmsg) = env.new_string(msg) {
         if env
@@ -551,7 +591,7 @@ pub fn ensure_loaded_for(
     context: &JObject,
     model_file: &str,
     language: Option<String>,
-) -> Result<(), String> {
+) -> Result<Arc<Mutex<Engine>>, String> {
     let jvm = Arc::new(env.get_java_vm().map_err(|e| e.to_string())?);
     let context_ref = env.new_global_ref(context).map_err(|e| e.to_string())?;
     ensure_loaded_for_from_thread(&jvm, &context_ref, model_file, language)
@@ -562,7 +602,7 @@ pub fn ensure_loaded_for_from_thread(
     target_ref: &GlobalRef,
     model_file: &str,
     language: Option<String>,
-) -> Result<(), String> {
+) -> Result<Arc<Mutex<Engine>>, String> {
     let notify = |msg: &str| {
         if let Ok(mut env) = jvm.attach_current_thread() {
             notify_status(&mut env, target_ref.as_obj(), msg);
@@ -589,17 +629,14 @@ pub fn ensure_loaded_for_from_thread(
     }
 
     // Fast path 1: exact same model, stamp, threads and language already loaded.
-    let mut in_place_switched = false;
+    // Keep the cloned Arc before releasing LOAD_STATE so trim cannot evict it.
+    let mut reused_engine: Option<Arc<Mutex<Engine>>> = None;
     {
         let mut loaded_cfg = lock_unpoisoned(&LOADED_CONFIG);
         if let (Some((dir, loaded)), Some(eng_arc)) = (loaded_cfg.as_ref(), get_engine()) {
             if *dir == files_dir_path && *loaded == desired {
-                drop(loaded_cfg);
-                drop(state);
-                notify("Ready");
-                return Ok(());
-            }
-            if *dir == files_dir_path
+                reused_engine = Some(eng_arc);
+            } else if *dir == files_dir_path
                 && loaded.active_model == desired.active_model
                 && loaded.model_stamp == desired.model_stamp
                 && loaded.threads == desired.threads
@@ -609,15 +646,16 @@ pub fn ensure_loaded_for_from_thread(
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 if eng.set_language_in_place(desired.language.clone()) {
                     *loaded_cfg = Some((files_dir_path.clone(), desired.clone()));
-                    in_place_switched = true;
+                    drop(eng);
+                    reused_engine = Some(eng_arc);
                 }
             }
         }
     }
-    if in_place_switched {
+    if let Some(eng_arc) = reused_engine {
         drop(state);
         notify("Ready");
-        return Ok(());
+        return Ok(eng_arc);
     }
 
     // Different model (or MultilingualV2 language change): drop and reload.
@@ -644,7 +682,7 @@ pub fn ensure_loaded_for_from_thread(
 
     let mut state = lock_unpoisoned(lock);
     match &result {
-        Ok(()) => *state = LoadState::Done,
+        Ok(_) => *state = LoadState::Done,
         Err(msg) => *state = LoadState::Failed(msg.clone()),
     }
     guard.finished = true;
@@ -657,16 +695,39 @@ pub fn ensure_loaded_for_from_thread(
 ///
 /// Convenience wrapper around [`ensure_loaded_from_thread`] for JNI entry
 /// points that already hold an attached `JNIEnv`.
-pub fn ensure_loaded(env: &mut JNIEnv, context: &JObject) -> Result<(), String> {
+pub fn ensure_loaded(env: &mut JNIEnv, context: &JObject) -> Result<Arc<Mutex<Engine>>, String> {
     let jvm = Arc::new(env.get_java_vm().map_err(|e| e.to_string())?);
     let context_ref = env.new_global_ref(context).map_err(|e| e.to_string())?;
     ensure_loaded_from_thread(&jvm, &context_ref)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum PostWaitAction {
+    UseLoaded,
+    Reload,
+    Fail(String),
+}
+
+fn decide_after_load_wait(state: &LoadState, has_engine: bool, stale: bool) -> PostWaitAction {
+    match state {
+        LoadState::Failed(msg) => PostWaitAction::Fail(msg.clone()),
+        LoadState::Idle => PostWaitAction::Reload,
+        LoadState::Loading => PostWaitAction::Reload,
+        LoadState::Done => {
+            if !has_engine || stale {
+                PostWaitAction::Reload
+            } else {
+                PostWaitAction::UseLoaded
+            }
+        }
+    }
+}
+
 /// Ensures the engine is loaded. Safe to call from multiple threads concurrently.
 ///
-/// - If already loaded, returns immediately.
-/// - If another thread is loading, waits for it to finish.
+/// - If already loaded and matching on-disk config, returns immediately with a strong reference.
+/// - If another thread is loading, waits for it to finish, then re-validates state and config
+///   under the lock (reloading if evicted while idle or if another caller loaded an override).
 /// - If no one is loading, this thread takes ownership of loading.
 /// - If a previous load failed, retries.
 ///
@@ -674,81 +735,109 @@ pub fn ensure_loaded(env: &mut JNIEnv, context: &JObject) -> Result<(), String> 
 pub fn ensure_loaded_from_thread(
     jvm: &Arc<jni::JavaVM>,
     target_ref: &GlobalRef,
-) -> Result<(), String> {
+) -> Result<Arc<Mutex<Engine>>, String> {
     let notify = |msg: &str| {
         if let Ok(mut env) = jvm.attach_current_thread() {
             notify_status(&mut env, target_ref.as_obj(), msg);
         }
     };
 
-    if config_is_stale() {
-        reset_if_stale();
-    }
-
-    // Fast path: already loaded
-    if is_engine_loaded() {
-        notify("Ready");
-        return Ok(());
-    }
-
     let (lock, cvar) = &*LOAD_STATE;
     let mut state = lock_unpoisoned(lock);
 
-    // Re-check under lock
-    if is_engine_loaded() {
-        notify("Ready");
-        return Ok(());
-    }
-
-    match &*state {
-        LoadState::Loading => {
-            // Another thread is loading — wait for it
-            notify("Waiting for model...");
-            while *state == LoadState::Loading {
-                state = wait_unpoisoned(cvar, state);
-            }
-            drop(state);
-
-            if is_engine_loaded() {
-                notify("Ready");
-                Ok(())
-            } else {
-                let msg = "Model failed to load".to_string();
-                notify(&format!("Error: {}", msg));
-                Err(msg)
-            }
-        }
-        LoadState::Done => {
-            notify("Ready");
-            Ok(())
-        }
-        LoadState::Idle | LoadState::Failed(_) => {
-            // We take ownership of loading (retry on previous failure)
-            *state = LoadState::Loading;
-            drop(state);
-
-            let mut guard = LoadResetGuard { finished: false };
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                if let Ok(mut env) = jvm.attach_current_thread() {
-                    do_load(&mut env, target_ref.as_obj())
-                } else {
-                    Err("Failed to attach JNI thread".to_string())
+    loop {
+        match &*state {
+            LoadState::Loading => {
+                // Another thread is loading — wait for it, then re-evaluate state
+                // and config under the lock instead of assuming GLOBAL_ENGINE still
+                // holds our model.
+                notify("Waiting for model...");
+                while *state == LoadState::Loading {
+                    state = wait_unpoisoned(cvar, state);
                 }
-            }))
-            .unwrap_or_else(|_| {
-                log::error!("model loading panicked; reporting as error");
-                notify("Error: model loading failed unexpectedly");
-                Err("model loading failed unexpectedly".to_string())
-            });
-
-            let mut state = lock_unpoisoned(lock);
-            match &result {
-                Ok(()) => *state = LoadState::Done,
-                Err(msg) => *state = LoadState::Failed(msg.clone()),
+                let stale = config_is_stale();
+                let eng_opt = if stale {
+                    None
+                } else {
+                    lock_unpoisoned(&GLOBAL_ENGINE).clone()
+                };
+                match decide_after_load_wait(&state, eng_opt.is_some(), stale) {
+                    PostWaitAction::UseLoaded => {
+                        let eng = eng_opt.expect("engine present for UseLoaded");
+                        drop(state);
+                        notify("Ready");
+                        return Ok(eng);
+                    }
+                    PostWaitAction::Fail(msg) => {
+                        drop(state);
+                        notify(&format!("Error: {}", msg));
+                        return Err(msg);
+                    }
+                    PostWaitAction::Reload => {
+                        if stale {
+                            *lock_unpoisoned(&GLOBAL_ENGINE) = None;
+                            *lock_unpoisoned(&LOADED_CONFIG) = None;
+                        }
+                        *state = LoadState::Idle;
+                        continue;
+                    }
+                }
             }
-            guard.finished = true;
-            cvar.notify_all();
-            result
+            LoadState::Done => {
+                if config_is_stale() {
+                    *lock_unpoisoned(&GLOBAL_ENGINE) = None;
+                    *lock_unpoisoned(&LOADED_CONFIG) = None;
+                    *state = LoadState::Idle;
+                    continue;
+                }
+                if let Some(eng) = lock_unpoisoned(&GLOBAL_ENGINE).clone() {
+                    drop(state);
+                    notify("Ready");
+                    return Ok(eng);
+                }
+                // Evicted while idle: transition to Idle and reload below.
+                *state = LoadState::Idle;
+            }
+            LoadState::Idle | LoadState::Failed(_) => {
+                // Re-check under lock in case a concurrent load succeeded with matching config.
+                if !config_is_stale() {
+                    if let Some(eng) = lock_unpoisoned(&GLOBAL_ENGINE).clone() {
+                        *state = LoadState::Done;
+                        drop(state);
+                        notify("Ready");
+                        return Ok(eng);
+                    }
+                } else {
+                    *lock_unpoisoned(&GLOBAL_ENGINE) = None;
+                    *lock_unpoisoned(&LOADED_CONFIG) = None;
+                }
+                // We take ownership of loading (retry on previous failure)
+                *state = LoadState::Loading;
+                drop(state);
+
+                let mut guard = LoadResetGuard { finished: false };
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if let Ok(mut env) = jvm.attach_current_thread() {
+                        do_load(&mut env, target_ref.as_obj())
+                    } else {
+                        Err("Failed to attach JNI thread".to_string())
+                    }
+                }))
+                .unwrap_or_else(|_| {
+                    log::error!("model loading panicked; reporting as error");
+                    notify("Error: model loading failed unexpectedly");
+                    Err("model loading failed unexpectedly".to_string())
+                });
+
+                let mut state = lock_unpoisoned(lock);
+                match &result {
+                    Ok(_) => *state = LoadState::Done,
+                    Err(msg) => *state = LoadState::Failed(msg.clone()),
+                }
+                guard.finished = true;
+                cvar.notify_all();
+                return result;
+            }
         }
     }
 }
@@ -917,7 +1006,7 @@ fn files_dir(env: &mut JNIEnv, context: &JObject) -> anyhow::Result<PathBuf> {
 /// Matched by ModelStore to display the localized empty state.
 const NO_MODEL_STATUS: &str = "Error: no speech model installed";
 
-fn do_load(env: &mut JNIEnv, context: &JObject) -> Result<(), String> {
+fn do_load(env: &mut JNIEnv, context: &JObject) -> Result<Arc<Mutex<Engine>>, String> {
     let files_dir = files_dir(env, context).map_err(|e| {
         let msg = format!("Failed to resolve filesDir: {}", e);
         notify_status(env, context, &format!("Error: {}", msg));
@@ -932,7 +1021,7 @@ fn do_load_config(
     context: &JObject,
     files_dir: PathBuf,
     config: EngineConfig,
-) -> Result<(), String> {
+) -> Result<Arc<Mutex<Engine>>, String> {
     let Some(name) = config.active_model.as_deref() else {
         notify_status(env, context, NO_MODEL_STATUS);
         return Err(NO_MODEL_STATUS.trim_start_matches("Error: ").to_string());
@@ -954,10 +1043,11 @@ fn do_load_config(
         notify_status(env, context, &message);
         message
     })?;
-    *lock_unpoisoned(&GLOBAL_ENGINE) = Some(Arc::new(Mutex::new(engine)));
+    let eng_arc = Arc::new(Mutex::new(engine));
+    *lock_unpoisoned(&GLOBAL_ENGINE) = Some(eng_arc.clone());
     *lock_unpoisoned(&LOADED_CONFIG) = Some((files_dir, config));
     notify_status(env, context, "Ready");
-    Ok(())
+    Ok(eng_arc)
 }
 
 #[cfg(test)]
@@ -999,5 +1089,45 @@ mod tests {
         let missing = std::env::temp_dir().join("voxflow_nonexistent_model_glossary_test");
         let _ = std::fs::remove_file(&missing);
         assert!(read_glossary_vocabulary(&missing).is_empty());
+    }
+
+    #[test]
+    fn try_evict_if_idle_returns_false_when_unloaded_or_loading() {
+        assert!(!try_evict_if_idle());
+        let (lock, _cvar) = &*LOAD_STATE;
+        let mut guard = lock_unpoisoned(lock);
+        let prev = std::mem::replace(&mut *guard, LoadState::Loading);
+        drop(guard);
+        assert!(!try_evict_if_idle());
+        assert!(acquire_if_current().is_none());
+        *lock_unpoisoned(lock) = prev;
+    }
+
+    #[test]
+    fn post_wait_decision_reloads_on_eviction_or_stale_override_and_fails_only_on_error() {
+        // Evicted between load completion and waiter wakeup: must reload, not fail.
+        assert_eq!(
+            decide_after_load_wait(&LoadState::Idle, false, false),
+            PostWaitAction::Reload
+        );
+        assert_eq!(
+            decide_after_load_wait(&LoadState::Done, false, false),
+            PostWaitAction::Reload
+        );
+        // Concurrent override loaded another model/language: must reload matching config.
+        assert_eq!(
+            decide_after_load_wait(&LoadState::Done, true, true),
+            PostWaitAction::Reload
+        );
+        // Matching loaded engine: reuse directly.
+        assert_eq!(
+            decide_after_load_wait(&LoadState::Done, true, false),
+            PostWaitAction::UseLoaded
+        );
+        // Confirmed load failure: propagate error.
+        assert_eq!(
+            decide_after_load_wait(&LoadState::Failed("boom".to_string()), false, false),
+            PostWaitAction::Fail("boom".to_string())
+        );
     }
 }

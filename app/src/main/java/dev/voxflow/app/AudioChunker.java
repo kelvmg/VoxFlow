@@ -1,6 +1,7 @@
 package dev.voxflow.app;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -12,25 +13,37 @@ final class AudioChunker {
     static final int SAMPLE_RATE = 16_000;
     static final int MIN_CHUNK_SEC = 18;
     static final int MAX_CHUNK_SEC = 28;
+    /** Max growth step (5 minutes @ 16 kHz) for full-file diarization buffers. */
+    static final int BUFFER_MAX_GROWTH_STEP = 5 * 60 * SAMPLE_RATE;
     private static final int WINDOW_MS = 200;
 
     static final class Chunk {
         final int startSample;
         final int endSample;
         final int speakerIndex;
+        final long absoluteStartSample;
 
         Chunk(int startSample, int endSample) {
-            this(startSample, endSample, -1);
+            this(startSample, endSample, -1, startSample);
         }
 
         Chunk(int startSample, int endSample, int speakerIndex) {
+            this(startSample, endSample, speakerIndex, startSample);
+        }
+
+        Chunk(int startSample, int endSample, int speakerIndex, long absoluteStartSample) {
             this.startSample = startSample;
             this.endSample = endSample;
             this.speakerIndex = speakerIndex;
+            this.absoluteStartSample = Math.max(0L, absoluteStartSample);
         }
 
         long startMs() {
-            return (startSample * 1000L) / SAMPLE_RATE;
+            return (absoluteStartSample * 1000L) / SAMPLE_RATE;
+        }
+
+        long endMs() {
+            return ((absoluteStartSample + length()) * 1000L) / SAMPLE_RATE;
         }
 
         int length() {
@@ -45,30 +58,308 @@ final class AudioChunker {
      * (up to {@link #MAX_CHUNK_SEC} seconds) stay as a single chunk.
      */
     static List<Chunk> split(float[] pcm) {
+        if (pcm == null || pcm.length == 0) return new ArrayList<>();
+        return splitPrefix(pcm, pcm.length, 0L);
+    }
+
+    /**
+     * Computes contiguous chunk ranges covering {@code pcm[0..length]} while
+     * preserving each chunk's global {@link Chunk#startMs()} offset within a
+     * longer streamed recording.
+     */
+    static List<Chunk> splitPrefix(float[] pcm, int length, long baseSampleOffset) {
         List<Chunk> out = new ArrayList<>();
-        if (pcm == null || pcm.length == 0) return out;
+        if (pcm == null || length <= 0) return out;
+        int clampedLen = Math.min(length, pcm.length);
 
         int minSamples = MIN_CHUNK_SEC * SAMPLE_RATE;
         int maxSamples = MAX_CHUNK_SEC * SAMPLE_RATE;
         int windowSamples = (WINDOW_MS * SAMPLE_RATE) / 1000;
 
         int pos = 0;
-        while (pos < pcm.length) {
-            int remaining = pcm.length - pos;
+        while (pos < clampedLen) {
+            int remaining = clampedLen - pos;
             if (remaining <= maxSamples) {
-                out.add(new Chunk(pos, pcm.length));
+                out.add(new Chunk(pos, clampedLen, -1, baseSampleOffset + pos));
                 break;
             }
             int searchStart = pos + minSamples;
-            int searchEnd = Math.min(pcm.length, pos + maxSamples);
+            int searchEnd = Math.min(clampedLen, pos + maxSamples);
             int splitPoint = findQuietestSplit(pcm, searchStart, searchEnd, windowSamples);
             if (splitPoint <= pos) {
                 splitPoint = searchEnd;
             }
-            out.add(new Chunk(pos, splitPoint));
+            out.add(new Chunk(pos, splitPoint, -1, baseSampleOffset + pos));
             pos = splitPoint;
         }
         return out;
+    }
+
+    /**
+     * Locates the quietest pause boundary within the final
+     * {@code searchTailSamples} of {@code pcm[0..length]} so streaming decode
+     * windows cut cleanly between words instead of mid-syllable.
+     */
+    static int findQuietBoundary(float[] pcm, int length, int searchTailSamples) {
+        if (pcm == null || length <= 0) return 0;
+        int clampedLen = Math.min(length, pcm.length);
+        int windowSamples = (WINDOW_MS * SAMPLE_RATE) / 1000;
+        if (searchTailSamples <= windowSamples || clampedLen <= searchTailSamples) {
+            return clampedLen;
+        }
+        int searchStart = clampedLen - searchTailSamples;
+        int split = findQuietestSplit(pcm, searchStart, clampedLen, windowSamples);
+        return (split > searchStart && split <= clampedLen) ? split : clampedLen;
+    }
+
+    /** Estimates ASR chunk count from container duration in microseconds. */
+    static int estimateChunkCount(long durationUs) {
+        if (durationUs <= 0L) return 1;
+        double seconds = durationUs / 1_000_000.0;
+        return Math.max(1, (int) Math.ceil(seconds / 23.0));
+    }
+
+    /** Maximum in-memory PCM size (~44 min @ 16 kHz f32) eligible for full-file diarization. */
+    static final long MAX_DIARIZATION_PCM_BYTES = 160L * 1024L * 1024L;
+    /** Extra JVM heap headroom required alongside full-file PCM + native copy. */
+    static final long DIARIZATION_HEAP_HEADROOM_BYTES = 48L * 1024L * 1024L;
+    /** Minimum budget (1 minute) required to attempt diarization when container duration is unknown. */
+    static final int MIN_UNKNOWN_DURATION_DIAR_SAMPLES = 60 * SAMPLE_RATE;
+
+    /**
+     * Computes the hard maximum number of 16 kHz f32 PCM samples that can be
+     * decoded into memory for full-file diarization within the given JVM heap
+     * budget (accounting for a 2x copy factor plus headroom and the hard 160 MiB cap).
+     */
+    static int maxDiarizationSamplesForHeap(long maxHeapBytes, long usedHeapBytes) {
+        if (maxHeapBytes <= 0L) return 0;
+        long availableHeap = Math.max(0L, maxHeapBytes - Math.max(0L, usedHeapBytes));
+        if (availableHeap <= DIARIZATION_HEAP_HEADROOM_BYTES) {
+            return 0;
+        }
+        long maxPcmBytes = Math.min(
+                MAX_DIARIZATION_PCM_BYTES,
+                (availableHeap - DIARIZATION_HEAP_HEADROOM_BYTES) / 2L);
+        return (int) Math.min(Integer.MAX_VALUE / 4, maxPcmBytes / 4L);
+    }
+
+    /**
+     * Checks whether full-file PCM decoding for diarization fits safely within
+     * the available JVM heap budget (accounting for peak buffer + copy headroom).
+     * When {@code durationUs <= 0}, requires at least one minute of budget AND
+     * callers must enforce {@link #maxDiarizationSamplesForHeap(long, long)}
+     * during decoding so unknown or understated durations still fall back to
+     * windowed ASR before exceeding the budget.
+     */
+    static boolean hasDiarizationMemoryBudget(long durationUs, long maxHeapBytes, long usedHeapBytes) {
+        int maxAllowedSamples = maxDiarizationSamplesForHeap(maxHeapBytes, usedHeapBytes);
+        if (maxAllowedSamples < SAMPLE_RATE) {
+            return false;
+        }
+        if (durationUs <= 0L) {
+            return maxAllowedSamples >= MIN_UNKNOWN_DURATION_DIAR_SAMPLES;
+        }
+        long estimatedSamples = (durationUs * SAMPLE_RATE) / 1_000_000L;
+        return estimatedSamples <= maxAllowedSamples;
+    }
+
+    /**
+     * Extracts indexed PCM chunks from a single sequential 16 kHz sample stream
+     * using a small sliding buffer (bounded to one chunk plus overlap headroom),
+     * guaranteeing exact sample-timeline parity with a full-file first pass even
+     * on containers with non-zero initial PTS or timestamp discontinuities.
+     */
+    static final class SlidingChunkExtractor {
+        /** Max tolerated tail shortfall (200 ms) on the final chunk at EOF. */
+        static final int EOF_TOLERANCE_SAMPLES = (200 * SAMPLE_RATE) / 1000;
+
+        interface ChunkListener {
+            boolean onChunk(int index, Chunk chunk, float[] pcm);
+        }
+
+        private final List<Chunk> chunks;
+        private final ChunkListener listener;
+        private float[] buf = new float[16_384];
+        private int bufStart = 0;
+        private int bufLen = 0;
+        private int nextIdx = 0;
+        private boolean stoppedEarly = false;
+        private boolean integrityFailed = false;
+
+        SlidingChunkExtractor(List<Chunk> chunks, ChunkListener listener) {
+            this.chunks = chunks == null ? new ArrayList<>() : new ArrayList<>(chunks);
+            this.chunks.sort((a, b) -> Integer.compare(a.startSample, b.startSample));
+            this.listener = listener;
+        }
+
+        boolean isDone() {
+            return nextIdx >= chunks.size();
+        }
+
+        boolean wasStoppedEarly() {
+            return stoppedEarly;
+        }
+
+        boolean hasIntegrityFailure() {
+            return integrityFailed;
+        }
+
+        /**
+         * Feeds the next sequential 16 kHz sample at global index {@code globalPos}.
+         * Returns {@code false} when all chunks are emitted or the listener
+         * requested early stop (cancellation/error).
+         */
+        boolean pushSample(int globalPos, float sample) {
+            if (stoppedEarly || integrityFailed || nextIdx >= chunks.size()) {
+                return false;
+            }
+            Chunk current = chunks.get(nextIdx);
+            if (globalPos < current.startSample) {
+                bufStart = globalPos + 1;
+                bufLen = 0;
+                return true;
+            }
+            if (bufLen == 0) {
+                bufStart = globalPos;
+            }
+            if (bufLen == buf.length) {
+                int nextCap = Math.min(buf.length * 2, Math.max(buf.length + 16_384, (MAX_CHUNK_SEC + 4) * SAMPLE_RATE));
+                buf = Arrays.copyOf(buf, Math.max(nextCap, bufLen + 1));
+            }
+            buf[bufLen++] = sample;
+
+            int streamEnd = bufStart + bufLen;
+            while (nextIdx < chunks.size()) {
+                Chunk c = chunks.get(nextIdx);
+                if (streamEnd < c.endSample) {
+                    break;
+                }
+                if (c.startSample < bufStart) {
+                    integrityFailed = true;
+                    return false;
+                }
+                int relStart = c.startSample - bufStart;
+                int relEnd = c.endSample - bufStart;
+                float[] slice = Arrays.copyOfRange(buf, relStart, relEnd);
+                int idx = nextIdx++;
+                if (!listener.onChunk(idx, c, slice)) {
+                    stoppedEarly = true;
+                    return false;
+                }
+                compactBufferForNextChunk();
+                streamEnd = bufStart + bufLen;
+            }
+            return nextIdx < chunks.size();
+        }
+
+        /**
+         * Finalizes at EOF. Emits a trailing chunk only if it is within
+         * {@link #EOF_TOLERANCE_SAMPLES} of its expected length; otherwise marks
+         * an integrity failure so callers never overwrite a transcript with
+         * silently truncated audio.
+         */
+        boolean finish() {
+            if (stoppedEarly || integrityFailed) {
+                return false;
+            }
+            int streamEnd = bufStart + bufLen;
+            while (nextIdx < chunks.size()) {
+                Chunk c = chunks.get(nextIdx);
+                if (c.startSample < bufStart || c.startSample >= streamEnd) {
+                    integrityFailed = true;
+                    return false;
+                }
+                int availableEnd = Math.min(streamEnd, c.endSample);
+                int missing = c.endSample - availableEnd;
+                if (missing > EOF_TOLERANCE_SAMPLES || availableEnd <= c.startSample) {
+                    integrityFailed = true;
+                    return false;
+                }
+                float[] slice = Arrays.copyOfRange(buf, c.startSample - bufStart, availableEnd - bufStart);
+                int idx = nextIdx++;
+                if (!listener.onChunk(idx, c, slice)) {
+                    stoppedEarly = true;
+                    return false;
+                }
+                compactBufferForNextChunk();
+                streamEnd = bufStart + bufLen;
+            }
+            return !integrityFailed && !stoppedEarly;
+        }
+
+        private void compactBufferForNextChunk() {
+            if (nextIdx >= chunks.size()) {
+                bufLen = 0;
+                return;
+            }
+            int keepFrom = chunks.get(nextIdx).startSample;
+            if (keepFrom <= bufStart) {
+                return;
+            }
+            int drop = keepFrom - bufStart;
+            if (drop >= bufLen) {
+                bufStart = keepFrom;
+                bufLen = 0;
+            } else {
+                System.arraycopy(buf, drop, buf, 0, bufLen - drop);
+                bufStart = keepFrom;
+                bufLen -= drop;
+            }
+        }
+    }
+
+    static int computeInitialCapacity(long durationUs, int maxSamples) {
+        if (maxSamples <= 0) return 0;
+        if (durationUs <= 0L) {
+            return Math.min(16_384, maxSamples);
+        }
+        long estimated = (durationUs * SAMPLE_RATE) / 1_000_000L;
+        long withMargin = estimated + Math.max(16_384L, estimated / 20L);
+        return (int) Math.max(16_384L, Math.min(withMargin, maxSamples));
+    }
+
+    /**
+     * Growable float buffer capped at {@code maxSamples} with bounded growth
+     * increments (at most {@link #BUFFER_MAX_GROWTH_STEP} per resize) so large
+     * allocations never double past the cap.
+     */
+    static final class BoundedFloatBuffer {
+        private float[] data;
+        private int size = 0;
+        private final int maxSamples;
+
+        BoundedFloatBuffer(int initialCapacity, int maxSamples) {
+            this.maxSamples = Math.max(0, maxSamples);
+            int cap = Math.max(0, Math.min(Math.max(1, initialCapacity), this.maxSamples));
+            this.data = new float[cap];
+        }
+
+        boolean add(float v) {
+            if (size >= maxSamples) return false;
+            if (size == data.length) {
+                int step = Math.min(Math.max(16_384, data.length), BUFFER_MAX_GROWTH_STEP);
+                int nextCap = (int) Math.min((long) data.length + step, maxSamples);
+                if (nextCap <= data.length) return false;
+                data = Arrays.copyOf(data, nextCap);
+            }
+            data[size++] = v;
+            return true;
+        }
+
+        int size() {
+            return size;
+        }
+
+        int capacity() {
+            return data.length;
+        }
+
+        float[] toArray() {
+            if (size == data.length) {
+                return data;
+            }
+            return Arrays.copyOf(data, size);
+        }
     }
 
     /**
