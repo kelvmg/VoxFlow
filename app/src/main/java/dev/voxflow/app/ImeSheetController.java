@@ -111,9 +111,12 @@ final class ImeSheetController {
     }
 
     void showNetSheet(View opener) {
+        showNetSheet(opener, PostProcessingSettings.isEnabled(context));
+    }
+
+    void showNetSheet(View opener, boolean netOn) {
         openBase(SheetKind.NET, opener, false);
         LinearLayout root = buildSheetFrame(context.getString(R.string.ime_sheet_net_title), 0, true);
-        boolean netOn = PostProcessingSettings.isEnabled(context);
 
         LinearLayout choices = new LinearLayout(context);
         choices.setOrientation(LinearLayout.VERTICAL);
@@ -142,13 +145,15 @@ final class ImeSheetController {
     }
 
     void showSettingsSheet(View opener) {
+        showSettingsSheet(opener, PostProcessingSettings.isEnabled(context), VariantStore.getSelected(context));
+    }
+
+    void showSettingsSheet(View opener, boolean netOn, int selectedStyle) {
         openBase(SheetKind.SETTINGS, opener, false);
         LinearLayout root = buildSheetFrame(context.getString(R.string.ime_sheet_settings_title), 0, true);
-        boolean netOn = PostProcessingSettings.isEnabled(context);
-        int selectedStyle = VariantStore.getSelected(context);
         StyleIcon styleIcon = VariantStore.getIcon(context, selectedStyle);
         String styleName = VariantStore.getName(context, selectedStyle);
-        String activeLang = TranslationSettings.available(context)
+        String activeLang = (netOn && TranslationSettings.available(context))
                 ? TranslationSettings.selected(context) : TranslationSettings.ORIGINAL;
         String langLabel = TranslationSettings.ENGLISH.equals(activeLang)
                 ? context.getString(R.string.translation_english)

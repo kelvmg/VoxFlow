@@ -274,6 +274,18 @@ public class HomeActivity extends AppCompatActivity
 
         selectTab(activeTab, false);
         handleIncomingIntent(getIntent());
+        bgExecutor.execute(() -> {
+            int recovered = store.recoverPendingRecordings(
+                    RecorderService.getActiveRecordingFileName(),
+                    getString(R.string.recorder_recovered_title));
+            if (recovered > 0) {
+                mainHandler.post(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        refreshActiveTab();
+                    }
+                });
+            }
+        });
     }
 
     @Override
@@ -2011,7 +2023,12 @@ public class HomeActivity extends AppCompatActivity
     @Override public void onRecorderLevel(float normalizedLevel) {}
     @Override public void onRecorderMarksChanged(List<RecorderMark> marks) {}
     @Override public void onRecorderSaved(long entryId, boolean autoTranscribe) { refreshRecordingsTab(); }
-    @Override public void onRecorderError(String message) {}
+    @Override
+    public void onRecorderError(String message) {
+        if (message != null && !message.isEmpty() && !isFinishing() && !isDestroyed() && homeRoot != null) {
+            Snackbar.make(homeRoot, message, Snackbar.LENGTH_LONG).show();
+        }
+    }
 
     @Override
     public void onJobUpdated(VoxFlowJobQueue.JobSnapshot snapshot) {

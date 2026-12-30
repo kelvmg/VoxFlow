@@ -837,6 +837,9 @@
     <string name="recorder_mic_needed">Allow microphone access to record</string>
     <string name="recorder_error_start">Could not start microphone recording</string>
     <string name="recorder_error_too_short">Recording is too short to save</string>
+    <string name="recorder_error_save_failed">Could not save the recording to the journal. The audio file was kept on your phone.</string>
+    <string name="recorder_error_save_failed_storage">Could not save the recording (storage full or database error). Free up space before restarting the app.</string>
+    <string name="recorder_recovered_title">Recovered recording</string>
     <string name="recorder_error_no_audio">Audio file is missing or was deleted</string>
     <string name="recorder_error_no_model">Install a speech model to transcribe</string>
     <string name="recorder_error_decode">Could not decode the audio file</string>

@@ -106,6 +106,110 @@ final class JournalMarkdownFormatter {
         return "_" + id + ".md";
     }
 
+    /**
+     * Verifies that a Markdown document header belongs to VoxFlow for the exact
+     * {@code expectedKind} and {@code expectedId} based strictly on top-level
+     * (unindented) YAML frontmatter fields. Rejects empty/malformed headers,
+     * nested/indented lines, block scalars, quoted/spaced conflicting keys,
+     * missing closing delimiters, and duplicate {@code id}, {@code type}, or
+     * {@code source} keys.
+     */
+    static boolean isVoxFlowOwnedMarkdown(String headerText, String expectedKind, long expectedId) {
+        return isVoxFlowOwnedMarkdown(headerText, expectedKind, expectedId, false);
+    }
+
+    static boolean isVoxFlowOwnedMarkdown(String headerText, String expectedKind,
+                                          long expectedId, boolean truncated) {
+        if (headerText == null || expectedId <= 0 || expectedKind == null || expectedKind.isEmpty()) {
+            return false;
+        }
+        String normalized = headerText.replace("\r\n", "\n");
+        if (normalized.startsWith("\uFEFF")) {
+            normalized = normalized.substring(1);
+        }
+        if (!normalized.startsWith("---\n")) {
+            return false;
+        }
+        int closingLineStart = findFrontmatterClosing(normalized, truncated);
+        if (closingLineStart <= 4) {
+            // Missing closing delimiter or empty frontmatter ("---\n---\n").
+            return false;
+        }
+        String frontmatter = normalized.substring(4, closingLineStart - 1);
+        int idMatches = 0;
+        int typeMatches = 0;
+        int sourceMatches = 0;
+        String expectedIdStr = String.valueOf(expectedId);
+        for (String rawLine : frontmatter.split("\n", -1)) {
+            if (rawLine.isEmpty()) continue;
+            // Any leading whitespace belongs to a nested mapping, sequence, or block scalar.
+            char first = rawLine.charAt(0);
+            if (first == ' ' || first == '\t' || first == '#') continue;
+            int colon = rawLine.indexOf(':');
+            if (colon <= 0) continue;
+            String rawKey = rawLine.substring(0, colon).trim();
+            String key = unquoteSimpleYaml(rawKey);
+            String value = rawLine.substring(colon + 1).trim();
+            if ("id".equals(key)) {
+                if (!expectedIdStr.equals(unquoteSimpleYaml(value))) return false;
+                idMatches++;
+            } else if ("type".equals(key)) {
+                if (!expectedKind.equals(unquoteSimpleYaml(value))) return false;
+                typeMatches++;
+            } else if ("source".equals(key)) {
+                if (!"VoxFlow".equals(unquoteSimpleYaml(value))) return false;
+                sourceMatches++;
+            }
+        }
+        return idMatches == 1 && typeMatches == 1 && sourceMatches == 1;
+    }
+
+    /** True when the document starts with YAML frontmatter that closes within {@code headerText}. */
+    static boolean hasCompleteFrontmatter(String headerText, boolean truncated) {
+        if (headerText == null) return false;
+        String normalized = headerText.replace("\r\n", "\n");
+        if (normalized.startsWith("\uFEFF")) {
+            normalized = normalized.substring(1);
+        }
+        if (!normalized.startsWith("---\n")) return false;
+        return findFrontmatterClosing(normalized, truncated) >= 4;
+    }
+
+    /**
+     * Returns the character index of the closing {@code ---} line inside {@code normalized},
+     * or {@code -1} if absent. When {@code truncated} is true, a closing delimiter at the
+     * very end of the buffer without a trailing newline is rejected because the unread bytes
+     * might continue the line (e.g. {@code ---more: value}).
+     */
+    private static int findFrontmatterClosing(String normalized, boolean truncated) {
+        int pos = 4;
+        while (pos <= normalized.length()) {
+            int lineEnd = normalized.indexOf('\n', pos);
+            if (lineEnd < 0) {
+                if (!truncated && "---".equals(normalized.substring(pos))) {
+                    return pos;
+                }
+                break;
+            }
+            if ("---".equals(normalized.substring(pos, lineEnd))) {
+                return pos;
+            }
+            pos = lineEnd + 1;
+        }
+        return -1;
+    }
+
+    private static String unquoteSimpleYaml(String value) {
+        if (value == null) return "";
+        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+            return value.substring(1, value.length() - 1);
+        }
+        if (value.length() >= 2 && value.startsWith("'") && value.endsWith("'")) {
+            return value.substring(1, value.length() - 1);
+        }
+        return value;
+    }
+
     /** Formats any {@link JournalEntry} as a standalone Markdown document with YAML frontmatter. */
     static String formatEntry(JournalEntry entry) {
         if (entry == null) return "";

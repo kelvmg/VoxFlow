@@ -826,25 +826,30 @@ public final class LetterKeyboardView extends LinearLayout {
     }
 
     private ImageButton deleteKey() {
+        final float radiusDp = emojiOpen ? BOTTOM_KEY_RADIUS_DP : KEY_RADIUS_DP;
+        final int dangerFill = getContext().getColor(R.color.pad_rec_start);
+        final int dangerInk = getContext().getColor(R.color.pad_rec_icon);
         ImageButton key = iconKey(R.drawable.vf_erase, R.id.letter_delete, R.string.ime_backspace, listener::backspace);
         int longPressMs = ViewConfiguration.getLongPressTimeout();
         DeleteSlideController slide = new DeleteSlideController(dp(20), dp(28), dp(14), dp(10));
         final boolean[] repeatFired = {false};
         final int[] lastWords = {0};
         final boolean[] slideActive = {false};
+        final boolean[] gestureAborted = {false};
         key.setOnTouchListener((v, event) -> {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     v.setPressed(true);
                     Haptics.keyTap(v);
-                    slide.onDown(event.getRawX());
+                    slide.onDown(event.getRawX(), event.getRawY());
                     repeatFired[0] = false;
                     lastWords[0] = 0;
                     slideActive[0] = false;
+                    gestureAborted[0] = false;
                     stopDeleteRepeat();
                     activeDeleteRepeat = new Runnable() {
                         @Override public void run() {
-                            if (!v.isPressed() || !slide.isStill()) return;
+                            if (!v.isPressed() || !slide.isStill() || gestureAborted[0]) return;
                             repeatFired[0] = true;
                             Haptics.cursorTick(v);
                             listener.backspace();
@@ -854,8 +859,8 @@ public final class LetterKeyboardView extends LinearLayout {
                     repeatHandler.postDelayed(activeDeleteRepeat, longPressMs);
                     return true;
                 case MotionEvent.ACTION_MOVE:
-                    if (repeatFired[0]) return true;
-                    int words = slide.onMove(event.getRawX());
+                    if (repeatFired[0] || gestureAborted[0]) return true;
+                    int words = slide.onMove(event.getRawX(), event.getRawY());
                     if (!slide.isStill()) {
                         stopDeleteRepeat();
                     }
@@ -864,34 +869,49 @@ public final class LetterKeyboardView extends LinearLayout {
                         lastWords[0] = words;
                         Haptics.cursorTick(v);
                         if (words > 0) {
-                            paintKey(key, 0xFFE04F4F, Color.WHITE, KEY_RADIUS_DP);
+                            paintKey(key, dangerFill, dangerInk, radiusDp);
                             listener.deleteSlideSelect(words);
                         } else {
-                            paintKey(key, actionFill, ink, KEY_RADIUS_DP);
+                            paintKey(key, actionFill, ink, radiusDp);
                             listener.deleteSlideCancel();
                         }
+                    }
+                    return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    gestureAborted[0] = true;
+                    v.setPressed(false);
+                    stopDeleteRepeat();
+                    paintKey(key, actionFill, ink, radiusDp);
+                    if (slideActive[0] || lastWords[0] > 0) {
+                        lastWords[0] = 0;
+                        slideActive[0] = false;
+                        listener.deleteSlideCancel();
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
                     v.setPressed(false);
                     stopDeleteRepeat();
-                    paintKey(key, actionFill, ink, KEY_RADIUS_DP);
-                    if (lastWords[0] > 0) {
-                        int commitWords = lastWords[0];
-                        lastWords[0] = 0;
-                        slideActive[0] = false;
-                        listener.deleteSlideCommit(commitWords);
-                    } else if (slideActive[0]) {
-                        slideActive[0] = false;
-                        listener.deleteSlideCancel();
-                    } else if (!repeatFired[0] && slide.isTap()) {
-                        listener.backspace();
+                    paintKey(key, actionFill, ink, radiusDp);
+                    if (!gestureAborted[0]) {
+                        if (lastWords[0] > 0) {
+                            int commitWords = lastWords[0];
+                            lastWords[0] = 0;
+                            slideActive[0] = false;
+                            listener.deleteSlideCommit(commitWords);
+                        } else if (slideActive[0]) {
+                            slideActive[0] = false;
+                            listener.deleteSlideCancel();
+                        } else if (!repeatFired[0] && slide.isTap()) {
+                            listener.backspace();
+                        }
                     }
+                    gestureAborted[0] = false;
                     return true;
                 case MotionEvent.ACTION_CANCEL:
+                    gestureAborted[0] = false;
                     v.setPressed(false);
                     stopDeleteRepeat();
-                    paintKey(key, actionFill, ink, KEY_RADIUS_DP);
+                    paintKey(key, actionFill, ink, radiusDp);
                     if (slideActive[0] || lastWords[0] > 0) {
                         lastWords[0] = 0;
                         slideActive[0] = false;

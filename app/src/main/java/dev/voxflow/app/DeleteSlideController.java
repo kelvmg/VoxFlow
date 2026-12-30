@@ -19,9 +19,12 @@ final class DeleteSlideController {
     private final float stillSlopPx;
 
     private float originX;
+    private float originY;
     private float farthestLeft;
     private float maxMoved;
     private int currentWords;
+    private boolean horizontalEngaged;
+    private boolean cancelled;
 
     DeleteSlideController(float startPx, float stepPx, float cancelPx, float stillSlopPx) {
         this.startPx = Math.max(1f, startPx);
@@ -31,24 +34,55 @@ final class DeleteSlideController {
     }
 
     void onDown(float rawX) {
+        onDown(rawX, 0f);
+    }
+
+    void onDown(float rawX, float rawY) {
         originX = rawX;
+        originY = rawY;
         farthestLeft = 0f;
         maxMoved = 0f;
         currentWords = 0;
+        horizontalEngaged = false;
+        cancelled = false;
     }
 
-    /** Updates gesture state on MOVE and returns the number of whole words requested (0 = none/cancelled). */
+    /** Updates gesture state on MOVE (X-only overload kept for existing callers/tests). */
     int onMove(float rawX) {
+        return onMove(rawX, originY);
+    }
+
+    /**
+     * Updates gesture state on MOVE and returns the number of whole words requested
+     * (0 = none/cancelled). Cancels cleanly when vertical movement dominates before
+     * horizontal word-selection engages, even if both axes cross {@code startPx}
+     * in the same MOVE event.
+     */
+    int onMove(float rawX, float rawY) {
         float leftDistance = originX - rawX;
+        float dy = Math.abs(rawY - originY);
+        float totalMove = (float) Math.hypot(leftDistance, dy);
+        if (totalMove > maxMoved) maxMoved = totalMove;
+
+        if (!cancelled && !horizontalEngaged && dy > startPx && dy > Math.abs(leftDistance)) {
+            cancelled = true;
+        }
+        if (cancelled) {
+            currentWords = 0;
+            return 0;
+        }
         if (leftDistance > farthestLeft) farthestLeft = leftDistance;
-        float absMove = Math.abs(leftDistance);
-        if (absMove > maxMoved) maxMoved = absMove;
         if (leftDistance < startPx) {
             currentWords = 0;
         } else {
+            horizontalEngaged = true;
             currentWords = ((int) ((leftDistance - startPx) / stepPx)) + 1;
         }
         return currentWords;
+    }
+
+    boolean isCancelled() {
+        return cancelled;
     }
 
     int currentWords() {
@@ -57,12 +91,45 @@ final class DeleteSlideController {
 
     /** True while the finger has stayed still enough for normal hold-to-repeat backspace. */
     boolean isStill() {
-        return maxMoved < stillSlopPx;
+        return !cancelled && maxMoved < stillSlopPx;
     }
 
     /** True when lifting with 0 words should still count as a single tap on backspace. */
     boolean isTap() {
-        return farthestLeft < cancelPx;
+        return !cancelled && farthestLeft < cancelPx && maxMoved < cancelPx;
+    }
+
+    /**
+     * Computes an absolute collapsed cursor offset from an editor's window offset
+     * and selection bounds. Returns {@code -1} when coordinates are unavailable or
+     * when a non-empty selection already exists.
+     */
+    static int computeAbsoluteCollapsedCursor(int startOffset, int selStart, int selEnd) {
+        if (startOffset < 0 || selStart < 0 || selEnd < 0 || selStart != selEnd) {
+            return -1;
+        }
+        return startOffset + selEnd;
+    }
+
+    /**
+     * Verifies both the exact absolute selection coordinates AND the selected text
+     * before committing a DeleteSlide deletion (prevents deleting an earlier identical
+     * word occurrence if the editor shifted the selection between MOVE and UP).
+     */
+    static boolean verifySelectionRangeMatch(int expectedStart, int expectedEnd,
+                                             String expectedText, int[] liveAbsSelection,
+                                             CharSequence liveSelectedText) {
+        if (expectedStart < 0 || expectedEnd <= expectedStart
+                || expectedText == null || expectedText.isEmpty()
+                || liveAbsSelection == null || liveAbsSelection.length < 2
+                || liveSelectedText == null) {
+            return false;
+        }
+        int liveStart = Math.min(liveAbsSelection[0], liveAbsSelection[1]);
+        int liveEnd = Math.max(liveAbsSelection[0], liveAbsSelection[1]);
+        return liveStart == expectedStart
+                && liveEnd == expectedEnd
+                && expectedText.contentEquals(liveSelectedText);
     }
 
     /**

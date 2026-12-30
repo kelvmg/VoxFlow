@@ -70,6 +70,30 @@ final class EditorTarget {
                 || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD;
     }
 
+    static boolean isPasswordEditor(EditorInfo info) {
+        if (info == null) return false;
+        int cls = info.inputType & InputType.TYPE_MASK_CLASS;
+        int var = info.inputType & InputType.TYPE_MASK_VARIATION;
+        if (cls == InputType.TYPE_CLASS_TEXT) {
+            return var == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    || var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    || var == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD;
+        }
+        if (cls == InputType.TYPE_CLASS_NUMBER) {
+            return var == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
+        }
+        return false;
+    }
+
+    static boolean isNoPersonalizedLearning(EditorInfo info) {
+        return info != null
+                && (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
+    }
+
+    static boolean isDictationLearningAllowed(EditorInfo info) {
+        return !isPasswordEditor(info) && !isNoPersonalizedLearning(info);
+    }
+
     /**
      * {@link View#NO_ID} and 0 both mean "no view id", so neither may count as
      * a stable field identity. Kept separate and static so it is testable

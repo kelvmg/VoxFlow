@@ -209,6 +209,18 @@ final class DictationRangeGuard {
         return expected[0] == actual[0] && expected[1] == actual[1];
     }
 
+    /**
+     * Strict selection verification for deferred commits after focus loss:
+     * requires both the original and live cursor/selection coordinates to be
+     * known and identical, refusing to paste when coordinates are unavailable.
+     */
+    static boolean liveSelectionMatchesStrict(int[] expected, int[] actual) {
+        if (expected == null || actual == null || expected.length < 2 || actual.length < 2) {
+            return false;
+        }
+        return expected[0] == actual[0] && expected[1] == actual[1];
+    }
+
     private static ExtractedText safeExtractedText(InputConnection ic) {
         try {
             return ic.getExtractedText(new ExtractedTextRequest(), 0);

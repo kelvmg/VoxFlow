@@ -848,6 +848,9 @@
     <string name="recorder_mic_needed">Разрешите доступ к микрофону для записи</string>
     <string name="recorder_error_start">Не удалось запустить запись с микрофона</string>
     <string name="recorder_error_too_short">Запись слишком короткая для сохранения</string>
+    <string name="recorder_error_save_failed">Не удалось сохранить запись в журнал. Аудиофайл сохранён на телефоне.</string>
+    <string name="recorder_error_save_failed_storage">Не удалось сохранить запись (нехватка места или ошибка базы). Освободите память до перезапуска приложения.</string>
+    <string name="recorder_recovered_title">Восстановленная запись</string>
     <string name="recorder_error_no_audio">Аудиофайл не найден или уже удалён</string>
     <string name="recorder_error_no_model">Скачайте речевую модель для расшифровки</string>
     <string name="recorder_error_decode">Не удалось декодировать аудиофайл</string>

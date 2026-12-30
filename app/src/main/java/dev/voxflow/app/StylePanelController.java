@@ -72,10 +72,14 @@ final class StylePanelController {
     }
 
     void open(View opener) {
+        open(opener, PostProcessingSettings.isEnabled(context), VariantStore.getSelected(context));
+    }
+
+    void open(View opener, boolean effectiveEnabled, int effectiveStyleIndex) {
         if (processingLocked) return;
         this.openerView = opener;
         applyWidePadding();
-        refresh();
+        refresh(effectiveEnabled, effectiveStyleIndex);
         mainPanel.setVisibility(View.INVISIBLE);
         panel.setVisibility(View.VISIBLE);
         panel.jumpDrawablesToCurrentState();
@@ -108,15 +112,16 @@ final class StylePanelController {
     }
 
     void refresh() {
+        refresh(PostProcessingSettings.isEnabled(context), VariantStore.getSelected(context));
+    }
+
+    void refresh(boolean enabled, int current) {
         if (grid == null) return;
         grid.removeAllViews();
         int widthPx = panel.getWidth() > 0 ? panel.getWidth()
                 : context.getResources().getDisplayMetrics().widthPixels;
         boolean wide = widthPx >= dp(600);
         boolean compact = widthPx < dp(360);
-
-        boolean enabled = PostProcessingSettings.isEnabled(context);
-        int current = VariantStore.getSelected(context);
 
         if (wide) {
             LinearLayout row = makeRow(0);

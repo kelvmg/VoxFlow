@@ -2,6 +2,7 @@ package dev.voxflow.app;
 
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
@@ -10,6 +11,9 @@ import android.os.Build;
 import android.view.accessibility.AccessibilityManager;
 
 import androidx.annotation.Nullable;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -337,6 +341,165 @@ final class JournalStore extends SQLiteOpenHelper {
         return dir;
     }
 
+    private static final String RECOVERY_PREFS = "voxflow_pending_recordings";
+    private static final String KEY_PENDING_RECORDINGS = "pending_json";
+
+    /**
+     * Metadata for a recording whose audio file succeeded on disk but whose
+     * initial SQLite insert failed, allowing exact, idempotent recovery without
+     * resurrecting deleted files or touching temporary imports.
+     */
+    static final class PendingRecording {
+        final String audioFileName;
+        final String title;
+        final long audioSizeBytes;
+        final long durationMs;
+        final String modelName;
+        final String marksJson;
+        final String peaksJson;
+
+        PendingRecording(String audioFileName, String title, long audioSizeBytes,
+                         long durationMs, String modelName, String marksJson, String peaksJson) {
+            this.audioFileName = audioFileName == null ? "" : new File(audioFileName).getName();
+            this.title = title == null ? "" : title.trim();
+            this.audioSizeBytes = Math.max(0L, audioSizeBytes);
+            this.durationMs = Math.max(0L, durationMs);
+            this.modelName = modelName == null ? "" : modelName.trim();
+            this.marksJson = marksJson == null ? "" : marksJson;
+            this.peaksJson = peaksJson == null ? "" : peaksJson;
+        }
+    }
+
+    static String encodePendingRecordings(List<PendingRecording> items) {
+        JSONArray arr = new JSONArray();
+        if (items != null) {
+            for (PendingRecording p : items) {
+                if (p == null || p.audioFileName.isEmpty()) continue;
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("file", p.audioFileName);
+                    o.put("title", p.title);
+                    o.put("size", p.audioSizeBytes);
+                    o.put("duration", p.durationMs);
+                    o.put("model", p.modelName);
+                    o.put("marks", p.marksJson);
+                    o.put("peaks", p.peaksJson);
+                    arr.put(o);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return arr.toString();
+    }
+
+    static List<PendingRecording> decodePendingRecordings(@Nullable String json) {
+        List<PendingRecording> out = new ArrayList<>();
+        if (json == null || json.trim().isEmpty()) return out;
+        try {
+            JSONArray arr = new JSONArray(json);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String file = o.optString("file", "").trim();
+                if (file.isEmpty()) continue;
+                out.add(new PendingRecording(
+                        file,
+                        o.optString("title", ""),
+                        o.optLong("size", 0L),
+                        o.optLong("duration", 0L),
+                        o.optString("model", ""),
+                        o.optString("marks", ""),
+                        o.optString("peaks", "")));
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private static final List<PendingRecording> inMemoryPendingRecovery = new ArrayList<>();
+
+    static boolean enqueuePendingRecordingRecovery(Context context, PendingRecording pending) {
+        if (context == null || pending == null || pending.audioFileName.isEmpty()) return false;
+        synchronized (JournalStore.class) {
+            boolean inMemExists = false;
+            for (PendingRecording existing : inMemoryPendingRecovery) {
+                if (pending.audioFileName.equals(existing.audioFileName)) {
+                    inMemExists = true;
+                    break;
+                }
+            }
+            if (!inMemExists) {
+                inMemoryPendingRecovery.add(pending);
+            }
+            SharedPreferences p = context.getApplicationContext()
+                    .getSharedPreferences(RECOVERY_PREFS, Context.MODE_PRIVATE);
+            List<PendingRecording> list = decodePendingRecordings(p.getString(KEY_PENDING_RECORDINGS, ""));
+            boolean diskExists = false;
+            for (PendingRecording existing : list) {
+                if (pending.audioFileName.equals(existing.audioFileName)) {
+                    diskExists = true;
+                    break;
+                }
+            }
+            if (!diskExists) {
+                list.add(pending);
+            }
+            return p.edit().putString(KEY_PENDING_RECORDINGS, encodePendingRecordings(list)).commit();
+        }
+    }
+
+    /**
+     * Atomically registers recordings that previously failed SQLite insertion
+     * (stored in {@link #RECOVERY_PREFS} and in-memory fallback). Never touches
+     * active recordings, temporary {@code imp_*} imports, or deleted files.
+     */
+    int recoverPendingRecordings(@Nullable String activeRecordingFileName, String fallbackTitle) {
+        synchronized (JournalStore.class) {
+            SharedPreferences p = appContext.getSharedPreferences(RECOVERY_PREFS, Context.MODE_PRIVATE);
+            List<PendingRecording> queue = decodePendingRecordings(p.getString(KEY_PENDING_RECORDINGS, ""));
+            Set<String> seen = new HashSet<>();
+            for (PendingRecording item : queue) {
+                seen.add(item.audioFileName);
+            }
+            for (PendingRecording mem : inMemoryPendingRecovery) {
+                if (seen.add(mem.audioFileName)) {
+                    queue.add(mem);
+                }
+            }
+            if (queue.isEmpty()) return 0;
+
+            List<PendingRecording> remaining = new ArrayList<>();
+            int recovered = 0;
+            File dir = recordingsDir();
+            for (PendingRecording item : queue) {
+                if (activeRecordingFileName != null && activeRecordingFileName.equals(item.audioFileName)) {
+                    remaining.add(item);
+                    continue;
+                }
+                File audioFile = new File(dir, item.audioFileName);
+                if (!audioFile.isFile() || audioFile.length() <= 0L) {
+                    continue;
+                }
+                String title = !item.title.isEmpty()
+                        ? item.title
+                        : (fallbackTitle != null && !fallbackTitle.trim().isEmpty()
+                        ? fallbackTitle.trim() : item.audioFileName);
+                long id = insertRecording(
+                        title, "", item.audioFileName, audioFile.length(),
+                        item.durationMs, item.modelName, item.marksJson, item.peaksJson);
+                if (id > 0) {
+                    recovered++;
+                } else {
+                    remaining.add(item);
+                }
+            }
+            inMemoryPendingRecovery.clear();
+            inMemoryPendingRecovery.addAll(remaining);
+            p.edit().putString(KEY_PENDING_RECORDINGS, encodePendingRecordings(remaining)).commit();
+            return recovered;
+        }
+    }
+
     private void notifyMirrorUpdated(long id) {
         if (!mirrorEnabled || id <= 0 || !MarkdownMirror.isEnabled(appContext)) return;
         JournalEntry entry = getById(id);
@@ -444,8 +607,10 @@ final class JournalStore extends SQLiteOpenHelper {
         cv.put("title", title == null ? "" : title.trim());
         cv.put("has_explicit_title", 1);
         cv.put("body", body == null ? "" : body);
-        if (audioFileName != null && !audioFileName.trim().isEmpty()) {
-            cv.put("audio_path", new File(audioFileName).getName());
+        String cleanAudioName = (audioFileName != null && !audioFileName.trim().isEmpty())
+                ? new File(audioFileName).getName() : null;
+        if (cleanAudioName != null) {
+            cv.put("audio_path", cleanAudioName);
             cv.put("audio_size_bytes", Math.max(0L, audioSizeBytes));
         } else {
             cv.putNull("audio_path");
@@ -460,13 +625,42 @@ final class JournalStore extends SQLiteOpenHelper {
         cv.put("delete_deadline_at", 0L);
         cv.put("created_at", now);
         cv.put("updated_at", now);
+        long id;
         try {
-            long id = getWritableDatabase().insert(TABLE, null, cv);
-            if (id > 0) notifyMirrorUpdated(id);
-            return id;
+            SQLiteDatabase db = getWritableDatabase();
+            db.beginTransaction();
+            try {
+                // Idempotent by audio_path: retries or recovery never duplicate an already-saved file.
+                if (cleanAudioName != null) {
+                    try (Cursor existing = db.rawQuery(
+                            "SELECT id FROM " + TABLE + " WHERE audio_path = ? LIMIT 1",
+                            new String[]{cleanAudioName})) {
+                        if (existing.moveToFirst()) {
+                            long existingId = existing.getLong(0);
+                            db.setTransactionSuccessful();
+                            return existingId;
+                        }
+                    }
+                }
+                id = db.insert(TABLE, null, cv);
+                if (id > 0) {
+                    db.setTransactionSuccessful();
+                }
+            } finally {
+                db.endTransaction();
+            }
         } catch (SQLiteException e) {
             return -1L;
         }
+        // Notify mirror outside the SQLite insert try/catch so a mirror read failure
+        // can never masquerade as a failed insert and trigger duplicate inserts.
+        if (id > 0) {
+            try {
+                notifyMirrorUpdated(id);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return id;
     }
 
     boolean updateRecordingTranscript(long id, String title, String body, String modelName) {

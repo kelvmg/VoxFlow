@@ -40,6 +40,8 @@ public class RecorderService extends Service {
     private static final String TAG = "VoxFlowRecorder";
     private static final String CHANNEL_ID = "voxflow_recorder";
     private static final int NOTIFICATION_ID = 4102;
+    static final int NOTIFICATION_ID_SAVE_ERROR = 4104;
+    private static final String NOTIFICATION_TAG_SAVE_ERROR = "voxflow_recorder_save_error";
 
     static final String ACTION_START = "dev.voxflow.app.recorder.START";
     static final String ACTION_PAUSE_RESUME = "dev.voxflow.app.recorder.PAUSE_RESUME";
@@ -55,6 +57,7 @@ public class RecorderService extends Service {
     }
 
     private static volatile RecorderService runningInstance;
+    private static volatile String inFlightFileName;
     private static final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -275,6 +278,7 @@ public class RecorderService extends Service {
         File dir = JournalStore.get(this).recordingsDir();
         String fileName = "rec_" + System.currentTimeMillis() + ".m4a";
         currentFile = new File(dir, fileName);
+        inFlightFileName = fileName;
         synchronized (marks) {
             marks.clear();
         }
@@ -473,21 +477,67 @@ public class RecorderService extends Service {
                 RecorderMark.formatTime(finalDurationMs));
         String peaksJson = JournalEntry.encodePeaks(downsamplePeaks(recordedPeakSamples, 72));
         recordedPeakSamples.clear();
-        long entryId = JournalStore.get(this).insertRecording(
-                defaultTitle,
-                "",
-                currentFile.getName(),
-                currentFile.length(),
-                finalDurationMs,
-                preferredModelName,
-                RecorderMark.encodeList(snapshot),
-                peaksJson);
-
-        currentFile = null;
+        File savedFile = currentFile;
+        String encodedMarks = RecorderMark.encodeList(snapshot);
+        long fileSize = savedFile.length();
+        long entryId = -1L;
+        boolean recoveryPersisted = false;
+        try {
+            entryId = JournalStore.get(this).insertRecording(
+                    defaultTitle,
+                    "",
+                    savedFile.getName(),
+                    fileSize,
+                    finalDurationMs,
+                    preferredModelName,
+                    encodedMarks,
+                    peaksJson);
+            if (entryId <= 0) {
+                // Retry once in case of a transient SQLite lock (insertRecording is idempotent by audio_path).
+                entryId = JournalStore.get(this).insertRecording(
+                        defaultTitle,
+                        "",
+                        savedFile.getName(),
+                        fileSize,
+                        finalDurationMs,
+                        preferredModelName,
+                        encodedMarks,
+                        peaksJson);
+            }
+            if (entryId <= 0) {
+                recoveryPersisted = JournalStore.enqueuePendingRecordingRecovery(this,
+                        new JournalStore.PendingRecording(
+                                savedFile.getName(), defaultTitle, fileSize,
+                                finalDurationMs, preferredModelName, encodedMarks, peaksJson));
+            }
+        } finally {
+            currentFile = null;
+            inFlightFileName = null;
+        }
         boolean autoTranscribe = stopShouldAutoTranscribe;
         stopShouldAutoTranscribe = true;
 
-        if (entryId > 0 && autoTranscribe) {
+        if (entryId <= 0) {
+            if (recoveryPersisted) {
+                Log.e(TAG, "SQLite insertRecording failed; queued pending recovery for " + savedFile.getName());
+            } else {
+                Log.e(TAG, "SQLite insertRecording AND pending recovery persistence failed for "
+                        + savedFile.getName() + " (kept in memory and on disk)");
+            }
+            String msg = getString(recoveryPersisted
+                    ? R.string.recorder_error_save_failed
+                    : R.string.recorder_error_save_failed_storage);
+            for (Listener l : listeners) {
+                l.onRecorderError(msg);
+            }
+            if (listeners.isEmpty() || !recoveryPersisted) {
+                notifySaveError(msg);
+            }
+            stopSelf();
+            return;
+        }
+
+        if (autoTranscribe) {
             try {
                 java.util.List<DialogueSettings.InstalledModel> installed =
                         DialogueSettings.listInstalledModels(this, ModelCatalog.load(this));
@@ -505,6 +555,15 @@ public class RecorderService extends Service {
             l.onRecorderSaved(entryId, autoTranscribe);
         }
         stopSelf();
+    }
+
+    @Nullable
+    static String getActiveRecordingFileName() {
+        String inFlight = inFlightFileName;
+        if (inFlight != null && !inFlight.isEmpty()) return inFlight;
+        RecorderService inst = runningInstance;
+        if (inst == null || !inst.recordingActive || inst.currentFile == null) return null;
+        return inst.currentFile.getName();
     }
 
     static DialogueSettings.InstalledModel resolvePreferredRecorderModel(
@@ -563,6 +622,7 @@ public class RecorderService extends Service {
             currentFile.delete();
         }
         currentFile = null;
+        inFlightFileName = null;
     }
 
     private long currentElapsedMs() {
@@ -587,6 +647,30 @@ public class RecorderService extends Service {
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null && recordingActive) {
             nm.notify(NOTIFICATION_ID, buildNotification());
+        }
+    }
+
+    private void notifySaveError(String message) {
+        try {
+            ensureChannel();
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm == null) return;
+            Intent openIntent = new Intent(this, HomeActivity.class);
+            openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent pi = PendingIntent.getActivity(
+                    this, 13, openIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Notification notif = new NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_mic)
+                    .setContentTitle(getString(R.string.recorder_title))
+                    .setContentText(message)
+                    .setStyle(new NotificationCompat.BigTextStyle().bigText(message))
+                    .setAutoCancel(true)
+                    .setContentIntent(pi)
+                    .build();
+            nm.notify(NOTIFICATION_TAG_SAVE_ERROR, NOTIFICATION_ID_SAVE_ERROR, notif);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Cannot post save-error notification", e);
         }
     }
 

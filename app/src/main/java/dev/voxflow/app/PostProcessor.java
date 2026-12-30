@@ -705,14 +705,23 @@ final class PostProcessor {
         }
 
         static Config freeze(Context context, AppStyleRules.Rule appRule) {
-            return freeze(context, PostProcessingSettings.getTimeoutMs(context), null, appRule);
+            return freeze(context, PostProcessingSettings.getTimeoutMs(context), null, appRule, false);
+        }
+
+        static Config freeze(Context context, AppStyleRules.Rule appRule, boolean forceLocal) {
+            return freeze(context, PostProcessingSettings.getTimeoutMs(context), null, appRule, forceLocal);
         }
 
         private static Config freeze(Context context, int timeoutMs, Config retry) {
-            return freeze(context, timeoutMs, retry, null);
+            return freeze(context, timeoutMs, retry, null, false);
         }
 
         private static Config freeze(Context context, int timeoutMs, Config retry, AppStyleRules.Rule appRule) {
+            return freeze(context, timeoutMs, retry, appRule, false);
+        }
+
+        private static Config freeze(Context context, int timeoutMs, Config retry,
+                                     AppStyleRules.Rule appRule, boolean forceLocal) {
             Context app = context.getApplicationContext();
             String endpoint = PostProcessingSettings.getEndpoint(app);
             String model = PostProcessingSettings.getModel(app);
@@ -724,7 +733,7 @@ final class PostProcessor {
             long revocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(app);
             boolean enabled = PostProcessingSettings.isEnabled(app)
                     && PostProcessingSettings.hasProcessingConsentFor(app, recipient);
-            if (appRule != null && appRule.isLocal()) {
+            if (forceLocal || (appRule != null && appRule.isLocal())) {
                 enabled = false;
             }
             long translationEpoch = TranslationSettings.epoch(app);

@@ -462,6 +462,10 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
 
     @Override
     public void onRecorderSaved(long entryId, boolean autoTranscribe) {
+        if (entryId <= 0) {
+            onRecorderError(getString(R.string.recorder_error_save_failed));
+            return;
+        }
         Intent detail = new Intent(this, RecordingDetailActivity.class);
         detail.putExtra(RecordingDetailActivity.EXTRA_ENTRY_ID, entryId);
         // RecorderService already enqueued background transcription via VoxFlowJobQueue.

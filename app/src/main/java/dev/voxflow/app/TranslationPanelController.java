@@ -40,6 +40,7 @@ final class TranslationPanelController {
     private View openerView;
     // Null while the user may choose a language, empty for an untranslated session.
     private String sessionLanguage;
+    private boolean effectiveProcessingAllowed = true;
 
     private final SharedPreferences.OnSharedPreferenceChangeListener settingsListener =
             (prefs, key) -> refresh();
@@ -136,7 +137,12 @@ final class TranslationPanelController {
     }
 
     void update(String sessionLanguage) {
+        update(sessionLanguage, true);
+    }
+
+    void update(String sessionLanguage, boolean effectiveProcessingAllowed) {
         this.sessionLanguage = sessionLanguage;
+        this.effectiveProcessingAllowed = effectiveProcessingAllowed;
         refresh();
     }
 
@@ -184,7 +190,7 @@ final class TranslationPanelController {
         if (!editable) {
             activeLang = sessionLanguage;
         } else {
-            activeLang = TranslationSettings.available(context)
+            activeLang = (effectiveProcessingAllowed && TranslationSettings.available(context))
                     ? TranslationSettings.selected(context)
                     : TranslationSettings.ORIGINAL;
         }
