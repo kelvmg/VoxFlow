@@ -1,9 +1,10 @@
 package dev.voxflow.app;
 
 import android.text.InputType;
-import android.text.TextUtils;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
+
+import java.util.Objects;
 
 /**
  * Best-effort identity of the text field a dictation started in.
@@ -29,6 +30,16 @@ final class EditorTarget {
         this.inputType = inputType;
         this.fieldName = fieldName;
         this.hint = hint;
+    }
+
+    static EditorTarget of(String packageName, int fieldId, int inputType,
+                           String fieldName, String hint) {
+        return new EditorTarget(
+                packageName == null ? "" : packageName,
+                fieldId,
+                inputType,
+                fieldName == null ? "" : fieldName,
+                hint == null ? "" : hint);
     }
 
     static EditorTarget from(EditorInfo info) {
@@ -104,19 +115,22 @@ final class EditorTarget {
     }
 
     boolean matches(EditorInfo info) {
-        if (info == null) return false;
-        EditorTarget other = from(info);
-        if (!TextUtils.equals(packageName, other.packageName)
+        return matchesTarget(from(info));
+    }
+
+    boolean matchesTarget(EditorTarget other) {
+        if (other == null) return false;
+        if (!Objects.equals(packageName, other.packageName)
                 || fieldId != other.fieldId
                 || inputType != other.inputType
-                || !TextUtils.equals(fieldName, other.fieldName)) {
+                || !Objects.equals(fieldName, other.fieldName)) {
             return false;
         }
         // Some apps clear the hint as soon as the field has text, which would
         // make the same field look different. Compare hints only when both are
         // present; an absent hint carries no evidence either way.
         if (!hint.isEmpty() && !other.hint.isEmpty()) {
-            return TextUtils.equals(hint, other.hint);
+            return Objects.equals(hint, other.hint);
         }
         return true;
     }

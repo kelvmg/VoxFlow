@@ -120,13 +120,6 @@ final class AudioTranscriber {
         }
     }
 
-    /** Thrown when full-file diarization decoding exceeds the dynamic heap budget. */
-    private static final class DiarizationBudgetExceededException extends IOException {
-        DiarizationBudgetExceededException(String message) {
-            super(message);
-        }
-    }
-
     private AudioTranscriber() {}
 
     static Handle transcribeFile(Context context, File audioFile,
@@ -228,7 +221,7 @@ final class AudioTranscriber {
                 float[] pcm;
                 try {
                     pcm = decodeTo16kMono(audioFile, handle::isCancelled, diarMaxSamples);
-                } catch (DiarizationBudgetExceededException budgetEx) {
+                } catch (AudioChunker.DiarizationBudgetExceededException budgetEx) {
                     Log.w(TAG, "Full audio exceeded diarization heap budget during decode; falling back to windowed ASR");
                     NativeMemoryTrimmer.trimForOomRecovery();
                     transcribeWindowed(appContext, audioFile, model, languageTag, runtimePath,
@@ -700,199 +693,48 @@ final class AudioTranscriber {
         return Math.max(-1.0f, Math.min(1.0f, v));
     }
 
-    /**
-     * Single-pass sequential 16 kHz mono decoder feeding samples into a
-     * {@link AudioChunker.SlidingChunkExtractor}. Uses the exact same decoding
-     * and resampling pipeline as {@link #decodeTo16kMono(File, CancelCheck)}.
-     */
-    static boolean decodeSequential16k(File file,
-                                       AudioChunker.SlidingChunkExtractor extractor,
-                                       CancelCheck cancelCheck) throws IOException {
-        MediaExtractor mediaExtractor = new MediaExtractor();
-        MediaCodec codec = null;
-        try {
-            mediaExtractor.setDataSource(file.getAbsolutePath());
-            int trackIndex = -1;
-            MediaFormat format = null;
-            for (int i = 0; i < mediaExtractor.getTrackCount(); i++) {
-                MediaFormat f = mediaExtractor.getTrackFormat(i);
-                String mime = f.getString(MediaFormat.KEY_MIME);
-                if (mime != null && mime.startsWith("audio/")) {
-                    trackIndex = i;
-                    format = f;
-                    break;
-                }
+    private static MediaFormat selectAudioTrack(MediaExtractor extractor, String fileName)
+            throws IOException {
+        for (int i = 0; i < extractor.getTrackCount(); i++) {
+            MediaFormat f = extractor.getTrackFormat(i);
+            String mime = f.getString(MediaFormat.KEY_MIME);
+            if (mime != null && mime.startsWith("audio/")) {
+                extractor.selectTrack(i);
+                return f;
             }
-            if (trackIndex < 0 || format == null) {
-                throw new IOException("No audio track found in " + file.getName());
-            }
-            mediaExtractor.selectTrack(trackIndex);
-            String mime = format.getString(MediaFormat.KEY_MIME);
-            int sampleRate = format.containsKey(MediaFormat.KEY_SAMPLE_RATE)
-                    ? format.getInteger(MediaFormat.KEY_SAMPLE_RATE) : AudioChunker.SAMPLE_RATE;
-            int channels = format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
-                    ? format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 1;
-            int pcmEncoding = readPcmEncoding(format);
-
-            codec = MediaCodec.createDecoderByType(mime);
-            codec.configure(format, null, null, 0);
-            codec.start();
-
-            final int maxSamples = AudioImporter.isImportedFile(file)
-                    ? (int) ((AudioImporter.MAX_IMPORT_TRANSCRIBE_MS / 1000L) * AudioChunker.SAMPLE_RATE)
-                    : AudioChunker.SAMPLE_RATE * 60 * 120;
-            final long decodeLimitMs = AudioImporter.isImportedFile(file)
-                    ? AudioImporter.MAX_IMPORT_TRANSCRIBE_MS : Long.MAX_VALUE;
-
-            int globalPos = 0;
-            double resamplePos = 0.0;
-            float prevSample = 0f;
-            boolean hasPrevSample = false;
-            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            boolean inputDone = false;
-            boolean outputDone = false;
-
-            while (!outputDone && !extractor.isDone()) {
-                if (cancelCheck != null && cancelCheck.isCancelled()) {
-                    return false;
-                }
-                if (!inputDone) {
-                    int inIndex = codec.dequeueInputBuffer(10_000L);
-                    if (inIndex >= 0) {
-                        ByteBuffer inBuf = codec.getInputBuffer(inIndex);
-                        if (inBuf != null) {
-                            int sampleSize = mediaExtractor.readSampleData(inBuf, 0);
-                            if (sampleSize < 0) {
-                                codec.queueInputBuffer(inIndex, 0, 0, 0L,
-                                        MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                                inputDone = true;
-                            } else {
-                                long ptsUs = mediaExtractor.getSampleTime();
-                                if (ptsUs > 0L && (ptsUs / 1000L) > decodeLimitMs) {
-                                    throw new IOException("Imported audio exceeds 15-minute transcription limit");
-                                }
-                                codec.queueInputBuffer(inIndex, 0, sampleSize, ptsUs, 0);
-                                mediaExtractor.advance();
-                            }
-                        }
-                    }
-                }
-
-                int outIndex = codec.dequeueOutputBuffer(info, 10_000L);
-                if (outIndex >= 0) {
-                    ByteBuffer outBuf = codec.getOutputBuffer(outIndex);
-                    boolean stoppedEarly = false;
-                    if (outBuf != null && info.size > 0) {
-                        outBuf.position(info.offset);
-                        outBuf.limit(info.offset + info.size);
-                        ByteBuffer le = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN);
-                        int ch = Math.max(1, channels);
-                        int bps = bytesPerSampleForEncoding(pcmEncoding);
-                        int frames = (info.size / bps) / ch;
-                        double step = (double) Math.max(1, sampleRate) / AudioChunker.SAMPLE_RATE;
-                        for (int f = 0; f < frames; f++) {
-                            float sample = readMonoFrame(le, ch, pcmEncoding);
-                            if (sampleRate == AudioChunker.SAMPLE_RATE) {
-                                if (globalPos >= maxSamples) {
-                                    throw new IOException("Audio exceeds bounded transcription memory limit");
-                                }
-                                if (!extractor.pushSample(globalPos++, sample)) {
-                                    stoppedEarly = true;
-                                    break;
-                                }
-                            } else if (!hasPrevSample) {
-                                prevSample = sample;
-                                hasPrevSample = true;
-                                if (globalPos >= maxSamples) {
-                                    throw new IOException("Audio exceeds bounded transcription memory limit");
-                                }
-                                if (!extractor.pushSample(globalPos++, sample)) {
-                                    stoppedEarly = true;
-                                    break;
-                                }
-                                resamplePos = step;
-                            } else {
-                                while (resamplePos <= 1.0) {
-                                    float interp = (float) (prevSample + (sample - prevSample) * resamplePos);
-                                    if (globalPos >= maxSamples) {
-                                        throw new IOException("Audio exceeds bounded transcription memory limit");
-                                    }
-                                    if (!extractor.pushSample(globalPos++, interp)) {
-                                        stoppedEarly = true;
-                                        break;
-                                    }
-                                    resamplePos += step;
-                                }
-                                if (stoppedEarly) break;
-                                resamplePos -= 1.0;
-                                prevSample = sample;
-                            }
-                        }
-                    }
-                    codec.releaseOutputBuffer(outIndex, false);
-                    if (stoppedEarly) {
-                        return extractor.isDone() && !extractor.hasIntegrityFailure() && !extractor.wasStoppedEarly();
-                    }
-                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                        outputDone = true;
-                    }
-                } else if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    MediaFormat outFmt = codec.getOutputFormat();
-                    int newRate = outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)
-                            ? outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) : sampleRate;
-                    if (newRate != sampleRate) {
-                        sampleRate = newRate;
-                        hasPrevSample = false;
-                        resamplePos = 0.0;
-                    }
-                    if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                        channels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
-                    }
-                    pcmEncoding = readPcmEncoding(outFmt);
-                }
-            }
-            return !extractor.hasIntegrityFailure() && !extractor.wasStoppedEarly();
-        } finally {
-            if (codec != null) {
-                try {
-                    codec.stop();
-                } catch (RuntimeException ignored) {
-                }
-                try {
-                    codec.release();
-                } catch (RuntimeException ignored) {
-                }
-            }
-            mediaExtractor.release();
         }
+        throw new IOException("No audio track found in " + fileName);
+    }
+
+    private static void releaseMediaQuietly(MediaExtractor extractor, MediaCodec codec) {
+        if (codec != null) {
+            try {
+                codec.stop();
+            } catch (RuntimeException ignored) {
+            }
+            try {
+                codec.release();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        extractor.release();
     }
 
     /**
-     * Single-pass streaming decoder that resamples to 16 kHz mono on the fly
-     * and flushes bounded {@link #STREAM_WINDOW_SAMPLES} windows cut on quiet
-     * pause boundaries. Peak PCM allocation is bounded to one window (~11 MiB).
+     * Unified single-pass MediaExtractor + MediaCodec decoder that downmixes to
+     * mono, resamples on the fly to 16 kHz via {@link AudioChunker.StreamingLinearResampler},
+     * enforces import duration limits, and feeds samples to {@code consumer}.
+     *
+     * @return {@code true} if the stream finished naturally (or {@code consumer.isDone()}
+     *     became true), {@code false} if cancelled or stopped early by the consumer.
      */
-    static boolean decodeWindows(File file, WindowConsumer consumer, CancelCheck cancelCheck)
-            throws IOException {
+    private static boolean decodePcm16kStream(File file, CancelCheck cancelCheck,
+                                              AudioChunker.Pcm16kStreamConsumer consumer) throws IOException {
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec codec = null;
         try {
             extractor.setDataSource(file.getAbsolutePath());
-            int trackIndex = -1;
-            MediaFormat format = null;
-            for (int i = 0; i < extractor.getTrackCount(); i++) {
-                MediaFormat f = extractor.getTrackFormat(i);
-                String mime = f.getString(MediaFormat.KEY_MIME);
-                if (mime != null && mime.startsWith("audio/")) {
-                    trackIndex = i;
-                    format = f;
-                    break;
-                }
-            }
-            if (trackIndex < 0 || format == null) {
-                throw new IOException("No audio track found in " + file.getName());
-            }
-            extractor.selectTrack(trackIndex);
+            MediaFormat format = selectAudioTrack(extractor, file.getName());
             String mime = format.getString(MediaFormat.KEY_MIME);
             int sampleRate = format.containsKey(MediaFormat.KEY_SAMPLE_RATE)
                     ? format.getInteger(MediaFormat.KEY_SAMPLE_RATE) : AudioChunker.SAMPLE_RATE;
@@ -902,11 +744,7 @@ final class AudioTranscriber {
             long durationUs = format.containsKey(MediaFormat.KEY_DURATION)
                     ? format.getLong(MediaFormat.KEY_DURATION) : -1L;
 
-            codec = MediaCodec.createDecoderByType(mime);
-            codec.configure(format, null, null, 0);
-            codec.start();
-
-            final int maxSamples = AudioImporter.isImportedFile(file)
+            final int baseMaxSamples = AudioImporter.isImportedFile(file)
                     ? (int) ((AudioImporter.MAX_IMPORT_TRANSCRIBE_MS / 1000L) * AudioChunker.SAMPLE_RATE)
                     : AudioChunker.SAMPLE_RATE * 60 * 120; // 2h safety cap for local recorder files
             final long decodeLimitMs = AudioImporter.isImportedFile(file)
@@ -914,19 +752,20 @@ final class AudioTranscriber {
             if (decodeLimitMs < Long.MAX_VALUE && durationUs > 0L && (durationUs / 1000L) > decodeLimitMs) {
                 throw new IOException("Imported audio exceeds 15-minute transcription limit");
             }
+            consumer.onStreamOpened(durationUs, baseMaxSamples);
 
-            float[] window = new float[STREAM_WINDOW_SAMPLES + 4096];
-            int winLen = 0;
-            long emittedOffset = 0L;
+            codec = MediaCodec.createDecoderByType(mime);
+            codec.configure(format, null, null, 0);
+            codec.start();
 
-            double resamplePos = 0.0;
-            float prevSample = 0f;
-            boolean hasPrevSample = false;
+            AudioChunker.StreamingLinearResampler resampler =
+                    new AudioChunker.StreamingLinearResampler(sampleRate);
+            final AudioChunker.StreamingLinearResampler.SampleSink sampleSink = consumer::onSample;
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             boolean inputDone = false;
             boolean outputDone = false;
 
-            while (!outputDone) {
+            while (!outputDone && !consumer.isDone()) {
                 if (cancelCheck != null && cancelCheck.isCancelled()) {
                     return false;
                 }
@@ -963,82 +802,25 @@ final class AudioTranscriber {
                         int ch = Math.max(1, channels);
                         int bps = bytesPerSampleForEncoding(pcmEncoding);
                         int frames = (info.size / bps) / ch;
-                        double step = (double) Math.max(1, sampleRate) / AudioChunker.SAMPLE_RATE;
                         for (int f = 0; f < frames; f++) {
                             float sample = readMonoFrame(le, ch, pcmEncoding);
-                            if (sampleRate == AudioChunker.SAMPLE_RATE) {
-                                if (emittedOffset + winLen >= maxSamples) {
-                                    throw new IOException("Audio exceeds bounded transcription memory limit");
-                                }
-                                window[winLen++] = sample;
-                                if (winLen >= STREAM_WINDOW_SAMPLES) {
-                                    int cut = AudioChunker.findQuietBoundary(
-                                            window, winLen, WINDOW_TAIL_SEARCH_SAMPLES);
-                                    if (cut <= 0) cut = winLen;
-                                    if (!consumer.onWindow(window, cut, emittedOffset, false, durationUs)) {
-                                        stoppedEarly = true;
-                                        break;
-                                    }
-                                    int tail = winLen - cut;
-                                    if (tail > 0) {
-                                        System.arraycopy(window, cut, window, 0, tail);
-                                    }
-                                    winLen = tail;
-                                    emittedOffset += cut;
-                                }
-                            } else if (!hasPrevSample) {
-                                prevSample = sample;
-                                hasPrevSample = true;
-                                if (emittedOffset + winLen >= maxSamples) {
-                                    throw new IOException("Audio exceeds bounded transcription memory limit");
-                                }
-                                window[winLen++] = sample;
-                                resamplePos = step;
-                            } else {
-                                while (resamplePos <= 1.0) {
-                                    float interp = (float) (prevSample + (sample - prevSample) * resamplePos);
-                                    if (emittedOffset + winLen >= maxSamples) {
-                                        throw new IOException("Audio exceeds bounded transcription memory limit");
-                                    }
-                                    window[winLen++] = interp;
-                                    resamplePos += step;
-                                    if (winLen >= STREAM_WINDOW_SAMPLES) {
-                                        int cut = AudioChunker.findQuietBoundary(
-                                                window, winLen, WINDOW_TAIL_SEARCH_SAMPLES);
-                                        if (cut <= 0) cut = winLen;
-                                        if (!consumer.onWindow(window, cut, emittedOffset, false, durationUs)) {
-                                            stoppedEarly = true;
-                                            break;
-                                        }
-                                        int tail = winLen - cut;
-                                        if (tail > 0) {
-                                            System.arraycopy(window, cut, window, 0, tail);
-                                        }
-                                        winLen = tail;
-                                        emittedOffset += cut;
-                                    }
-                                }
-                                if (stoppedEarly) break;
-                                resamplePos -= 1.0;
-                                prevSample = sample;
+                            if (!resampler.push(sample, sampleSink)) {
+                                stoppedEarly = true;
+                                break;
                             }
                         }
                     }
                     codec.releaseOutputBuffer(outIndex, false);
                     if (stoppedEarly) {
-                        return false;
+                        return consumer.isDone();
                     }
                     if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                         outputDone = true;
                     }
                 } else if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     MediaFormat outFmt = codec.getOutputFormat();
-                    int newRate = outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)
-                            ? outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) : sampleRate;
-                    if (newRate != sampleRate) {
-                        sampleRate = newRate;
-                        hasPrevSample = false;
-                        resamplePos = 0.0;
+                    if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                        resampler.setSampleRate(outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE));
                     }
                     if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                         channels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
@@ -1046,27 +828,75 @@ final class AudioTranscriber {
                     pcmEncoding = readPcmEncoding(outFmt);
                 }
             }
-
-            if (cancelCheck != null && cancelCheck.isCancelled()) {
-                return false;
-            }
-            if (winLen > 0) {
-                return consumer.onWindow(window, winLen, emittedOffset, true, durationUs);
-            }
-            return true;
+            return cancelCheck == null || !cancelCheck.isCancelled();
         } finally {
-            if (codec != null) {
-                try {
-                    codec.stop();
-                } catch (RuntimeException ignored) {
-                }
-                try {
-                    codec.release();
-                } catch (RuntimeException ignored) {
-                }
-            }
-            extractor.release();
+            releaseMediaQuietly(extractor, codec);
         }
+    }
+
+    /**
+     * Single-pass sequential 16 kHz mono decoder feeding samples into a
+     * {@link AudioChunker.SlidingChunkExtractor}. Uses the exact same decoding
+     * and resampling pipeline as {@link #decodeTo16kMono(File, CancelCheck)}.
+     */
+    static boolean decodeSequential16k(File file,
+                                       AudioChunker.SlidingChunkExtractor extractor,
+                                       CancelCheck cancelCheck) throws IOException {
+        return AudioChunker.decodeSequential16kFromSource(
+                consumer -> decodePcm16kStream(file, cancelCheck, consumer),
+                extractor);
+    }
+
+    /**
+     * Single-pass streaming decoder that resamples to 16 kHz mono on the fly
+     * and flushes bounded {@link #STREAM_WINDOW_SAMPLES} windows cut on quiet
+     * pause boundaries. Peak PCM allocation is bounded to one window (~11 MiB).
+     */
+    static boolean decodeWindows(File file, WindowConsumer consumer, CancelCheck cancelCheck)
+            throws IOException {
+        float[] window = new float[STREAM_WINDOW_SAMPLES + 4096];
+        int[] winLen = {0};
+        long[] emittedOffset = {0L};
+        long[] durationHolder = {-1L};
+        int[] maxSamplesHolder = {AudioChunker.SAMPLE_RATE * 60 * 120};
+
+        boolean completed = decodePcm16kStream(file, cancelCheck, new AudioChunker.Pcm16kStreamConsumer() {
+            @Override
+            public void onStreamOpened(long durationUs, int baseMaxSamples) {
+                durationHolder[0] = durationUs;
+                maxSamplesHolder[0] = baseMaxSamples;
+            }
+
+            @Override
+            public boolean onSample(float sample16k) throws IOException {
+                if (emittedOffset[0] + winLen[0] >= maxSamplesHolder[0]) {
+                    throw new IOException("Audio exceeds bounded transcription memory limit");
+                }
+                window[winLen[0]++] = sample16k;
+                if (winLen[0] >= STREAM_WINDOW_SAMPLES) {
+                    int cut = AudioChunker.findQuietBoundary(
+                            window, winLen[0], WINDOW_TAIL_SEARCH_SAMPLES);
+                    if (cut <= 0) cut = winLen[0];
+                    if (!consumer.onWindow(window, cut, emittedOffset[0], false, durationHolder[0])) {
+                        return false;
+                    }
+                    int tail = winLen[0] - cut;
+                    if (tail > 0) {
+                        System.arraycopy(window, cut, window, 0, tail);
+                    }
+                    winLen[0] = tail;
+                    emittedOffset[0] += cut;
+                }
+                return true;
+            }
+        });
+        if (!completed || (cancelCheck != null && cancelCheck.isCancelled())) {
+            return false;
+        }
+        if (winLen[0] > 0) {
+            return consumer.onWindow(window, winLen[0], emittedOffset[0], true, durationHolder[0]);
+        }
+        return true;
     }
 
     /**
@@ -1084,167 +914,9 @@ final class AudioTranscriber {
 
     static float[] decodeTo16kMono(File file, CancelCheck cancelCheck, int diarizationMaxSamples)
             throws IOException {
-        MediaExtractor extractor = new MediaExtractor();
-        MediaCodec codec = null;
-        try {
-            extractor.setDataSource(file.getAbsolutePath());
-            int trackIndex = -1;
-            MediaFormat format = null;
-            for (int i = 0; i < extractor.getTrackCount(); i++) {
-                MediaFormat f = extractor.getTrackFormat(i);
-                String mime = f.getString(MediaFormat.KEY_MIME);
-                if (mime != null && mime.startsWith("audio/")) {
-                    trackIndex = i;
-                    format = f;
-                    break;
-                }
-            }
-            if (trackIndex < 0 || format == null) {
-                throw new IOException("No audio track found in " + file.getName());
-            }
-            extractor.selectTrack(trackIndex);
-            String mime = format.getString(MediaFormat.KEY_MIME);
-            int sampleRate = format.containsKey(MediaFormat.KEY_SAMPLE_RATE)
-                    ? format.getInteger(MediaFormat.KEY_SAMPLE_RATE) : AudioChunker.SAMPLE_RATE;
-            int channels = format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
-                    ? format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 1;
-            int pcmEncoding = readPcmEncoding(format);
-            long durationUs = format.containsKey(MediaFormat.KEY_DURATION)
-                    ? format.getLong(MediaFormat.KEY_DURATION) : -1L;
-
-            codec = MediaCodec.createDecoderByType(mime);
-            codec.configure(format, null, null, 0);
-            codec.start();
-
-            final int baseMaxSamples = AudioImporter.isImportedFile(file)
-                    ? (int) ((AudioImporter.MAX_IMPORT_TRANSCRIBE_MS / 1000L) * AudioChunker.SAMPLE_RATE)
-                    : AudioChunker.SAMPLE_RATE * 60 * 120; // 2h safety cap for local recorder files
-            final boolean budgetCapped = diarizationMaxSamples > 0 && diarizationMaxSamples < baseMaxSamples;
-            final int maxSamples = budgetCapped ? diarizationMaxSamples : baseMaxSamples;
-            final long decodeLimitMs = AudioImporter.isImportedFile(file)
-                    ? AudioImporter.MAX_IMPORT_TRANSCRIBE_MS : Long.MAX_VALUE;
-            if (decodeLimitMs < Long.MAX_VALUE && durationUs > 0L && (durationUs / 1000L) > decodeLimitMs) {
-                throw new IOException("Imported audio exceeds 15-minute transcription limit");
-            }
-            int initialCapacity = AudioChunker.computeInitialCapacity(durationUs, maxSamples);
-            AudioChunker.BoundedFloatBuffer mono16k =
-                    new AudioChunker.BoundedFloatBuffer(initialCapacity, maxSamples);
-            double resamplePos = 0.0;
-            float prevSample = 0f;
-            boolean hasPrevSample = false;
-            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            boolean inputDone = false;
-            boolean outputDone = false;
-
-            while (!outputDone) {
-                if (cancelCheck != null && cancelCheck.isCancelled()) {
-                    return new float[0];
-                }
-                if (!inputDone) {
-                    int inIndex = codec.dequeueInputBuffer(10_000L);
-                    if (inIndex >= 0) {
-                        ByteBuffer inBuf = codec.getInputBuffer(inIndex);
-                        if (inBuf != null) {
-                            int sampleSize = extractor.readSampleData(inBuf, 0);
-                            if (sampleSize < 0) {
-                                codec.queueInputBuffer(inIndex, 0, 0, 0L,
-                                        MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                                inputDone = true;
-                            } else {
-                                long ptsUs = extractor.getSampleTime();
-                                if (ptsUs > 0L && (ptsUs / 1000L) > decodeLimitMs) {
-                                    throw new IOException("Imported audio exceeds 15-minute transcription limit");
-                                }
-                                codec.queueInputBuffer(inIndex, 0, sampleSize, ptsUs, 0);
-                                extractor.advance();
-                            }
-                        }
-                    }
-                }
-
-                int outIndex = codec.dequeueOutputBuffer(info, 10_000L);
-                if (outIndex >= 0) {
-                    ByteBuffer outBuf = codec.getOutputBuffer(outIndex);
-                    if (outBuf != null && info.size > 0) {
-                        outBuf.position(info.offset);
-                        outBuf.limit(info.offset + info.size);
-                        ByteBuffer le = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN);
-                        int ch = Math.max(1, channels);
-                        int bps = bytesPerSampleForEncoding(pcmEncoding);
-                        int frames = (info.size / bps) / ch;
-                        double step = (double) Math.max(1, sampleRate) / AudioChunker.SAMPLE_RATE;
-                        for (int f = 0; f < frames; f++) {
-                            float sample = readMonoFrame(le, ch, pcmEncoding);
-                            if (sampleRate == AudioChunker.SAMPLE_RATE) {
-                                if (!mono16k.add(sample)) {
-                                    if (budgetCapped) {
-                                        throw new DiarizationBudgetExceededException(
-                                                "Diarization PCM exceeded heap sample cap");
-                                    }
-                                    throw new IOException("Audio exceeds bounded transcription memory limit");
-                                }
-                            } else if (!hasPrevSample) {
-                                prevSample = sample;
-                                hasPrevSample = true;
-                                if (!mono16k.add(sample)) {
-                                    if (budgetCapped) {
-                                        throw new DiarizationBudgetExceededException(
-                                                "Diarization PCM exceeded heap sample cap");
-                                    }
-                                    throw new IOException("Audio exceeds bounded transcription memory limit");
-                                }
-                                resamplePos = step;
-                            } else {
-                                while (resamplePos <= 1.0) {
-                                    float interp = (float) (prevSample + (sample - prevSample) * resamplePos);
-                                    if (!mono16k.add(interp)) {
-                                        if (budgetCapped) {
-                                            throw new DiarizationBudgetExceededException(
-                                                    "Diarization PCM exceeded heap sample cap");
-                                        }
-                                        throw new IOException("Audio exceeds bounded transcription memory limit");
-                                    }
-                                    resamplePos += step;
-                                }
-                                resamplePos -= 1.0;
-                                prevSample = sample;
-                            }
-                        }
-                    }
-                    codec.releaseOutputBuffer(outIndex, false);
-                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                        outputDone = true;
-                    }
-                } else if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    MediaFormat outFmt = codec.getOutputFormat();
-                    int newRate = outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)
-                            ? outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) : sampleRate;
-                    if (newRate != sampleRate) {
-                        sampleRate = newRate;
-                        hasPrevSample = false;
-                        resamplePos = 0.0;
-                    }
-                    if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                        channels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
-                    }
-                    pcmEncoding = readPcmEncoding(outFmt);
-                }
-            }
-
-            return mono16k.toArray();
-        } finally {
-            if (codec != null) {
-                try {
-                    codec.stop();
-                } catch (RuntimeException ignored) {
-                }
-                try {
-                    codec.release();
-                } catch (RuntimeException ignored) {
-                }
-            }
-            extractor.release();
-        }
+        return AudioChunker.decodeTo16kMonoFromSource(
+                consumer -> decodePcm16kStream(file, cancelCheck, consumer),
+                diarizationMaxSamples);
     }
 
     /**
@@ -1310,21 +982,7 @@ final class AudioTranscriber {
         MediaCodec codec = null;
         try {
             extractor.setDataSource(file.getAbsolutePath());
-            int trackIndex = -1;
-            MediaFormat format = null;
-            for (int i = 0; i < extractor.getTrackCount(); i++) {
-                MediaFormat f = extractor.getTrackFormat(i);
-                String mime = f.getString(MediaFormat.KEY_MIME);
-                if (mime != null && mime.startsWith("audio/")) {
-                    trackIndex = i;
-                    format = f;
-                    break;
-                }
-            }
-            if (trackIndex < 0 || format == null) {
-                throw new IOException("No audio track found in " + file.getName());
-            }
-            extractor.selectTrack(trackIndex);
+            MediaFormat format = selectAudioTrack(extractor, file.getName());
             extractor.seekTo(seekUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
 
             String mime = format.getString(MediaFormat.KEY_MIME);
@@ -1344,9 +1002,9 @@ final class AudioTranscriber {
                             ((endMs - startMs + 2000L) * AudioChunker.SAMPLE_RATE) / 1000L));
             AudioChunker.BoundedFloatBuffer mono16k = new AudioChunker.BoundedFloatBuffer(
                     Math.min(maxSlice16k, 65_536), maxSlice16k);
-            double resamplePos = 0.0;
-            float prevSample = 0f;
-            boolean hasPrevSample = false;
+            AudioChunker.StreamingLinearResampler resampler =
+                    new AudioChunker.StreamingLinearResampler(sampleRate);
+            final AudioChunker.StreamingLinearResampler.SampleSink sliceSink = mono16k::add;
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             boolean inputDone = false;
             boolean outputDone = false;
@@ -1382,36 +1040,18 @@ final class AudioTranscriber {
                         int ch = Math.max(1, channels);
                         int bps = bytesPerSampleForEncoding(pcmEncoding);
                         int frameCount = (info.size / bps) / ch;
-                        long bufDurUs = sampleRate > 0 ? (frameCount * 1_000_000L) / sampleRate : 0L;
+                        int rate = resampler.sampleRate();
+                        long bufDurUs = rate > 0 ? (frameCount * 1_000_000L) / rate : 0L;
                         if (framePtsUs + bufDurUs >= startUs && framePtsUs <= endUs) {
                             outBuf.position(info.offset);
                             outBuf.limit(info.offset + info.size);
                             ByteBuffer le = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN);
-                            double step = (double) Math.max(1, sampleRate) / AudioChunker.SAMPLE_RATE;
                             for (int f = 0; f < frameCount; f++) {
-                                long samplePts = framePtsUs + (f * 1_000_000L) / Math.max(1, sampleRate);
+                                long samplePts = framePtsUs + (f * 1_000_000L) / Math.max(1, rate);
                                 float sampleVal = readMonoFrame(le, ch, pcmEncoding);
                                 if (samplePts >= startUs && samplePts <= endUs) {
-                                    if (sampleRate == AudioChunker.SAMPLE_RATE) {
-                                        if (!mono16k.add(sampleVal)) break;
-                                    } else if (!hasPrevSample) {
-                                        prevSample = sampleVal;
-                                        hasPrevSample = true;
-                                        if (!mono16k.add(sampleVal)) break;
-                                        resamplePos = step;
-                                    } else {
-                                        boolean full = false;
-                                        while (resamplePos <= 1.0) {
-                                            float interp = (float) (prevSample + (sampleVal - prevSample) * resamplePos);
-                                            if (!mono16k.add(interp)) {
-                                                full = true;
-                                                break;
-                                            }
-                                            resamplePos += step;
-                                        }
-                                        if (full) break;
-                                        resamplePos -= 1.0;
-                                        prevSample = sampleVal;
+                                    if (!resampler.push(sampleVal, sliceSink)) {
+                                        break;
                                     }
                                 }
                             }
@@ -1424,12 +1064,8 @@ final class AudioTranscriber {
                     }
                 } else if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     MediaFormat outFmt = codec.getOutputFormat();
-                    int newRate = outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)
-                            ? outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) : sampleRate;
-                    if (newRate != sampleRate) {
-                        sampleRate = newRate;
-                        hasPrevSample = false;
-                        resamplePos = 0.0;
+                    if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                        resampler.setSampleRate(outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE));
                     }
                     if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                         channels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
@@ -1440,17 +1076,7 @@ final class AudioTranscriber {
 
             return mono16k.toArray();
         } finally {
-            if (codec != null) {
-                try {
-                    codec.stop();
-                } catch (RuntimeException ignored) {
-                }
-                try {
-                    codec.release();
-                } catch (RuntimeException ignored) {
-                }
-            }
-            extractor.release();
+            releaseMediaQuietly(extractor, codec);
         }
     }
 

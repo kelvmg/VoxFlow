@@ -3,6 +3,7 @@ package dev.voxflow.app;
 import android.annotation.SuppressLint;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.drawable.GradientDrawable;
@@ -2734,6 +2735,43 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         previewStopCallback = null;
     }
 
+    static boolean acquirePlaybackFocusForDetail(
+            AudioFocusPauser pauser,
+            Context context,
+            AudioFocusPauser.InterruptionListener onInterrupted,
+            Runnable onDeniedCleanup) {
+        if (pauser.requestForPlayback(context, onInterrupted)) {
+            return true;
+        }
+        MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.PLAYER);
+        if (onDeniedCleanup != null) {
+            onDeniedCleanup.run();
+        }
+        return false;
+    }
+
+    private boolean requestPlaybackFocusOrAbort(long positionMs,
+                                                boolean scrollHighlight,
+                                                Runnable onAborted) {
+        return acquirePlaybackFocusForDetail(
+                playbackFocus,
+                this,
+                headsetDisconnected -> mainHandler.post(this::pausePlayback),
+                () -> {
+                    clearPreviewAutoStop();
+                    if (playToggleButton != null) {
+                        playToggleButton.setImageResource(R.drawable.ic_play);
+                        playToggleButton.setContentDescription(getString(R.string.recording_detail_play));
+                    }
+                    Snackbar.make(titleView, R.string.audio_conflict_busy, Snackbar.LENGTH_LONG).show();
+                    updateDockSpeakerPill(positionMs);
+                    updateActiveTurnHighlight(positionMs, false, scrollHighlight);
+                    if (onAborted != null) {
+                        onAborted.run();
+                    }
+                });
+    }
+
     private void playTurnPreview(TranscriptTurns.Turn turn, Runnable onStopped) {
         if (player == null || !playerPrepared || !turn.hasTimestamp()) {
             if (onStopped != null) onStopped.run();
@@ -2756,8 +2794,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         timelineView.setProgressMs(target);
         playerTimeView.setText(RecorderMark.formatTime(target) + " / " + RecorderMark.formatTime(dur));
         if (!player.isPlaying()) {
-            playbackFocus.requestForPlayback(this, headsetDisconnected ->
-                    mainHandler.post(this::pausePlayback));
+            if (!requestPlaybackFocusOrAbort(target, false, onStopped)) {
+                return;
+            }
             player.start();
             playToggleButton.setImageResource(R.drawable.ic_pause);
             playToggleButton.setContentDescription(getString(R.string.recording_detail_pause));
@@ -2783,8 +2822,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 if (msg != null) Snackbar.make(titleView, msg, Snackbar.LENGTH_LONG).show();
                 return;
             }
-            playbackFocus.requestForPlayback(this, headsetDisconnected ->
-                    mainHandler.post(this::pausePlayback));
+            if (!requestPlaybackFocusOrAbort(player.getCurrentPosition(), false, null)) {
+                return;
+            }
             player.start();
             applyPlaybackSpeedIfPlaying();
             playToggleButton.setImageResource(R.drawable.ic_pause);
@@ -2834,8 +2874,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         int target = (int) Math.min(clamped, player.getDuration());
         player.seekTo(target);
         if (!player.isPlaying()) {
-            playbackFocus.requestForPlayback(this, headsetDisconnected ->
-                    mainHandler.post(this::pausePlayback));
+            if (!requestPlaybackFocusOrAbort(target, true, null)) {
+                return;
+            }
             player.start();
             playToggleButton.setImageResource(R.drawable.ic_pause);
             playToggleButton.setContentDescription(getString(R.string.recording_detail_pause));

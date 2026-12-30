@@ -8,7 +8,6 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.database.ContentObserver;
 import android.graphics.drawable.GradientDrawable;
-import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -49,7 +48,6 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.snackbar.Snackbar;
 
 import java.io.File;
-import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -105,41 +103,20 @@ public class HomeActivity extends AppCompatActivity
         return t;
     });
 
+    private static final String[] SEARCH_QUERY_KEYS = {STATE_Q_REC, STATE_Q_NOTES, STATE_Q_DLG};
+    private static final String[] SEARCH_OPEN_KEYS = {
+            STATE_SEARCH_OPEN_REC, STATE_SEARCH_OPEN_NOTES, STATE_SEARCH_OPEN_DLG
+    };
+
     private int activeTab = TAB_RECORDINGS;
-    private String queryRecordings = "";
-    private String queryNotes = "";
-    private String queryDialogues = "";
-    private boolean searchOpenRecordings = false;
-    private boolean searchOpenNotes = false;
-    private boolean searchOpenDialogues = false;
+    private final HomeTabSearchState tabSearch = new HomeTabSearchState();
     private boolean suppressSearchWatcher = false;
     private long activeSpeakerProfileId = -1L;
     private String activeSpeakerName = "";
     private int lastFilteredCount = 0;
 
     // Inline list audio preview player
-    private MediaPlayer listPlayer;
-    private AudioFocusPauser listAudioFocus;
-    private long playingEntryId = -1L;
-    private RecordingWaveBarView playingWaveView;
-    private final Runnable playbackTicker = new Runnable() {
-        @Override
-        public void run() {
-            if (listPlayer != null && playingEntryId > 0) {
-                try {
-                    int dur = listPlayer.getDuration();
-                    int pos = listPlayer.getCurrentPosition();
-                    if (dur > 0 && playingWaveView != null) {
-                        playingWaveView.setProgress((float) pos / (float) dur);
-                    }
-                    if (listPlayer.isPlaying()) {
-                        mainHandler.postDelayed(this, 80L);
-                    }
-                } catch (RuntimeException ignored) {
-                }
-            }
-        }
-    };
+    private HomeListAudioPlayer listAudioPlayer;
 
     // Shared root header
     private View rootHeaderNormal;
@@ -232,7 +209,11 @@ public class HomeActivity extends AppCompatActivity
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_home);
         store = JournalStore.get(this);
-        listAudioFocus = new AudioFocusPauser();
+        listAudioPlayer = new HomeListAudioPlayer(this, mainHandler, () -> {
+            if (!isFinishing() && !isDestroyed()) {
+                refreshRecordingsTab();
+            }
+        });
 
         bindViews();
         wireListeners();
@@ -251,12 +232,7 @@ public class HomeActivity extends AppCompatActivity
 
         if (savedInstanceState != null) {
             activeTab = savedInstanceState.getInt(STATE_TAB, TAB_RECORDINGS);
-            queryRecordings = savedInstanceState.getString(STATE_Q_REC, "");
-            queryNotes = savedInstanceState.getString(STATE_Q_NOTES, "");
-            queryDialogues = savedInstanceState.getString(STATE_Q_DLG, "");
-            searchOpenRecordings = savedInstanceState.getBoolean(STATE_SEARCH_OPEN_REC, !queryRecordings.isEmpty());
-            searchOpenNotes = savedInstanceState.getBoolean(STATE_SEARCH_OPEN_NOTES, !queryNotes.isEmpty());
-            searchOpenDialogues = savedInstanceState.getBoolean(STATE_SEARCH_OPEN_DLG, !queryDialogues.isEmpty());
+            tabSearch.restoreFrom(savedInstanceState, SEARCH_QUERY_KEYS, SEARCH_OPEN_KEYS);
             activeSpeakerProfileId = savedInstanceState.getLong(STATE_SPEAKER_ID, -1L);
             activeSpeakerName = savedInstanceState.getString(STATE_SPEAKER_NAME, "");
             int sRec = savedInstanceState.getInt(STATE_SCROLL_REC, 0);
@@ -318,12 +294,7 @@ public class HomeActivity extends AppCompatActivity
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putInt(STATE_TAB, activeTab);
-        outState.putString(STATE_Q_REC, queryRecordings);
-        outState.putString(STATE_Q_NOTES, queryNotes);
-        outState.putString(STATE_Q_DLG, queryDialogues);
-        outState.putBoolean(STATE_SEARCH_OPEN_REC, searchOpenRecordings);
-        outState.putBoolean(STATE_SEARCH_OPEN_NOTES, searchOpenNotes);
-        outState.putBoolean(STATE_SEARCH_OPEN_DLG, searchOpenDialogues);
+        tabSearch.saveTo(outState, SEARCH_QUERY_KEYS, SEARCH_OPEN_KEYS);
         outState.putLong(STATE_SPEAKER_ID, activeSpeakerProfileId);
         outState.putString(STATE_SPEAKER_NAME, activeSpeakerName);
         if (scrollRecordings != null) outState.putInt(STATE_SCROLL_REC, scrollRecordings.getScrollY());
@@ -631,40 +602,19 @@ public class HomeActivity extends AppCompatActivity
     // --- Shared Root Header & In-Header Search ---
 
     private boolean isActiveTabSearchOpen() {
-        switch (activeTab) {
-            case TAB_RECORDINGS: return searchOpenRecordings;
-            case TAB_NOTES: return searchOpenNotes;
-            case TAB_DIALOGUES: return searchOpenDialogues;
-            default: return false;
-        }
+        return tabSearch.isOpen(activeTab);
     }
 
     private void setActiveTabSearchOpen(boolean open) {
-        switch (activeTab) {
-            case TAB_RECORDINGS: searchOpenRecordings = open; break;
-            case TAB_NOTES: searchOpenNotes = open; break;
-            case TAB_DIALOGUES: searchOpenDialogues = open; break;
-            default: break;
-        }
+        tabSearch.setOpen(activeTab, open);
     }
 
     private String getActiveTabQuery() {
-        switch (activeTab) {
-            case TAB_RECORDINGS: return queryRecordings;
-            case TAB_NOTES: return queryNotes;
-            case TAB_DIALOGUES: return queryDialogues;
-            default: return "";
-        }
+        return tabSearch.getQuery(activeTab);
     }
 
     private void setActiveTabQuery(String q) {
-        String safe = q == null ? "" : q;
-        switch (activeTab) {
-            case TAB_RECORDINGS: queryRecordings = safe; break;
-            case TAB_NOTES: queryNotes = safe; break;
-            case TAB_DIALOGUES: queryDialogues = safe; break;
-            default: break;
-        }
+        tabSearch.setQuery(activeTab, q);
     }
 
     private void openActiveSearch() {
@@ -892,7 +842,7 @@ public class HomeActivity extends AppCompatActivity
         boolean allDone = done >= 4;
         int stepNum = Math.min(4, done + 1);
         String stepText = getString(R.string.settings_step_of_4, stepNum);
-        boolean hideForSearch = searchOpenRecordings || !queryRecordings.trim().isEmpty();
+        boolean hideForSearch = tabSearch.isOpen(TAB_RECORDINGS) || tabSearch.hasNonBlankQuery(TAB_RECORDINGS);
         cardRecQuickstart.setVisibility((allDone || hideForSearch) ? View.GONE : View.VISIBLE);
         txtRecQuickstartStep.setText(stepText);
         rowSettingsQuickstart.setVisibility(allDone ? View.GONE : View.VISIBLE);
@@ -902,7 +852,8 @@ public class HomeActivity extends AppCompatActivity
     // --- Tab 0: Recordings ---
 
     private void refreshRecordingsTab() {
-        List<JournalEntry> all = store.list(JournalEntry.KIND_RECORDING, queryRecordings);
+        String recQuery = tabSearch.getQuery(TAB_RECORDINGS);
+        List<JournalEntry> all = store.list(JournalEntry.KIND_RECORDING, recQuery);
         List<JournalEntry> filtered = new ArrayList<>();
         for (JournalEntry e : all) {
             if (activeSpeakerProfileId > 0 || !activeSpeakerName.isEmpty()) {
@@ -927,9 +878,9 @@ public class HomeActivity extends AppCompatActivity
         renderActiveJobs();
         refreshQuickStartCards();
 
-        playingWaveView = null;
+        listAudioPlayer.clearWaveView();
         listRecordingsContainer.removeAllViews();
-        boolean searching = !queryRecordings.trim().isEmpty() || hasSpeakerFilter;
+        boolean searching = tabSearch.hasNonBlankQuery(TAB_RECORDINGS) || hasSpeakerFilter;
         if (filtered.isEmpty()) {
             emptyRecordings.setVisibility(View.VISIBLE);
             if (searching) {
@@ -1151,7 +1102,7 @@ public class HomeActivity extends AppCompatActivity
             playBtn.setLayoutParams(plp);
             playBtn.setBackgroundResource(R.drawable.bg_play_circle);
             boolean blockedByRecorder = RecorderService.isActive() || MicrophoneArbiter.isPlaybackBlockedByRecorder();
-            boolean isPlayingThis = !blockedByRecorder && playingEntryId == entry.id;
+            boolean isPlayingThis = !blockedByRecorder && listAudioPlayer.isPlayingEntry(entry.id);
             String recTitle = entry.title.isEmpty() ? getString(R.string.nav_recordings) : entry.title;
             playBtn.setImageResource(isPlayingThis ? R.drawable.vf_stop : R.drawable.vf_contour_play);
             playBtn.setColorFilter(isPlayingThis ? primary : onSurface);
@@ -1181,13 +1132,7 @@ public class HomeActivity extends AppCompatActivity
             wave.setLayoutParams(wlp);
             wave.setPeaks(JournalEntry.decodePeaks(entry.peaksJson));
             if (isPlayingThis) {
-                playingWaveView = wave;
-                if (listPlayer != null) {
-                    try {
-                        int dur = listPlayer.getDuration();
-                        if (dur > 0) wave.setProgress((float) listPlayer.getCurrentPosition() / (float) dur);
-                    } catch (RuntimeException ignored) {}
-                }
+                listAudioPlayer.bindWaveView(entry.id, wave);
             }
             audioRow.addView(wave);
 
@@ -1201,8 +1146,9 @@ public class HomeActivity extends AppCompatActivity
             card.addView(audioRow);
         }
 
-        if (!queryRecordings.trim().isEmpty()) {
-            JournalSearchMatch match = JournalSearchMatch.findMatch(entry, queryRecordings);
+        String recQuery = tabSearch.getQuery(TAB_RECORDINGS);
+        if (!recQuery.trim().isEmpty()) {
+            JournalSearchMatch match = JournalSearchMatch.findMatch(entry, recQuery);
             if (match != null && !match.snippet.isEmpty()) {
                 TextView snippetView = new TextView(this);
                 LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
@@ -1217,7 +1163,7 @@ public class HomeActivity extends AppCompatActivity
                 snippetView.setEllipsize(TextUtils.TruncateAt.END);
                 snippetView.setText(JournalSearchMatch.highlightMatch(
                         match.snippet,
-                        queryRecordings,
+                        recQuery,
                         getColor(R.color.md_primary_container),
                         getColor(R.color.md_on_primary_container)));
                 card.addView(snippetView);
@@ -1237,63 +1183,13 @@ public class HomeActivity extends AppCompatActivity
     }
 
     private void toggleListAudioPlayback(JournalEntry entry) {
-        if (playingEntryId == entry.id) {
-            stopListPlayback();
-            refreshRecordingsTab();
-            return;
-        }
-        if (MicrophoneArbiter.isPlaybackBlockedByRecorder()
-                || !MicrophoneArbiter.tryAcquirePlayback(MicrophoneArbiter.Owner.PLAYER)) {
-            String msg = MicrophoneArbiter.conflictMessage(this,
-                    MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.PLAYER));
-            if (msg != null) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        stopListPlayback();
-        if (!MicrophoneArbiter.tryAcquirePlayback(MicrophoneArbiter.Owner.PLAYER)) {
-            return;
-        }
-        File file = store.audioFileFor(entry);
-        if (file == null || !file.exists()) {
-            Toast.makeText(this, R.string.recorder_error_no_audio, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        try {
-            listAudioFocus.requestForPlayback(this, headsetDisconnected ->
-                    mainHandler.post(() -> {
-                        stopListPlayback();
-                        refreshRecordingsTab();
-                    }));
-            listPlayer = new MediaPlayer();
-            listPlayer.setDataSource(file.getAbsolutePath());
-            listPlayer.setOnCompletionListener(mp -> {
-                stopListPlayback();
-                refreshRecordingsTab();
-            });
-            listPlayer.prepare();
-            listPlayer.start();
-            playingEntryId = entry.id;
-            refreshRecordingsTab();
-            mainHandler.post(playbackTicker);
-        } catch (IOException | RuntimeException e) {
-            stopListPlayback();
-            Toast.makeText(this, R.string.recorder_error_decode, Toast.LENGTH_SHORT).show();
-        }
+        listAudioPlayer.toggle(entry.id, store.audioFileFor(entry));
     }
 
     private void stopListPlayback() {
-        mainHandler.removeCallbacks(playbackTicker);
-        playingEntryId = -1L;
-        playingWaveView = null;
-        if (listPlayer != null) {
-            try { listPlayer.stop(); } catch (RuntimeException ignored) {}
-            try { listPlayer.release(); } catch (RuntimeException ignored) {}
-            listPlayer = null;
+        if (listAudioPlayer != null) {
+            listAudioPlayer.stop();
         }
-        if (listAudioFocus != null) {
-            listAudioFocus.abandon(this);
-        }
-        MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.PLAYER);
     }
 
     private void showRecordingMenu(View anchor, JournalEntry entry) {
@@ -1437,7 +1333,7 @@ public class HomeActivity extends AppCompatActivity
     // --- Tab 1: Notes ---
 
     private void refreshNotesTab() {
-        List<JournalEntry> notes = store.list(JournalEntry.KIND_NOTE, queryNotes);
+        List<JournalEntry> notes = store.list(JournalEntry.KIND_NOTE, tabSearch.getQuery(TAB_NOTES));
         if (activeTab == TAB_NOTES) {
             lastFilteredCount = notes.size();
         }
@@ -1474,7 +1370,7 @@ public class HomeActivity extends AppCompatActivity
         }
 
         listNotesContainer.removeAllViews();
-        boolean searching = !queryNotes.trim().isEmpty();
+        boolean searching = tabSearch.hasNonBlankQuery(TAB_NOTES);
         if (notes.isEmpty()) {
             emptyNotes.setVisibility(View.VISIBLE);
             emptyNotesTitle.setText(searching ? R.string.journal_empty_search_title : R.string.journal_empty_notes_title);
@@ -1657,13 +1553,13 @@ public class HomeActivity extends AppCompatActivity
     // --- Tab 2: Dialogues ---
 
     private void refreshDialoguesTab() {
-        List<JournalEntry> dialogues = store.list(JournalEntry.KIND_DIALOGUE, queryDialogues);
+        List<JournalEntry> dialogues = store.list(JournalEntry.KIND_DIALOGUE, tabSearch.getQuery(TAB_DIALOGUES));
         if (activeTab == TAB_DIALOGUES) {
             lastFilteredCount = dialogues.size();
         }
 
         listDialoguesContainer.removeAllViews();
-        boolean searching = !queryDialogues.trim().isEmpty();
+        boolean searching = tabSearch.hasNonBlankQuery(TAB_DIALOGUES);
         if (dialogues.isEmpty()) {
             emptyDialogues.setVisibility(View.VISIBLE);
             if (searching) {
@@ -1829,7 +1725,7 @@ public class HomeActivity extends AppCompatActivity
                 .setMessage(entry.title.isEmpty() ? getString(deletedMessageRes) : entry.title)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.journal_delete, (d, w) -> {
-                    if (playingEntryId == entry.id) stopListPlayback();
+                    if (listAudioPlayer.isPlayingEntry(entry.id)) stopListPlayback();
                     long timeoutMs = DeletionFinalizer.softDeleteWithUndo(this, entry.id, (id, mirrorRes) ->
                             mainHandler.post(() -> showMirrorDeleteFeedback(mirrorRes)));
                     if (timeoutMs <= 0) return;
@@ -2013,7 +1909,7 @@ public class HomeActivity extends AppCompatActivity
         updateRecordingBanner(active, paused, elapsedMs);
         if (active != lastRecorderActiveState) {
             lastRecorderActiveState = active;
-            if (active && playingEntryId > 0) {
+            if (active && listAudioPlayer.isPlaying()) {
                 stopListPlayback();
             }
             refreshRecordingsTab();

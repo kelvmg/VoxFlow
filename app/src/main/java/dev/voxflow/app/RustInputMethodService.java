@@ -147,37 +147,11 @@ public class RustInputMethodService extends InputMethodService {
     private boolean windowVisible = false;
     private Object backInvokedCallback;
     private boolean backCallbackRegistered = false;
-    private boolean deleteSlideInProgress = false;
-    private int deleteSlideRestoreSession = -1;
-    private int deleteSlideRestoreCursor = -1;
-    private int deleteSlideSession = -1;
-    private int deleteSlideBaseCursor = -1;
-    private int deleteSlideExpectedStart = -1;
-    private int deleteSlideExpectedEnd = -1;
-    private String deleteSlideTextBefore = null;
-    private String deleteSlideExpectedText = null;
-    private boolean deleteSlideHasSelection = false;
-    private int deleteSlideSelectedChars = 0;
+    private final ImeDeleteSlideSession deleteSlide = new ImeDeleteSlideSession();
     // Transcribed text waiting to be committed because no editor was focused
-    // when transcription finished. This happens on long transcribes where the
-    // target field (e.g. a web field in Firefox/Gemini) drops focus while we
-    // process audio. Flushed from onStartInputView once the *same* field is
-    // focused again so text is never lost and never lands in another field.
-    private String pendingCommitText = null;
-    // The raw transcript behind pendingCommitText. If processing is turned off
-    // before the text is flushed, the raw text is inserted instead.
-    private String pendingCommitRaw = null;
-    // Consent period the pending answer was produced in. Toggling processing
-    // off and back on before the field returns ends that period, so the answer
-    // must not be inserted any more.
-    private long pendingCommitEpoch = -1L;
-    private long pendingCommitTranslationEpoch = -1L;
-    private String pendingCommitTargetLanguage = "";
-    private String pendingCommitRecipient = "";
-    private EditorTarget pendingCommitTarget = null;
-    private int pendingCommitSession = -1;
-    private int pendingCommitSeq = -1;
-    private int[] pendingCommitSelection = null;
+    // when transcription finished. Flushed from onStartInputView once the
+    // *same* field is focused again so text is never lost or misrouted.
+    private ImeDeferredCommit pendingCommit = null;
 
     // One dictation = one sequence number. Cancelling, hiding with
     // "stop on hide", or starting a new recording increments it, which makes
@@ -213,21 +187,12 @@ public class RustInputMethodService extends InputMethodService {
     private int noticeToken = 0;
     private int[] initialDictationSelection = null;
 
-    // Per-app style/mode routing (AppStyleRules): resolved on editor package change,
-    // overridden for the current app session if the user picks a style/mode manually in M2.
-    private String currentEditorPackage = "";
-    private AppStyleRules.Rule activeAppRule = null;
-    private boolean sessionManualStyleOverride = false;
-    private boolean sessionOverrideLocal = false;
-    private int sessionOverrideStyleIndex = -1;
-    private EditorTarget sessionOverrideTarget = null;
+    // Per-app style/mode routing (AppStyleRules) and temporary per-field M2 override.
+    private final ImeStyleSessionRouter styleRouter = new ImeStyleSessionRouter();
 
     // Local learned dictation fixes (DictationFixStore): observes manual post-dictation
     // corrections in non-password fields when user finishes editing or starts next dictation.
-    private String pendingFixInsertedText = null;
-    private int pendingFixSession = -1;
-    private int pendingFixAnchorStart = -1;
-    private boolean pendingFixFieldSensitive = false;
+    private final ImeFixObservationTracker fixObservation = new ImeFixObservationTracker();
 
     // Rotation / foldable screen-change resilience: keeps live streaming and
     // offline dictation alive across portrait <-> landscape tilts and Z Fold
@@ -397,7 +362,7 @@ public class RustInputMethodService extends InputMethodService {
                             restoreFocus(target);
                         }
                         @Override public void onSelectLocalOnly() {
-                            if (activeAppRule != null) {
+                            if (styleRouter.hasActiveAppRule()) {
                                 setSessionStyleOverride(true, -1);
                             } else {
                                 clearSessionStyleOverride();
@@ -851,7 +816,7 @@ public class RustInputMethodService extends InputMethodService {
             return;
         }
         if (PostProcessingSettings.isEnabled(this)) {
-            if (activeAppRule != null) {
+            if (styleRouter.hasActiveAppRule()) {
                 setSessionStyleOverride(false, index);
             } else {
                 clearSessionStyleOverride();
@@ -863,7 +828,7 @@ public class RustInputMethodService extends InputMethodService {
         styleController.closeSilently();
         // When a per-app rule is active and global processing is OFF, always show the explicit
         // consent sheet instead of silently re-enabling global processing for all apps.
-        if (activeAppRule == null && PostProcessingSettings.hasProcessingConsent(this)) {
+        if (!styleRouter.hasActiveAppRule() && PostProcessingSettings.hasProcessingConsent(this)) {
             clearSessionStyleOverride();
             VariantStore.setSelected(this, index);
             PostProcessingSettings.enableProcessingMode(this, PostProcessingSettings.recipientKey(this));
@@ -881,9 +846,9 @@ public class RustInputMethodService extends InputMethodService {
             return;
         }
         if (PostProcessingSettings.isEnabled(this)) {
-            if (activeAppRule != null) {
-                int resolvedStyle = styleIndex >= 0 ? styleIndex
-                        : (activeAppRule.isLocal() ? VariantStore.getSelected(this) : activeAppRule.variantIndex);
+            if (styleRouter.hasActiveAppRule()) {
+                int resolvedStyle = styleRouter.resolveOverrideStyleForServer(
+                        styleIndex, VariantStore.getSelected(this));
                 setSessionStyleOverride(false, resolvedStyle);
             } else {
                 clearSessionStyleOverride();
@@ -893,7 +858,7 @@ public class RustInputMethodService extends InputMethodService {
             return;
         }
         // When a per-app rule is active and global processing is OFF, require explicit consent.
-        if (activeAppRule == null && PostProcessingSettings.hasProcessingConsent(this)) {
+        if (!styleRouter.hasActiveAppRule() && PostProcessingSettings.hasProcessingConsent(this)) {
             clearSessionStyleOverride();
             if (styleIndex >= 0) VariantStore.setSelected(this, styleIndex);
             PostProcessingSettings.enableProcessingMode(this, PostProcessingSettings.recipientKey(this));
@@ -937,8 +902,8 @@ public class RustInputMethodService extends InputMethodService {
         // If this app/session was overridden to local while global processing is on,
         // selecting a translation language explicitly lifts the local override for this session.
         if (!effectiveProcessingEnabled()) {
-            int resolvedStyle = (activeAppRule != null && !activeAppRule.isLocal())
-                    ? activeAppRule.variantIndex : VariantStore.getSelected(this);
+            int resolvedStyle = styleRouter.resolveOverrideStyleForServer(
+                    -1, VariantStore.getSelected(this));
             setSessionStyleOverride(false, resolvedStyle);
         }
         TranslationSettings.select(this, language);
@@ -959,9 +924,8 @@ public class RustInputMethodService extends InputMethodService {
         }
         if (mode == ImeSheetController.ConsentMode.PROCESSING_ONLY) {
             PostProcessingSettings.enableProcessingMode(this, currentRecipient);
-            if (activeAppRule != null) {
-                int resolvedStyle = styleIndex >= 0 ? styleIndex
-                        : (!activeAppRule.isLocal() ? activeAppRule.variantIndex : -1);
+            if (styleRouter.hasActiveAppRule()) {
+                int resolvedStyle = styleRouter.resolveOverrideStyleForServer(styleIndex, -1);
                 setSessionStyleOverride(false, resolvedStyle);
             } else {
                 clearSessionStyleOverride();
@@ -969,8 +933,8 @@ public class RustInputMethodService extends InputMethodService {
             }
         } else {
             PostProcessingSettings.enableTranslationMode(this, currentRecipient, language);
-            if (activeAppRule != null) {
-                int resolvedStyle = !activeAppRule.isLocal() ? activeAppRule.variantIndex : -1;
+            if (styleRouter.hasActiveAppRule()) {
+                int resolvedStyle = styleRouter.resolveOverrideStyleForServer(-1, -1);
                 setSessionStyleOverride(false, resolvedStyle);
             } else {
                 clearSessionStyleOverride();
@@ -1007,7 +971,7 @@ public class RustInputMethodService extends InputMethodService {
             sheetController.showIssueSheet(ImeSheetController.SheetKind.FAILED, null, null);
         } else if (recoveryKind == RECOVERY_RAW_IN_FIELD && retryAvailable && retryKind == RETRY_PROCESSING) {
             sheetController.showIssueSheet(ImeSheetController.SheetKind.ERROR, null, lastErrorReason);
-        } else if (recoveryKind == RECOVERY_DEFERRED && pendingCommitText != null) {
+        } else if (recoveryKind == RECOVERY_DEFERRED && pendingCommit != null) {
             sheetController.showIssueSheet(ImeSheetController.SheetKind.DEFERRED, null, null);
         } else if (recoveryKind == RECOVERY_FIELD_CHANGED) {
             sheetController.showIssueSheet(ImeSheetController.SheetKind.MOVED, null, null);
@@ -1015,30 +979,15 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void clearPendingCommit() {
-        pendingCommitText = null;
-        pendingCommitRaw = null;
-        pendingCommitEpoch = -1L;
-        pendingCommitTranslationEpoch = -1L;
-        pendingCommitTargetLanguage = "";
-        pendingCommitRecipient = "";
-        pendingCommitTarget = null;
-        pendingCommitSession = -1;
-        pendingCommitSeq = -1;
-        pendingCommitSelection = null;
+        pendingCommit = null;
     }
 
     private void setSessionStyleOverride(boolean local, int styleIndex) {
-        sessionManualStyleOverride = true;
-        sessionOverrideLocal = local;
-        sessionOverrideStyleIndex = local ? -1 : styleIndex;
-        sessionOverrideTarget = EditorTarget.from(getCurrentInputEditorInfo());
+        styleRouter.setManualOverride(local, styleIndex, EditorTarget.from(getCurrentInputEditorInfo()));
     }
 
     private void clearSessionStyleOverride() {
-        sessionManualStyleOverride = false;
-        sessionOverrideLocal = false;
-        sessionOverrideStyleIndex = -1;
-        sessionOverrideTarget = null;
+        styleRouter.clearManualOverride();
     }
 
     private void clearRecordPendingLoad() {
@@ -1368,178 +1317,26 @@ public class RustInputMethodService extends InputMethodService {
         return DeleteSlideController.computeAbsoluteCollapsedCursor(startOffset, selStart, selEnd);
     }
 
-    private static int readCollapsedAbsoluteCursor(InputConnection ic) {
-        if (ic == null) return -1;
-        if (android.os.Build.VERSION.SDK_INT >= 31) {
-            try {
-                android.view.inputmethod.SurroundingText st = ic.getSurroundingText(0, 0, 0);
-                if (st != null) {
-                    int abs = computeAbsoluteCollapsedCursor(
-                            st.getOffset(), st.getSelectionStart(), st.getSelectionEnd());
-                    if (abs >= 0) return abs;
-                    if (st.getSelectionStart() >= 0 && st.getSelectionEnd() >= 0
-                            && st.getSelectionStart() != st.getSelectionEnd()) {
-                        return -1;
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        try {
-            android.view.inputmethod.ExtractedText et =
-                    ic.getExtractedText(new android.view.inputmethod.ExtractedTextRequest(), 0);
-            if (et != null) {
-                return computeAbsoluteCollapsedCursor(et.startOffset, et.selectionStart, et.selectionEnd);
-            }
-        } catch (Throwable ignored) {
-        }
-        return -1;
-    }
-
-    private static int[] readAbsoluteSelection(InputConnection ic) {
-        if (ic == null) return null;
-        if (android.os.Build.VERSION.SDK_INT >= 31) {
-            try {
-                android.view.inputmethod.SurroundingText st = ic.getSurroundingText(0, 0, 0);
-                if (st != null && st.getOffset() >= 0
-                        && st.getSelectionStart() >= 0 && st.getSelectionEnd() >= 0) {
-                    return new int[] {
-                            st.getOffset() + st.getSelectionStart(),
-                            st.getOffset() + st.getSelectionEnd()
-                    };
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        try {
-            android.view.inputmethod.ExtractedText et =
-                    ic.getExtractedText(new android.view.inputmethod.ExtractedTextRequest(), 0);
-            if (et != null && et.startOffset >= 0
-                    && et.selectionStart >= 0 && et.selectionEnd >= 0) {
-                return new int[] {
-                        et.startOffset + et.selectionStart,
-                        et.startOffset + et.selectionEnd
-                };
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
-    }
-
     private void onDeleteSlideSelect(int wordCount) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null || wordCount <= 0) return;
         if (streaming != null) cancelStreaming(true);
-        if (!deleteSlideInProgress) {
-            int absCursor = readCollapsedAbsoluteCursor(ic);
-            if (absCursor <= 0) return;
-            CharSequence before = ic.getTextBeforeCursor(512, 0);
-            if (before == null || before.length() == 0) return;
-            deleteSlideTextBefore = before.toString();
-            deleteSlideBaseCursor = absCursor;
-            deleteSlideSession = inputSession;
-            deleteSlideExpectedStart = -1;
-            deleteSlideExpectedEnd = -1;
-            deleteSlideExpectedText = null;
-            deleteSlideHasSelection = false;
-            deleteSlideInProgress = true;
-        }
-        if (deleteSlideTextBefore == null || deleteSlideSession != inputSession || deleteSlideBaseCursor <= 0) {
-            resetDeleteSlideState();
-            return;
-        }
-        int startInBefore = DeleteSlideController.selectStartForWords(deleteSlideTextBefore, wordCount);
-        int charsToDelete = Math.max(0, deleteSlideTextBefore.length() - startInBefore);
-        if (charsToDelete <= 0 || charsToDelete > deleteSlideBaseCursor) {
-            return;
-        }
-        String expected = deleteSlideTextBefore.substring(startInBefore);
-        int selStart = deleteSlideBaseCursor - charsToDelete;
-        boolean selectedOk = ic.setSelection(selStart, deleteSlideBaseCursor);
-        if (!selectedOk) {
-            deleteSlideHasSelection = false;
-            deleteSlideExpectedStart = -1;
-            deleteSlideExpectedEnd = -1;
-            deleteSlideExpectedText = null;
-            deleteSlideSelectedChars = 0;
-            return;
-        }
-        CharSequence actual = ic.getSelectedText(0);
-        int[] liveSel = readAbsoluteSelection(ic);
-        if (!DeleteSlideController.verifySelectionRangeMatch(
-                selStart, deleteSlideBaseCursor, expected, liveSel, actual)) {
-            if (ic.setSelection(deleteSlideBaseCursor, deleteSlideBaseCursor)) {
-                deleteSlideRestoreSession = inputSession;
-                deleteSlideRestoreCursor = deleteSlideBaseCursor;
-            }
-            deleteSlideHasSelection = false;
-            deleteSlideExpectedStart = -1;
-            deleteSlideExpectedEnd = -1;
-            deleteSlideExpectedText = null;
-            deleteSlideSelectedChars = 0;
-            return;
-        }
-        deleteSlideSelectedChars = charsToDelete;
-        deleteSlideExpectedStart = selStart;
-        deleteSlideExpectedEnd = deleteSlideBaseCursor;
-        deleteSlideExpectedText = expected;
-        deleteSlideHasSelection = true;
+        deleteSlide.onSelect(ic, inputSession, wordCount);
     }
 
     private void onDeleteSlideCommit(int wordCount) {
-        if (!deleteSlideInProgress) return;
-        InputConnection ic = getCurrentInputConnection();
-        int session = deleteSlideSession;
-        int expectedStart = deleteSlideExpectedStart;
-        int expectedEnd = deleteSlideExpectedEnd;
-        String expected = deleteSlideExpectedText;
-        boolean hasSelection = deleteSlideHasSelection;
-        resetDeleteSlideState();
-        if (ic == null || session != inputSession || !hasSelection
-                || expected == null || expected.isEmpty() || expectedStart < 0 || expectedEnd <= expectedStart) {
-            return;
-        }
-        CharSequence selected = ic.getSelectedText(0);
-        int[] liveSel = readAbsoluteSelection(ic);
-        if (!DeleteSlideController.verifySelectionRangeMatch(
-                expectedStart, expectedEnd, expected, liveSel, selected)) {
-            // Editor modified, shifted, or rejected the selection between MOVE and UP: refuse to delete.
-            return;
-        }
-        cancelBatchPostProcessingOnManualEdit();
-        clearRecoveryAndRetryOnEdit();
-        ic.commitText("", 1);
+        deleteSlide.onCommit(getCurrentInputConnection(), inputSession, () -> {
+            cancelBatchPostProcessingOnManualEdit();
+            clearRecoveryAndRetryOnEdit();
+        });
     }
 
     private void onDeleteSlideCancel() {
-        if (!deleteSlideInProgress) return;
-        InputConnection ic = getCurrentInputConnection();
-        int session = deleteSlideSession;
-        int baseCursor = deleteSlideBaseCursor;
-        boolean hadSelection = deleteSlideHasSelection;
-        resetDeleteSlideState();
-        if (ic != null && session == inputSession && hadSelection && baseCursor >= 0) {
-            deleteSlideRestoreSession = session;
-            deleteSlideRestoreCursor = baseCursor;
-            if (!ic.setSelection(baseCursor, baseCursor)) {
-                deleteSlideRestoreSession = -1;
-                deleteSlideRestoreCursor = -1;
-            }
-        }
+        deleteSlide.onCancel(getCurrentInputConnection(), inputSession);
     }
 
     private void resetDeleteSlideState() {
-        deleteSlideInProgress = false;
-        deleteSlideRestoreSession = -1;
-        deleteSlideRestoreCursor = -1;
-        deleteSlideSession = -1;
-        deleteSlideBaseCursor = -1;
-        deleteSlideExpectedStart = -1;
-        deleteSlideExpectedEnd = -1;
-        deleteSlideTextBefore = null;
-        deleteSlideExpectedText = null;
-        deleteSlideHasSelection = false;
-        deleteSlideSelectedChars = 0;
+        deleteSlide.reset();
     }
 
     /**
@@ -1566,36 +1363,19 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private AppStyleRules.Rule effectiveAppRule() {
-        if (isPasswordEditor(getCurrentInputEditorInfo())) {
-            return new AppStyleRules.Rule(currentEditorPackage, currentEditorPackage,
-                    AppStyleRules.MODE_LOCAL, 0);
-        }
-        if (sessionManualStyleOverride) {
-            if (sessionOverrideLocal) {
-                return new AppStyleRules.Rule(currentEditorPackage, currentEditorPackage,
-                        AppStyleRules.MODE_LOCAL, 0);
-            }
-            if (sessionOverrideStyleIndex >= 0) {
-                return new AppStyleRules.Rule(currentEditorPackage, currentEditorPackage,
-                        AppStyleRules.MODE_STYLE, sessionOverrideStyleIndex);
-            }
-            return null;
-        }
-        return activeAppRule;
+        return styleRouter.effectiveRule(isPasswordEditor(getCurrentInputEditorInfo()));
     }
 
     private boolean effectiveProcessingEnabled() {
-        if (isPasswordEditor(getCurrentInputEditorInfo())) return false;
-        if (!PostProcessingSettings.isEnabled(this)) return false;
-        AppStyleRules.Rule rule = effectiveAppRule();
-        if (rule != null && rule.isLocal()) return false;
-        return true;
+        return styleRouter.effectiveProcessingEnabled(
+                isPasswordEditor(getCurrentInputEditorInfo()),
+                PostProcessingSettings.isEnabled(this));
     }
 
     private int effectiveStyleIndex() {
-        AppStyleRules.Rule rule = effectiveAppRule();
-        if (rule != null && !rule.isLocal()) return rule.variantIndex;
-        return VariantStore.getSelected(this);
+        return styleRouter.effectiveStyleIndex(
+                isPasswordEditor(getCurrentInputEditorInfo()),
+                VariantStore.getSelected(this));
     }
 
     static boolean isPasswordEditor(EditorInfo info) {
@@ -1611,71 +1391,15 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void recordPendingFixAnchor(InputConnection ic, EditorInfo info, String committed) {
-        if (ic == null || committed == null || committed.trim().isEmpty()) {
-            clearPendingFixObservation();
-            return;
-        }
-        if (dictationSensitive || !isDictationLearningAllowed(info)
-                || !DictationFixStore.isLearningEnabled(this)) {
-            clearPendingFixObservation();
-            return;
-        }
-        int anchor = -1;
-        android.view.inputmethod.ExtractedText et =
-                ic.getExtractedText(new android.view.inputmethod.ExtractedTextRequest(), 0);
-        if (et != null && et.startOffset >= 0 && et.selectionEnd >= 0) {
-            int absEnd = et.startOffset + et.selectionEnd;
-            anchor = Math.max(0, absEnd - committed.length());
-        }
-        pendingFixInsertedText = committed.trim();
-        pendingFixSession = inputSession;
-        pendingFixAnchorStart = anchor;
-        pendingFixFieldSensitive = false;
+        fixObservation.recordAnchor(this, ic, info, committed, inputSession, dictationSensitive);
     }
 
     private void flushPendingFixObservation() {
-        String inserted = pendingFixInsertedText;
-        int session = pendingFixSession;
-        int anchor = pendingFixAnchorStart;
-        boolean sensitive = pendingFixFieldSensitive;
-        clearPendingFixObservation();
-        if (inserted == null || inserted.isEmpty() || sensitive || session != inputSession) return;
-        if (!DictationFixStore.isLearningEnabled(this)) return;
-        InputConnection ic = getCurrentInputConnection();
-        EditorInfo info = getCurrentInputEditorInfo();
-        if (ic == null || !isDictationLearningAllowed(info)) return;
-
-        String editedSegment = null;
-        android.view.inputmethod.ExtractedText et =
-                ic.getExtractedText(new android.view.inputmethod.ExtractedTextRequest(), 0);
-        if (et != null && et.text != null && et.startOffset >= 0 && anchor >= et.startOffset) {
-            String full = et.text.toString();
-            int relAnchor = anchor - et.startOffset;
-            if (relAnchor >= 0 && relAnchor <= full.length()) {
-                int end = Math.min(full.length(), relAnchor + inserted.length() + 64);
-                int nl = full.indexOf('\n', relAnchor);
-                if (nl >= relAnchor && nl < end) end = nl;
-                editedSegment = full.substring(relAnchor, end).trim();
-            }
-        } else {
-            CharSequence before = ic.getTextBeforeCursor(inserted.length() + 48, 0);
-            if (before != null && before.length() > 0) {
-                String s = before.toString();
-                int nl = s.lastIndexOf('\n');
-                if (nl >= 0) s = s.substring(nl + 1);
-                editedSegment = s.trim();
-            }
-        }
-        if (editedSegment != null && !editedSegment.isEmpty()) {
-            DictationFixStore.observeEdit(this, inserted, editedSegment);
-        }
+        fixObservation.flush(this, getCurrentInputConnection(), getCurrentInputEditorInfo(), inputSession);
     }
 
     private void clearPendingFixObservation() {
-        pendingFixInsertedText = null;
-        pendingFixSession = -1;
-        pendingFixAnchorStart = -1;
-        pendingFixFieldSensitive = false;
+        fixObservation.clear();
     }
 
     private void insertSpace() {
@@ -1995,12 +1719,11 @@ public class RustInputMethodService extends InputMethodService {
         super.onStartInput(attribute, restarting);
         String pkg = (attribute != null && attribute.packageName != null)
                 ? attribute.packageName : "";
-        boolean pkgChanged = !pkg.equals(currentEditorPackage);
-        if (pkgChanged) {
-            currentEditorPackage = pkg;
-            clearSessionStyleOverride();
-        }
-        activeAppRule = AppStyleRules.findForPackage(this, currentEditorPackage);
+        boolean inRotation = isInRotationGrace();
+        boolean isEditor = isTextEditor(attribute);
+        styleRouter.onEditorStarted(
+                pkg, attribute, isEditor, inRotation, restarting,
+                AppStyleRules.findForPackage(this, pkg));
         if (recordPendingLoad && (!restarting || !isSameField(pendingLoadTarget, attribute, pendingLoadSession))) {
             clearRecordPendingLoad();
         }
@@ -2020,17 +1743,7 @@ public class RustInputMethodService extends InputMethodService {
         if (letterKeyboard != null) letterKeyboard.leavePanel();
         if (translationPanel != null) translationPanel.close();
         showEmojiRow(false);
-        boolean inRotation = isInRotationGrace();
-        boolean isEditor = isTextEditor(attribute);
         boolean resumed = false;
-        boolean overrideTargetChanged = sessionOverrideTarget != null
-                && !sessionOverrideTarget.matches(attribute);
-        if (sessionManualStyleOverride && !pkgChanged && isEditor
-                && (overrideTargetChanged || (!inRotation && !restarting))) {
-            // Limit temporary M2 style/local overrides to the current editor session:
-            // changing to a different field clears the override even during rotation grace.
-            clearSessionStyleOverride();
-        }
 
         if (streaming != null) {
             if (restarting && sameStreamingField(attribute)
@@ -2073,9 +1786,8 @@ public class RustInputMethodService extends InputMethodService {
                         retryStreamingText.rebind(getCurrentInputConnection());
                     }
                 }
-                if (pendingCommitText != null && pendingCommitTarget != null
-                        && pendingCommitTarget.matches(attribute)) {
-                    pendingCommitSession = inputSession;
+                if (pendingCommit != null && pendingCommit.matchesEditor(attribute)) {
+                    pendingCommit.rebindSession(inputSession);
                 }
             }
         }
@@ -2103,8 +1815,8 @@ public class RustInputMethodService extends InputMethodService {
             recoveryKind = RECOVERY_FIELD_CHANGED;
             presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
         }
-        if (inputActive && pendingCommitText != null && pendingCommitTarget != null
-                && !isSameField(pendingCommitTarget, attribute, pendingCommitSession)) {
+        if (inputActive && pendingCommit != null
+                && !isSameField(pendingCommit.target, attribute, pendingCommit.session)) {
             clearPendingCommit();
             clearRetry();
             committedGuard = null;
@@ -2170,7 +1882,7 @@ public class RustInputMethodService extends InputMethodService {
             }
         }
         Haptics.refresh(this);
-        activeAppRule = AppStyleRules.findForPackage(this, currentEditorPackage);
+        styleRouter.setActiveAppRule(AppStyleRules.findForPackage(this, styleRouter.currentEditorPackage()));
         // Rebuild the keyboard if the theme preference changed while this
         // (long-lived) keyboard service stayed alive, so it matches the app
         // setting.
@@ -2258,18 +1970,8 @@ public class RustInputMethodService extends InputMethodService {
             cancelStreaming(candidatesStart >= 0);
         }
         if (selectionChanged && !isRecording && !awaitingTranscript) {
-            if (deleteSlideInProgress) {
+            if (deleteSlide.shouldSuppressSelectionUpdate(inputSession, newSelStart, newSelEnd)) {
                 return;
-            }
-            if (deleteSlideRestoreCursor >= 0) {
-                int expectedPos = deleteSlideRestoreCursor;
-                int expectedSess = deleteSlideRestoreSession;
-                deleteSlideRestoreCursor = -1;
-                deleteSlideRestoreSession = -1;
-                if (inputSession == expectedSess
-                        && newSelStart == expectedPos && newSelEnd == expectedPos) {
-                    return;
-                }
             }
             boolean ownUpdate = committedGuard != null
                     && committedGuard.consumeExpectedSelfSelection(newSelStart, newSelEnd);
@@ -2802,7 +2504,7 @@ public class RustInputMethodService extends InputMethodService {
                 ? ImeSheetController.SheetKind.FAILED : ImeSheetController.SheetKind.ERROR;
         if (retryAvailable && (recoveryKind == RECOVERY_RAW_IN_FIELD || recoveryKind == RECOVERY_STYLED_IN_FIELD)) {
             presentIssueSheetOrLetterState(kind, reason);
-        } else if (recoveryKind == RECOVERY_DEFERRED && pendingCommitText != null) {
+        } else if (recoveryKind == RECOVERY_DEFERRED && pendingCommit != null) {
             presentIssueSheetOrLetterState(ImeSheetController.SheetKind.DEFERRED, null);
         } else {
             presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
@@ -3180,20 +2882,17 @@ public class RustInputMethodService extends InputMethodService {
 
         // No editor is focused right now: hold the text for the same field if identifiable
         // AND its exact baseline selection coordinates are known.
-        pendingCommitText = text;
-        pendingCommitRaw = rawFallback;
-        pendingCommitEpoch = dictationConfig != null
-                ? dictationConfig.consentEpoch : PostProcessingSettings.getConsentEpoch(this);
-        pendingCommitTranslationEpoch = dictationConfig != null
-                ? dictationConfig.translationEpoch : TranslationSettings.epoch(this);
-        pendingCommitTargetLanguage = dictationConfig != null && dictationConfig.targetLanguage != null
-                ? dictationConfig.targetLanguage : "";
-        pendingCommitRecipient = dictationConfig != null
-                ? dictationConfig.recipientKey : PostProcessingSettings.recipientKey(this);
-        pendingCommitTarget = target;
-        pendingCommitSession = targetInputSession;
-        pendingCommitSeq = seq;
-        pendingCommitSelection = initialDictationSelection;
+        pendingCommit = new ImeDeferredCommit(
+                text,
+                rawFallback,
+                dictationConfig != null ? dictationConfig.consentEpoch : PostProcessingSettings.getConsentEpoch(this),
+                dictationConfig != null ? dictationConfig.translationEpoch : TranslationSettings.epoch(this),
+                dictationConfig != null && dictationConfig.targetLanguage != null ? dictationConfig.targetLanguage : "",
+                dictationConfig != null ? dictationConfig.recipientKey : PostProcessingSettings.recipientKey(this),
+                target,
+                targetInputSession,
+                seq,
+                initialDictationSelection);
         finishDictationUi();
         clearRetry();
         committedGuard = null;
@@ -3251,7 +2950,7 @@ public class RustInputMethodService extends InputMethodService {
             if (retryAvailable && noticeKind == NOTICE_ERROR) return;
             noticeKind = NOTICE_NONE;
             noticeText = null;
-            if (recoveryKind != RECOVERY_DEFERRED || pendingCommitText == null) {
+            if (recoveryKind != RECOVERY_DEFERRED || pendingCommit == null) {
                 recoveryKind = RECOVERY_NONE;
             }
             lastStatus = "Ready";
@@ -3341,36 +3040,34 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void flushPendingText() {
-        if (pendingCommitText == null) return;
+        ImeDeferredCommit deferred = pendingCommit;
+        if (deferred == null) return;
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
 
         EditorInfo info = getCurrentInputEditorInfo();
-        // Weak-identity fields (e.g., WebViews with fieldId == 0) cannot be distinguished
-        // across focus drops, so only flush when strong identity matches or same session persisted.
-        if (pendingCommitSeq != dictationSeq
-                || pendingCommitTarget == null
-                || !isSameField(pendingCommitTarget, info, pendingCommitSession)) {
+        boolean sameField = deferred.target != null
+                && isSameField(deferred.target, info, deferred.session);
+        if (!deferred.matchesSession(dictationSeq, sameField)) {
             clearPendingCommit();
             recoveryKind = RECOVERY_FIELD_CHANGED;
             presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
             return;
         }
         int[] liveSel = DictationRangeGuard.captureLiveSelection(ic);
-        if (!DictationRangeGuard.liveSelectionMatchesStrict(pendingCommitSelection, liveSel)) {
+        if (!deferred.canFlush(dictationSeq, sameField, liveSel)) {
             clearPendingCommit();
             recoveryKind = RECOVERY_FIELD_CHANGED;
             presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
             return;
         }
         boolean processingStillValid = PostProcessingSettings.isConsentedProcessingActive(
-                this, pendingCommitEpoch, pendingCommitRecipient);
-        boolean translationStillValid = pendingCommitTargetLanguage.isEmpty()
+                this, deferred.consentEpoch, deferred.recipientKey);
+        boolean translationStillValid = deferred.targetLanguage.isEmpty()
                 || PostProcessingSettings.isConsentedTranslationActive(
-                        this, pendingCommitEpoch, pendingCommitTranslationEpoch, pendingCommitRecipient);
-        String text = pendingCommitRaw != null && (!processingStillValid || !translationStillValid)
-                ? pendingCommitRaw : pendingCommitText;
-        boolean ok = commitTranscribedText(ic, info, text, pendingCommitSeq);
+                        this, deferred.consentEpoch, deferred.translationEpoch, deferred.recipientKey);
+        String text = deferred.resolveText(processingStillValid, translationStillValid);
+        boolean ok = commitTranscribedText(ic, info, text, deferred.dictationSeq);
         clearPendingCommit();
         if (sheetController != null && sheetController.getActiveKind() == ImeSheetController.SheetKind.DEFERRED) {
             sheetController.close();

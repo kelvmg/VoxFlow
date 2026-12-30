@@ -457,6 +457,65 @@ final class AudioChunker {
         return sb.toString();
     }
 
+    /**
+     * Streaming linear resampler from an arbitrary input rate to 16 kHz mono.
+     * Resets interpolation state cleanly whenever the decoder changes sample
+     * rate on {@code INFO_OUTPUT_FORMAT_CHANGED}.
+     */
+    static final class StreamingLinearResampler {
+        interface SampleSink {
+            boolean accept(float sample16k) throws java.io.IOException;
+        }
+
+        private int sampleRate;
+        private double step;
+        private double resamplePos = 0.0;
+        private float prevSample = 0f;
+        private boolean hasPrevSample = false;
+
+        StreamingLinearResampler(int initialSampleRate) {
+            this.sampleRate = Math.max(1, initialSampleRate);
+            this.step = (double) this.sampleRate / SAMPLE_RATE;
+        }
+
+        int sampleRate() {
+            return sampleRate;
+        }
+
+        void setSampleRate(int newSampleRate) {
+            int safe = Math.max(1, newSampleRate);
+            if (safe != sampleRate) {
+                sampleRate = safe;
+                step = (double) safe / SAMPLE_RATE;
+                hasPrevSample = false;
+                resamplePos = 0.0;
+            }
+        }
+
+        /** Pushes one mono sample at {@link #sampleRate()}, emitting 0..N 16 kHz samples. */
+        boolean push(float sample, SampleSink sink) throws java.io.IOException {
+            if (sampleRate == SAMPLE_RATE) {
+                return sink.accept(sample);
+            }
+            if (!hasPrevSample) {
+                prevSample = sample;
+                hasPrevSample = true;
+                resamplePos = step;
+                return sink.accept(sample);
+            }
+            while (resamplePos <= 1.0) {
+                float interp = (float) (prevSample + (sample - prevSample) * resamplePos);
+                if (!sink.accept(interp)) {
+                    return false;
+                }
+                resamplePos += step;
+            }
+            resamplePos -= 1.0;
+            prevSample = sample;
+            return true;
+        }
+    }
+
     static float[] resampleLinear(float[] input, int fromRate, int toRate) {
         if (input == null || input.length == 0 || fromRate <= 0 || toRate <= 0 || fromRate == toRate) {
             return input == null ? new float[0] : input;
@@ -473,6 +532,86 @@ final class AudioChunker {
             out[i] = (float) (s0 + (s1 - s0) * frac);
         }
         return out;
+    }
+
+    /** Thrown when full-file diarization decoding exceeds the dynamic heap budget. */
+    static final class DiarizationBudgetExceededException extends java.io.IOException {
+        DiarizationBudgetExceededException(String message) {
+            super(message);
+        }
+    }
+
+    interface Pcm16kStreamConsumer {
+        default void onStreamOpened(long durationUs, int baseMaxSamples) throws java.io.IOException {}
+        boolean onSample(float sample16k) throws java.io.IOException;
+        default boolean isDone() {
+            return false;
+        }
+    }
+
+    @FunctionalInterface
+    interface Pcm16kStreamSource {
+        boolean streamTo(Pcm16kStreamConsumer consumer) throws java.io.IOException;
+    }
+
+    static boolean decodeSequential16kFromSource(Pcm16kStreamSource source,
+                                                 SlidingChunkExtractor extractor)
+            throws java.io.IOException {
+        int[] globalPos = {0};
+        int[] maxSamplesHolder = {SAMPLE_RATE * 60 * 120};
+        boolean streamOk = source.streamTo(new Pcm16kStreamConsumer() {
+            @Override
+            public void onStreamOpened(long durationUs, int baseMaxSamples) {
+                maxSamplesHolder[0] = baseMaxSamples;
+            }
+
+            @Override
+            public boolean onSample(float sample16k) throws java.io.IOException {
+                if (globalPos[0] >= maxSamplesHolder[0]) {
+                    throw new java.io.IOException("Audio exceeds bounded transcription memory limit");
+                }
+                return extractor.pushSample(globalPos[0]++, sample16k);
+            }
+
+            @Override
+            public boolean isDone() {
+                return extractor.isDone();
+            }
+        });
+        return streamOk && !extractor.hasIntegrityFailure() && !extractor.wasStoppedEarly();
+    }
+
+    static float[] decodeTo16kMonoFromSource(Pcm16kStreamSource source, int diarizationMaxSamples)
+            throws java.io.IOException {
+        BoundedFloatBuffer[] bufferHolder = {null};
+        boolean[] budgetCappedHolder = {false};
+
+        boolean completed = source.streamTo(new Pcm16kStreamConsumer() {
+            @Override
+            public void onStreamOpened(long durationUs, int baseMaxSamples) {
+                boolean budgetCapped = diarizationMaxSamples > 0 && diarizationMaxSamples < baseMaxSamples;
+                int maxSamples = budgetCapped ? diarizationMaxSamples : baseMaxSamples;
+                int initialCapacity = computeInitialCapacity(durationUs, maxSamples);
+                budgetCappedHolder[0] = budgetCapped;
+                bufferHolder[0] = new BoundedFloatBuffer(initialCapacity, maxSamples);
+            }
+
+            @Override
+            public boolean onSample(float sample16k) throws java.io.IOException {
+                if (!bufferHolder[0].add(sample16k)) {
+                    if (budgetCappedHolder[0]) {
+                        throw new DiarizationBudgetExceededException(
+                                "Diarization PCM exceeded heap sample cap");
+                    }
+                    throw new java.io.IOException("Audio exceeds bounded transcription memory limit");
+                }
+                return true;
+            }
+        });
+        if (!completed || bufferHolder[0] == null) {
+            return new float[0];
+        }
+        return bufferHolder[0].toArray();
     }
 
     static final class Segment {

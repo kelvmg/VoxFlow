@@ -200,8 +200,11 @@ final class DialogueTts {
         }
 
         try {
-            audioFocus.requestForPlayback(appContext, headsetDisconnected ->
-                    mainHandler.post(this::stop));
+            if (!acquirePlaybackFocusForTts(audioFocus, appContext,
+                    headsetDisconnected -> mainHandler.post(this::stop),
+                    this::stop)) {
+                return;
+            }
             tts.setLanguage(locale);
             String utteranceId = "dlg-" + (++utteranceSeq) + "-" + turnId;
             setSpeakingTurn(turnId);
@@ -219,6 +222,20 @@ final class DialogueTts {
             setSpeakingTurn(TURN_NONE);
             mainHandler.post(listener::onTtsUnavailable);
         }
+    }
+
+    static boolean acquirePlaybackFocusForTts(AudioFocusPauser pauser,
+                                              Context context,
+                                              AudioFocusPauser.InterruptionListener onInterrupted,
+                                              Runnable onDeniedStop) {
+        if (pauser.requestForPlayback(context, onInterrupted)) {
+            return true;
+        }
+        MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS);
+        if (onDeniedStop != null) {
+            onDeniedStop.run();
+        }
+        return false;
     }
 
     private void attachProgressListener() {
