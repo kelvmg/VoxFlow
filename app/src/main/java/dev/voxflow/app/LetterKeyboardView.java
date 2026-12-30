@@ -18,6 +18,7 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -62,15 +63,83 @@ public final class LetterKeyboardView extends LinearLayout {
         default void deleteSlideSelect(int wordCount) {}
         default void deleteSlideCommit(int wordCount) {}
         default void deleteSlideCancel() {}
+        default boolean switchSystemKeyboard() { return false; }
     }
 
     static final int MODE_NORMAL = 0;
     static final int MODE_PROCESSING = 1;
     static final int MODE_RECOVERY = 2;
 
+    /**
+     * Pure-Java three-state Shift / Caps Lock state machine:
+     * {@link #OFF} -> {@link #ONCE} -> {@link #LOCKED} on fast double-tap,
+     * with auto-capitalization preserving active Caps Lock until {@link #reset()}.
+     */
+    static final class ShiftState {
+        static final int OFF = 0;
+        static final int ONCE = 1;
+        static final int LOCKED = 2;
+        static final long DOUBLE_TAP_WINDOW_MS = 350L;
+
+        private int mode = OFF;
+        private long lastShiftTapMs = -1L;
+
+        int mode() {
+            return mode;
+        }
+
+        boolean isUppercase() {
+            return mode != OFF;
+        }
+
+        boolean isLocked() {
+            return mode == LOCKED;
+        }
+
+        int onShiftTap(long uptimeMs) {
+            if (mode == LOCKED) {
+                mode = OFF;
+                lastShiftTapMs = -1L;
+                return mode;
+            }
+            if (lastShiftTapMs >= 0L && uptimeMs >= lastShiftTapMs
+                    && (uptimeMs - lastShiftTapMs) <= DOUBLE_TAP_WINDOW_MS) {
+                mode = LOCKED;
+                lastShiftTapMs = -1L;
+                return mode;
+            }
+            mode = (mode == OFF) ? ONCE : OFF;
+            lastShiftTapMs = uptimeMs;
+            return mode;
+        }
+
+        int onCharacterTyped() {
+            lastShiftTapMs = -1L;
+            if (mode == ONCE) {
+                mode = OFF;
+            }
+            return mode;
+        }
+
+        int setAutoUppercase(boolean uppercase) {
+            if (mode == LOCKED) {
+                return mode;
+            }
+            lastShiftTapMs = -1L;
+            mode = uppercase ? ONCE : OFF;
+            return mode;
+        }
+
+        int reset() {
+            mode = OFF;
+            lastShiftTapMs = -1L;
+            return mode;
+        }
+    }
+
     private static final String[] RUSSIAN = {"йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю"};
     private static final String[] ENGLISH = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
-    private static final String[] SYMBOLS = {"-_«»/:;'\"()", "@#₽$%&*+=|^", "№€[]{}~\\<>"};
+    static final String[] SYMBOLS = {"-_«»/:;'\"()", "@#₽$%&*+=|^", ",№€[]{}~\\<>"};
     private static final String[] TOP_NUMBERS = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "?"};
     private static final String[] SPLIT_DIGITS_LEFT = {"1", "2", "3", "4", "5", "6"};
     private static final String[] SPLIT_DIGITS_RIGHT = {"7", "8", "9", "0", "?"};
@@ -110,7 +179,7 @@ public final class LetterKeyboardView extends LinearLayout {
     private boolean wide;
     private boolean preferSplit;
     private boolean english;
-    private boolean uppercase;
+    private final ShiftState shiftState = new ShiftState();
     private boolean symbols;
     private boolean emojiOpen;
     private int enterImeOptions = 0;
@@ -187,17 +256,38 @@ public final class LetterKeyboardView extends LinearLayout {
     }
 
     void leavePanel() {
+        resetCapsLock();
         if (emojiOpen) {
             emojiOpen = false;
             rebuild();
+            listener.onOverlayStateChanged();
         } else {
             cancelGestures();
         }
     }
 
+    /** Clears explicit Caps Lock when the IME leaves A2 or moves to a different editor field. */
+    void resetCapsLock() {
+        if (!shiftState.isLocked()) return;
+        shiftState.reset();
+        refreshShiftAndLetters();
+    }
+
     public void setUppercase(boolean value) {
-        if (uppercase == value) return;
-        uppercase = value;
+        int before = shiftState.mode();
+        int after = shiftState.setAutoUppercase(value);
+        if (before == after) return;
+        refreshShiftAndLetters();
+    }
+
+    private void onShiftPressed() {
+        int before = shiftState.mode();
+        int after = shiftState.onShiftTap(SystemClock.uptimeMillis());
+        if (before == after) return;
+        refreshShiftAndLetters();
+    }
+
+    private void refreshShiftAndLetters() {
         for (Button key : letterKeys) bindLetterCase(key, (String) key.getTag());
         ImageButton shift = findViewById(R.id.letter_shift);
         if (shift != null) updateShift(shift);
@@ -232,6 +322,18 @@ public final class LetterKeyboardView extends LinearLayout {
         return voiceKeyMode;
     }
 
+    /** Returns {@code true} when pressing Enter should invoke {@code performEditorAction}. */
+    static boolean shouldPerformEditorAction(int imeOptions) {
+        if ((imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) return false;
+        int action = imeOptions & EditorInfo.IME_MASK_ACTION;
+        return action == EditorInfo.IME_ACTION_GO
+                || action == EditorInfo.IME_ACTION_SEARCH
+                || action == EditorInfo.IME_ACTION_SEND
+                || action == EditorInfo.IME_ACTION_NEXT
+                || action == EditorInfo.IME_ACTION_DONE
+                || action == EditorInfo.IME_ACTION_PREVIOUS;
+    }
+
     /** Returns the shared Enter icon drawable matching tokens.json enterIcons. */
     static int enterIconForOptions(int imeOptions) {
         int action = imeOptions & EditorInfo.IME_MASK_ACTION;
@@ -245,6 +347,10 @@ public final class LetterKeyboardView extends LinearLayout {
             case EditorInfo.IME_ACTION_NEXT:
             case EditorInfo.IME_ACTION_GO:
                 return R.drawable.vf_forward;
+            case EditorInfo.IME_ACTION_DONE:
+                return R.drawable.vf_check;
+            case EditorInfo.IME_ACTION_PREVIOUS:
+                return R.drawable.vf_left;
             default:
                 return R.drawable.vf_return;
         }
@@ -264,6 +370,10 @@ public final class LetterKeyboardView extends LinearLayout {
                 return R.string.ime_enter_next;
             case EditorInfo.IME_ACTION_GO:
                 return R.string.ime_enter_go;
+            case EditorInfo.IME_ACTION_DONE:
+                return R.string.ime_enter_done;
+            case EditorInfo.IME_ACTION_PREVIOUS:
+                return R.string.ime_enter_previous;
             default:
                 return R.string.ime_enter;
         }
@@ -343,9 +453,13 @@ public final class LetterKeyboardView extends LinearLayout {
         addView(bar, barLp);
 
         Button symKey = textKey(symbols ? (english ? "ABC" : "АБВ") : "#+=", 14, true, () -> {
+            boolean wasEmojiOpen = emojiOpen;
             emojiOpen = false;
             symbols = !symbols;
             rebuild();
+            if (wasEmojiOpen) {
+                listener.onOverlayStateChanged();
+            }
         });
         describe(symKey, R.id.letter_symbols,
                 symbols ? R.string.letter_to_letters : R.string.letter_to_numbers);
@@ -438,7 +552,9 @@ public final class LetterKeyboardView extends LinearLayout {
             middle.addView(palette, palLp);
             EmojiPalette.populate(palette, divided(), compact(), emoji -> {
                 listener.type(emoji);
-                leavePanel();
+                if (closeEmojiIfOpen()) {
+                    listener.onOverlayStateChanged();
+                }
             });
         } else {
             addCharacterRows(middle);
@@ -454,8 +570,8 @@ public final class LetterKeyboardView extends LinearLayout {
             boolean last = rowIndex == rows.length - 1;
             if (last && !symbols) {
                 ImageButton shift = iconKey(R.drawable.vf_up, R.id.letter_shift,
-                        uppercase ? R.string.letter_lower : R.string.letter_upper,
-                        () -> setUppercase(!uppercase));
+                        shiftState.isUppercase() ? R.string.letter_lower : R.string.letter_upper,
+                        this::onShiftPressed);
                 updateShift(shift);
                 keys.add(shift);
             }
@@ -539,11 +655,32 @@ public final class LetterKeyboardView extends LinearLayout {
 
         ImageButton language = iconKey(R.drawable.vf_globe, R.id.letter_language,
                 english ? R.string.letter_to_ru : R.string.letter_to_en, () -> {
+                    boolean wasEmojiOpen = emojiOpen;
                     emojiOpen = false;
                     english = !english;
                     prefs.edit().putBoolean("english", english).apply();
                     rebuild();
+                    if (wasEmojiOpen) {
+                        listener.onOverlayStateChanged();
+                    }
                 });
+        String switchKeyboardLabel = getResources().getString(R.string.letter_switch_system_keyboard);
+        language.setTooltipText(switchKeyboardLabel);
+        language.setHapticFeedbackEnabled(false);
+        language.setOnLongClickListener(v -> {
+            if (listener.switchSystemKeyboard()) {
+                Haptics.cursorTick(v);
+            }
+            return true;
+        });
+        ViewCompat.setAccessibilityDelegate(language, new androidx.core.view.AccessibilityDelegateCompat() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfoCompat info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.addAction(new AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                        AccessibilityNodeInfoCompat.ACTION_LONG_CLICK, switchKeyboardLabel));
+            }
+        });
         paintKey(language, actionFill, ink, BOTTOM_KEY_RADIUS_DP);
         left.add(bottomFixed(language, 38, footGap));
 
@@ -697,14 +834,22 @@ public final class LetterKeyboardView extends LinearLayout {
     }
 
     private String cased(String value) {
-        return uppercase ? value.toUpperCase(Locale.ROOT) : value;
+        return shiftState.isUppercase() ? value.toUpperCase(Locale.ROOT) : value;
     }
 
     private void updateShift(ImageButton shift) {
-        describe(shift, R.id.letter_shift, uppercase ? R.string.letter_lower : R.string.letter_upper);
-        if (uppercase) {
+        int mode = shiftState.mode();
+        if (mode == ShiftState.LOCKED) {
+            describe(shift, R.id.letter_shift, R.string.letter_caps_lock);
+            shift.setSelected(true);
+            paintCapsLockKey(shift, KEY_RADIUS_DP);
+        } else if (mode == ShiftState.ONCE) {
+            describe(shift, R.id.letter_shift, R.string.letter_lower);
+            shift.setSelected(false);
             paintAccentKey(shift, KEY_RADIUS_DP);
         } else {
+            describe(shift, R.id.letter_shift, R.string.letter_upper);
+            shift.setSelected(false);
             paintKey(shift, actionFill, ink, KEY_RADIUS_DP);
         }
     }
@@ -712,7 +857,7 @@ public final class LetterKeyboardView extends LinearLayout {
     private void bindLetterCase(Button key, String value) {
         key.setText(cased(value));
         if ("е".equals(value)) {
-            attachLongPressAlternate(key, uppercase ? "Ё" : "ё", compact() ? 9f : 11f);
+            attachLongPressAlternate(key, shiftState.isUppercase() ? "Ё" : "ё", compact() ? 9f : 11f);
         }
     }
 
@@ -738,7 +883,13 @@ public final class LetterKeyboardView extends LinearLayout {
 
     private void typeCharacter(String value) {
         listener.type(value);
-        if (!symbols) setUppercase(false);
+        if (!symbols) {
+            int before = shiftState.mode();
+            int after = shiftState.onCharacterTyped();
+            if (before != after) {
+                refreshShiftAndLetters();
+            }
+        }
     }
 
     private void describe(View key, int id, int description) {
@@ -802,6 +953,23 @@ public final class LetterKeyboardView extends LinearLayout {
             face.setStroke(dp(1), accentOutline);
         }
         key.setBackground(new RippleDrawable(ColorStateList.valueOf(pressedColor), face, null));
+        if (key instanceof Button) ((Button) key).setTextColor(accentInk);
+        if (key instanceof ImageView) ((ImageView) key).setImageTintList(ColorStateList.valueOf(accentInk));
+    }
+
+    private void paintCapsLockKey(View key, float radiusDp) {
+        GradientDrawable face = new GradientDrawable();
+        face.setColor(accentFill);
+        face.setCornerRadius(dp(radiusDp));
+        face.setStroke(Math.max(1, dp(1.5f)), selectedColor);
+        GradientDrawable bar = new GradientDrawable();
+        bar.setColor(accentInk);
+        bar.setCornerRadius(dp(1.5f));
+        LayerDrawable layered = new LayerDrawable(new Drawable[]{face, bar});
+        layered.setLayerGravity(1, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        layered.setLayerSize(1, dp(16), Math.max(2, dp(2.5f)));
+        layered.setLayerInsetBottom(1, dp(4));
+        key.setBackground(new RippleDrawable(ColorStateList.valueOf(pressedColor), layered, null));
         if (key instanceof Button) ((Button) key).setTextColor(accentInk);
         if (key instanceof ImageView) ((ImageView) key).setImageTintList(ColorStateList.valueOf(accentInk));
     }

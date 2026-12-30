@@ -553,6 +553,9 @@ public class RustInputMethodService extends InputMethodService {
                 @Override public void deleteSlideCancel() {
                     onDeleteSlideCancel();
                 }
+                @Override public boolean switchSystemKeyboard() {
+                    return switchToSystemKeyboard();
+                }
             });
             ((LinearLayout) view).addView(letterKeyboard, LinearLayout.LayoutParams.MATCH_PARENT,
                     themed.getResources().getDimensionPixelSize(R.dimen.ime_panel_height));
@@ -561,6 +564,27 @@ public class RustInputMethodService extends InputMethodService {
             switchKeyboardButton.setOnClickListener(v -> {
                 if (!isBottomBarLocked()) setLettersOpen(true);
             });
+            String switchKeyboardLabel = themed.getString(R.string.letter_switch_system_keyboard);
+            switchKeyboardButton.setHapticFeedbackEnabled(false);
+            switchKeyboardButton.setOnLongClickListener(v -> {
+                if (isBottomBarLocked() || captureBusy()) return true;
+                if (switchToSystemKeyboard()) {
+                    Haptics.cursorTick(v);
+                }
+                return true;
+            });
+            androidx.core.view.ViewCompat.setAccessibilityDelegate(switchKeyboardButton,
+                    new androidx.core.view.AccessibilityDelegateCompat() {
+                        @Override
+                        public void onInitializeAccessibilityNodeInfo(
+                                View host,
+                                androidx.core.view.accessibility.AccessibilityNodeInfoCompat info) {
+                            super.onInitializeAccessibilityNodeInfo(host, info);
+                            info.addAction(new androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                                    androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_LONG_CLICK,
+                                    switchKeyboardLabel));
+                        }
+                    });
 
             backspaceRepeatRunnable = new Runnable() {
                 @Override
@@ -1273,6 +1297,28 @@ public class RustInputMethodService extends InputMethodService {
                 Color.green(color), Color.blue(color));
     }
 
+    private boolean switchToSystemKeyboard() {
+        if (captureBusy()) return false;
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
+                    && shouldOfferSwitchingToNextInputMethod()
+                    && switchToNextInputMethod(false)) {
+                return true;
+            }
+        } catch (RuntimeException ignored) {
+        }
+        try {
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showInputMethodPicker();
+                return true;
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return false;
+    }
+
     private void pressEnter() {
         flushPendingFixObservation();
         if (streaming != null) cancelStreaming(true);
@@ -1284,9 +1330,7 @@ public class RustInputMethodService extends InputMethodService {
         if (editor != null) {
             int action = editor.imeOptions & EditorInfo.IME_MASK_ACTION;
             boolean enterPerformsAction = (editor.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0;
-            if (enterPerformsAction && (action == EditorInfo.IME_ACTION_GO
-                    || action == EditorInfo.IME_ACTION_SEARCH || action == EditorInfo.IME_ACTION_SEND
-                    || action == EditorInfo.IME_ACTION_NEXT)) {
+            if (LetterKeyboardView.shouldPerformEditorAction(editor.imeOptions)) {
                 connection.performEditorAction(action);
                 return;
             }
@@ -1579,6 +1623,7 @@ public class RustInputMethodService extends InputMethodService {
         lettersOpen = open;
         applyKeyboardMode();
         updateUiState();
+        syncBackInvokedCallback();
     }
 
     private void refreshLetterCase(EditorInfo editor) {
@@ -1740,7 +1785,16 @@ public class RustInputMethodService extends InputMethodService {
                 }
             }
         }
-        if (letterKeyboard != null) letterKeyboard.leavePanel();
+        if (letterKeyboard != null) {
+            if (restarting) {
+                if (letterKeyboard.closeEmojiIfOpen()) {
+                    syncBackInvokedCallback();
+                }
+                letterKeyboard.cancelGestures();
+            } else {
+                letterKeyboard.leavePanel();
+            }
+        }
         if (translationPanel != null) translationPanel.close();
         showEmojiRow(false);
         boolean resumed = false;

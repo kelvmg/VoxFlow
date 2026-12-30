@@ -170,6 +170,10 @@
     <string name="ime_enter_send">Send</string>
     <string name="ime_enter_next">Next</string>
     <string name="ime_enter_go">Go</string>
+    <string name="ime_enter_done">Done</string>
+    <string name="ime_enter_previous">Previous</string>
+    <string name="letter_caps_lock">Caps Lock on</string>
+    <string name="letter_switch_system_keyboard">Switch keyboard</string>
     <string name="ime_mode_local_only">On device only</string>
     <string name="ime_mode_on_server">On server</string>
     <string name="ime_mode_server_short">Server processing</string>

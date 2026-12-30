@@ -167,6 +167,10 @@
     <string name="ime_enter_send">Отправить</string>
     <string name="ime_enter_next">Далее</string>
     <string name="ime_enter_go">Перейти</string>
+    <string name="ime_enter_done">Готово</string>
+    <string name="ime_enter_previous">Назад</string>
+    <string name="letter_caps_lock">Caps Lock включён</string>
+    <string name="letter_switch_system_keyboard">Сменить клавиатуру</string>
     <string name="ime_mode_local_only">Только на телефоне</string>
     <string name="ime_mode_on_server">На сервере</string>
     <string name="ime_mode_server_short">Обработка на сервере</string>

@@ -87,8 +87,8 @@ jobs:
     - name: Run Rust Unit Tests
       run: cargo test --lib
 
-    - name: Run Android Lint and JVM Unit Tests
-      run: ./gradlew :app:lintDebug :app:testDebugUnitTest
+    - name: Run Android Lint, JVM Unit Tests, and Compile Android Tests
+      run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:compileDebugAndroidTestJavaWithJavac
 
     - name: Build Minified Release APK and AAB (Debug-Signed for CI)
       run: ./gradlew :app:assembleRelease :app:bundleRelease -PreleaseWithDebugKey=true
@@ -184,8 +184,8 @@ jobs:
     - name: Run Rust Unit Tests
       run: cargo test --lib
 
-    - name: Run Android Lint and JVM Unit Tests
-      run: ./gradlew :app:lintDebug :app:testDebugUnitTest
+    - name: Run Android Lint, JVM Unit Tests, and Compile Android Tests
+      run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:compileDebugAndroidTestJavaWithJavac
 
     - name: Decode Release Keystore
       env:

@@ -85,6 +85,61 @@ public class LetterKeyboardViewTest {
     }
 
     @Test
+    public void capsLockPersistsAcrossEmojiLanguageSymbolsAndResetsOnLeavePanel() {
+        try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            scenario.onActivity(activity -> {
+                LetterKeyboardView keyboard = keyboardAt(390);
+                activity.setContentView(keyboard);
+                click(keyboard, R.id.letter_shift);
+                click(keyboard, R.id.letter_shift);
+
+                ImageButton shift = keyboard.findViewById(R.id.letter_shift);
+                assertNotNull(shift);
+                assertTrue("Double-tapping Shift must activate Caps Lock", shift.isSelected());
+                assertEquals(context.getString(R.string.letter_caps_lock), shift.getContentDescription());
+
+                label(keyboard, "А").performClick();
+                label(keyboard, "Б").performClick();
+                assertEquals("АБ", actions.typed.toString());
+                assertTrue("Caps Lock must remain active after typing letters",
+                        keyboard.findViewById(R.id.letter_shift).isSelected());
+
+                // Open emoji palette and select an emoji: palette closes, Caps Lock persists
+                click(keyboard, R.id.letter_emoji);
+                measure(keyboard, 390);
+                assertTrue(keyboard.isEmojiOpen());
+                View firstEmoji = label(keyboard, "👍");
+                firstEmoji.performClick();
+                assertFalse(keyboard.isEmojiOpen());
+                assertTrue("Picking an emoji must not reset Caps Lock",
+                        keyboard.findViewById(R.id.letter_shift).isSelected());
+                label(keyboard, "В").performClick();
+
+                // Switching language RU -> EN preserves Caps Lock
+                click(keyboard, R.id.letter_language);
+                assertTrue("Switching language must preserve Caps Lock",
+                        keyboard.findViewById(R.id.letter_shift).isSelected());
+                label(keyboard, "W").performClick();
+
+                // Switching to #+= symbols (which includes comma) and back preserves Caps Lock
+                click(keyboard, R.id.letter_symbols);
+                label(keyboard, ",").performClick();
+                click(keyboard, R.id.letter_symbols);
+                assertTrue("Returning from symbols must preserve Caps Lock",
+                        keyboard.findViewById(R.id.letter_shift).isSelected());
+                assertEquals("АБ👍ВW,", actions.typed.toString());
+
+                // Leaving the panel resets Caps Lock
+                keyboard.leavePanel();
+                ImageButton shiftAfterLeave = keyboard.findViewById(R.id.letter_shift);
+                assertFalse("leavePanel must reset Caps Lock", shiftAfterLeave.isSelected());
+                assertEquals(context.getString(R.string.letter_upper), shiftAfterLeave.getContentDescription());
+                assertNotNull(label(keyboard, "w"));
+            });
+        }
+    }
+
+    @Test
     public void uniformLettersFitAcrossIntermediateWidthsAndGlobeSwitchesBothWays() throws Throwable {
         onMain(() -> {
             for (int width : new int[] {320, 321, 340, 359, 360, 375, 390, 600, 680}) {

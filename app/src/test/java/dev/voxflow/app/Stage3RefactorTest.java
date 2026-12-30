@@ -605,15 +605,29 @@ public class Stage3RefactorTest {
             assertFalse(pauser.hasActiveFocusRequest());
         }
 
-        // 2. Even if abandonAudioFocusRequest throws on denial, activeRequest reference is cleared in finally
-        driver.throwOnAbandon = true;
+        // 2. Exception thrown directly by requestFocus() after AOSP registers the listener must still abandon it
+        driver.throwOnRequest = true;
         assertFalse(pauser.requestForPlayback(null, listener));
+        assertEquals("Request that threw after registering listener must be abandoned",
+                0, driver.registeredListeners.size());
         assertFalse(pauser.hasActiveFocusRequest());
         assertFalse(driver.noisyRegistered);
+        driver.throwOnRequest = false;
+
+        // 3. Even if abandonAudioFocusRequest throws on denial, local activeRequest is cleared in finally
+        driver.throwOnAbandon = true;
+        int abandonCallsBeforeThrow = driver.abandonCalls;
+        assertFalse(pauser.requestForPlayback(null, listener));
+        assertEquals(abandonCallsBeforeThrow + 1, driver.abandonCalls);
+        assertFalse("Local focus reference must be cleared in finally even when abandonFocus throws",
+                pauser.hasActiveFocusRequest());
+        assertFalse(driver.noisyRegistered);
+        // Simulate external framework cleanup separately before next assertion
+        assertEquals(1, driver.registeredListeners.size());
         driver.throwOnAbandon = false;
         driver.registeredListeners.clear();
 
-        // 3. Subsequent granted request retains listener + registers noisy receiver until abandon()
+        // 4. Subsequent granted request retains listener + registers noisy receiver until abandon()
         driver.nextResult = AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
         assertTrue(pauser.requestForPlayback(null, listener));
         assertEquals(1, driver.registeredListeners.size());
@@ -662,6 +676,7 @@ public class Stage3RefactorTest {
 
     private static final class FakeFocusDriver implements AudioFocusPauser.FocusDriver {
         int nextResult = AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        boolean throwOnRequest = false;
         boolean throwOnAbandon = false;
         int nextId = 1;
         int abandonCalls = 0;
@@ -678,6 +693,9 @@ public class Stage3RefactorTest {
         public int requestFocus(Object request) {
             // Mirror AOSP AudioManager: listener is registered before service call even when denied.
             registeredListeners.add(request);
+            if (throwOnRequest) {
+                throw new IllegalStateException("Synthetic requestAudioFocus failure");
+            }
             return nextResult;
         }
 

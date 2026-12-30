@@ -7,13 +7,15 @@ import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.util.Log;
 
+import androidx.annotation.Nullable;
+
 import java.util.Locale;
 
 /**
  * Wrapper over Android's system {@link TextToSpeech} engine with
- * {@link MicrophoneArbiter} blocking, {@link AudioFocusPauser} focus/noisy
- * headset handling, proactive language availability checks, and safe
- * re-initialization after voice installation.
+ * {@link MicrophoneArbiter} lease isolation, {@link AudioFocusPauser}
+ * focus/noisy headset handling, proactive language availability checks,
+ * and safe re-initialization after voice installation.
  */
 final class DialogueTts {
     private static final String TAG = "DialogueTts";
@@ -25,55 +27,164 @@ final class DialogueTts {
         void onTtsUnavailable();
     }
 
+    interface EngineCallbacks {
+        void onDone(String utteranceId);
+        void onError(String utteranceId);
+    }
+
+    interface Engine {
+        int isLanguageAvailable(Locale locale);
+        void setLanguage(Locale locale);
+        int speak(String text, String utteranceId);
+        void stop();
+        void shutdown();
+        void setProgressCallbacks(EngineCallbacks callbacks);
+    }
+
+    interface EngineFactory {
+        @Nullable
+        Engine create(java.util.function.IntConsumer onInitStatus);
+    }
+
+    interface MainPoster {
+        void post(Runnable action);
+    }
+
+    @Nullable
     private final Context appContext;
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final MainPoster mainPoster;
     private final Listener listener;
-    private final AudioFocusPauser audioFocus = new AudioFocusPauser();
-    private TextToSpeech tts;
+    private final AudioFocusPauser audioFocus;
+    private final EngineFactory engineFactory;
+    @Nullable
+    private Engine tts;
     private boolean initialized = false;
     private boolean failed = false;
     private boolean released = false;
+    private int engineGen = 0;
+    private int playbackGen = 0;
+    private long playbackLeaseToken = 0L;
+    private boolean hasAudioFocus = false;
     private int speakingTurnId = TURN_NONE;
     private int utteranceSeq = 0;
+    @Nullable
+    private String activeUtteranceId = null;
 
     private String pendingText;
     private String pendingLang;
     private int pendingTurnId = TURN_NONE;
 
     DialogueTts(Context context, Listener listener) {
-        this.appContext = context.getApplicationContext();
+        this(context.getApplicationContext(),
+                new Handler(Looper.getMainLooper())::post,
+                listener,
+                new AudioFocusPauser(),
+                onInitStatus -> createAndroidEngine(context.getApplicationContext(), onInitStatus));
+    }
+
+    DialogueTts(@Nullable Context appContext,
+                MainPoster mainPoster,
+                Listener listener,
+                AudioFocusPauser audioFocus,
+                EngineFactory engineFactory) {
+        this.appContext = appContext;
+        this.mainPoster = mainPoster;
         this.listener = listener;
+        this.audioFocus = audioFocus;
+        this.engineFactory = engineFactory;
         initEngine();
+    }
+
+    @Nullable
+    private static Engine createAndroidEngine(Context appContext,
+                                              java.util.function.IntConsumer onInitStatus) {
+        TextToSpeech[] holder = {null};
+        TextToSpeech nativeTts = new TextToSpeech(appContext, onInitStatus::accept);
+        holder[0] = nativeTts;
+        return new Engine() {
+            @Override
+            public int isLanguageAvailable(Locale locale) {
+                return holder[0].isLanguageAvailable(locale);
+            }
+
+            @Override
+            public void setLanguage(Locale locale) {
+                holder[0].setLanguage(locale);
+            }
+
+            @Override
+            public int speak(String text, String utteranceId) {
+                return holder[0].speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
+            }
+
+            @Override
+            public void stop() {
+                holder[0].stop();
+            }
+
+            @Override
+            public void shutdown() {
+                holder[0].shutdown();
+            }
+
+            @Override
+            public void setProgressCallbacks(EngineCallbacks callbacks) {
+                holder[0].setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override
+                    public void onStart(String utteranceId) {}
+
+                    @Override
+                    public void onDone(String utteranceId) {
+                        callbacks.onDone(utteranceId);
+                    }
+
+                    @Override
+                    @SuppressWarnings("deprecation")
+                    public void onError(String utteranceId) {
+                        callbacks.onError(utteranceId);
+                    }
+
+                    @Override
+                    public void onError(String utteranceId, int errorCode) {
+                        callbacks.onError(utteranceId);
+                    }
+                });
+            }
+        };
     }
 
     private void initEngine() {
         initialized = false;
         failed = false;
+        final int gen = ++engineGen;
         try {
-            tts = new TextToSpeech(appContext, status -> {
-                if (released) return;
-                if (status != TextToSpeech.SUCCESS) {
-                    failed = true;
-                    Log.w(TAG, "System TTS initialization failed: status=" + status);
-                    if (pendingText != null) {
-                        clearPending();
-                        mainHandler.post(listener::onTtsUnavailable);
-                    }
-                    return;
-                }
-                initialized = true;
-                attachProgressListener();
-                if (pendingText != null) {
-                    String text = pendingText;
-                    String lang = pendingLang;
-                    int turnId = pendingTurnId;
-                    clearPending();
-                    speakNow(text, lang, turnId);
-                }
-            });
+            tts = engineFactory.create(status ->
+                    mainPoster.post(() -> handleInitStatus(gen, status)));
         } catch (RuntimeException e) {
             failed = true;
-            Log.w(TAG, "Cannot create system TextToSpeech", e);
+            logWarn("Cannot create system TextToSpeech", e);
+        }
+    }
+
+    private void handleInitStatus(int gen, int status) {
+        if (released || gen != engineGen) return;
+        if (status != TextToSpeech.SUCCESS || tts == null) {
+            failed = true;
+            logWarn("System TTS initialization failed: status=" + status, null);
+            if (pendingText != null) {
+                stop();
+                postIfActive(listener::onTtsUnavailable);
+            }
+            return;
+        }
+        initialized = true;
+        attachProgressListener();
+        if (pendingText != null) {
+            String text = pendingText;
+            String lang = pendingLang;
+            int turnId = pendingTurnId;
+            clearPending();
+            speakNow(text, lang, turnId);
         }
     }
 
@@ -120,13 +231,13 @@ final class DialogueTts {
 
     void speak(String text, String langTag, int turnId) {
         if (released || text == null || text.trim().isEmpty()) return;
-        if (MicrophoneArbiter.isPlaybackBlockedByRecorder()
-                || !MicrophoneArbiter.tryAcquirePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS)) {
+        if (!ensurePlaybackLease()) {
             stop();
             return;
         }
         if (failed || tts == null) {
-            mainHandler.post(listener::onTtsUnavailable);
+            stop();
+            postIfActive(listener::onTtsUnavailable);
             return;
         }
         if (!initialized) {
@@ -139,9 +250,14 @@ final class DialogueTts {
     }
 
     void stop() {
+        playbackGen++;
         clearPending();
-        audioFocus.abandon(appContext);
-        MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS);
+        activeUtteranceId = null;
+        if (hasAudioFocus) {
+            hasAudioFocus = false;
+            audioFocus.abandon(appContext);
+        }
+        releaseOwnPlaybackLease();
         if (tts != null && initialized) {
             try {
                 tts.stop();
@@ -153,9 +269,15 @@ final class DialogueTts {
 
     void shutdown() {
         released = true;
+        engineGen++;
+        playbackGen++;
         clearPending();
-        audioFocus.abandon(appContext);
-        MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS);
+        activeUtteranceId = null;
+        if (hasAudioFocus) {
+            hasAudioFocus = false;
+            audioFocus.abandon(appContext);
+        }
+        releaseOwnPlaybackLease();
         speakingTurnId = TURN_NONE;
         if (tts != null) {
             try {
@@ -169,8 +291,7 @@ final class DialogueTts {
 
     private void speakNow(String text, String langTag, int turnId) {
         if (released || tts == null) return;
-        if (MicrophoneArbiter.isPlaybackBlockedByRecorder()
-                || !MicrophoneArbiter.tryAcquirePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS)) {
+        if (!ensurePlaybackLease()) {
             stop();
             return;
         }
@@ -186,41 +307,65 @@ final class DialogueTts {
                 }
             }
         } catch (RuntimeException e) {
-            Log.w(TAG, "TTS language check failed", e);
-            mainHandler.post(listener::onTtsUnavailable);
+            logWarn("TTS language check failed", e);
+            stop();
+            postIfActive(listener::onTtsUnavailable);
             return;
         }
 
         if (availability == TextToSpeech.LANG_MISSING_DATA
                 || availability == TextToSpeech.LANG_NOT_SUPPORTED) {
-            MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS);
-            setSpeakingTurn(TURN_NONE);
-            mainHandler.post(() -> listener.onTtsLanguageMissing(langTag));
+            stop();
+            postIfActive(() -> listener.onTtsLanguageMissing(langTag));
             return;
         }
 
         try {
+            final int playGen = ++playbackGen;
+            hasAudioFocus = true;
             if (!acquirePlaybackFocusForTts(audioFocus, appContext,
-                    headsetDisconnected -> mainHandler.post(this::stop),
+                    headsetDisconnected -> mainPoster.post(() -> onFocusInterrupted(playGen)),
                     this::stop)) {
+                return;
+            }
+            if (released || playGen != playbackGen) {
                 return;
             }
             tts.setLanguage(locale);
             String utteranceId = "dlg-" + (++utteranceSeq) + "-" + turnId;
+            activeUtteranceId = utteranceId;
             setSpeakingTurn(turnId);
-            int result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
+            int result = tts.speak(text, utteranceId);
             if (result != TextToSpeech.SUCCESS) {
-                audioFocus.abandon(appContext);
-                MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS);
-                setSpeakingTurn(TURN_NONE);
-                mainHandler.post(listener::onTtsUnavailable);
+                stop();
+                postIfActive(listener::onTtsUnavailable);
             }
         } catch (RuntimeException e) {
-            Log.w(TAG, "TTS speak failed", e);
-            audioFocus.abandon(appContext);
-            MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS);
-            setSpeakingTurn(TURN_NONE);
-            mainHandler.post(listener::onTtsUnavailable);
+            logWarn("TTS speak failed", e);
+            stop();
+            postIfActive(listener::onTtsUnavailable);
+        }
+    }
+
+    private void onFocusInterrupted(int playGen) {
+        if (released || playGen != playbackGen) return;
+        stop();
+    }
+
+    private boolean ensurePlaybackLease() {
+        if (MicrophoneArbiter.isPlaybackBlockedByRecorder()) return false;
+        if (playbackLeaseToken > 0L) return true;
+        long token = MicrophoneArbiter.tryAcquirePlaybackLease(MicrophoneArbiter.Owner.DIALOGUE_TTS);
+        if (token <= 0L) return false;
+        playbackLeaseToken = token;
+        return true;
+    }
+
+    private void releaseOwnPlaybackLease() {
+        if (playbackLeaseToken > 0L) {
+            long token = playbackLeaseToken;
+            playbackLeaseToken = 0L;
+            MicrophoneArbiter.releasePlaybackLease(MicrophoneArbiter.Owner.DIALOGUE_TTS, token);
         }
     }
 
@@ -240,36 +385,31 @@ final class DialogueTts {
 
     private void attachProgressListener() {
         if (tts == null) return;
-        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-            @Override
-            public void onStart(String utteranceId) {
-            }
-
+        tts.setProgressCallbacks(new EngineCallbacks() {
             @Override
             public void onDone(String utteranceId) {
                 clearIfCurrent(utteranceId, false);
             }
 
             @Override
-            @SuppressWarnings("deprecation")
             public void onError(String utteranceId) {
-                clearIfCurrent(utteranceId, true);
-            }
-
-            @Override
-            public void onError(String utteranceId, int errorCode) {
                 clearIfCurrent(utteranceId, true);
             }
         });
     }
 
     private void clearIfCurrent(String utteranceId, boolean errored) {
-        if (released) return;
-        int finishedTurn = parseTurnId(utteranceId);
-        mainHandler.post(() -> {
-            if (speakingTurnId == finishedTurn) {
-                audioFocus.abandon(appContext);
-                MicrophoneArbiter.releasePlayback(MicrophoneArbiter.Owner.DIALOGUE_TTS);
+        if (released || utteranceId == null) return;
+        mainPoster.post(() -> {
+            if (released) return;
+            if (utteranceId.equals(activeUtteranceId)) {
+                activeUtteranceId = null;
+                playbackGen++;
+                if (hasAudioFocus) {
+                    hasAudioFocus = false;
+                    audioFocus.abandon(appContext);
+                }
+                releaseOwnPlaybackLease();
                 setSpeakingTurn(TURN_NONE);
                 if (errored && !released) {
                     listener.onTtsUnavailable();
@@ -278,12 +418,16 @@ final class DialogueTts {
         });
     }
 
+    private void postIfActive(Runnable action) {
+        mainPoster.post(() -> {
+            if (!released) action.run();
+        });
+    }
+
     private void setSpeakingTurn(int turnId) {
         if (speakingTurnId == turnId) return;
         speakingTurnId = turnId;
-        mainHandler.post(() -> {
-            if (!released) listener.onSpeakingTurnChanged(turnId);
-        });
+        postIfActive(() -> listener.onSpeakingTurnChanged(turnId));
     }
 
     private void clearPending() {
@@ -292,21 +436,18 @@ final class DialogueTts {
         pendingTurnId = TURN_NONE;
     }
 
+    private static void logWarn(String message, @Nullable Throwable t) {
+        try {
+            if (t != null) Log.w(TAG, message, t);
+            else Log.w(TAG, message);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
     static Locale resolveLocale(String tag) {
         if ("zh-CN".equals(tag)) return Locale.SIMPLIFIED_CHINESE;
         if ("ru-RU".equals(tag)) return new Locale("ru", "RU");
         if (tag == null || tag.trim().isEmpty()) return Locale.getDefault();
         return Locale.forLanguageTag(tag);
-    }
-
-    private static int parseTurnId(String utteranceId) {
-        if (utteranceId == null) return TURN_NONE;
-        int dash = utteranceId.lastIndexOf('-');
-        if (dash < 0 || dash + 1 >= utteranceId.length()) return TURN_NONE;
-        try {
-            return Integer.parseInt(utteranceId.substring(dash + 1));
-        } catch (NumberFormatException e) {
-            return TURN_NONE;
-        }
     }
 }

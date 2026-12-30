@@ -2,6 +2,7 @@
 <!-- supportsSwitchingToNextInputMethod: the globe key switches keyboards, so
      take part in the system's "next keyboard" rotation. -->
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="dev.voxflow.app.HomeActivity"
     android:supportsSwitchingToNextInputMethod="true">
     <subtype
         android:label="Voice"
