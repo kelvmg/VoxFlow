@@ -171,6 +171,47 @@
     <string name="ime_enter_previous">Назад</string>
     <string name="letter_caps_lock">Caps Lock включён</string>
     <string name="letter_switch_system_keyboard">Сменить клавиатуру</string>
+    <string name="ime_tools_open">Буфер обмена и правка</string>
+    <string name="ime_tools_tab_clipboard">Буфер</string>
+    <string name="ime_tools_tab_edit">Правка</string>
+    <string name="ime_tools_clip_empty">Скопированные фрагменты появятся здесь</string>
+    <string name="ime_tools_clip_hidden_password">Буфер обмена скрыт в приватных полях и полях пароля</string>
+    <string name="ime_tools_clip_privacy">Пароли и чувствительные клипы скрыты</string>
+    <string name="ime_tools_clip_clear">Очистить</string>
+    <string name="ime_tools_clip_pin">Закрепить</string>
+    <string name="ime_tools_clip_unpin">Открепить</string>
+    <string name="ime_tools_clip_delete">Удалить</string>
+    <string name="numpad_letters_label">АБВ</string>
+    <string-array name="numpad_phone_sublabels">
+        <item></item>
+        <item>АБВГ</item>
+        <item>ДЕЖЗ</item>
+        <item>ИЙКЛ</item>
+        <item>МНОП</item>
+        <item>РСТУ</item>
+        <item>ФХЦЧ</item>
+        <item>ШЩЪЫ</item>
+        <item>ЬЭЮЯ</item>
+    </string-array>
+    <string name="ime_edit_select">Выделить</string>
+    <string name="ime_edit_select_all">Всё</string>
+    <string name="ime_edit_copy">Копир.</string>
+    <string name="ime_edit_cut">Вырез.</string>
+    <string name="ime_edit_paste">Встав.</string>
+    <string name="ime_edit_word_del">Слово</string>
+    <string name="ime_edit_home">Начало</string>
+    <string name="ime_edit_end">Конец</string>
+    <string name="ime_one_hand_label">Режим одной руки</string>
+    <string name="ime_one_hand_off">Выкл</string>
+    <string name="ime_one_hand_right">Справа</string>
+    <string name="ime_one_hand_left">Слева</string>
+    <string name="ime_one_hand_flip">Перекинуть сторону</string>
+    <string name="ime_one_hand_expand">На всю ширину</string>
+    <string name="kb_settings_section">Буквенная клавиатура</string>
+    <string name="kb_settings_ru11_title">11-клавишная русская раскладка</string>
+    <string name="kb_settings_ru11_sub">Шире верхний ряд; «ъ» по удержанию «ь»</string>
+    <string name="kb_settings_double_space_title">Двойной пробел ставит точку</string>
+    <string name="kb_settings_key_preview_title">Всплывающая подсказка клавиши</string>
     <string name="ime_mode_local_only">Только на телефоне</string>
     <string name="ime_mode_on_server">На сервере</string>
     <string name="ime_mode_server_short">Обработка на сервере</string>

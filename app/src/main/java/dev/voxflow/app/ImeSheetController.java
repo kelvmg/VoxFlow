@@ -32,6 +32,7 @@ final class ImeSheetController {
         NONE,
         NET,
         SETTINGS,
+        TOOLS,
         CONSENT,
         SPEECH,
         ERROR,
@@ -43,6 +44,20 @@ final class ImeSheetController {
         MIC_BUSY,
         STREAM_MISSING,
         NO_SERVER
+    }
+
+    enum EditAction {
+        HOME,
+        END,
+        UP,
+        DOWN,
+        LEFT,
+        RIGHT,
+        SELECT_ALL,
+        COPY,
+        CUT,
+        PASTE,
+        DELETE_WORD
     }
 
     enum ConsentMode {
@@ -68,6 +83,11 @@ final class ImeSheetController {
         void onKeepExistingText();
         void onRetryCurrentFailure();
         void onCancelDeferredCommit();
+        default void onOpenToolsFromSettings() {}
+        default int getOneHandedMode() { return ImeKeyboardPrefs.ONE_HAND_OFF; }
+        default void onCycleOneHandedMode() {}
+        default void onPasteClipboardText(String text, int editorSession) {}
+        default void onEditorEditAction(EditAction action, boolean selecting, int editorSession) {}
     }
 
     private final Context context;
@@ -76,6 +96,11 @@ final class ImeSheetController {
     private final Host host;
     private SheetKind activeKind = SheetKind.NONE;
     private View openerView;
+    private boolean editSelectMode = false;
+    private boolean toolsClipboardAllowed = true;
+    private boolean toolsShowingEdit = false;
+    private int toolsEditorSession = -1;
+    private ImeClipboardStore toolsClipboardStore;
 
     ImeSheetController(Context context, FrameLayout container, View mainPanel, Host host) {
         this.context = context;
@@ -161,21 +186,403 @@ final class ImeSheetController {
                 ? context.getString(R.string.translation_chinese)
                 : context.getString(R.string.translation_none);
 
+        int oneHand = host.getOneHandedMode();
+        String oneHandValue = oneHand == ImeKeyboardPrefs.ONE_HAND_RIGHT
+                ? context.getString(R.string.ime_one_hand_right)
+                : oneHand == ImeKeyboardPrefs.ONE_HAND_LEFT
+                ? context.getString(R.string.ime_one_hand_left)
+                : context.getString(R.string.ime_one_hand_off);
+        String oneHandLabel = context.getString(R.string.ime_one_hand_label) + ": " + oneHandValue;
+
+        ScrollView scroller = new ScrollView(context);
+        scroller.setFillViewport(true);
         LinearLayout list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
         list.addView(buildChoiceRow(netOn ? R.drawable.vf_cloud : R.drawable.vf_local,
                 context.getString(netOn ? R.string.ime_mode_server_short : R.string.ime_mode_local_only),
-                false, host::onOpenNetFromSettings), rowWeightLp(0));
+                false, host::onOpenNetFromSettings), fixedRowLp(0));
         list.addView(buildChoiceRow(styleIcon != null ? styleIcon.drawable : R.drawable.vf_palette,
-                styleName, false, host::onOpenStylesFromSettings), rowWeightLp(2));
+                styleName, false, host::onOpenStylesFromSettings), fixedRowLp(3));
         list.addView(buildChoiceRow(R.drawable.vf_translate, langLabel,
-                false, host::onOpenTranslationFromSettings), rowWeightLp(2));
+                false, host::onOpenTranslationFromSettings), fixedRowLp(3));
+        list.addView(buildChoiceRow(R.drawable.vf_list,
+                context.getString(R.string.ime_tools_open),
+                false, host::onOpenToolsFromSettings), fixedRowLp(3));
+        list.addView(buildChoiceRow(R.drawable.vf_split,
+                oneHandLabel,
+                oneHand != ImeKeyboardPrefs.ONE_HAND_OFF,
+                () -> {
+                    host.onCycleOneHandedMode();
+                    showSettingsSheet(opener, netOn, selectedStyle);
+                }), fixedRowLp(3));
         list.addView(buildChoiceRow(R.drawable.vf_settings,
                 context.getString(R.string.ime_sheet_open_app),
-                false, host::onOpenAppHome), rowWeightLp(2));
-        root.addView(list, new LinearLayout.LayoutParams(
+                false, host::onOpenAppHome), fixedRowLp(3));
+        scroller.addView(list);
+        root.addView(scroller, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         mount(root);
+    }
+
+    void showToolsSheet(View opener,
+                        boolean clipboardAllowed,
+                        boolean openEditTab,
+                        ImeClipboardStore clipboardStore,
+                        int editorSession) {
+        openBase(SheetKind.TOOLS, opener, false);
+        editSelectMode = false;
+        toolsClipboardAllowed = clipboardAllowed;
+        toolsShowingEdit = openEditTab || !clipboardAllowed;
+        toolsEditorSession = editorSession;
+        toolsClipboardStore = clipboardStore;
+        renderToolsSheet(opener, clipboardAllowed, toolsShowingEdit, clipboardStore, editorSession);
+    }
+
+    void refreshToolsSheetIfOpen() {
+        if (activeKind == SheetKind.TOOLS) {
+            renderToolsSheet(openerView, toolsClipboardAllowed, toolsShowingEdit,
+                    toolsClipboardStore, toolsEditorSession);
+        }
+    }
+
+    private void renderToolsSheet(View opener,
+                                  boolean clipboardAllowed,
+                                  boolean showEdit,
+                                  ImeClipboardStore clipboardStore,
+                                  int editorSession) {
+        toolsClipboardAllowed = clipboardAllowed;
+        toolsShowingEdit = showEdit;
+        toolsEditorSession = editorSession;
+        toolsClipboardStore = clipboardStore;
+
+        if (clipboardAllowed && !showEdit && clipboardStore != null) {
+            clipboardStore.refreshFromSystem();
+        }
+
+        LinearLayout root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        root.setBackgroundColor(context.getColor(R.color.ime_panel_bg));
+        root.setPadding(dp(8), dp(6), dp(8), dp(6));
+
+        // Header tabs: [Clipboard] [Edit] ... [Close]
+        LinearLayout header = new LinearLayout(context);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
+        hLp.bottomMargin = dp(6);
+        root.addView(header, hLp);
+
+        int clipCount = (clipboardAllowed && clipboardStore != null) ? clipboardStore.count() : 0;
+        String clipTitle = clipCount > 0
+                ? context.getString(R.string.ime_tools_tab_clipboard) + " (" + clipCount + ")"
+                : context.getString(R.string.ime_tools_tab_clipboard);
+        View clipTab = buildToolsTabButton(clipTitle, !showEdit, () -> {
+            editSelectMode = false;
+            renderToolsSheet(opener, clipboardAllowed, false, clipboardStore, editorSession);
+        });
+        header.addView(clipTab, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        View editTab = buildToolsTabButton(context.getString(R.string.ime_tools_tab_edit), showEdit, () -> {
+            renderToolsSheet(opener, clipboardAllowed, true, clipboardStore, editorSession);
+        });
+        LinearLayout.LayoutParams editTabLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        editTabLp.setMarginStart(dp(6));
+        header.addView(editTab, editTabLp);
+
+        View spacer = new View(context);
+        header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        ImageView closeBtn = new ImageView(context);
+        closeBtn.setImageResource(R.drawable.vf_close);
+        closeBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        closeBtn.setPadding(dp(6), dp(6), dp(6), dp(6));
+        closeBtn.setImageTintList(ColorStateList.valueOf(context.getColor(R.color.ime_text)));
+        GradientDrawable closeBg = new GradientDrawable();
+        closeBg.setColor(context.getColor(R.color.ime_key_action_fill));
+        closeBg.setCornerRadius(dp(8));
+        closeBtn.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(context.getColor(R.color.ime_pressed)), closeBg, null));
+        closeBtn.setClickable(true);
+        closeBtn.setFocusable(true);
+        closeBtn.setContentDescription(context.getString(R.string.ime_sheet_close));
+        Haptics.attachKeyTap(closeBtn);
+        closeBtn.setOnClickListener(v -> close());
+        header.addView(closeBtn, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+        if (showEdit) {
+            root.addView(buildEditGrid(opener, clipboardAllowed, clipboardStore, editorSession),
+                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        } else {
+            root.addView(buildClipboardPane(opener, clipboardAllowed, clipboardStore, editorSession),
+                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        }
+
+        mount(root);
+    }
+
+    private View buildToolsTabButton(String title, boolean active, Runnable onClick) {
+        TextView tv = new TextView(context);
+        tv.setText(title);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(12), 0, dp(12), 0);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tv.setTextColor(context.getColor(active ? R.color.ime_selected : R.color.ime_text_secondary));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(context.getColor(active ? R.color.ime_selected_bg : R.color.ime_key_action_fill));
+        bg.setCornerRadius(dp(9));
+        if (active) {
+            bg.setStroke(Math.max(1, dp(1)), context.getColor(R.color.ime_selected));
+        }
+        tv.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(context.getColor(R.color.ime_pressed)), bg, null));
+        tv.setClickable(true);
+        tv.setFocusable(true);
+        Haptics.attachKeyTap(tv);
+        tv.setOnClickListener(v -> onClick.run());
+        return tv;
+    }
+
+    private View buildClipboardPane(View opener,
+                                    boolean clipboardAllowed,
+                                    ImeClipboardStore clipboardStore,
+                                    int editorSession) {
+        LinearLayout pane = new LinearLayout(context);
+        pane.setOrientation(LinearLayout.VERTICAL);
+
+        if (!clipboardAllowed || clipboardStore == null) {
+            TextView msg = new TextView(context);
+            msg.setText(R.string.ime_tools_clip_hidden_password);
+            msg.setGravity(Gravity.CENTER);
+            msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            msg.setTextColor(context.getColor(R.color.ime_text_secondary));
+            pane.addView(msg, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            return pane;
+        }
+
+        java.util.List<ImeClipboardStore.Entry> entries = clipboardStore.listEntries();
+
+        if (entries.isEmpty()) {
+            TextView empty = new TextView(context);
+            empty.setText(R.string.ime_tools_clip_empty);
+            empty.setGravity(Gravity.CENTER);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            empty.setTextColor(context.getColor(R.color.ime_text_secondary));
+            pane.addView(empty, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        } else {
+            ScrollView scroller = new ScrollView(context);
+            scroller.setFillViewport(true);
+            LinearLayout list = new LinearLayout(context);
+            list.setOrientation(LinearLayout.VERTICAL);
+            for (int i = 0; i < entries.size(); i++) {
+                final ImeClipboardStore.Entry entry = entries.get(i);
+                LinearLayout row = new LinearLayout(context);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(10), dp(6), dp(6), dp(6));
+                GradientDrawable bg = new GradientDrawable();
+                bg.setColor(context.getColor(R.color.ime_key_letter_fill));
+                bg.setCornerRadius(dp(9));
+                if (entry.pinned) {
+                    bg.setStroke(Math.max(1, dp(1)), context.getColor(R.color.ime_selected));
+                }
+                row.setBackground(new RippleDrawable(
+                        ColorStateList.valueOf(context.getColor(R.color.ime_pressed)), bg, null));
+                row.setClickable(true);
+                row.setFocusable(true);
+                Haptics.attachKeyTap(row);
+                row.setOnClickListener(v -> host.onPasteClipboardText(entry.text, editorSession));
+
+                TextView label = new TextView(context);
+                label.setText(entry.text.replace('\n', ' '));
+                label.setMaxLines(1);
+                label.setEllipsize(TextUtils.TruncateAt.END);
+                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                label.setTextColor(context.getColor(R.color.ime_text));
+                row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                TextView pinBtn = new TextView(context);
+                pinBtn.setText(entry.pinned ? "📌" : "☆");
+                pinBtn.setGravity(Gravity.CENTER);
+                pinBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                pinBtn.setTextColor(context.getColor(entry.pinned ? R.color.ime_selected : R.color.ime_text_secondary));
+                pinBtn.setContentDescription(context.getString(
+                        entry.pinned ? R.string.ime_tools_clip_unpin : R.string.ime_tools_clip_pin));
+                pinBtn.setClickable(true);
+                pinBtn.setFocusable(true);
+                Haptics.attachKeyTap(pinBtn);
+                pinBtn.setOnClickListener(v -> {
+                    clipboardStore.togglePin(entry.text);
+                    renderToolsSheet(opener, true, false, clipboardStore, editorSession);
+                });
+                row.addView(pinBtn, new LinearLayout.LayoutParams(dp(34), dp(32)));
+
+                TextView delBtn = new TextView(context);
+                delBtn.setText("✕");
+                delBtn.setGravity(Gravity.CENTER);
+                delBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+                delBtn.setTextColor(context.getColor(R.color.ime_text_secondary));
+                delBtn.setContentDescription(context.getString(R.string.ime_tools_clip_delete));
+                delBtn.setClickable(true);
+                delBtn.setFocusable(true);
+                Haptics.attachKeyTap(delBtn);
+                delBtn.setOnClickListener(v -> {
+                    clipboardStore.remove(entry.text);
+                    renderToolsSheet(opener, true, false, clipboardStore, editorSession);
+                });
+                row.addView(delBtn, new LinearLayout.LayoutParams(dp(30), dp(32)));
+
+                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i > 0) rLp.topMargin = dp(4);
+                list.addView(row, rLp);
+            }
+            scroller.addView(list);
+            pane.addView(scroller, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        }
+
+        // Footer: privacy note + clear unpinned
+        LinearLayout footer = new LinearLayout(context);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fLp.topMargin = dp(4);
+        pane.addView(footer, fLp);
+
+        TextView privacy = new TextView(context);
+        privacy.setText(R.string.ime_tools_clip_privacy);
+        privacy.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        privacy.setTextColor(context.getColor(R.color.ime_text_secondary));
+        footer.addView(privacy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView clearBtn = new TextView(context);
+        clearBtn.setText(R.string.ime_tools_clip_clear);
+        clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        clearBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        clearBtn.setTextColor(context.getColor(R.color.ime_selected));
+        clearBtn.setPadding(dp(8), dp(4), dp(4), dp(4));
+        clearBtn.setClickable(true);
+        clearBtn.setFocusable(true);
+        Haptics.attachKeyTap(clearBtn);
+        clearBtn.setOnClickListener(v -> {
+            clipboardStore.clearUnpinned();
+            renderToolsSheet(opener, true, false, clipboardStore, editorSession);
+        });
+        footer.addView(clearBtn);
+
+        return pane;
+    }
+
+    private View buildEditGrid(View opener,
+                               boolean clipboardAllowed,
+                               ImeClipboardStore clipboardStore,
+                               int editorSession) {
+        LinearLayout grid = new LinearLayout(context);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        int gap = dp(5);
+
+        // Row 1: [Home] [Up] [End] [Select All]
+        LinearLayout r1 = editRow(0);
+        r1.addView(editKey(context.getString(R.string.ime_edit_home), false, false, true,
+                () -> host.onEditorEditAction(EditAction.HOME, editSelectMode, editorSession)), editCellLp(0, 1f));
+        r1.addView(editKey("↑", true, false, true,
+                () -> host.onEditorEditAction(EditAction.UP, editSelectMode, editorSession)), editCellLp(gap, 1f));
+        r1.addView(editKey(context.getString(R.string.ime_edit_end), false, false, true,
+                () -> host.onEditorEditAction(EditAction.END, editSelectMode, editorSession)), editCellLp(gap, 1f));
+        r1.addView(editKey(context.getString(R.string.ime_edit_select_all), false, false, true,
+                () -> host.onEditorEditAction(EditAction.SELECT_ALL, false, editorSession)), editCellLp(gap, 1.15f));
+        grid.addView(r1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Row 2: [Left] [Select toggle] [Right] [Copy]
+        LinearLayout r2 = editRow(gap);
+        r2.addView(editKey("←", true, false, true,
+                () -> host.onEditorEditAction(EditAction.LEFT, editSelectMode, editorSession)), editCellLp(0, 1f));
+        r2.addView(editKey(context.getString(R.string.ime_edit_select), false, editSelectMode, true, () -> {
+            editSelectMode = !editSelectMode;
+            renderToolsSheet(opener, clipboardAllowed, true, clipboardStore, editorSession);
+        }), editCellLp(gap, 1f));
+        r2.addView(editKey("→", true, false, true,
+                () -> host.onEditorEditAction(EditAction.RIGHT, editSelectMode, editorSession)), editCellLp(gap, 1f));
+        r2.addView(editKey(context.getString(R.string.ime_edit_copy), false, false, clipboardAllowed,
+                () -> host.onEditorEditAction(EditAction.COPY, false, editorSession)), editCellLp(gap, 1.15f));
+        grid.addView(r2, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Row 3: [Cut] [Down] [Delete Word] [Paste]
+        LinearLayout r3 = editRow(gap);
+        r3.addView(editKey(context.getString(R.string.ime_edit_cut), false, false, clipboardAllowed,
+                () -> host.onEditorEditAction(EditAction.CUT, false, editorSession)), editCellLp(0, 1f));
+        r3.addView(editKey("↓", true, false, true,
+                () -> host.onEditorEditAction(EditAction.DOWN, editSelectMode, editorSession)), editCellLp(gap, 1f));
+        r3.addView(editKey("⌫ " + context.getString(R.string.ime_edit_word_del), false, false, true,
+                () -> host.onEditorEditAction(EditAction.DELETE_WORD, false, editorSession)), editCellLp(gap, 1f));
+        r3.addView(editKey(context.getString(R.string.ime_edit_paste), false, clipboardAllowed, clipboardAllowed,
+                () -> host.onEditorEditAction(EditAction.PASTE, false, editorSession)), editCellLp(gap, 1.15f));
+        grid.addView(r3, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        return grid;
+    }
+
+    private LinearLayout editRow(int topMarginPx) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBaselineAligned(false);
+        if (topMarginPx > 0) {
+            row.setPadding(0, topMarginPx, 0, 0);
+        }
+        return row;
+    }
+
+    private LinearLayout.LayoutParams editCellLp(int marginStartPx, float weight) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight);
+        if (marginStartPx > 0) lp.setMarginStart(marginStartPx);
+        return lp;
+    }
+
+    private View editKey(String label, boolean arrow, boolean highlighted, boolean enabled, Runnable onClick) {
+        TextView tv = new TextView(context);
+        tv.setText(label);
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        tv.setPadding(dp(4), 0, dp(4), 0);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, arrow ? 20f : 13f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        int fill = context.getColor(highlighted ? R.color.ime_selected_bg
+                : (arrow ? R.color.ime_key_letter_fill : R.color.ime_key_action_fill));
+        int fg = context.getColor(highlighted ? R.color.ime_selected : R.color.ime_text);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(fill);
+        bg.setCornerRadius(dp(10));
+        if (highlighted) {
+            bg.setStroke(Math.max(1, dp(1)), context.getColor(R.color.ime_selected));
+        }
+        tv.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(context.getColor(R.color.ime_pressed)), bg, null));
+        tv.setTextColor(fg);
+        tv.setEnabled(enabled);
+        tv.setAlpha(enabled ? 1f : 0.38f);
+        tv.setClickable(enabled);
+        tv.setFocusable(enabled);
+        if (enabled) {
+            Haptics.attachKeyTap(tv);
+            tv.setOnClickListener(v -> onClick.run());
+        }
+        return tv;
+    }
+
+    private LinearLayout.LayoutParams fixedRowLp(int topMarginDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        if (topMarginDp > 0) lp.topMargin = dp(topMarginDp);
+        return lp;
     }
 
     void showConsentSheet(View opener, ConsentMode mode, int pendingStyle, String pendingLanguage) {

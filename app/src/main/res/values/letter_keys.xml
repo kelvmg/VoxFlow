@@ -13,6 +13,12 @@
     <item name="letter_bottom_bar" type="id" />
     <item name="letter_status_action" type="id" />
     <item name="letter_space" type="id" />
+    <item name="letter_one_hand_flip" type="id" />
+    <item name="letter_one_hand_expand" type="id" />
+    <item name="letter_one_hand_tools" type="id" />
+    <item name="numpad_delete" type="id" />
+    <item name="numpad_enter" type="id" />
+    <item name="numpad_letters" type="id" />
     <string name="letter_dictate">Open dictation</string>
     <string name="letter_dictate_hold_settings">Open dictation, hold for settings</string>
     <string name="letter_close_emoji">Close emoji</string>

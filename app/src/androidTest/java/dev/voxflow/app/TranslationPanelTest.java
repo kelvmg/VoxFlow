@@ -196,7 +196,7 @@ public class TranslationPanelTest {
         sheets.close();
         assertFalse(sheets.isOpen());
 
-        // Emoji opens inside the middle slot, keeping pure icon spacebar and 232dp height.
+        // Emoji opens inside the middle slot, keeping pure icon spacebar and 244dp height.
         voiceRow.setVisibility(View.GONE);
         LinearLayout palette = root.findViewById(R.id.ime_emoji_row);
         EmojiPalette.populate(palette, emoji -> {});
@@ -205,11 +205,18 @@ public class TranslationPanelTest {
         assertEquals(View.VISIBLE, root.findViewById(R.id.ime_status_row).getVisibility());
         assertFalse("voice spacebar must not be a TextView label",
                 root.findViewById(R.id.ime_space) instanceof TextView);
-        assertEquals(2, palette.getChildCount());
+        assertEquals(1 + EmojiPalette.ROWS_PER_PAGE, palette.getChildCount());
         Rect bounds = new Rect();
-        for (int i = 0; i < palette.getChildCount(); i++) {
+        LinearLayout tabBar = (LinearLayout) palette.getChildAt(0);
+        assertEquals(5, tabBar.getChildCount());
+        for (int j = 0; j < tabBar.getChildCount(); j++) {
+            View tab = tabBar.getChildAt(j);
+            assertTrue(tab.getLocalVisibleRect(bounds));
+            assertEquals(new Rect(0, 0, tab.getWidth(), tab.getHeight()), bounds);
+        }
+        for (int i = 1; i < palette.getChildCount(); i++) {
             LinearLayout row = (LinearLayout) palette.getChildAt(i);
-            assertEquals(6, row.getChildCount());
+            assertEquals(EmojiPalette.COLS, row.getChildCount());
             for (int j = 0; j < row.getChildCount(); j++) {
                 View key = row.getChildAt(j);
                 assertTrue(key.getLocalVisibleRect(bounds));

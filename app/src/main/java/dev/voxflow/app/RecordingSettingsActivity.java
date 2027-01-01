@@ -55,6 +55,16 @@ public class RecordingSettingsActivity extends AppCompatActivity {
         });
         findViewById(R.id.row_haptics).setOnClickListener(v -> hapticsSwitch.toggle());
 
+        bindKeyboardPref(R.id.row_kb_ru11, R.id.switch_kb_ru11,
+                ImeKeyboardPrefs.isCompactRussian11(this),
+                checked -> ImeKeyboardPrefs.setCompactRussian11(this, checked));
+        bindKeyboardPref(R.id.row_kb_double_space, R.id.switch_kb_double_space,
+                ImeKeyboardPrefs.isDoubleSpacePeriodEnabled(this),
+                checked -> ImeKeyboardPrefs.setDoubleSpacePeriodEnabled(this, checked));
+        bindKeyboardPref(R.id.row_kb_key_preview, R.id.switch_kb_key_preview,
+                ImeKeyboardPrefs.isKeyPreviewEnabled(this),
+                checked -> ImeKeyboardPrefs.setKeyPreviewEnabled(this, checked));
+
         findViewById(R.id.btn_dictation_test).setOnClickListener(v -> {
             Haptics.keyTap(v);
             openDictationTest();
@@ -154,6 +164,17 @@ public class RecordingSettingsActivity extends AppCompatActivity {
         }
         askedMic = true;
         requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_MIC);
+    }
+
+    private void bindKeyboardPref(int rowId, int switchId, boolean initial,
+                                  java.util.function.Consumer<Boolean> onToggle) {
+        CompoundButton sw = findViewById(switchId);
+        sw.setChecked(initial);
+        sw.setOnCheckedChangeListener((button, checked) -> {
+            onToggle.accept(checked);
+            Haptics.keyTap(button);
+        });
+        findViewById(rowId).setOnClickListener(v -> sw.toggle());
     }
 
     private void bind(int rowId, int switchId, String fileName, boolean inverted) {

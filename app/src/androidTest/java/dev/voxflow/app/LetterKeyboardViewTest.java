@@ -41,10 +41,12 @@ import static org.junit.Assert.assertTrue;
 @RunWith(AndroidJUnit4.class)
 public class LetterKeyboardViewTest {
     private final String testPrefs = "letter_keyboard_test_" + System.nanoTime();
+    private final String testEmojiPrefs = "voxflow_emoji_test_" + System.nanoTime();
     private final Context app = ApplicationProvider.getApplicationContext();
     private final Context context = new ContextThemeWrapper(app, R.style.AppTheme) {
         @Override public SharedPreferences getSharedPreferences(String name, int mode) {
             if ("letter_keyboard".equals(name)) return app.getSharedPreferences(testPrefs, mode);
+            if (EmojiPalette.PREFS_NAME.equals(name)) return app.getSharedPreferences(testEmojiPrefs, mode);
             return super.getSharedPreferences(name, mode);
         }
     };
@@ -52,6 +54,7 @@ public class LetterKeyboardViewTest {
 
     @After public void clearTestPreferences() {
         app.deleteSharedPreferences(testPrefs);
+        app.deleteSharedPreferences(testEmojiPrefs);
     }
 
     @Test
@@ -227,7 +230,7 @@ public class LetterKeyboardViewTest {
     }
 
     @Test
-    public void wideSplitDividesDigitsAfterSixAndPersistsPreference() throws Throwable {
+    public void wideSplitDividesDigitsAfterFiveAndPersistsPreference() throws Throwable {
         onMain(() -> {
             LetterKeyboardView keyboard = keyboardAt(320);
             String spaceDesc = context.getString(R.string.letter_space_hint);
@@ -243,16 +246,16 @@ public class LetterKeyboardViewTest {
             assertTrue(rightSpace.left >= half);
             assertTrue("common 64dp split gap", rightSpace.left - leftSpace.right >= dp(60));
 
-            // Digits split after 6: 1..6 on left, 7..0 ? [split] [#+=] on right.
+            // Digits split evenly after 5: 1..5 on left, 6..0 [split] [#+=] on right.
+            Rect d5 = boundsIn(keyboard, label(keyboard, "5"));
             Rect d6 = boundsIn(keyboard, label(keyboard, "6"));
-            Rect d7 = boundsIn(keyboard, label(keyboard, "7"));
-            Rect qMark = boundsIn(keyboard, label(keyboard, "?"));
+            Rect d0 = boundsIn(keyboard, label(keyboard, "0"));
             Rect symKey = boundsIn(keyboard, keyboard.findViewById(R.id.letter_symbols));
-            assertTrue("6 stays in left half", d6.right <= half);
-            assertTrue("7 starts in right half", d7.left >= half);
-            assertTrue("digit split gap matches ~64dp", d7.left - d6.right >= dp(60));
-            assertTrue("? stays right of 7", qMark.left > d7.right);
-            assertTrue("#+= stays right of ?", symKey.left > qMark.right);
+            assertTrue("5 stays in left half", d5.right <= half);
+            assertTrue("6 starts in right half", d6.left >= half);
+            assertTrue("digit split gap matches ~64dp", d6.left - d5.right >= dp(60));
+            assertTrue("0 stays right of 6", d0.left > d6.right);
+            assertTrue("#+= stays right of 0", symKey.left > d0.right);
 
             spaces.get(0).performClick();
             spaces.get(1).performClick();
@@ -306,18 +309,18 @@ public class LetterKeyboardViewTest {
         onMain(() -> {
             LetterKeyboardView keyboard = keyboardAt(390);
             assertEquals("#+=", ((TextView) keyboard.findViewById(R.id.letter_symbols)).getText().toString());
-            for (String mark : new String[]{"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "?"}) {
+            for (String mark : new String[]{"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"}) {
                 label(keyboard, mark).performClick();
             }
-            label(keyboard, "?").performLongClick();
+            label(keyboard, "ь").performLongClick();
             label(keyboard, ".").performClick();
             label(keyboard, ".").performLongClick();
-            assertEquals("1234567890?!.,", actions.typed.toString());
+            assertEquals("1234567890ъ.,", actions.typed.toString());
 
-            // Switching to #+= keeps ? in the top bar without duplicating ? or !.
+            // Switching to #+= exposes ?, !, comma, and other symbols cleanly.
             click(keyboard, R.id.letter_symbols);
             assertEquals(1, labels(keyboard, "?").size());
-            assertTrue(labels(keyboard, "!").isEmpty());
+            assertEquals(1, labels(keyboard, "!").size());
             assertNotNull(label(keyboard, "-"));
             assertNotNull(label(keyboard, "|"));
             click(keyboard, R.id.letter_symbols);
@@ -378,7 +381,7 @@ public class LetterKeyboardViewTest {
                 measure(voice, width);
                 measure(letters, width);
 
-                assertEquals("total height 232dp at " + width + "dp", voice.getHeight(), letters.getHeight());
+                assertEquals("total height 244dp at " + width + "dp", voice.getHeight(), letters.getHeight());
                 assertEquals("bottom bar at " + width + "dp",
                         boundsIn(voice, voice.findViewById(R.id.ime_bottom_bar)),
                         boundsIn(letters, letters.findViewById(R.id.letter_bottom_bar)));
@@ -419,8 +422,8 @@ public class LetterKeyboardViewTest {
                 LetterKeyboardView keyboard = new LetterKeyboardView(themed, actions);
                 measure(keyboard, 390);
                 assertNotNull("e key carries yo hint", label(keyboard, "е").getForeground());
+                assertNotNull("soft sign key carries hard sign hint", label(keyboard, "ь").getForeground());
                 assertNotNull("period key carries comma hint", label(keyboard, ".").getForeground());
-                assertNotNull("question key carries exclamation hint", label(keyboard, "?").getForeground());
 
                 // Verify key glyph pixels actually render inside the key bounds (guards against
                 // TextView horizontal-scrolling offset regressions).
@@ -441,6 +444,14 @@ public class LetterKeyboardViewTest {
                     }
                 }
                 assertTrue("letter glyph pixels must render visibly (nightMode=" + nightMode + ")", inkPixels > 20);
+
+                // Symbols layer exposes standalone '?', '!', '<', '>' keys
+                label(keyboard, "#+=").performClick();
+                measure(keyboard, 390);
+                assertNotNull("symbols layer has question key", label(keyboard, "?"));
+                assertNotNull("symbols layer has exclamation key", label(keyboard, "!"));
+                assertNotNull("symbols layer has less-than key", label(keyboard, "<"));
+                assertNotNull("symbols layer has greater-than key", label(keyboard, ">"));
             }
         });
     }

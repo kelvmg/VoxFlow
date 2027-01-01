@@ -34,7 +34,9 @@ import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.Space;
+import android.widget.TextView;
 
 import androidx.core.view.ViewCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
@@ -64,6 +66,7 @@ public final class LetterKeyboardView extends LinearLayout {
         default void deleteSlideCommit(int wordCount) {}
         default void deleteSlideCancel() {}
         default boolean switchSystemKeyboard() { return false; }
+        default void openTools() {}
     }
 
     static final int MODE_NORMAL = 0;
@@ -137,20 +140,22 @@ public final class LetterKeyboardView extends LinearLayout {
         }
     }
 
-    private static final String[] RUSSIAN = {"йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю"};
+    static final String[] RUSSIAN_11 = {"йцукенгшщзх", "фывапролджэ", "ячсмитьбю"};
+    static final String[] RUSSIAN_12 = {"йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю"};
     private static final String[] ENGLISH = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
-    static final String[] SYMBOLS = {"-_«»/:;'\"()", "@#₽$%&*+=|^", ",№€[]{}~\\<>"};
-    private static final String[] TOP_NUMBERS = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "?"};
-    private static final String[] SPLIT_DIGITS_LEFT = {"1", "2", "3", "4", "5", "6"};
-    private static final String[] SPLIT_DIGITS_RIGHT = {"7", "8", "9", "0", "?"};
+    static final String[] SYMBOLS = {"-_«»/:;'\"()?", "@#₽$%&*+=|^!", ",№€[]{}~\\<>"};
+    static final String[] TOP_NUMBERS = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
+    static final String[] SPLIT_DIGITS_LEFT = {"1", "2", "3", "4", "5"};
+    static final String[] SPLIT_DIGITS_RIGHT = {"6", "7", "8", "9", "0"};
+    static final String[] PUNCTUATION_POPUP_ITEMS = {",", "?", "!", ":", ";", "«»"};
     private static final String WIDE_GLYPHS = "ЩШЮЖЫФWMWщшюжыф";
 
     private static final int FILL = LayoutParams.MATCH_PARENT;
     private static final float LETTER_CAP_SP = 26f;
     private static final float SYMBOL_NORMAL_SP = 24f;
     private static final float SYMBOL_COMPACT_SP = 21f;
-    private static final float NUMBER_NORMAL_SP = 19f;
-    private static final float NUMBER_COMPACT_SP = 16f;
+    private static final float NUMBER_NORMAL_SP = 23f;
+    private static final float NUMBER_COMPACT_SP = 19f;
     private static final float KEY_RADIUS_DP = 9f;
     private static final float BOTTOM_KEY_RADIUS_DP = 11f;
     private static final int SPLIT_GAP_DP = 64;
@@ -167,6 +172,7 @@ public final class LetterKeyboardView extends LinearLayout {
     private final int secondaryInk;
     private final int accentInk;
     private final int selectedColor;
+    private final int selectedBg;
     private final int pressedColor;
     private final int recoveryFill;
     private final int recoveryInk;
@@ -179,6 +185,11 @@ public final class LetterKeyboardView extends LinearLayout {
     private boolean wide;
     private boolean preferSplit;
     private boolean english;
+    private boolean compactRussian11;
+    private boolean keyPreviewEnabled;
+    private boolean passwordMode;
+    private boolean noPersonalizedLearning;
+    private int oneHandedMode;
     private final ShiftState shiftState = new ShiftState();
     private boolean symbols;
     private boolean emojiOpen;
@@ -189,6 +200,10 @@ public final class LetterKeyboardView extends LinearLayout {
     private boolean voiceKeyPressed;
     private ModeActionKey voiceKeyView;
     private ImageButton enterKeyView;
+    private PopupWindow keyPreviewPopup;
+    private TextView keyPreviewText;
+    private PopupWindow punctPopup;
+    private Runnable activePunctLongPress;
     private final List<Button> letterKeys = new ArrayList<>();
     private final List<Button> digitKeys = new ArrayList<>();
     private final List<SpaceSwipeController> spaceControllers = new ArrayList<>();
@@ -203,6 +218,9 @@ public final class LetterKeyboardView extends LinearLayout {
         prefs = context.getSharedPreferences("letter_keyboard", Context.MODE_PRIVATE);
         preferSplit = prefs.getBoolean("split", true);
         english = prefs.getBoolean("english", false);
+        compactRussian11 = ImeKeyboardPrefs.isCompactRussian11(context);
+        keyPreviewEnabled = ImeKeyboardPrefs.isKeyPreviewEnabled(context);
+        oneHandedMode = ImeKeyboardPrefs.getOneHandedMode(context);
 
         panelBg = context.getColor(R.color.ime_panel_bg);
         keyFill = context.getColor(R.color.ime_key_letter_fill);
@@ -213,6 +231,7 @@ public final class LetterKeyboardView extends LinearLayout {
         secondaryInk = context.getColor(R.color.ime_text_secondary);
         accentInk = context.getColor(R.color.ime_on_accent);
         selectedColor = context.getColor(R.color.ime_selected);
+        selectedBg = context.getColor(R.color.ime_selected_bg);
         pressedColor = context.getColor(R.color.ime_pressed);
         recoveryFill = context.getColor(R.color.ime_recovery_fill);
         recoveryInk = context.getColor(R.color.ime_recovery_ink);
@@ -245,6 +264,8 @@ public final class LetterKeyboardView extends LinearLayout {
     /** End an in-flight press or repeat before the IME changes editors or hides this panel. */
     public void cancelGestures() {
         stopDeleteRepeat();
+        dismissKeyPreview();
+        dismissPunctPopup();
         for (int i = 0; i < spaceControllers.size(); i++) {
             spaceControllers.get(i).cancelGesture(spaceViews.get(i));
         }
@@ -253,6 +274,63 @@ public final class LetterKeyboardView extends LinearLayout {
         dispatchTouchEvent(cancel);
         cancel.recycle();
         cancelPendingInputEvents();
+    }
+
+    /** Re-reads keyboard preferences (11-key RU, key preview, one-handed mode) and rebuilds if changed. */
+    void refreshPrefs() {
+        boolean nextCompact11 = ImeKeyboardPrefs.isCompactRussian11(getContext());
+        boolean nextPreview = ImeKeyboardPrefs.isKeyPreviewEnabled(getContext());
+        int nextOneHand = ImeKeyboardPrefs.getOneHandedMode(getContext());
+        boolean needRebuild = nextCompact11 != compactRussian11 || nextOneHand != oneHandedMode;
+        compactRussian11 = nextCompact11;
+        keyPreviewEnabled = nextPreview;
+        oneHandedMode = nextOneHand;
+        if (!keyPreviewEnabled || passwordMode) {
+            dismissKeyPreview();
+        }
+        if (needRebuild && getChildCount() > 0) {
+            rebuild();
+        }
+    }
+
+    /**
+     * Suppresses floating key previews in password fields and disables MRU emoji
+     * history persistence in password / {@code IME_FLAG_NO_PERSONALIZED_LEARNING} fields
+     * without altering the user's saved preferences.
+     */
+    void setEditorPrivacy(boolean isPassword, boolean noLearning) {
+        boolean privacyChanged = passwordMode != isPassword || noPersonalizedLearning != noLearning;
+        passwordMode = isPassword;
+        noPersonalizedLearning = noLearning;
+        if (passwordMode) {
+            dismissKeyPreview();
+        }
+        if (privacyChanged && emojiOpen && getChildCount() > 0) {
+            rebuild();
+        }
+    }
+
+    int getOneHandedMode() {
+        return oneHandedMode;
+    }
+
+    void setOneHandedMode(int mode) {
+        int safe = (mode == ImeKeyboardPrefs.ONE_HAND_LEFT || mode == ImeKeyboardPrefs.ONE_HAND_RIGHT)
+                ? mode : ImeKeyboardPrefs.ONE_HAND_OFF;
+        if (oneHandedMode == safe) return;
+        oneHandedMode = safe;
+        ImeKeyboardPrefs.setOneHandedMode(getContext(), safe);
+        if (getChildCount() > 0) {
+            rebuild();
+        }
+    }
+
+    /** Maps horizontal drag distance from the '.' key to an index in {@link #PUNCTUATION_POPUP_ITEMS}. */
+    static int resolvePunctuationPopupIndex(float dxFromOriginPx, float stepPx, int count) {
+        if (count <= 1) return 0;
+        float leftDist = Math.max(0f, -dxFromOriginPx);
+        int idx = Math.round(leftDist / Math.max(1f, stepPx));
+        return Math.max(0, Math.min(count - 1, idx));
     }
 
     void leavePanel() {
@@ -384,12 +462,17 @@ public final class LetterKeyboardView extends LinearLayout {
         view.setContentDescription(getResources().getString(enterLabelForOptions(imeOptions)));
     }
 
+    private boolean oneHandedActive() {
+        return !wide && oneHandedMode != ImeKeyboardPrefs.ONE_HAND_OFF;
+    }
+
     private boolean compact() {
-        return measuredWidthDp < 360;
+        return measuredWidthDp < 360 || oneHandedActive();
     }
 
     private float letterGapDp() {
         if (wide) return 4f;
+        if (oneHandedActive()) return 2f;
         if (measuredWidthDp <= 320) return 2f;
         if (measuredWidthDp >= 390) return 3f;
         return 2f + (measuredWidthDp - 320f) / 70f;
@@ -420,6 +503,8 @@ public final class LetterKeyboardView extends LinearLayout {
     @Override
     protected void onDetachedFromWindow() {
         stopDeleteRepeat();
+        dismissKeyPreview();
+        dismissPunctPopup();
         super.onDetachedFromWindow();
     }
 
@@ -439,18 +524,84 @@ public final class LetterKeyboardView extends LinearLayout {
         spaceViews.clear();
         voiceKeyView = null;
         enterKeyView = null;
-        addTopBar();
-        addMiddleArea();
-        addControls();
+
+        LinearLayout target = this;
+        if (oneHandedActive()) {
+            LinearLayout shell = horizontal();
+            LinearLayout rail = buildOneHandedRail();
+            LinearLayout kbCol = new LinearLayout(getContext());
+            kbCol.setOrientation(VERTICAL);
+            kbCol.setBaselineAligned(false);
+            LayoutParams railLp = new LayoutParams(dp(58), FILL);
+            LayoutParams kbLp = new LayoutParams(0, FILL, 1f);
+            if (oneHandedMode == ImeKeyboardPrefs.ONE_HAND_RIGHT) {
+                railLp.setMarginEnd(dp(6));
+                shell.addView(rail, railLp);
+                shell.addView(kbCol, kbLp);
+            } else {
+                railLp.setMarginStart(dp(6));
+                shell.addView(kbCol, kbLp);
+                shell.addView(rail, railLp);
+            }
+            addView(shell, new LayoutParams(FILL, FILL));
+            target = kbCol;
+        }
+        addTopBar(target);
+        addMiddleArea(target);
+        addControls(target);
         applyVoiceKeyMode();
     }
 
-    private void addTopBar() {
+    private LinearLayout buildOneHandedRail() {
+        LinearLayout rail = new LinearLayout(getContext());
+        rail.setOrientation(VERTICAL);
+        rail.setGravity(Gravity.CENTER);
+        rail.setBaselineAligned(false);
+
+        int btnSize = dp(42);
+        int gap = dp(10);
+
+        ImageButton flip = iconKey(
+                oneHandedMode == ImeKeyboardPrefs.ONE_HAND_RIGHT ? R.drawable.vf_left : R.drawable.vf_right,
+                R.id.letter_one_hand_flip,
+                R.string.ime_one_hand_flip,
+                () -> setOneHandedMode(oneHandedMode == ImeKeyboardPrefs.ONE_HAND_RIGHT
+                        ? ImeKeyboardPrefs.ONE_HAND_LEFT
+                        : ImeKeyboardPrefs.ONE_HAND_RIGHT));
+        paintKey(flip, actionFill, ink, BOTTOM_KEY_RADIUS_DP);
+        rail.addView(flip, new LayoutParams(btnSize, btnSize));
+
+        ImageButton expand = iconKey(
+                R.drawable.vf_split,
+                R.id.letter_one_hand_expand,
+                R.string.ime_one_hand_expand,
+                () -> setOneHandedMode(ImeKeyboardPrefs.ONE_HAND_OFF));
+        paintKey(expand, actionFill, selectedColor, BOTTOM_KEY_RADIUS_DP);
+        LayoutParams expandLp = new LayoutParams(btnSize, btnSize);
+        expandLp.topMargin = gap;
+        rail.addView(expand, expandLp);
+
+        ImageButton tools = iconKey(
+                R.drawable.vf_list,
+                R.id.letter_one_hand_tools,
+                R.string.ime_tools_open,
+                listener::openTools);
+        paintKey(tools, actionFill, ink, BOTTOM_KEY_RADIUS_DP);
+        LayoutParams toolsLp = new LayoutParams(btnSize, btnSize);
+        toolsLp.topMargin = gap;
+        rail.addView(tools, toolsLp);
+
+        return rail;
+    }
+
+    private void addTopBar(LinearLayout parent) {
         LinearLayout bar = horizontal();
         bar.setId(R.id.letter_top_bar);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        LayoutParams barLp = new LayoutParams(FILL, dp(36));
-        addView(bar, barLp);
+        int barHeightDp = oneHandedActive() ? 38 : 44;
+        LayoutParams barLp = new LayoutParams(FILL, dp(barHeightDp));
+        barLp.bottomMargin = dp(4);
+        parent.addView(bar, barLp);
 
         Button symKey = textKey(symbols ? (english ? "ABC" : "АБВ") : "#+=", 14, true, () -> {
             boolean wasEmojiOpen = emojiOpen;
@@ -529,40 +680,40 @@ public final class LetterKeyboardView extends LinearLayout {
         Button key = textKey(value, targetSp, false, () -> typeCharacter(value));
         key.setTypeface(Typeface.SANS_SERIF);
         key.setPadding(dp(1), 0, dp(1), 0);
-        paintTransparentKey(key, secondaryInk, KEY_RADIUS_DP);
-        if ("?".equals(value)) {
-            attachLongPressAlternate(key, "!", compact() ? 9f : 10f);
-        }
+        paintKey(key, actionFill, ink, KEY_RADIUS_DP);
+        attachKeyPreviewTouch(key);
         digitKeys.add(key);
         return key;
     }
 
-    private void addMiddleArea() {
+    private void addMiddleArea(LinearLayout parent) {
         LinearLayout middle = new LinearLayout(getContext());
         middle.setOrientation(VERTICAL);
         middle.setBaselineAligned(false);
         LayoutParams middleLp = new LayoutParams(FILL, 0, 1f);
         middleLp.bottomMargin = dp(4);
-        addView(middle, middleLp);
+        parent.addView(middle, middleLp);
 
         if (emojiOpen) {
             LinearLayout palette = new LinearLayout(getContext());
             LayoutParams palLp = new LayoutParams(FILL, FILL);
             palLp.topMargin = dp(4);
             middle.addView(palette, palLp);
-            EmojiPalette.populate(palette, divided(), compact(), emoji -> {
-                listener.type(emoji);
-                if (closeEmojiIfOpen()) {
-                    listener.onOverlayStateChanged();
-                }
-            });
+            EmojiPalette.populate(palette, divided(), compact(),
+                    !passwordMode && !noPersonalizedLearning, emoji -> {
+                        listener.type(emoji);
+                        if (closeEmojiIfOpen()) {
+                            listener.onOverlayStateChanged();
+                        }
+                    });
         } else {
             addCharacterRows(middle);
         }
     }
 
     private void addCharacterRows(LinearLayout container) {
-        String[] rows = symbols ? SYMBOLS : english ? ENGLISH : RUSSIAN;
+        String[] ruRows = compactRussian11 ? RUSSIAN_11 : RUSSIAN_12;
+        String[] rows = symbols ? SYMBOLS : english ? ENGLISH : ruRows;
         int rowGap = dp(4);
         for (int rowIndex = 0; rowIndex < rows.length; rowIndex++) {
             String line = rows[rowIndex];
@@ -630,11 +781,11 @@ public final class LetterKeyboardView extends LinearLayout {
      * Unified 44 dp bottom bar matching tokens.json coordinates:
      * [Rhythm/Cancel/Warn 44] [Emoji 38 @ center x=73] [Globe 38] [Space] [Punct/Del 34|36] [Enter 44].
      */
-    private void addControls() {
+    private void addControls(LinearLayout parent) {
         LinearLayout bar = horizontal();
         bar.setId(R.id.letter_bottom_bar);
         int bottomHeight = getResources().getDimensionPixelSize(R.dimen.ime_bottom_bar_height);
-        addView(bar, new LayoutParams(FILL, bottomHeight));
+        parent.addView(bar, new LayoutParams(FILL, bottomHeight));
 
         List<View> left = new ArrayList<>(), right = new ArrayList<>();
         int footGap = dp(4);
@@ -700,7 +851,7 @@ public final class LetterKeyboardView extends LinearLayout {
             period.setTextSize(TypedValue.COMPLEX_UNIT_SP, 25f);
             period.setPadding(0, 0, dp(2), dp(6));
             paintKey(period, keyFill, ink, BOTTOM_KEY_RADIUS_DP);
-            attachLongPressAlternate(period, ",", 18f);
+            attachPunctuationPopup(period);
             right.add(bottomFixed(period, punctWidthDp, footGap));
         }
 
@@ -740,6 +891,7 @@ public final class LetterKeyboardView extends LinearLayout {
             if (Character.isLetter(value.charAt(0))) {
                 bindLetterCase(key, value);
             }
+            attachKeyPreviewTouch(key);
         }
         return key;
     }
@@ -858,6 +1010,267 @@ public final class LetterKeyboardView extends LinearLayout {
         key.setText(cased(value));
         if ("е".equals(value)) {
             attachLongPressAlternate(key, shiftState.isUppercase() ? "Ё" : "ё", compact() ? 9f : 11f);
+        } else if ("ь".equals(value)) {
+            if (compactRussian11) {
+                attachLongPressAlternate(key, shiftState.isUppercase() ? "Ъ" : "ъ", compact() ? 9f : 11f);
+            } else {
+                key.setForeground(null);
+                key.setOnLongClickListener(null);
+                key.setLongClickable(false);
+            }
+        }
+    }
+
+    private void attachKeyPreviewTouch(Button key) {
+        key.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN && v.isEnabled()) {
+                Haptics.keyTap(v);
+                if (keyPreviewEnabled && !passwordMode) {
+                    CharSequence text = key.getText();
+                    if (text != null && text.length() > 0) {
+                        showKeyPreview(key, text.toString());
+                    }
+                }
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                dismissKeyPreview();
+            }
+            return false;
+        });
+    }
+
+    private void showKeyPreview(View anchor, String label) {
+        if (!keyPreviewEnabled || passwordMode || anchor == null || !anchor.isAttachedToWindow()
+                || anchor.getWindowToken() == null || anchor.getWidth() <= 0) {
+            return;
+        }
+        try {
+            if (keyPreviewPopup == null) {
+                keyPreviewText = new TextView(getContext());
+                keyPreviewText.setGravity(Gravity.CENTER);
+                keyPreviewText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f);
+                keyPreviewText.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                keyPreviewText.setIncludeFontPadding(false);
+                keyPreviewText.setElevation(dp(6));
+                GradientDrawable bg = new GradientDrawable();
+                bg.setColor(keyFill);
+                bg.setCornerRadius(dp(12));
+                bg.setStroke(Math.max(1, dp(1.5f)), selectedColor);
+                keyPreviewText.setBackground(bg);
+                keyPreviewText.setTextColor(ink);
+
+                keyPreviewPopup = new PopupWindow(keyPreviewText, dp(46), dp(52), false);
+                keyPreviewPopup.setTouchable(false);
+                keyPreviewPopup.setClippingEnabled(false);
+                keyPreviewPopup.setAnimationStyle(0);
+            }
+            keyPreviewText.setText(label);
+            int[] loc = new int[2];
+            anchor.getLocationInWindow(loc);
+            int popupW = dp(46);
+            int popupH = dp(52);
+            int x = loc[0] + (anchor.getWidth() - popupW) / 2;
+            int y = Math.max(0, loc[1] - popupH - dp(4));
+            if (keyPreviewPopup.isShowing()) {
+                keyPreviewPopup.update(x, y, popupW, popupH);
+            } else {
+                keyPreviewPopup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y);
+            }
+        } catch (RuntimeException ignored) {
+            dismissKeyPreview();
+        }
+    }
+
+    private void dismissKeyPreview() {
+        if (keyPreviewPopup != null) {
+            try {
+                if (keyPreviewPopup.isShowing()) {
+                    keyPreviewPopup.dismiss();
+                }
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
+    private void attachPunctuationPopup(Button key) {
+        String label = getResources().getString(R.string.letter_type_alternate, ",");
+        key.setTooltipText(label);
+        key.setForeground(new CornerHintDrawable(",", secondaryInk, 18f, true,
+                getResources().getDisplayMetrics()));
+        key.setHapticFeedbackEnabled(false);
+        key.setOnLongClickListener(v -> {
+            Haptics.cursorTick(v);
+            typeCharacter(",");
+            return true;
+        });
+        ViewCompat.setAccessibilityDelegate(key, new androidx.core.view.AccessibilityDelegateCompat() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfoCompat info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.addAction(new AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                        AccessibilityNodeInfoCompat.ACTION_LONG_CLICK, label));
+            }
+        });
+
+        int longPressMs = ViewConfiguration.getLongPressTimeout();
+        final float[] originScreenX = {0f};
+        final boolean[] popupActive = {false};
+        final boolean[] aborted = {false};
+        final int[] selectedIdx = {0};
+        final List<TextView> popupCells = new ArrayList<>();
+
+        key.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    v.setPressed(true);
+                    Haptics.keyTap(v);
+                    originScreenX[0] = event.getRawX();
+                    popupActive[0] = false;
+                    aborted[0] = false;
+                    selectedIdx[0] = 0;
+                    dismissPunctPopup();
+                    activePunctLongPress = () -> {
+                        if (!v.isPressed() || aborted[0]) return;
+                        popupActive[0] = true;
+                        selectedIdx[0] = 0;
+                        Haptics.cursorTick(v);
+                        float cellZeroCenter = showPunctuationPopup(key, popupCells);
+                        if (!Float.isNaN(cellZeroCenter)) {
+                            originScreenX[0] = cellZeroCenter;
+                        }
+                    };
+                    repeatHandler.postDelayed(activePunctLongPress, longPressMs);
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (!aborted[0] && popupActive[0]) {
+                        int idx = resolvePunctuationPopupIndex(
+                                event.getRawX() - originScreenX[0], dp(34), PUNCTUATION_POPUP_ITEMS.length);
+                        if (idx != selectedIdx[0]) {
+                            selectedIdx[0] = idx;
+                            Haptics.cursorTick(v);
+                            highlightPunctuationCell(popupCells, idx);
+                        }
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    v.setPressed(false);
+                    boolean wasAborted = aborted[0];
+                    boolean wasPopup = popupActive[0];
+                    int chosen = selectedIdx[0];
+                    aborted[0] = false;
+                    popupActive[0] = false;
+                    dismissPunctPopup();
+                    if (!wasAborted) {
+                        if (wasPopup) {
+                            typeCharacter(PUNCTUATION_POPUP_ITEMS[chosen]);
+                        } else {
+                            v.performClick();
+                        }
+                    }
+                    return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                case MotionEvent.ACTION_CANCEL:
+                    aborted[0] = true;
+                    v.setPressed(false);
+                    popupActive[0] = false;
+                    dismissPunctPopup();
+                    return true;
+                default:
+                    return false;
+            }
+        });
+    }
+
+    /**
+     * Shows the right-aligned punctuation strip above {@code anchor} and returns the
+     * screen X coordinate of cell 0 ({@code ","}) center for accurate finger tracking.
+     */
+    private float showPunctuationPopup(View anchor, List<TextView> outCells) {
+        outCells.clear();
+        if (anchor == null || !anchor.isAttachedToWindow() || anchor.getWindowToken() == null) {
+            return Float.NaN;
+        }
+        try {
+            LinearLayout strip = new LinearLayout(getContext());
+            strip.setOrientation(HORIZONTAL);
+            strip.setPadding(dp(4), dp(4), dp(4), dp(4));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(keyFill);
+            bg.setCornerRadius(dp(12));
+            bg.setStroke(Math.max(1, dp(1.2f)), selectedColor);
+            strip.setBackground(bg);
+            strip.setElevation(dp(8));
+
+            int cellW = dp(34);
+            int cellH = dp(38);
+            // Lay out right-to-left so index 0 (",") sits directly above the '.' key
+            TextView[] orderedByIdx = new TextView[PUNCTUATION_POPUP_ITEMS.length];
+            for (int i = PUNCTUATION_POPUP_ITEMS.length - 1; i >= 0; i--) {
+                TextView cell = new TextView(getContext());
+                cell.setText(PUNCTUATION_POPUP_ITEMS[i]);
+                cell.setGravity(Gravity.CENTER);
+                cell.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+                cell.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                cell.setIncludeFontPadding(false);
+                strip.addView(cell, new LayoutParams(cellW, cellH));
+                orderedByIdx[i] = cell;
+            }
+            for (TextView tv : orderedByIdx) {
+                outCells.add(tv);
+            }
+            highlightPunctuationCell(outCells, 0);
+
+            int totalW = cellW * PUNCTUATION_POPUP_ITEMS.length + dp(8);
+            int totalH = cellH + dp(8);
+            punctPopup = new PopupWindow(strip, totalW, totalH, false);
+            punctPopup.setTouchable(false);
+            punctPopup.setClippingEnabled(false);
+            punctPopup.setAnimationStyle(0);
+
+            int[] winLoc = new int[2];
+            int[] scrLoc = new int[2];
+            anchor.getLocationInWindow(winLoc);
+            anchor.getLocationOnScreen(scrLoc);
+            int x = Math.max(dp(4), winLoc[0] + anchor.getWidth() - totalW + dp(4));
+            int y = Math.max(0, winLoc[1] - totalH - dp(6));
+            punctPopup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y);
+            int windowOffsetX = scrLoc[0] - winLoc[0];
+            return windowOffsetX + x + totalW - dp(4) - (cellW / 2f);
+        } catch (RuntimeException ignored) {
+            dismissPunctPopup();
+            return Float.NaN;
+        }
+    }
+
+    private void highlightPunctuationCell(List<TextView> cells, int activeIdx) {
+        for (int i = 0; i < cells.size(); i++) {
+            TextView cell = cells.get(i);
+            if (i == activeIdx) {
+                GradientDrawable hi = new GradientDrawable();
+                hi.setColor(accentFill);
+                hi.setCornerRadius(dp(8));
+                cell.setBackground(hi);
+                cell.setTextColor(accentInk);
+            } else {
+                cell.setBackground(null);
+                cell.setTextColor(ink);
+            }
+        }
+    }
+
+    private void dismissPunctPopup() {
+        if (activePunctLongPress != null) {
+            repeatHandler.removeCallbacks(activePunctLongPress);
+            activePunctLongPress = null;
+        }
+        if (punctPopup != null) {
+            try {
+                if (punctPopup.isShowing()) {
+                    punctPopup.dismiss();
+                }
+            } catch (RuntimeException ignored) {
+            }
+            punctPopup = null;
         }
     }
 

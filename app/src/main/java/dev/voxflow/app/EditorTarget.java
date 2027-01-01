@@ -81,10 +81,9 @@ final class EditorTarget {
                 || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD;
     }
 
-    static boolean isPasswordEditor(EditorInfo info) {
-        if (info == null) return false;
-        int cls = info.inputType & InputType.TYPE_MASK_CLASS;
-        int var = info.inputType & InputType.TYPE_MASK_VARIATION;
+    static boolean isPasswordInputType(int inputType) {
+        int cls = inputType & InputType.TYPE_MASK_CLASS;
+        int var = inputType & InputType.TYPE_MASK_VARIATION;
         if (cls == InputType.TYPE_CLASS_TEXT) {
             return var == InputType.TYPE_TEXT_VARIATION_PASSWORD
                     || var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
@@ -94,6 +93,10 @@ final class EditorTarget {
             return var == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
         }
         return false;
+    }
+
+    static boolean isPasswordEditor(EditorInfo info) {
+        return info != null && isPasswordInputType(info.inputType);
     }
 
     static boolean isNoPersonalizedLearning(EditorInfo info) {
