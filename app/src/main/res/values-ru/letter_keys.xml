@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="letter_dictate">Перейти к диктовке</string>
     <string name="letter_upper">Заглавные буквы</string>
     <string name="letter_lower">Строчные буквы</string>
     <string name="letter_to_en">Переключить на английский</string>

@@ -46,11 +46,7 @@ public class TranscriptionService extends Service {
     static void ensureStarted(Context context) {
         Intent intent = new Intent(context.getApplicationContext(), TranscriptionService.class);
         intent.setAction(ACTION_PROCESS);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.getApplicationContext().startForegroundService(intent);
-        } else {
-            context.getApplicationContext().startService(intent);
-        }
+        context.getApplicationContext().startForegroundService(intent);
     }
 
     @Override
@@ -395,16 +391,14 @@ public class TranscriptionService extends Service {
     }
 
     private void ensureChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm == null) return;
-            NotificationChannel ch = new NotificationChannel(
-                    CHANNEL_ID,
-                    getString(R.string.transcribe_notif_channel),
-                    NotificationManager.IMPORTANCE_LOW);
-            ch.setShowBadge(false);
-            nm.createNotificationChannel(ch);
-        }
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        NotificationChannel ch = new NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.transcribe_notif_channel),
+                NotificationManager.IMPORTANCE_LOW);
+        ch.setShowBadge(false);
+        nm.createNotificationChannel(ch);
     }
 
     @Nullable

@@ -19,7 +19,6 @@
     <item name="numpad_delete" type="id" />
     <item name="numpad_enter" type="id" />
     <item name="numpad_letters" type="id" />
-    <string name="letter_dictate">Open dictation</string>
     <string name="letter_dictate_hold_settings">Open dictation, hold for settings</string>
     <string name="letter_close_emoji">Close emoji</string>
     <string name="letter_upper">Uppercase</string>

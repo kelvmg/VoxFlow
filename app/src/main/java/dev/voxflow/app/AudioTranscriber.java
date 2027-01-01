@@ -652,8 +652,7 @@ final class AudioTranscriber {
     }
 
     private static int readPcmEncoding(MediaFormat format) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
-                && format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+        if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
             return format.getInteger(MediaFormat.KEY_PCM_ENCODING);
         }
         return AudioFormat.ENCODING_PCM_16BIT;

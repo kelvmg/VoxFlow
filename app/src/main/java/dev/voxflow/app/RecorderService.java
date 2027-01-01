@@ -152,11 +152,7 @@ public class RecorderService extends Service {
         Intent intent = new Intent(context, RecorderService.class);
         intent.setAction(ACTION_START);
         intent.putExtra("model_name", modelName == null ? "" : modelName);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(intent);
-        } else {
-            context.startService(intent);
-        }
+        context.startForegroundService(intent);
     }
 
     static void togglePause(Context context) {
@@ -632,7 +628,6 @@ public class RecorderService extends Service {
     }
 
     private void ensureChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm == null) return;
         NotificationChannel channel = new NotificationChannel(
