@@ -36,10 +36,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class JournalStore extends SQLiteOpenHelper {
     private static final String DB_NAME = "voxflow_journal.db";
     static final int DB_VERSION = 3;
-    private static final String TABLE = "entries";
-    private static final String TABLE_SPEAKERS = "speaker_profiles";
-    private static final String TABLE_DRAFTS = "note_drafts";
-    private static final String TABLE_JOBS = "background_jobs";
+    static final String TABLE = "entries";
+    static final String TABLE_SPEAKERS = "speaker_profiles";
+    static final String TABLE_DRAFTS = "note_drafts";
+    static final String TABLE_JOBS = "background_jobs";
 
     /** Minimum undo window for whole-object deletion (15 seconds). */
     static final long DEFAULT_UNDO_DELETE_MS = 15_000L;
@@ -343,8 +343,8 @@ final class JournalStore extends SQLiteOpenHelper {
         return dir;
     }
 
-    private static final String RECOVERY_PREFS = "voxflow_pending_recordings";
-    private static final String KEY_PENDING_RECORDINGS = "pending_json";
+    static final String RECOVERY_PREFS = "voxflow_pending_recordings";
+    static final String KEY_PENDING_RECORDINGS = "pending_json";
 
     /**
      * Metadata for a recording whose audio file succeeded on disk but whose
@@ -373,81 +373,15 @@ final class JournalStore extends SQLiteOpenHelper {
     }
 
     static String encodePendingRecordings(List<PendingRecording> items) {
-        JSONArray arr = new JSONArray();
-        if (items != null) {
-            for (PendingRecording p : items) {
-                if (p == null || p.audioFileName.isEmpty()) continue;
-                try {
-                    JSONObject o = new JSONObject();
-                    o.put("file", p.audioFileName);
-                    o.put("title", p.title);
-                    o.put("size", p.audioSizeBytes);
-                    o.put("duration", p.durationMs);
-                    o.put("model", p.modelName);
-                    o.put("marks", p.marksJson);
-                    o.put("peaks", p.peaksJson);
-                    arr.put(o);
-                } catch (Exception ignored) {
-                }
-            }
-        }
-        return arr.toString();
+        return JournalPendingRecovery.encode(items);
     }
 
     static List<PendingRecording> decodePendingRecordings(@Nullable String json) {
-        List<PendingRecording> out = new ArrayList<>();
-        if (json == null || json.trim().isEmpty()) return out;
-        try {
-            JSONArray arr = new JSONArray(json);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o == null) continue;
-                String file = o.optString("file", "").trim();
-                if (file.isEmpty()) continue;
-                out.add(new PendingRecording(
-                        file,
-                        o.optString("title", ""),
-                        o.optLong("size", 0L),
-                        o.optLong("duration", 0L),
-                        o.optString("model", ""),
-                        o.optString("marks", ""),
-                        o.optString("peaks", "")));
-            }
-        } catch (Exception ignored) {
-        }
-        return out;
+        return JournalPendingRecovery.decode(json);
     }
 
-    private static final List<PendingRecording> inMemoryPendingRecovery = new ArrayList<>();
-
     static boolean enqueuePendingRecordingRecovery(Context context, PendingRecording pending) {
-        if (context == null || pending == null || pending.audioFileName.isEmpty()) return false;
-        synchronized (JournalStore.class) {
-            boolean inMemExists = false;
-            for (PendingRecording existing : inMemoryPendingRecovery) {
-                if (pending.audioFileName.equals(existing.audioFileName)) {
-                    inMemExists = true;
-                    break;
-                }
-            }
-            if (!inMemExists) {
-                inMemoryPendingRecovery.add(pending);
-            }
-            SharedPreferences p = context.getApplicationContext()
-                    .getSharedPreferences(RECOVERY_PREFS, Context.MODE_PRIVATE);
-            List<PendingRecording> list = decodePendingRecordings(p.getString(KEY_PENDING_RECORDINGS, ""));
-            boolean diskExists = false;
-            for (PendingRecording existing : list) {
-                if (pending.audioFileName.equals(existing.audioFileName)) {
-                    diskExists = true;
-                    break;
-                }
-            }
-            if (!diskExists) {
-                list.add(pending);
-            }
-            return p.edit().putString(KEY_PENDING_RECORDINGS, encodePendingRecordings(list)).commit();
-        }
+        return JournalPendingRecovery.enqueue(context, pending);
     }
 
     /**
@@ -456,50 +390,7 @@ final class JournalStore extends SQLiteOpenHelper {
      * active recordings, temporary {@code imp_*} imports, or deleted files.
      */
     int recoverPendingRecordings(@Nullable String activeRecordingFileName, String fallbackTitle) {
-        synchronized (JournalStore.class) {
-            SharedPreferences p = appContext.getSharedPreferences(RECOVERY_PREFS, Context.MODE_PRIVATE);
-            List<PendingRecording> queue = decodePendingRecordings(p.getString(KEY_PENDING_RECORDINGS, ""));
-            Set<String> seen = new HashSet<>();
-            for (PendingRecording item : queue) {
-                seen.add(item.audioFileName);
-            }
-            for (PendingRecording mem : inMemoryPendingRecovery) {
-                if (seen.add(mem.audioFileName)) {
-                    queue.add(mem);
-                }
-            }
-            if (queue.isEmpty()) return 0;
-
-            List<PendingRecording> remaining = new ArrayList<>();
-            int recovered = 0;
-            File dir = recordingsDir();
-            for (PendingRecording item : queue) {
-                if (activeRecordingFileName != null && activeRecordingFileName.equals(item.audioFileName)) {
-                    remaining.add(item);
-                    continue;
-                }
-                File audioFile = new File(dir, item.audioFileName);
-                if (!audioFile.isFile() || audioFile.length() <= 0L) {
-                    continue;
-                }
-                String title = !item.title.isEmpty()
-                        ? item.title
-                        : (fallbackTitle != null && !fallbackTitle.trim().isEmpty()
-                        ? fallbackTitle.trim() : item.audioFileName);
-                long id = insertRecording(
-                        title, "", item.audioFileName, audioFile.length(),
-                        item.durationMs, item.modelName, item.marksJson, item.peaksJson);
-                if (id > 0) {
-                    recovered++;
-                } else {
-                    remaining.add(item);
-                }
-            }
-            inMemoryPendingRecovery.clear();
-            inMemoryPendingRecovery.addAll(remaining);
-            p.edit().putString(KEY_PENDING_RECORDINGS, encodePendingRecordings(remaining)).commit();
-            return recovered;
-        }
+        return JournalPendingRecovery.recover(this, appContext, activeRecordingFileName, fallbackTitle);
     }
 
     private void notifyMirrorUpdated(long id) {
@@ -749,111 +640,27 @@ final class JournalStore extends SQLiteOpenHelper {
     }
 
     List<SpeakerMatcher.SpeakerProfile> listSpeakerProfiles() {
-        List<SpeakerMatcher.SpeakerProfile> out = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().query(
-                TABLE_SPEAKERS, null, null, null, null, null, "name COLLATE NOCASE ASC, id ASC")) {
-            while (c.moveToNext()) {
-                out.add(readSpeakerRow(c));
-            }
-        }
-        return out;
+        return JournalSpeakerDao.list(this);
     }
 
     long upsertSpeakerProfile(long existingProfileId, String name, float[] embedding) {
-        String cleanName = name == null ? "" : name.trim();
-        if (cleanName.isEmpty() || embedding == null || embedding.length == 0) return -1L;
-        long now = System.currentTimeMillis();
-
-        SpeakerMatcher.SpeakerProfile target = null;
-        if (existingProfileId > 0) {
-            target = getSpeakerProfileById(existingProfileId);
-        }
-        if (target == null) {
-            for (SpeakerMatcher.SpeakerProfile p : listSpeakerProfiles()) {
-                if (p.name.equalsIgnoreCase(cleanName)) {
-                    target = p;
-                    break;
-                }
-            }
-        }
-
-        if (target != null) {
-            float[] merged = SpeakerMatcher.mergeCentroid(target.embedding, target.sampleCount, embedding);
-            ContentValues cv = new ContentValues();
-            cv.put("name", cleanName);
-            cv.put("embedding_json", SpeakerMatcher.encodeEmbedding(merged));
-            cv.put("sample_count", target.sampleCount + 1);
-            cv.put("updated_at", now);
-            getWritableDatabase().update(TABLE_SPEAKERS, cv, "id = ?", new String[]{String.valueOf(target.id)});
-            return target.id;
-        }
-
-        ContentValues cv = new ContentValues();
-        cv.put("name", cleanName);
-        cv.put("embedding_json", SpeakerMatcher.encodeEmbedding(SpeakerMatcher.l2Normalize(embedding)));
-        cv.put("sample_count", 1);
-        cv.put("updated_at", now);
-        return getWritableDatabase().insert(TABLE_SPEAKERS, null, cv);
+        return JournalSpeakerDao.upsert(this, existingProfileId, name, embedding);
     }
 
     SpeakerMatcher.SpeakerProfile getSpeakerProfileById(long id) {
-        if (id <= 0) return null;
-        try (Cursor c = getReadableDatabase().query(
-                TABLE_SPEAKERS, null, "id = ?", new String[]{String.valueOf(id)},
-                null, null, null, "1")) {
-            if (c.moveToFirst()) return readSpeakerRow(c);
-        }
-        return null;
+        return JournalSpeakerDao.getById(this, id);
     }
 
     boolean renameSpeakerProfile(long id, String newName) {
-        String clean = newName == null ? "" : newName.trim();
-        if (id <= 0 || clean.isEmpty()) return false;
-        ContentValues cv = new ContentValues();
-        cv.put("name", clean);
-        cv.put("updated_at", System.currentTimeMillis());
-        return getWritableDatabase().update(TABLE_SPEAKERS, cv, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        return JournalSpeakerDao.rename(this, id, newName);
     }
 
     boolean deleteSpeakerProfile(long id) {
-        if (id <= 0) return false;
-        return getWritableDatabase().delete(TABLE_SPEAKERS, "id = ?", new String[]{String.valueOf(id)}) > 0;
+        return JournalSpeakerDao.delete(this, id);
     }
 
     Map<Long, Integer> countRecordingsBySpeakerProfile(List<SpeakerMatcher.SpeakerProfile> profiles) {
-        Map<Long, Integer> counts = new HashMap<>();
-        if (profiles == null || profiles.isEmpty()) return counts;
-        for (SpeakerMatcher.SpeakerProfile p : profiles) {
-            counts.put(p.id, 0);
-        }
-        try (Cursor c = getReadableDatabase().query(
-                TABLE,
-                new String[]{"speakers_json"},
-                "kind = ? AND speakers_json != '' AND deleted_at = 0",
-                new String[]{JournalEntry.KIND_RECORDING},
-                null, null, null)) {
-            while (c.moveToNext()) {
-                List<SpeakerMatcher.RecordingSpeaker> recSpeakers =
-                        SpeakerMatcher.decodeRecordingSpeakers(c.getString(0));
-                if (recSpeakers.isEmpty()) continue;
-                for (SpeakerMatcher.SpeakerProfile p : profiles) {
-                    if (SpeakerMatcher.recordingHasSpeaker(recSpeakers, p.id, p.name)) {
-                        Integer prev = counts.get(p.id);
-                        counts.put(p.id, (prev == null ? 0 : prev) + 1);
-                    }
-                }
-            }
-        }
-        return counts;
-    }
-
-    private static SpeakerMatcher.SpeakerProfile readSpeakerRow(Cursor c) {
-        return new SpeakerMatcher.SpeakerProfile(
-                c.getLong(c.getColumnIndexOrThrow("id")),
-                c.getString(c.getColumnIndexOrThrow("name")),
-                SpeakerMatcher.decodeEmbedding(c.getString(c.getColumnIndexOrThrow("embedding_json"))),
-                c.getInt(c.getColumnIndexOrThrow("sample_count")),
-                c.getLong(c.getColumnIndexOrThrow("updated_at")));
+        return JournalSpeakerDao.countRecordings(this, profiles);
     }
 
     boolean updateSummary(long id, String summary, String templateLabel) {
@@ -1343,129 +1150,40 @@ final class JournalStore extends SQLiteOpenHelper {
     // --- Note Drafts ---
 
     boolean upsertDraft(NoteDraft draft) {
-        if (draft == null || draft.draftUuid.isEmpty()) return false;
-        try {
-            ContentValues cv = new ContentValues();
-            cv.put("draft_uuid", draft.draftUuid);
-            cv.put("entry_id", draft.entryId);
-            cv.put("base_revision", draft.baseRevision);
-            cv.put("title", draft.title);
-            cv.put("has_explicit_title", draft.hasExplicitTitle ? 1 : 0);
-            cv.put("body", draft.body);
-            cv.put("cursor_start", draft.cursorStart);
-            cv.put("cursor_end", draft.cursorEnd);
-            cv.put("updated_at", draft.updatedAt > 0 ? draft.updatedAt : System.currentTimeMillis());
-            return getWritableDatabase().insertWithOnConflict(
-                    TABLE_DRAFTS, null, cv, SQLiteDatabase.CONFLICT_REPLACE) >= 0;
-        } catch (SQLiteException e) {
-            return false;
-        }
+        return JournalDraftDao.upsert(this, draft);
     }
 
     @Nullable
     NoteDraft getDraftByUuid(String draftUuid) {
-        if (draftUuid == null || draftUuid.isEmpty()) return null;
-        try (Cursor c = getReadableDatabase().query(
-                TABLE_DRAFTS, null, "draft_uuid = ?", new String[]{draftUuid},
-                null, null, null, "1")) {
-            if (c.moveToFirst()) return readDraftRow(c);
-        }
-        return null;
+        return JournalDraftDao.getByUuid(this, draftUuid);
     }
 
     @Nullable
     NoteDraft getDraftByEntryId(long entryId) {
-        if (entryId <= 0) return null;
-        try (Cursor c = getReadableDatabase().query(
-                TABLE_DRAFTS, null, "entry_id = ?", new String[]{String.valueOf(entryId)},
-                null, null, "updated_at DESC", "1")) {
-            if (c.moveToFirst()) return readDraftRow(c);
-        }
-        return null;
+        return JournalDraftDao.getByEntryId(this, entryId);
     }
 
     /** Returns unsaved drafts for new notes ({@code entry_id == 0}) ordered newest first. */
     List<NoteDraft> listUnsavedNewDrafts() {
-        List<NoteDraft> out = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().query(
-                TABLE_DRAFTS, null, "entry_id = 0", null, null, null, "updated_at DESC")) {
-            while (c.moveToNext()) {
-                out.add(readDraftRow(c));
-            }
-        }
-        return out;
+        return JournalDraftDao.listUnsavedNew(this);
     }
 
     boolean deleteDraft(String draftUuid) {
-        if (draftUuid == null || draftUuid.isEmpty()) return false;
-        try {
-            return getWritableDatabase().delete(TABLE_DRAFTS, "draft_uuid = ?", new String[]{draftUuid}) > 0;
-        } catch (SQLiteException e) {
-            return false;
-        }
+        return JournalDraftDao.delete(this, draftUuid);
     }
 
     void deleteDraftForEntry(long entryId) {
-        if (entryId <= 0) return;
-        try {
-            getWritableDatabase().delete(TABLE_DRAFTS, "entry_id = ?", new String[]{String.valueOf(entryId)});
-        } catch (SQLiteException ignored) {
-        }
-    }
-
-    private static NoteDraft readDraftRow(Cursor c) {
-        return new NoteDraft(
-                c.getString(c.getColumnIndexOrThrow("draft_uuid")),
-                c.getLong(c.getColumnIndexOrThrow("entry_id")),
-                c.getInt(c.getColumnIndexOrThrow("base_revision")),
-                c.getString(c.getColumnIndexOrThrow("title")),
-                c.getInt(c.getColumnIndexOrThrow("has_explicit_title")) != 0,
-                c.getString(c.getColumnIndexOrThrow("body")),
-                c.getInt(c.getColumnIndexOrThrow("cursor_start")),
-                c.getInt(c.getColumnIndexOrThrow("cursor_end")),
-                c.getLong(c.getColumnIndexOrThrow("updated_at")));
+        JournalDraftDao.deleteForEntry(this, entryId);
     }
 
     // --- Background Jobs ---
 
     boolean upsertJob(BackgroundJob job) {
-        if (job == null || job.jobId.isEmpty()) return false;
-        if (!reconcileInterruptedJobsOnce()) return false;
-        try {
-            ContentValues cv = new ContentValues();
-            cv.put("job_id", job.jobId);
-            cv.put("kind", job.kind);
-            cv.put("entry_id", job.entryId);
-            cv.put("draft_uuid", job.draftUuid);
-            cv.put("base_revision", job.baseRevision);
-            cv.put("recipient_key", job.recipientKey);
-            cv.put("status", job.status);
-            cv.put("progress_done", job.progressDone);
-            cv.put("progress_total", job.progressTotal);
-            cv.put("error_message", job.errorMessage);
-            cv.put("payload_json", job.payloadJson);
-            cv.put("created_at", job.createdAt > 0 ? job.createdAt : System.currentTimeMillis());
-            cv.put("updated_at", job.updatedAt > 0 ? job.updatedAt : System.currentTimeMillis());
-            return getWritableDatabase().insertWithOnConflict(
-                    TABLE_JOBS, null, cv, SQLiteDatabase.CONFLICT_REPLACE) >= 0;
-        } catch (SQLiteException e) {
-            return false;
-        }
+        return JournalJobDao.upsert(this, job);
     }
 
     boolean updateJobState(String jobId, String status, int done, int total, @Nullable String errorMessage) {
-        if (jobId == null || jobId.isEmpty()) return false;
-        try {
-            ContentValues cv = new ContentValues();
-            cv.put("status", status);
-            cv.put("progress_done", Math.max(0, done));
-            cv.put("progress_total", Math.max(0, total));
-            if (errorMessage != null) cv.put("error_message", errorMessage);
-            cv.put("updated_at", System.currentTimeMillis());
-            return getWritableDatabase().update(TABLE_JOBS, cv, "job_id = ?", new String[]{jobId}) > 0;
-        } catch (SQLiteException e) {
-            return false;
-        }
+        return JournalJobDao.updateState(this, jobId, status, done, total, errorMessage);
     }
 
     /**
@@ -1474,88 +1192,21 @@ final class JournalStore extends SQLiteOpenHelper {
      * {@code cancelled}, {@code completed}, or {@code failed} row.
      */
     boolean updateActiveJobProgress(String jobId, String status, int done, int total) {
-        if (jobId == null || jobId.isEmpty()) return false;
-        try {
-            ContentValues cv = new ContentValues();
-            cv.put("status", status);
-            cv.put("progress_done", Math.max(0, done));
-            cv.put("progress_total", Math.max(0, total));
-            cv.put("updated_at", System.currentTimeMillis());
-            return getWritableDatabase().update(
-                    TABLE_JOBS,
-                    cv,
-                    "job_id = ? AND status IN (?, ?, ?)",
-                    new String[]{
-                            jobId,
-                            BackgroundJob.STATUS_QUEUED,
-                            BackgroundJob.STATUS_DIARIZING,
-                            BackgroundJob.STATUS_RUNNING
-                    }) > 0;
-        } catch (SQLiteException e) {
-            return false;
-        }
+        return JournalJobDao.updateActiveProgress(this, jobId, status, done, total);
     }
 
     @Nullable
     BackgroundJob getJob(String jobId) {
-        if (jobId == null || jobId.isEmpty()) return null;
-        boolean reconciled = reconcileInterruptedJobsOnce();
-        try (Cursor c = getReadableDatabase().query(
-                TABLE_JOBS, null, "job_id = ?", new String[]{jobId},
-                null, null, null, "1")) {
-            if (c.moveToFirst()) {
-                return sanitizeUnreconciledJob(readJobRow(c), reconciled);
-            }
-        } catch (SQLiteException e) {
-            return null;
-        }
-        return null;
+        return JournalJobDao.getJob(this, jobId);
     }
 
     @Nullable
     BackgroundJob getLatestJobForEntry(long entryId, String kind) {
-        if (entryId <= 0) return null;
-        boolean reconciled = reconcileInterruptedJobsOnce();
-        String sel = kind == null ? "entry_id = ?" : "entry_id = ? AND kind = ?";
-        String[] args = kind == null
-                ? new String[]{String.valueOf(entryId)}
-                : new String[]{String.valueOf(entryId), kind};
-        try (Cursor c = getReadableDatabase().query(
-                TABLE_JOBS, null, sel, args, null, null, "created_at DESC, rowid DESC", "1")) {
-            if (c.moveToFirst()) {
-                return sanitizeUnreconciledJob(readJobRow(c), reconciled);
-            }
-        } catch (SQLiteException e) {
-            return null;
-        }
-        return null;
+        return JournalJobDao.getLatestForEntry(this, entryId, kind);
     }
 
     List<BackgroundJob> listJobsByStatus(String... statuses) {
-        List<BackgroundJob> out = new ArrayList<>();
-        if (statuses == null || statuses.length == 0) return out;
-        boolean reconciled = reconcileInterruptedJobsOnce();
-        StringBuilder placeholders = new StringBuilder();
-        for (int i = 0; i < statuses.length; i++) {
-            if (i > 0) placeholders.append(',');
-            placeholders.append('?');
-        }
-        try (Cursor c = getReadableDatabase().query(
-                TABLE_JOBS, null, "status IN (" + placeholders + ")", statuses,
-                null, null, "created_at ASC")) {
-            while (c.moveToNext()) {
-                BackgroundJob row = readJobRow(c);
-                // If startup reconciliation failed (transient SQLite write error), never
-                // expose stale queued/diarizing/running rows from a prior process as active.
-                if (!reconciled && isActiveJobStatus(row.status)) {
-                    continue;
-                }
-                out.add(row);
-            }
-        } catch (SQLiteException e) {
-            return out;
-        }
-        return out;
+        return JournalJobDao.listByStatus(this, statuses);
     }
 
     static boolean isActiveJobStatus(String status) {
@@ -1596,7 +1247,7 @@ final class JournalStore extends SQLiteOpenHelper {
         if (interruptedJobsReconciled.get()) {
             return true;
         }
-        return markActiveJobsInterruptedBySystemInternal(true) >= 0;
+        return JournalJobDao.markActiveInterruptedBySystemInternal(this, interruptedJobsReconciled, true) >= 0;
     }
 
     /**
@@ -1606,47 +1257,8 @@ final class JournalStore extends SQLiteOpenHelper {
      * auto-replaying network requests.
      */
     synchronized int markActiveJobsInterruptedBySystem() {
-        int rows = markActiveJobsInterruptedBySystemInternal(true);
+        int rows = JournalJobDao.markActiveInterruptedBySystemInternal(this, interruptedJobsReconciled, true);
         return Math.max(0, rows);
-    }
-
-    /** Returns updated row count (>= 0) on success, or -1 on SQLiteException. */
-    private int markActiveJobsInterruptedBySystemInternal(boolean markReconciledOnSuccess) {
-        try {
-            ContentValues cv = new ContentValues();
-            cv.put("status", BackgroundJob.STATUS_INTERRUPTED);
-            cv.put("updated_at", System.currentTimeMillis());
-            int rows = getWritableDatabase().update(
-                    TABLE_JOBS, cv, "status IN (?, ?, ?)",
-                    new String[]{
-                            BackgroundJob.STATUS_QUEUED,
-                            BackgroundJob.STATUS_DIARIZING,
-                            BackgroundJob.STATUS_RUNNING
-                    });
-            if (markReconciledOnSuccess) {
-                interruptedJobsReconciled.set(true);
-            }
-            return rows;
-        } catch (SQLiteException e) {
-            return -1;
-        }
-    }
-
-    private static BackgroundJob readJobRow(Cursor c) {
-        return new BackgroundJob(
-                c.getString(c.getColumnIndexOrThrow("job_id")),
-                c.getString(c.getColumnIndexOrThrow("kind")),
-                c.getLong(c.getColumnIndexOrThrow("entry_id")),
-                c.getString(c.getColumnIndexOrThrow("draft_uuid")),
-                c.getInt(c.getColumnIndexOrThrow("base_revision")),
-                c.getString(c.getColumnIndexOrThrow("recipient_key")),
-                c.getString(c.getColumnIndexOrThrow("status")),
-                c.getInt(c.getColumnIndexOrThrow("progress_done")),
-                c.getInt(c.getColumnIndexOrThrow("progress_total")),
-                c.getString(c.getColumnIndexOrThrow("error_message")),
-                c.getString(c.getColumnIndexOrThrow("payload_json")),
-                c.getLong(c.getColumnIndexOrThrow("created_at")),
-                c.getLong(c.getColumnIndexOrThrow("updated_at")));
     }
 
     private int currentRevision(SQLiteDatabase db, long id) {
