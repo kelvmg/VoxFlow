@@ -5,7 +5,6 @@ import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.inputmethod.InputConnection;
 import android.widget.FrameLayout;
@@ -19,7 +18,6 @@ import android.util.Log;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.view.MotionEvent;
 import android.view.inputmethod.EditorInfo;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -133,18 +131,35 @@ public class RustInputMethodService extends InputMethodService {
             mainHandler.postDelayed(this, 1000);
         }
     };
-    // Key repeat settings
-    private static final long REPEAT_INITIAL_DELAY = 400; // ms before repeat starts
-    private static final long REPEAT_INTERVAL = 50; // ms between repeats
-    private Runnable backspaceRepeatRunnable;
-    private Runnable voiceBackspaceHoldRunnable;
-    private boolean voiceDelRepeatFired = false;
-    private int voiceDelLastWords = 0;
-    private boolean voiceDelSlideActive = false;
-    private boolean voiceDelAborted = false;
-    private int voiceDelSession = -1;
-    private int editSelectionAnchor = -1;
-    private int editSelectionSession = -1;
+    private ImeVoiceBackspaceController voiceBackspaceController;
+    private final ImeEditActionExecutor editActionExecutor = new ImeEditActionExecutor();
+    private final ImeEditActionExecutor.Host editActionHost = new ImeEditActionExecutor.Host() {
+        @Override public int currentSession() { return inputSession; }
+        @Override public boolean isInputActive() { return inputActive; }
+        @Override public boolean isClipboardAllowed() {
+            return RustInputMethodService.isClipboardAllowed(getCurrentInputEditorInfo());
+        }
+        @Override public void prepareForManualEdit() {
+            if (streaming != null) cancelStreaming(true);
+            doubleSpaceController.onNonSpaceInput();
+            cancelBatchPostProcessingOnManualEdit();
+            clearRecoveryAndRetryOnEdit();
+        }
+        @Override public InputConnection getInputConnection() {
+            return getCurrentInputConnection();
+        }
+        @Override public void onClipboardMutated() {
+            if (clipboardStore != null) clipboardStore.refreshFromSystem();
+        }
+        @Override public ImeDeleteSlideSession.DeleteWordResult deleteOneWord() {
+            return deleteSlide.deleteOneWord(
+                    getCurrentInputConnection(), inputSession,
+                    RustInputMethodService.this::cancelBatchPostProcessingOnManualEdit);
+        }
+        @Override public void deleteBackward() {
+            RustInputMethodService.this.deleteBackward();
+        }
+    };
     private final AudioFocusPauser audioPauser = new AudioFocusPauser();
     private final MicSilenceMonitor micSilenceMonitor = new MicSilenceMonitor();
     private boolean pauseAudioActive = false;
@@ -373,123 +388,7 @@ public class RustInputMethodService extends InputMethodService {
             voiceRow = view.findViewById(R.id.ime_voice_row);
             dynamicSheetContainer = view.findViewById(R.id.ime_dynamic_sheet);
 
-            sheetController = new ImeSheetController(themed, dynamicSheetContainer, mainPanel,
-                    new ImeSheetController.Host() {
-                        @Override public void onSheetClosed(View target) {
-                            if (returnToLettersAfterTools) {
-                                returnToLettersAfterTools = false;
-                                if (!numericOpen && !recordingOrRecognizing()) {
-                                    lettersOpen = true;
-                                    applyKeyboardMode();
-                                }
-                            }
-                            updateUiState();
-                            syncBackInvokedCallback();
-                            restoreFocus(target);
-                        }
-                        @Override public void onSelectLocalOnly() {
-                            if (styleRouter.hasActiveAppRule()) {
-                                setSessionStyleOverride(true, -1);
-                            } else {
-                                clearSessionStyleOverride();
-                                PostProcessingSettings.setLocalMode(RustInputMethodService.this);
-                            }
-                            clearRetry();
-                            recoveryKind = RECOVERY_NONE;
-                            if (postProcessingActive) {
-                                invalidateDictation();
-                            }
-                            sheetController.close();
-                        }
-                        @Override public void onRequestServerProcessing() {
-                            requestServerProcessing(-1, netButton);
-                        }
-                        @Override public void onOpenStylesFromSettings() {
-                            sheetController.closeSilently();
-                            openStylePanel(settingsButton);
-                        }
-                        @Override public void onOpenTranslationFromSettings() {
-                            sheetController.closeSilently();
-                            translationPanel.open(settingsButton);
-                        }
-                        @Override public void onOpenNetFromSettings() {
-                            sheetController.showNetSheet(settingsButton, effectiveProcessingEnabled());
-                        }
-                        @Override public void onOpenAppHome() {
-                            sheetController.close();
-                            openAppSettings();
-                        }
-                        @Override public void onOpenModels() {
-                            sheetController.close();
-                            openModelsActivity();
-                        }
-                        @Override public void onRequestMicPermission() {
-                            sheetController.close();
-                            openAppForMicPermission();
-                        }
-                        @Override public void onOpenServerConfig() {
-                            sheetController.close();
-                            openServerConfig();
-                        }
-                        @Override public void onConsentConfirmed(ImeSheetController.ConsentMode mode,
-                                                                 String expectedRecipient,
-                                                                 int styleIndex, String language) {
-                            handleConsentConfirmed(mode, expectedRecipient, styleIndex, language);
-                        }
-                        @Override public void onSwitchToLetters() {
-                            sheetController.close();
-                            setLettersOpen(true);
-                        }
-                        @Override public void onStartNewRecording() {
-                            sheetController.close();
-                            startCapture();
-                        }
-                        @Override public void onKeepExistingText() {
-                            clearRetry();
-                            recoveryKind = RECOVERY_NONE;
-                            lastErrorReason = null;
-                            sheetController.close();
-                        }
-                        @Override public void onRetryCurrentFailure() {
-                            sheetController.close();
-                            onRetryRequested();
-                        }
-                        @Override public void onCancelDeferredCommit() {
-                            clearPendingCommit();
-                            recoveryKind = RECOVERY_NONE;
-                            sheetController.close();
-                        }
-                        @Override public void onOpenToolsFromSettings() {
-                            sheetController.closeSilently();
-                            openToolsSheet(settingsButton, false);
-                        }
-                        @Override public int getOneHandedMode() {
-                            return letterKeyboard != null
-                                    ? letterKeyboard.getOneHandedMode()
-                                    : ImeKeyboardPrefs.getOneHandedMode(RustInputMethodService.this);
-                        }
-                        @Override public void onCycleOneHandedMode() {
-                            int cur = getOneHandedMode();
-                            int next = cur == ImeKeyboardPrefs.ONE_HAND_OFF
-                                    ? ImeKeyboardPrefs.ONE_HAND_RIGHT
-                                    : cur == ImeKeyboardPrefs.ONE_HAND_RIGHT
-                                    ? ImeKeyboardPrefs.ONE_HAND_LEFT
-                                    : ImeKeyboardPrefs.ONE_HAND_OFF;
-                            if (letterKeyboard != null) {
-                                letterKeyboard.setOneHandedMode(next);
-                            } else {
-                                ImeKeyboardPrefs.setOneHandedMode(RustInputMethodService.this, next);
-                            }
-                        }
-                        @Override public void onPasteClipboardText(String text, int editorSession) {
-                            pasteTextIntoEditor(text, editorSession);
-                        }
-                        @Override public void onEditorEditAction(ImeSheetController.EditAction action,
-                                                                 boolean selecting,
-                                                                 int editorSession) {
-                            handleEditorEditAction(action, selecting, editorSession);
-                        }
-                    });
+            sheetController = createSheetController(themed);
 
             styleController = new StylePanelController(themed, view, mainPanel,
                     new StylePanelController.Listener() {
@@ -559,301 +458,8 @@ public class RustInputMethodService extends InputMethodService {
             });
 
             installTouchTargets(view);
-
-            dictationPanel = view.findViewById(R.id.ime_dictation_panel);
-            letterKeyboard = new LetterKeyboardView(themed, new LetterKeyboardView.Listener() {
-                @Override public void type(String text) {
-                    if (!canEditLetters()) return;
-                    cancelBatchPostProcessingOnManualEdit();
-                    clearRecoveryAndRetryOnEdit();
-                    commitTypedText(text);
-                }
-                @Override public void backspace() {
-                    if (!canEditLetters()) return;
-                    doubleSpaceController.onNonSpaceInput();
-                    cancelBatchPostProcessingOnManualEdit();
-                    deleteBackward();
-                }
-                @Override public void enter() {
-                    if (!canEditLetters()) return;
-                    doubleSpaceController.onNonSpaceInput();
-                    cancelBatchPostProcessingOnManualEdit();
-                    pressEnter();
-                }
-                @Override public void moveCursor(int steps) {
-                    doubleSpaceController.onNonSpaceInput();
-                    moveCursorBy(steps);
-                }
-                @Override public void voice() {
-                    setLettersOpen(false);
-                }
-                @Override public void openSettings() {
-                    setLettersOpen(false);
-                    if (sheetController != null) {
-                        closeOverlayPanelsSilently();
-                        showEmojiRow(false);
-                        sheetController.showSettingsSheet(settingsButton,
-                                effectiveProcessingEnabled(), effectiveStyleIndex());
-                        syncBackInvokedCallback();
-                    }
-                }
-                @Override public void openTools() {
-                    if (captureBusy() || recordPendingLoad) return;
-                    returnToLettersAfterTools = true;
-                    lettersOpen = false;
-                    numericOpen = false;
-                    applyKeyboardMode();
-                    openToolsSheet(toolsButton != null ? toolsButton : settingsButton, false);
-                }
-                @Override public void cancelProcessing() {
-                    cancelCurrent();
-                }
-                @Override public void openRecovery() {
-                    setLettersOpen(false);
-                    openActiveRecoverySheet();
-                    syncBackInvokedCallback();
-                }
-                @Override public void onOverlayStateChanged() {
-                    syncBackInvokedCallback();
-                }
-                @Override public void deleteSlideSelect(int wordCount) {
-                    if (!canEditLetters()) return;
-                    doubleSpaceController.onNonSpaceInput();
-                    onDeleteSlideSelect(wordCount);
-                }
-                @Override public void deleteSlideCommit(int wordCount) {
-                    if (!canEditLetters()) return;
-                    doubleSpaceController.onNonSpaceInput();
-                    onDeleteSlideCommit(wordCount);
-                }
-                @Override public void deleteSlideCancel() {
-                    onDeleteSlideCancel();
-                }
-                @Override public boolean switchSystemKeyboard() {
-                    return switchToSystemKeyboard();
-                }
-            });
-            ((LinearLayout) view).addView(letterKeyboard, LinearLayout.LayoutParams.MATCH_PARENT,
-                    themed.getResources().getDimensionPixelSize(R.dimen.ime_panel_height));
-            EditorInfo initialInfo = getCurrentInputEditorInfo();
-            letterKeyboard.setEditorPrivacy(
-                    isPasswordEditor(initialInfo), isNoPersonalizedLearning(initialInfo));
-
-            numericKeyboard = new NumericKeyboardView(themed, new NumericKeyboardView.Listener() {
-                @Override public void type(String text) {
-                    if (!numericOpen || !inputActive || captureBusy() || recordPendingLoad
-                            || getCurrentInputConnection() == null) return;
-                    doubleSpaceController.onNonSpaceInput();
-                    cancelBatchPostProcessingOnManualEdit();
-                    clearRecoveryAndRetryOnEdit();
-                    getCurrentInputConnection().commitText(text, 1);
-                }
-                @Override public void backspace() {
-                    if (!numericOpen || !inputActive || captureBusy() || recordPendingLoad
-                            || getCurrentInputConnection() == null) return;
-                    doubleSpaceController.onNonSpaceInput();
-                    cancelBatchPostProcessingOnManualEdit();
-                    deleteBackward();
-                }
-                @Override public void enter() {
-                    if (!numericOpen || !inputActive || captureBusy() || recordPendingLoad
-                            || getCurrentInputConnection() == null) return;
-                    doubleSpaceController.onNonSpaceInput();
-                    cancelBatchPostProcessingOnManualEdit();
-                    pressEnter();
-                }
-                @Override public void openLetters() {
-                    if (!numericOpen || captureBusy() || recordPendingLoad) return;
-                    numericDismissedInSession = true;
-                    numericOpen = false;
-                    lettersOpen = true;
-                    if (letterKeyboard != null) {
-                        refreshLetterCase(getCurrentInputEditorInfo());
-                    }
-                    applyKeyboardMode();
-                    updateUiState();
-                    syncBackInvokedCallback();
-                }
-            });
-            ((LinearLayout) view).addView(numericKeyboard, LinearLayout.LayoutParams.MATCH_PARENT,
-                    themed.getResources().getDimensionPixelSize(R.dimen.ime_panel_height));
-            applyKeyboardMode();
-            Haptics.attachKeyTap(switchKeyboardButton);
-            switchKeyboardButton.setOnClickListener(v -> {
-                if (!isBottomBarLocked()) setLettersOpen(true);
-            });
-            String switchKeyboardLabel = themed.getString(R.string.letter_switch_system_keyboard);
-            switchKeyboardButton.setHapticFeedbackEnabled(false);
-            switchKeyboardButton.setOnLongClickListener(v -> {
-                if (isBottomBarLocked() || captureBusy()) return true;
-                if (switchToSystemKeyboard()) {
-                    Haptics.cursorTick(v);
-                }
-                return true;
-            });
-            androidx.core.view.ViewCompat.setAccessibilityDelegate(switchKeyboardButton,
-                    new androidx.core.view.AccessibilityDelegateCompat() {
-                        @Override
-                        public void onInitializeAccessibilityNodeInfo(
-                                View host,
-                                androidx.core.view.accessibility.AccessibilityNodeInfoCompat info) {
-                            super.onInitializeAccessibilityNodeInfo(host, info);
-                            info.addAction(new androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat(
-                                    androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_LONG_CLICK,
-                                    switchKeyboardLabel));
-                        }
-                    });
-
-            backspaceRepeatRunnable = new Runnable() {
-                @Override
-                public void run() {
-                    if (isBottomBarLocked() || !inputActive
-                            || voiceDelSession != inputSession
-                            || backspaceButton == null || !backspaceButton.isPressed()) {
-                        cancelVoiceBackspaceGesture(true);
-                        return;
-                    }
-                    Haptics.cursorTick(backspaceButton);
-                    deleteBackward();
-                    mainHandler.postDelayed(this, REPEAT_INTERVAL);
-                }
-            };
-
-            final int sysLongPress = ViewConfiguration.getLongPressTimeout();
-            final DeleteSlideController voiceDeleteSlide = new DeleteSlideController(
-                    dp(20), dp(28), dp(14), dp(10));
-            final int voiceDangerFill = themed.getColor(R.color.pad_rec_start);
-            final int voiceDangerInk = themed.getColor(R.color.pad_rec_icon);
-            backspaceButton.setOnTouchListener((v, event) -> {
-                if (isBottomBarLocked() || !inputActive) {
-                    cancelVoiceBackspaceGesture(true);
-                    return false;
-                }
-                switch (event.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        cancelVoiceBackspaceGesture(true);
-                        v.setPressed(true);
-                        Haptics.keyTap(v);
-                        doubleSpaceController.onNonSpaceInput();
-                        voiceDeleteSlide.onDown(event.getRawX(), event.getRawY());
-                        voiceDelRepeatFired = false;
-                        voiceDelLastWords = 0;
-                        voiceDelSlideActive = false;
-                        voiceDelAborted = false;
-                        final int gestureSession = inputSession;
-                        voiceDelSession = gestureSession;
-                        voiceBackspaceHoldRunnable = () -> {
-                            if (isBottomBarLocked() || !inputActive
-                                    || voiceDelSession != gestureSession
-                                    || gestureSession != inputSession
-                                    || !v.isPressed()
-                                    || !voiceDeleteSlide.isStill()
-                                    || voiceDelAborted) {
-                                return;
-                            }
-                            voiceDelRepeatFired = true;
-                            cancelBatchPostProcessingOnManualEdit();
-                            Haptics.cursorTick(v);
-                            deleteBackward();
-                            mainHandler.postDelayed(backspaceRepeatRunnable, REPEAT_INTERVAL);
-                        };
-                        mainHandler.postDelayed(voiceBackspaceHoldRunnable, sysLongPress);
-                        return true;
-                    case MotionEvent.ACTION_MOVE:
-                        if (voiceDelRepeatFired || voiceDelAborted || voiceDelSession != inputSession) {
-                            return true;
-                        }
-                        int words = voiceDeleteSlide.onMove(event.getRawX(), event.getRawY());
-                        if (!voiceDeleteSlide.isStill()) {
-                            stopKeyRepeats();
-                        }
-                        if (words > 0) voiceDelSlideActive = true;
-                        if (words != voiceDelLastWords) {
-                            voiceDelLastWords = words;
-                            Haptics.cursorTick(v);
-                            if (words > 0) {
-                                paintVoiceBackspace(voiceDangerFill, voiceDangerInk);
-                                onDeleteSlideSelect(words);
-                            } else {
-                                resetVoiceBackspaceVisual();
-                                onDeleteSlideCancel();
-                            }
-                        }
-                        return true;
-                    case MotionEvent.ACTION_POINTER_DOWN:
-                        cancelVoiceBackspaceGesture(true);
-                        return true;
-                    case MotionEvent.ACTION_UP:
-                        v.setPressed(false);
-                        stopKeyRepeats();
-                        resetVoiceBackspaceVisual();
-                        boolean validGesture = !voiceDelAborted && voiceDelSession == inputSession;
-                        int commitWords = voiceDelLastWords;
-                        boolean wasSlide = voiceDelSlideActive;
-                        boolean wasRepeat = voiceDelRepeatFired;
-                        voiceDelLastWords = 0;
-                        voiceDelSlideActive = false;
-                        voiceDelRepeatFired = false;
-                        voiceDelAborted = false;
-                        voiceDelSession = -1;
-                        if (validGesture) {
-                            if (commitWords > 0) {
-                                onDeleteSlideCommit(commitWords);
-                            } else if (wasSlide) {
-                                onDeleteSlideCancel();
-                            } else if (!wasRepeat && voiceDeleteSlide.isTap()) {
-                                cancelBatchPostProcessingOnManualEdit();
-                                deleteBackward();
-                            }
-                        } else if (wasSlide || commitWords > 0) {
-                            onDeleteSlideCancel();
-                        }
-                        return true;
-                    case MotionEvent.ACTION_CANCEL:
-                        cancelVoiceBackspaceGesture(true);
-                        voiceDelAborted = false;
-                        return true;
-                }
-                return false;
-            });
-            backspaceButton.setOnClickListener(v -> {
-                if (!isBottomBarLocked() && inputActive) {
-                    cancelBatchPostProcessingOnManualEdit();
-                    deleteBackward();
-                }
-            });
-
-            voiceSpaceController = SpaceSwipeController.attach(spaceButton, () -> {
-                if (!isBottomBarLocked()) {
-                    cancelBatchPostProcessingOnManualEdit();
-                    insertSpace();
-                }
-            }, steps -> {
-                if (!isBottomBarLocked()) moveCursorBy(steps);
-            });
-
-            Haptics.attachKeyTap(enterButton);
-            enterButton.setOnClickListener(v -> {
-                if (!isBottomBarLocked()) {
-                    cancelBatchPostProcessingOnManualEdit();
-                    pressEnter();
-                }
-            });
-
-            recordContainer.setOnClickListener(v -> {
-                if (!recordContainer.isEnabled()) return;
-                if (!hasMicPermission()) {
-                    closeOverlayPanelsSilently();
-                    showEmojiRow(false);
-                    sheetController.showIssueSheet(ImeSheetController.SheetKind.PERMISSION, recordContainer, null);
-                    return;
-                }
-                if (isRecording) {
-                    finishCapture();
-                } else {
-                    startCapture();
-                }
-            });
+            createKeyboards(themed, view);
+            bindVoiceBottomControls(themed);
 
             updateEnterButtonForEditor(getCurrentInputEditorInfo());
             if (isRecording) {
@@ -869,6 +475,342 @@ public class RustInputMethodService extends InputMethodService {
             errorView.setText("Error loading keyboard: " + e.getMessage());
             return errorView;
         }
+    }
+
+    private ImeSheetController createSheetController(Context themed) {
+        return new ImeSheetController(themed, dynamicSheetContainer, mainPanel,
+                new ImeSheetController.Host() {
+                    @Override public void onSheetClosed(View target) {
+                        if (returnToLettersAfterTools) {
+                            returnToLettersAfterTools = false;
+                            if (!numericOpen && !recordingOrRecognizing()) {
+                                lettersOpen = true;
+                                applyKeyboardMode();
+                            }
+                        }
+                        updateUiState();
+                        syncBackInvokedCallback();
+                        restoreFocus(target);
+                    }
+                    @Override public void onSelectLocalOnly() {
+                        if (styleRouter.hasActiveAppRule()) {
+                            setSessionStyleOverride(true, -1);
+                        } else {
+                            clearSessionStyleOverride();
+                            PostProcessingSettings.setLocalMode(RustInputMethodService.this);
+                        }
+                        clearRetry();
+                        recoveryKind = RECOVERY_NONE;
+                        if (postProcessingActive) {
+                            invalidateDictation();
+                        }
+                        sheetController.close();
+                    }
+                    @Override public void onRequestServerProcessing() {
+                        requestServerProcessing(-1, netButton);
+                    }
+                    @Override public void onOpenStylesFromSettings() {
+                        sheetController.closeSilently();
+                        openStylePanel(settingsButton);
+                    }
+                    @Override public void onOpenTranslationFromSettings() {
+                        sheetController.closeSilently();
+                        translationPanel.open(settingsButton);
+                    }
+                    @Override public void onOpenNetFromSettings() {
+                        sheetController.showNetSheet(settingsButton, effectiveProcessingEnabled());
+                    }
+                    @Override public void onOpenAppHome() {
+                        sheetController.close();
+                        openAppSettings();
+                    }
+                    @Override public void onOpenModels() {
+                        sheetController.close();
+                        openModelsActivity();
+                    }
+                    @Override public void onRequestMicPermission() {
+                        sheetController.close();
+                        openAppForMicPermission();
+                    }
+                    @Override public void onOpenServerConfig() {
+                        sheetController.close();
+                        openServerConfig();
+                    }
+                    @Override public void onConsentConfirmed(ImeSheetController.ConsentMode mode,
+                                                             String expectedRecipient,
+                                                             int styleIndex, String language) {
+                        handleConsentConfirmed(mode, expectedRecipient, styleIndex, language);
+                    }
+                    @Override public void onSwitchToLetters() {
+                        sheetController.close();
+                        setLettersOpen(true);
+                    }
+                    @Override public void onStartNewRecording() {
+                        sheetController.close();
+                        startCapture();
+                    }
+                    @Override public void onKeepExistingText() {
+                        clearRetry();
+                        recoveryKind = RECOVERY_NONE;
+                        lastErrorReason = null;
+                        sheetController.close();
+                    }
+                    @Override public void onRetryCurrentFailure() {
+                        sheetController.close();
+                        onRetryRequested();
+                    }
+                    @Override public void onCancelDeferredCommit() {
+                        clearPendingCommit();
+                        recoveryKind = RECOVERY_NONE;
+                        sheetController.close();
+                    }
+                    @Override public void onOpenToolsFromSettings() {
+                        sheetController.closeSilently();
+                        openToolsSheet(settingsButton, false);
+                    }
+                    @Override public int getOneHandedMode() {
+                        return letterKeyboard != null
+                                ? letterKeyboard.getOneHandedMode()
+                                : ImeKeyboardPrefs.getOneHandedMode(RustInputMethodService.this);
+                    }
+                    @Override public void onCycleOneHandedMode() {
+                        int cur = getOneHandedMode();
+                        int next = cur == ImeKeyboardPrefs.ONE_HAND_OFF
+                                ? ImeKeyboardPrefs.ONE_HAND_RIGHT
+                                : cur == ImeKeyboardPrefs.ONE_HAND_RIGHT
+                                ? ImeKeyboardPrefs.ONE_HAND_LEFT
+                                : ImeKeyboardPrefs.ONE_HAND_OFF;
+                        if (letterKeyboard != null) {
+                            letterKeyboard.setOneHandedMode(next);
+                        } else {
+                            ImeKeyboardPrefs.setOneHandedMode(RustInputMethodService.this, next);
+                        }
+                    }
+                    @Override public void onPasteClipboardText(String text, int editorSession) {
+                        pasteTextIntoEditor(text, editorSession);
+                    }
+                    @Override public void onEditorEditAction(ImeSheetController.EditAction action,
+                                                             boolean selecting,
+                                                             int editorSession) {
+                        handleEditorEditAction(action, selecting, editorSession);
+                    }
+                });
+    }
+
+    private void createKeyboards(Context themed, View view) {
+        dictationPanel = view.findViewById(R.id.ime_dictation_panel);
+        letterKeyboard = new LetterKeyboardView(themed, new LetterKeyboardView.Listener() {
+            @Override public void type(String text) {
+                if (!canEditLetters()) return;
+                cancelBatchPostProcessingOnManualEdit();
+                clearRecoveryAndRetryOnEdit();
+                commitTypedText(text);
+            }
+            @Override public void backspace() {
+                if (!canEditLetters()) return;
+                doubleSpaceController.onNonSpaceInput();
+                cancelBatchPostProcessingOnManualEdit();
+                deleteBackward();
+            }
+            @Override public void enter() {
+                if (!canEditLetters()) return;
+                doubleSpaceController.onNonSpaceInput();
+                cancelBatchPostProcessingOnManualEdit();
+                pressEnter();
+            }
+            @Override public void moveCursor(int steps) {
+                doubleSpaceController.onNonSpaceInput();
+                moveCursorBy(steps);
+            }
+            @Override public void voice() {
+                setLettersOpen(false);
+            }
+            @Override public void openSettings() {
+                setLettersOpen(false);
+                if (sheetController != null) {
+                    closeOverlayPanelsSilently();
+                    showEmojiRow(false);
+                    sheetController.showSettingsSheet(settingsButton,
+                            effectiveProcessingEnabled(), effectiveStyleIndex());
+                    syncBackInvokedCallback();
+                }
+            }
+            @Override public void openTools() {
+                if (captureBusy() || recordPendingLoad) return;
+                returnToLettersAfterTools = true;
+                lettersOpen = false;
+                numericOpen = false;
+                applyKeyboardMode();
+                openToolsSheet(toolsButton != null ? toolsButton : settingsButton, false);
+            }
+            @Override public void cancelProcessing() {
+                cancelCurrent();
+            }
+            @Override public void openRecovery() {
+                setLettersOpen(false);
+                openActiveRecoverySheet();
+                syncBackInvokedCallback();
+            }
+            @Override public void onOverlayStateChanged() {
+                syncBackInvokedCallback();
+            }
+            @Override public void deleteSlideSelect(int wordCount) {
+                if (!canEditLetters()) return;
+                doubleSpaceController.onNonSpaceInput();
+                onDeleteSlideSelect(wordCount);
+            }
+            @Override public void deleteSlideCommit(int wordCount) {
+                if (!canEditLetters()) return;
+                doubleSpaceController.onNonSpaceInput();
+                onDeleteSlideCommit(wordCount);
+            }
+            @Override public void deleteSlideCancel() {
+                onDeleteSlideCancel();
+            }
+            @Override public boolean switchSystemKeyboard() {
+                return switchToSystemKeyboard();
+            }
+        });
+        ((LinearLayout) view).addView(letterKeyboard, LinearLayout.LayoutParams.MATCH_PARENT,
+                themed.getResources().getDimensionPixelSize(R.dimen.ime_panel_height));
+        EditorInfo initialInfo = getCurrentInputEditorInfo();
+        letterKeyboard.setEditorPrivacy(
+                isPasswordEditor(initialInfo), isNoPersonalizedLearning(initialInfo));
+
+        numericKeyboard = new NumericKeyboardView(themed, new NumericKeyboardView.Listener() {
+            @Override public void type(String text) {
+                if (!numericOpen || !inputActive || captureBusy() || recordPendingLoad
+                        || getCurrentInputConnection() == null) return;
+                doubleSpaceController.onNonSpaceInput();
+                cancelBatchPostProcessingOnManualEdit();
+                clearRecoveryAndRetryOnEdit();
+                getCurrentInputConnection().commitText(text, 1);
+            }
+            @Override public void backspace() {
+                if (!numericOpen || !inputActive || captureBusy() || recordPendingLoad
+                        || getCurrentInputConnection() == null) return;
+                doubleSpaceController.onNonSpaceInput();
+                cancelBatchPostProcessingOnManualEdit();
+                deleteBackward();
+            }
+            @Override public void enter() {
+                if (!numericOpen || !inputActive || captureBusy() || recordPendingLoad
+                        || getCurrentInputConnection() == null) return;
+                doubleSpaceController.onNonSpaceInput();
+                cancelBatchPostProcessingOnManualEdit();
+                pressEnter();
+            }
+            @Override public void openLetters() {
+                if (!numericOpen || captureBusy() || recordPendingLoad) return;
+                numericDismissedInSession = true;
+                numericOpen = false;
+                lettersOpen = true;
+                if (letterKeyboard != null) {
+                    refreshLetterCase(getCurrentInputEditorInfo());
+                }
+                applyKeyboardMode();
+                updateUiState();
+                syncBackInvokedCallback();
+            }
+        });
+        ((LinearLayout) view).addView(numericKeyboard, LinearLayout.LayoutParams.MATCH_PARENT,
+                themed.getResources().getDimensionPixelSize(R.dimen.ime_panel_height));
+        applyKeyboardMode();
+    }
+
+    private void bindVoiceBottomControls(Context themed) {
+        Haptics.attachKeyTap(switchKeyboardButton);
+        switchKeyboardButton.setOnClickListener(v -> {
+            if (!isBottomBarLocked()) setLettersOpen(true);
+        });
+        String switchKeyboardLabel = themed.getString(R.string.letter_switch_system_keyboard);
+        switchKeyboardButton.setHapticFeedbackEnabled(false);
+        switchKeyboardButton.setOnLongClickListener(v -> {
+            if (isBottomBarLocked() || captureBusy()) return true;
+            if (switchToSystemKeyboard()) {
+                Haptics.cursorTick(v);
+            }
+            return true;
+        });
+        androidx.core.view.ViewCompat.setAccessibilityDelegate(switchKeyboardButton,
+                new androidx.core.view.AccessibilityDelegateCompat() {
+                    @Override
+                    public void onInitializeAccessibilityNodeInfo(
+                            View host,
+                            androidx.core.view.accessibility.AccessibilityNodeInfoCompat info) {
+                        super.onInitializeAccessibilityNodeInfo(host, info);
+                        info.addAction(new androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat(
+                                androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_LONG_CLICK,
+                                switchKeyboardLabel));
+                    }
+                });
+
+        voiceBackspaceController = ImeVoiceBackspaceController.attach(
+                backspaceButton,
+                mainHandler,
+                themed.getColor(R.color.pad_rec_start),
+                themed.getColor(R.color.pad_rec_icon),
+                themed.getColor(R.color.ime_text),
+                dp(11),
+                dp(20), dp(28), dp(14), dp(10),
+                new ImeVoiceBackspaceController.HostCallbacks() {
+                    @Override public boolean isBottomBarLocked() {
+                        return RustInputMethodService.this.isBottomBarLocked();
+                    }
+                    @Override public boolean isInputActive() { return inputActive; }
+                    @Override public int currentSession() { return inputSession; }
+                    @Override public void onNonSpaceInput() { doubleSpaceController.onNonSpaceInput(); }
+                    @Override public void cancelBatchPostProcessingOnManualEdit() {
+                        RustInputMethodService.this.cancelBatchPostProcessingOnManualEdit();
+                    }
+                    @Override public void deleteBackward() {
+                        RustInputMethodService.this.deleteBackward();
+                    }
+                    @Override public void onDeleteSlideSelect(int words) {
+                        RustInputMethodService.this.onDeleteSlideSelect(words);
+                    }
+                    @Override public void onDeleteSlideCommit(int words) {
+                        RustInputMethodService.this.onDeleteSlideCommit(words);
+                    }
+                    @Override public void onDeleteSlideCancel() {
+                        RustInputMethodService.this.onDeleteSlideCancel();
+                    }
+                    @Override public void resetDeleteSlideState() {
+                        RustInputMethodService.this.resetDeleteSlideState();
+                    }
+                });
+
+        voiceSpaceController = SpaceSwipeController.attach(spaceButton, () -> {
+            if (!isBottomBarLocked()) {
+                cancelBatchPostProcessingOnManualEdit();
+                insertSpace();
+            }
+        }, steps -> {
+            if (!isBottomBarLocked()) moveCursorBy(steps);
+        });
+
+        Haptics.attachKeyTap(enterButton);
+        enterButton.setOnClickListener(v -> {
+            if (!isBottomBarLocked()) {
+                cancelBatchPostProcessingOnManualEdit();
+                pressEnter();
+            }
+        });
+
+        recordContainer.setOnClickListener(v -> {
+            if (!recordContainer.isEnabled()) return;
+            if (!hasMicPermission()) {
+                closeOverlayPanelsSilently();
+                showEmojiRow(false);
+                sheetController.showIssueSheet(ImeSheetController.SheetKind.PERMISSION, recordContainer, null);
+                return;
+            }
+            if (isRecording) {
+                finishCapture();
+            } else {
+                startCapture();
+            }
+        });
     }
 
     /** Expands the top-bar voice controls to a 44 dp touch target without overlap. */
@@ -1715,8 +1657,7 @@ public class RustInputMethodService extends InputMethodService {
         if (styleController != null) styleController.closeSilently();
         if (translationPanel != null) translationPanel.closeSilently();
         showEmojiRow(false);
-        editSelectionAnchor = -1;
-        editSelectionSession = -1;
+        editActionExecutor.resetSelectionAnchor();
         sheetController.showToolsSheet(
                 opener,
                 isClipboardAllowed(getCurrentInputEditorInfo()),
@@ -1746,145 +1687,19 @@ public class RustInputMethodService extends InputMethodService {
     private void handleEditorEditAction(ImeSheetController.EditAction action,
                                         boolean selecting,
                                         int expectedSession) {
-        if (expectedSession != inputSession || !inputActive) return;
-        InputConnection ic = getCurrentInputConnection();
-        if (ic == null) return;
-        if (streaming != null) cancelStreaming(true);
-        doubleSpaceController.onNonSpaceInput();
-        cancelBatchPostProcessingOnManualEdit();
-        clearRecoveryAndRetryOnEdit();
-        if (!selecting || editSelectionSession != inputSession) {
-            editSelectionAnchor = -1;
-            editSelectionSession = selecting ? inputSession : -1;
-        }
-        switch (action) {
-            case LEFT:
-                performHorizontalEditNav(ic, false, selecting);
-                break;
-            case RIGHT:
-                performHorizontalEditNav(ic, true, selecting);
-                break;
-            case UP:
-                dispatchNavKey(ic, KeyEvent.KEYCODE_DPAD_UP, selecting);
-                break;
-            case DOWN:
-                dispatchNavKey(ic, KeyEvent.KEYCODE_DPAD_DOWN, selecting);
-                break;
-            case HOME:
-                dispatchNavKey(ic, KeyEvent.KEYCODE_MOVE_HOME, selecting);
-                break;
-            case END:
-                dispatchNavKey(ic, KeyEvent.KEYCODE_MOVE_END, selecting);
-                break;
-            case SELECT_ALL:
-                editSelectionAnchor = -1;
-                ic.performContextMenuAction(android.R.id.selectAll);
-                break;
-            case COPY: {
-                if (!isClipboardAllowed(getCurrentInputEditorInfo())) return;
-                CharSequence sel = ic.getSelectedText(0);
-                if (sel == null || sel.length() == 0) return;
-                ic.performContextMenuAction(android.R.id.copy);
-                if (clipboardStore != null) clipboardStore.refreshFromSystem();
-                break;
-            }
-            case CUT: {
-                if (!isClipboardAllowed(getCurrentInputEditorInfo())) return;
-                CharSequence sel = ic.getSelectedText(0);
-                if (sel == null || sel.length() == 0) return;
-                ic.performContextMenuAction(android.R.id.cut);
-                if (clipboardStore != null) clipboardStore.refreshFromSystem();
-                break;
-            }
-            case PASTE:
-                if (!isClipboardAllowed(getCurrentInputEditorInfo())) return;
-                ic.performContextMenuAction(android.R.id.paste);
-                break;
-            case DELETE_WORD: {
-                ImeDeleteSlideSession.DeleteWordResult res = deleteSlide.deleteOneWord(
-                        ic, inputSession, this::cancelBatchPostProcessingOnManualEdit);
-                if (res == ImeDeleteSlideSession.DeleteWordResult.UNSUPPORTED) {
-                    deleteBackward();
-                }
-                break;
-            }
-        }
-    }
-
-    private void performHorizontalEditNav(InputConnection ic, boolean moveRight, boolean selecting) {
-        if (!selecting) {
-            editSelectionAnchor = -1;
-            dispatchNavKey(ic, moveRight ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT, false);
-            return;
-        }
-        int[] curSel = ImeDeleteSlideSession.readAbsoluteSelection(ic);
-        if (curSel != null) {
-            CharSequence before = ic.getTextBeforeCursor(4, 0);
-            CharSequence selected = ic.getSelectedText(0);
-            CharSequence after = ic.getTextAfterCursor(4, 0);
-            int[] next = ImeDeleteSlideSession.computeHorizontalSelectionStep(
-                    curSel, editSelectionAnchor, moveRight, before, selected, after);
-            if (next != null && ic.setSelection(next[0], next[1])) {
-                editSelectionAnchor = next[0];
-                editSelectionSession = inputSession;
-                return;
-            }
-        }
-        dispatchNavKey(ic, moveRight ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT, true);
-    }
-
-    private static void dispatchNavKey(InputConnection ic, int keyCode, boolean withShift) {
-        long now = SystemClock.uptimeMillis();
-        if (!withShift) {
-            ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, 0));
-            ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, 0));
-            return;
-        }
-        int shiftMeta = KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
-        ic.beginBatchEdit();
-        try {
-            ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, 0, shiftMeta));
-            ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, shiftMeta));
-            ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, shiftMeta));
-            ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0));
-        } finally {
-            ic.endBatchEdit();
-        }
+        editActionExecutor.execute(action, selecting, expectedSession, editActionHost);
     }
 
     private void cancelVoiceBackspaceGesture(boolean restoreSelection) {
-        stopKeyRepeats();
-        voiceDelAborted = true;
-        voiceDelRepeatFired = false;
-        voiceDelSession = -1;
-        if (backspaceButton != null) {
-            backspaceButton.setPressed(false);
+        if (voiceBackspaceController != null) {
+            voiceBackspaceController.cancel(restoreSelection);
         }
-        resetVoiceBackspaceVisual();
-        if (voiceDelSlideActive || voiceDelLastWords > 0) {
-            voiceDelLastWords = 0;
-            voiceDelSlideActive = false;
-            if (restoreSelection) {
-                onDeleteSlideCancel();
-            } else {
-                resetDeleteSlideState();
-            }
-        }
-    }
-
-    private void paintVoiceBackspace(int fill, int fg) {
-        if (backspaceButton == null) return;
-        android.graphics.drawable.GradientDrawable face = new android.graphics.drawable.GradientDrawable();
-        face.setColor(fill);
-        face.setCornerRadius(dp(11));
-        backspaceButton.setBackground(face);
-        backspaceButton.setImageTintList(ColorStateList.valueOf(fg));
     }
 
     private void resetVoiceBackspaceVisual() {
-        if (backspaceButton == null) return;
-        backspaceButton.setBackgroundResource(R.drawable.bg_ime_key);
-        backspaceButton.setImageTintList(ColorStateList.valueOf(uiColor(R.color.ime_text)));
+        if (voiceBackspaceController != null) {
+            voiceBackspaceController.resetVisual();
+        }
     }
 
     private void moveCursorBy(int steps) {
@@ -2281,8 +2096,7 @@ public class RustInputMethodService extends InputMethodService {
         }
         cancelVoiceBackspaceGesture(false);
         doubleSpaceController.reset();
-        editSelectionAnchor = -1;
-        editSelectionSession = -1;
+        editActionExecutor.resetSelectionAnchor();
         if (translationPanel != null) translationPanel.close();
         showEmojiRow(false);
         int sessionBefore = inputSession;
@@ -2490,8 +2304,7 @@ public class RustInputMethodService extends InputMethodService {
             flushPendingFixObservation();
         }
         cancelVoiceBackspaceGesture(true);
-        editSelectionAnchor = -1;
-        editSelectionSession = -1;
+        editActionExecutor.resetSelectionAnchor();
         if (voiceSpaceController != null) voiceSpaceController.cancelGesture(spaceButton);
         if (letterKeyboard != null) letterKeyboard.leavePanel();
         if (numericKeyboard != null) numericKeyboard.cancelGestures();
@@ -2517,11 +2330,8 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void stopKeyRepeats() {
-        if (mainHandler == null) return;
-        if (backspaceRepeatRunnable != null) mainHandler.removeCallbacks(backspaceRepeatRunnable);
-        if (voiceBackspaceHoldRunnable != null) {
-            mainHandler.removeCallbacks(voiceBackspaceHoldRunnable);
-            voiceBackspaceHoldRunnable = null;
+        if (voiceBackspaceController != null) {
+            voiceBackspaceController.stopTimers();
         }
     }
 

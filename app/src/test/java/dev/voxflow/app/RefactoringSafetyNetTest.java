@@ -1,13 +1,17 @@
 package dev.voxflow.app;
 
 import android.text.InputType;
+import android.view.KeyEvent;
+import android.view.inputmethod.InputConnection;
 
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -179,5 +183,186 @@ public class RefactoringSafetyNetTest {
                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD));
         assertFalse(EditorTarget.isPasswordInputType(InputType.TYPE_CLASS_TEXT));
         assertFalse(EditorTarget.isPasswordInputType(InputType.TYPE_CLASS_NUMBER));
+    }
+
+    @Test
+    public void voiceBackspaceControllerHandlesTapHoldRepeatSlideSessionAndCancel() {
+        final List<String> events = new ArrayList<>();
+        final List<Runnable> scheduled = new ArrayList<>();
+        final boolean[] locked = { false };
+        final boolean[] active = { true };
+        final int[] session = { 10 };
+        final boolean[] pressed = { false };
+
+        ImeVoiceBackspaceController.Host host = new ImeVoiceBackspaceController.Host() {
+            @Override public boolean isBottomBarLocked() { return locked[0]; }
+            @Override public boolean isInputActive() { return active[0]; }
+            @Override public int currentSession() { return session[0]; }
+            @Override public void onNonSpaceInput() { events.add("nonSpace"); }
+            @Override public void cancelBatchPostProcessingOnManualEdit() { events.add("cancelPost"); }
+            @Override public void deleteBackward() { events.add("del"); }
+            @Override public void onDeleteSlideSelect(int words) { events.add("select:" + words); }
+            @Override public void onDeleteSlideCommit(int words) { events.add("commit:" + words); }
+            @Override public void onDeleteSlideCancel() { events.add("slideCancel"); }
+            @Override public void resetDeleteSlideState() { events.add("slideReset"); }
+            @Override public void postDelayed(Runnable r, long delayMs) { scheduled.add(r); }
+            @Override public void removeCallbacks(Runnable r) { scheduled.remove(r); }
+            @Override public void hapticKeyTap() { }
+            @Override public void hapticCursorTick() { }
+            @Override public void setButtonPressed(boolean p) { pressed[0] = p; }
+            @Override public boolean isButtonPressed() { return pressed[0]; }
+            @Override public void paintDangerVisual() { events.add("danger"); }
+            @Override public void resetNormalVisual() { events.add("normal"); }
+        };
+
+        ImeVoiceBackspaceController ctrl = new ImeVoiceBackspaceController(
+                host, new DeleteSlideController(20f, 28f, 14f, 10f), 400L);
+
+        // 1. Simple tap deletes one char
+        ctrl.onDown(300f, 500f);
+        assertEquals(1, scheduled.size());
+        ctrl.onUp();
+        assertTrue(events.contains("cancelPost"));
+        assertTrue(events.contains("del"));
+        assertTrue(scheduled.isEmpty());
+
+        // 2. Hold timeout fires repeat, and subsequent onUp does NOT double-delete
+        events.clear();
+        ctrl.onDown(300f, 500f);
+        Runnable hold = scheduled.remove(0);
+        hold.run();
+        assertEquals(1, scheduled.size());
+        Runnable repeat = scheduled.remove(0);
+        repeat.run();
+        int delBeforeUp = Collections.frequency(events, "del");
+        assertEquals(2, delBeforeUp);
+        ctrl.onUp();
+        assertEquals(2, Collections.frequency(events, "del"));
+
+        // 3. Slide left selects words and commits on release
+        events.clear();
+        scheduled.clear();
+        ctrl.onDown(300f, 500f);
+        ctrl.onMove(250f, 500f);
+        assertTrue(events.contains("danger"));
+        assertTrue(events.stream().anyMatch(e -> e.startsWith("select:")));
+        ctrl.onUp();
+        assertTrue(events.stream().anyMatch(e -> e.startsWith("commit:")));
+
+        // 4. Session switch mid-slide cancels without committing
+        events.clear();
+        ctrl.onDown(300f, 500f);
+        ctrl.onMove(250f, 500f);
+        session[0] = 11;
+        ctrl.onUp();
+        assertFalse(events.stream().anyMatch(e -> e.startsWith("commit:")));
+        assertTrue(events.contains("slideCancel"));
+
+        // 5. cancel(false) resets delete slide state without restoring old editor cursor
+        events.clear();
+        ctrl.onDown(300f, 500f);
+        ctrl.onMove(250f, 500f);
+        ctrl.cancel(false);
+        assertTrue(events.contains("slideReset"));
+        assertFalse(events.contains("slideCancel"));
+    }
+
+    @Test
+    public void editActionExecutorEnforcesSessionPrivacySelectionAndDeleteWordFallback() {
+        final List<String> opsLog = new ArrayList<>();
+        final int[] session = { 7 };
+        final boolean[] inputActive = { true };
+        final boolean[] clipboardAllowed = { true };
+        final CharSequence[] selectedText = { "" };
+        final int[][] currentSelection = { new int[] { 5, 5 } };
+        final ImeDeleteSlideSession.DeleteWordResult[] deleteWordResult = {
+                ImeDeleteSlideSession.DeleteWordResult.DELETED
+        };
+
+        ImeEditActionExecutor.Host host = new ImeEditActionExecutor.Host() {
+            @Override public int currentSession() { return session[0]; }
+            @Override public boolean isInputActive() { return inputActive[0]; }
+            @Override public boolean isClipboardAllowed() { return clipboardAllowed[0]; }
+            @Override public void prepareForManualEdit() { opsLog.add("prepare"); }
+            @Override public InputConnection getInputConnection() { return null; }
+            @Override public void onClipboardMutated() { opsLog.add("clipRefresh"); }
+            @Override public ImeDeleteSlideSession.DeleteWordResult deleteOneWord() {
+                opsLog.add("deleteOneWord");
+                return deleteWordResult[0];
+            }
+            @Override public void deleteBackward() { opsLog.add("deleteBackward"); }
+        };
+
+        ImeEditActionExecutor.NavOps ops = new ImeEditActionExecutor.NavOps() {
+            @Override public int[] readAbsoluteSelection() { return currentSelection[0]; }
+            @Override public CharSequence getTextBeforeCursor(int n) { return "hello"; }
+            @Override public CharSequence getSelectedText() { return selectedText[0]; }
+            @Override public CharSequence getTextAfterCursor(int n) { return "world"; }
+            @Override public boolean setSelection(int start, int end) {
+                currentSelection[0] = new int[] { start, end };
+                opsLog.add("setSel:" + start + "," + end);
+                return true;
+            }
+            @Override public void dispatchNavKey(int keyCode, boolean withShift) {
+                opsLog.add("key:" + keyCode + ":" + withShift);
+            }
+            @Override public void performContextMenuAction(int id) {
+                opsLog.add("ctx:" + id);
+            }
+        };
+
+        ImeEditActionExecutor executor = new ImeEditActionExecutor();
+
+        // 1. Stale session is completely ignored
+        executor.executeWithOps(ImeSheetController.EditAction.LEFT, false, 6, host, ops);
+        assertTrue(opsLog.isEmpty());
+
+        // 2. Empty selection skips COPY/CUT
+        executor.executeWithOps(ImeSheetController.EditAction.COPY, false, 7, host, ops);
+        assertFalse(opsLog.contains("ctx:" + android.R.id.copy));
+        assertFalse(opsLog.contains("clipRefresh"));
+
+        // 3. Privacy mode blocks COPY/CUT/PASTE even when selection exists
+        opsLog.clear();
+        selectedText[0] = "secret";
+        clipboardAllowed[0] = false;
+        executor.executeWithOps(ImeSheetController.EditAction.COPY, false, 7, host, ops);
+        executor.executeWithOps(ImeSheetController.EditAction.CUT, false, 7, host, ops);
+        executor.executeWithOps(ImeSheetController.EditAction.PASTE, false, 7, host, ops);
+        assertFalse(opsLog.stream().anyMatch(s -> s.startsWith("ctx:")));
+
+        // 4. Allowed COPY refreshes clipboard
+        opsLog.clear();
+        clipboardAllowed[0] = true;
+        executor.executeWithOps(ImeSheetController.EditAction.COPY, false, 7, host, ops);
+        assertTrue(opsLog.contains("ctx:" + android.R.id.copy));
+        assertTrue(opsLog.contains("clipRefresh"));
+
+        // 5. Horizontal selection extends deterministically and preserves anchor
+        opsLog.clear();
+        selectedText[0] = "";
+        currentSelection[0] = new int[] { 5, 5 };
+        executor.executeWithOps(ImeSheetController.EditAction.RIGHT, true, 7, host, ops);
+        assertArrayEquals(new int[] { 5, 6 }, currentSelection[0]);
+        executor.executeWithOps(ImeSheetController.EditAction.RIGHT, true, 7, host, ops);
+        assertArrayEquals(new int[] { 5, 7 }, currentSelection[0]);
+
+        // 6. Vertical navigation uses Shift-bracketed DPAD key
+        opsLog.clear();
+        executor.executeWithOps(ImeSheetController.EditAction.DOWN, true, 7, host, ops);
+        assertTrue(opsLog.contains("key:" + KeyEvent.KEYCODE_DPAD_DOWN + ":true"));
+
+        // 7. DELETE_WORD falls back to deleteBackward ONLY on UNSUPPORTED, not ABORTED_MISMATCH
+        opsLog.clear();
+        deleteWordResult[0] = ImeDeleteSlideSession.DeleteWordResult.ABORTED_MISMATCH;
+        executor.executeWithOps(ImeSheetController.EditAction.DELETE_WORD, false, 7, host, ops);
+        assertTrue(opsLog.contains("deleteOneWord"));
+        assertFalse(opsLog.contains("deleteBackward"));
+
+        opsLog.clear();
+        deleteWordResult[0] = ImeDeleteSlideSession.DeleteWordResult.UNSUPPORTED;
+        executor.executeWithOps(ImeSheetController.EditAction.DELETE_WORD, false, 7, host, ops);
+        assertTrue(opsLog.contains("deleteOneWord"));
+        assertTrue(opsLog.contains("deleteBackward"));
     }
 }
