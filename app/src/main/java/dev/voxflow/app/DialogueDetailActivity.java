@@ -223,14 +223,11 @@ public class DialogueDetailActivity extends AppCompatActivity
         String model = PostProcessingSettings.getModel(this);
         String glossary = VariantStore.glossaryPrefix(this);
         int glossaryCount = VariantStore.glossaryCount(this);
-        // Zero conversation context for single-phrase retry from history.
+        // Zero conversation context for single-phrase retry from saved history;
+        // always asks explicit single-phrase confirmation even when live-dialogue consent exists.
         String template = DialoguePrompt.buildTemplate(
                 turn.sourceLang, turn.targetLang, Collections.emptyList(), glossary, false);
         final PostProcessor.Config consentedConfig = PostProcessor.Config.forDialogue(this, template);
-        if (PostProcessingSettings.hasDialogueConsentFor(this, consentedRecipient)) {
-            executeSingleTurnRetry(turn, consentedRecipient, expectedRevision, consentedConfig);
-            return;
-        }
         String body = glossaryCount > 0
                 ? getString(R.string.dialogue_single_retry_body_glossary, host, model, glossaryCount)
                 : getString(R.string.dialogue_single_retry_body, host, model);

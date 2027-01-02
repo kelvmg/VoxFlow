@@ -1031,10 +1031,10 @@
     <string name="note_conflict_retry_ai">Обработать заново</string>
     <string name="note_conflict_copy_result">Скопировать результат</string>
     <string name="note_conflict_save_copy">Сохранить отдельной заметкой</string>
-    <string name="note_ai_disclosure">На сервер уйдут текст заметки и инструкция.</string>
+    <string name="note_ai_disclosure">На сервер уйдут текст заметки, инструкция и непустой словарь.</string>
     <string name="note_ai_disclosure_glossary">На сервер уйдут текст заметки, инструкция и словарь (%1$d терм.).</string>
-    <string name="recording_ai_disclosure">На сервер уйдут расшифровка записи и инструкция.</string>
-    <string name="recording_ai_disclosure_glossary">На сервер уйдут расшифровка записи, инструкция и словарь (%1$d терм.).</string>
+    <string name="recording_ai_disclosure">На сервер уйдут расшифровка записи, метки (если есть), инструкция и непустой словарь.</string>
+    <string name="recording_ai_disclosure_glossary">На сервер уйдут расшифровка записи, метки (если есть), инструкция и словарь (%1$d терм.).</string>
     <string name="consent_remembered_hint">Разрешение запомнится для этого сервера и модели, пока вы не смените их или не сбросите согласия в разделе «Передача данных».</string>
     <string name="note_ai_send_btn">Отправить</string>
     <string name="note_ai_undo_last">Отменить правку ИИ</string>
@@ -1044,7 +1044,7 @@
     <string name="note_search_in_note">Поиск в заметке</string>
 
     <string name="dialogue_resume_consent_title">Отправлять новые фразы на %1$s?</string>
-    <string name="dialogue_resume_consent_body">Сохранённая история останется на телефоне. Новые фразы и контекст до 3 последних переведённых реплик текущего диалога будут отправляться на %1$s (%2$s). Разрешение запомнится для этого сервера и модели, пока вы не смените их или не сбросите согласия в разделе «Передача данных».</string>
+    <string name="dialogue_resume_consent_body">Сохранённая история останется на телефоне. Новые фразы, контекст до 3 последних переведённых реплик текущего диалога и непустой словарь будут отправляться на %1$s (%2$s). Разрешение запомнится для этого сервера и модели, пока вы не смените их или не сбросите согласия в разделе «Передача данных».</string>
     <string name="dialogue_single_retry_title">Перевести эту фразу?</string>
     <string name="dialogue_single_retry_body">На %1$s (%2$s) уйдёт только эта фраза, без истории разговора.</string>
     <string name="dialogue_single_retry_body_glossary">На %1$s (%2$s) уйдут только эта фраза и словарь (%3$d терм.), без истории разговора.</string>

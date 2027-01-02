@@ -1025,10 +1025,10 @@
     <string name="note_conflict_retry_ai">Process again</string>
     <string name="note_conflict_copy_result">Copy result</string>
     <string name="note_conflict_save_copy">Save as new note</string>
-    <string name="note_ai_disclosure">Server will receive the note text and instruction.</string>
+    <string name="note_ai_disclosure">Server will receive the note text, instruction, and non-empty glossary.</string>
     <string name="note_ai_disclosure_glossary">Server will receive the note text, instruction, and glossary (%1$d terms).</string>
-    <string name="recording_ai_disclosure">Server will receive the recording transcript and instruction.</string>
-    <string name="recording_ai_disclosure_glossary">Server will receive the recording transcript, instruction, and glossary (%1$d terms).</string>
+    <string name="recording_ai_disclosure">Server will receive the recording transcript, marks (if any), instruction, and non-empty glossary.</string>
+    <string name="recording_ai_disclosure_glossary">Server will receive the recording transcript, marks (if any), instruction, and glossary (%1$d terms).</string>
     <string name="consent_remembered_hint">This approval is remembered for this server and model until you change them or reset consents in Data Transfer.</string>
     <string name="note_ai_send_btn">Send</string>
     <string name="note_ai_undo_last">Undo AI change</string>
@@ -1038,7 +1038,7 @@
     <string name="note_search_in_note">Find in note</string>
 
     <string name="dialogue_resume_consent_title">Send new phrases to %1$s?</string>
-    <string name="dialogue_resume_consent_body">Saved history stays on this phone. New phrases and up to 3 recent translated turns from the current dialogue will be sent to %1$s (%2$s). This approval is remembered for this server and model until you change them or reset consents in Data Transfer.</string>
+    <string name="dialogue_resume_consent_body">Saved history stays on this phone. New phrases, up to 3 recent translated turns from the current dialogue, and non-empty glossary will be sent to %1$s (%2$s). This approval is remembered for this server and model until you change them or reset consents in Data Transfer.</string>
     <string name="dialogue_single_retry_title">Translate this phrase?</string>
     <string name="dialogue_single_retry_body">Only this single phrase will be sent to %1$s (%2$s), without conversation history.</string>
     <string name="dialogue_single_retry_body_glossary">Only this single phrase and glossary (%3$d terms) will be sent to %1$s (%2$s), without conversation history.</string>

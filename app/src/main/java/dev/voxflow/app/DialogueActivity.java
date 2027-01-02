@@ -1172,16 +1172,11 @@ public class DialogueActivity extends AppCompatActivity
 
         final long currentRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
         if (isPreBoundaryTurn) {
-            // Saved pre-boundary history turns are ALWAYS sent with zero conversation context.
+            // Saved pre-boundary history turns are NEVER covered by new-phrase dialogue consent:
+            // always ask explicit single-phrase confirmation and send with zero conversation context.
             String template = DialoguePrompt.buildTemplate(
                     turn.sourceLang, turn.targetLang, Collections.emptyList(), glossary, false);
             final PostProcessor.Config consentedConfig = PostProcessor.Config.forDialogue(this, template);
-            if (PostProcessingSettings.hasDialogueConsentFor(this, currentRecipient)) {
-                consentedRecipientKey = currentRecipient;
-                consentedRevocationEpoch = currentRevocationEpoch;
-                executeTranslationForTurn(turn, currentRecipient, consentedConfig, false);
-                return;
-            }
             String host = PostProcessingSettings.displayHost(this);
             String model = PostProcessingSettings.getModel(this);
             String msg = glossaryCount > 0
@@ -1215,7 +1210,7 @@ public class DialogueActivity extends AppCompatActivity
             String model = PostProcessingSettings.getModel(this);
             String body = getString(R.string.dialogue_resume_consent_body, host, model);
             if (glossaryCount > 0) {
-                body = body + "\n\n" + getString(R.string.note_ai_disclosure_glossary, glossaryCount);
+                body = body + "\n\n" + getString(R.string.processing_consent_glossary_count, glossaryCount);
             }
             new MaterialAlertDialogBuilder(this)
                     .setTitle(getString(R.string.dialogue_resume_consent_title, host))
