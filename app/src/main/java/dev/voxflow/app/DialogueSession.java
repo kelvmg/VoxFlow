@@ -42,10 +42,12 @@ final class DialogueSession {
     static final class StreamingOutcome {
         final StreamingAction action;
         @Nullable final DialogueTurn turn;
+        final boolean createdNewTurn;
 
-        StreamingOutcome(StreamingAction action, @Nullable DialogueTurn turn) {
+        StreamingOutcome(StreamingAction action, @Nullable DialogueTurn turn, boolean createdNewTurn) {
             this.action = action;
             this.turn = turn;
+            this.createdNewTurn = createdNewTurn;
         }
     }
 
@@ -539,7 +541,9 @@ final class DialogueSession {
 
     boolean onTranscriptionEmptyFinished(int captureId) {
         if (captureId != activeCaptureId) return false;
+        activeCaptureId = -1;
         recording = false;
+        streamingCapture = false;
         awaitingTranscript = false;
         return true;
     }
@@ -564,7 +568,7 @@ final class DialogueSession {
     StreamingOutcome onStreamingResult(int captureId, @Nullable String text,
                                        boolean finalResult, boolean failed) {
         if (captureId != activeCaptureId) {
-            return new StreamingOutcome(StreamingAction.IGNORED, null);
+            return new StreamingOutcome(StreamingAction.IGNORED, null, false);
         }
         String trimmed = text == null ? "" : text.trim();
         if (failed) {
@@ -573,13 +577,14 @@ final class DialogueSession {
             streamingCapture = false;
             awaitingTranscript = false;
             liveStreamingTurn = null;
-            return new StreamingOutcome(StreamingAction.FAILED, null);
+            return new StreamingOutcome(StreamingAction.FAILED, null, false);
         }
         boolean createdNew = false;
         if (!trimmed.isEmpty()) {
             createdNew = applyStreamingDeltaInPlace(trimmed);
         }
         if (finalResult) {
+            activeCaptureId = -1;
             recording = false;
             streamingCapture = false;
             awaitingTranscript = false;
@@ -588,24 +593,26 @@ final class DialogueSession {
             if (finished != null && !finished.originalText.trim().isEmpty()) {
                 if (offlineOnly) {
                     finished.localOnly = true;
-                    return new StreamingOutcome(StreamingAction.FINAL_OFFLINE, finished);
+                    return new StreamingOutcome(StreamingAction.FINAL_OFFLINE, finished, createdNew);
                 }
-                return new StreamingOutcome(StreamingAction.FINAL_NEEDS_TRANSLATION, finished);
+                return new StreamingOutcome(StreamingAction.FINAL_NEEDS_TRANSLATION, finished, createdNew);
             }
-            return new StreamingOutcome(StreamingAction.FINAL_EMPTY, null);
+            return new StreamingOutcome(StreamingAction.FINAL_EMPTY, null, false);
         }
         if (trimmed.isEmpty()) {
-            return new StreamingOutcome(StreamingAction.IGNORED, null);
+            return new StreamingOutcome(StreamingAction.IGNORED, null, false);
         }
         return new StreamingOutcome(
                 createdNew ? StreamingAction.DELTA_ADDED_NEW_TURN : StreamingAction.DELTA_UPDATED_IN_PLACE,
-                liveStreamingTurn);
+                liveStreamingTurn,
+                createdNew);
     }
 
     TranscribedOutcome onOfflineTranscribed(int captureId, @Nullable String text) {
         if (captureId != activeCaptureId) {
             return new TranscribedOutcome(TranscribedAction.IGNORED, null);
         }
+        activeCaptureId = -1;
         recording = false;
         awaitingTranscript = false;
         String trimmed = text == null ? "" : text.trim();

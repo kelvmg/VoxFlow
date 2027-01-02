@@ -144,6 +144,8 @@ final class PostProcessor {
         final boolean requiresKeyboardConsent;
         /** Optional per-app style/local rule captured at dictation start. */
         @Nullable final AppStyleRules.Rule appRule;
+        /** Single-use execution permit for {@link AiExecutionGateway.ConsentScope#DIALOGUE_SINGLE_SHOT}. */
+        @Nullable private final AtomicBoolean singleShotConsumed;
 
         Config(@Nullable Context app, boolean enabled, String endpoint, String model,
                String apiKey, String prompt, int timeoutMs, @Nullable ModelParams params,
@@ -151,6 +153,19 @@ final class PostProcessor {
                String targetLanguage, String glossaryPrefix,
                AiExecutionGateway.ConsentScope scope,
                @Nullable AppStyleRules.Rule appRule) {
+            this(app, enabled, endpoint, model, apiKey, prompt, timeoutMs, params,
+                    consentEpoch, revocationEpoch, translationEpoch, targetLanguage,
+                    glossaryPrefix, scope, appRule,
+                    scope == AiExecutionGateway.ConsentScope.DIALOGUE_SINGLE_SHOT);
+        }
+
+        Config(@Nullable Context app, boolean enabled, String endpoint, String model,
+               String apiKey, String prompt, int timeoutMs, @Nullable ModelParams params,
+               long consentEpoch, long revocationEpoch, long translationEpoch,
+               String targetLanguage, String glossaryPrefix,
+               AiExecutionGateway.ConsentScope scope,
+               @Nullable AppStyleRules.Rule appRule,
+               boolean issueSingleShotPermit) {
             this.app = app;
             this.enabled = enabled;
             this.consentEpoch = consentEpoch;
@@ -168,6 +183,21 @@ final class PostProcessor {
             this.scope = scope == null ? AiExecutionGateway.ConsentScope.SETTINGS_EXPLICIT : scope;
             this.requiresKeyboardConsent = this.scope.isKeyboard();
             this.appRule = appRule;
+            this.singleShotConsumed = issueSingleShotPermit ? new AtomicBoolean(false) : null;
+        }
+
+        boolean hasSingleShotPermit() {
+            return singleShotConsumed != null;
+        }
+
+        boolean consumeSingleShotPermit() {
+            return singleShotConsumed != null && singleShotConsumed.compareAndSet(false, true);
+        }
+
+        Config withSingleShotPermit() {
+            return new Config(app, enabled, endpoint, model, apiKey, prompt, timeoutMs, params,
+                    consentEpoch, revocationEpoch, translationEpoch, targetLanguage,
+                    glossaryPrefix, scope, appRule, true);
         }
 
         /** True when the capture holds enough to send a request. */
@@ -288,6 +318,10 @@ final class PostProcessor {
         volatile boolean requiresConsentForModels;
         /** Consent period the task belongs to; a later toggle revokes it. */
         volatile long consentEpoch;
+        /** Global revocation epoch pinned for listModels requests. */
+        volatile long modelsRevocationEpoch;
+        /** Normalized endpoint host pinned for listModels requests. */
+        @Nullable volatile String modelsExpectedHost;
         private volatile Config boundConfig;
         /** Published only when the style request succeeded and translation is requested. */
         volatile String styledText;
@@ -328,7 +362,12 @@ final class PostProcessor {
                         consentRevoked = true;
                         return true;
                     }
-                } else if (requiresConsentForModels && !gw.isKeyboardConsentCurrent(consentEpoch)) {
+                } else if (modelsExpectedHost != null
+                        && gw.isModelListAuthorizationWithdrawn(
+                                requiresConsentForModels,
+                                consentEpoch,
+                                modelsRevocationEpoch,
+                                modelsExpectedHost)) {
                     consentRevoked = true;
                     return true;
                 }

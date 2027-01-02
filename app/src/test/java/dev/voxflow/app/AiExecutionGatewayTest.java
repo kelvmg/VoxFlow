@@ -171,7 +171,7 @@ public class AiExecutionGatewayTest {
         AiExecutionGateway.ConsentCheck noteCheck = gateway.prepareConsent(
                 AiExecutionGateway.ConsentScope.NOTE_AI, "Summarize: ${output}", 90_000, true);
         assertTrue(noteCheck.needsConsent());
-        assertEquals(90_000, noteCheck.frozenConfig.timeoutMs);
+        assertEquals(90_000, noteCheck.timeoutMs());
         assertNull("Unconfirmed check must fail closed on authorizeExisting",
                 gateway.authorizeExisting(noteCheck));
 
@@ -210,6 +210,54 @@ public class AiExecutionGatewayTest {
                 store.hasScopeConsent(AiExecutionGateway.ConsentScope.DIALOGUE_LIVE, store.getRecipientKey()));
         assertTrue(gateway.prepareConsent(
                 AiExecutionGateway.ConsentScope.DIALOGUE_LIVE, "T: ${output}", 0, false).needsConsent());
+
+        // Single-shot permit allows exactly one logical run (including internal 400/422 fallback),
+        // and rejects any second reuse of the same Config with zero transport calls.
+        store.modelParams = new ModelParams();
+        store.modelParams.reasoning = ModelParams.REASONING_LOW;
+        AiExecutionGateway.ConsentCheck singleWithParams = gateway.prepareConsent(
+                AiExecutionGateway.ConsentScope.DIALOGUE_SINGLE_SHOT, "T: ${output}", 0, false);
+        PostProcessor.Config oneShotCfg = gateway.confirmAndAuthorize(singleWithParams);
+        assertNotNull(oneShotCfg);
+
+        completeHandler = (prompt, withReasoning, withOptional, sink) -> {
+            if (withReasoning) {
+                return OpenAiCompatibleClient.Result.error("unknown field reasoning_effort", 400);
+            }
+            return OpenAiCompatibleClient.Result.ok("Translated once.");
+        };
+
+        AtomicReference<String> firstText = new AtomicReference<>();
+        AtomicReference<String> firstErr = new AtomicReference<>();
+        gateway.run("фраза", oneShotCfg, true, true, (t, e) -> {
+            firstText.set(t);
+            firstErr.set(e);
+        });
+        assertEquals("Translated once.", firstText.get());
+        assertNull(firstErr.get());
+        assertEquals("Internal 400 fallback belongs to the single logical run", 2, completeCount.get());
+
+        // Replaying the same single-shot Config a second time must fail closed with 0 extra transport calls.
+        AtomicReference<String> replayText = new AtomicReference<>("sentinel");
+        AtomicReference<String> replayErr = new AtomicReference<>();
+        gateway.run("другая фраза", oneShotCfg, true, true, (t, e) -> {
+            replayText.set(t);
+            replayErr.set(e);
+        });
+        assertNull(replayText.get());
+        assertEquals("disabled", replayErr.get());
+        assertEquals("Replay of single-shot Config must not hit transport", 2, completeCount.get());
+
+        // An unpermitted single-shot Config (issueSingleShotPermit = false) must also fail closed.
+        PostProcessor.Config unpermitted = new PostProcessor.Config(
+                null, true, store.endpoint, store.model, store.apiKey, "T: ${output}", 15_000,
+                null, 0L, store.globalRevocationEpoch, 0L, "", "",
+                AiExecutionGateway.ConsentScope.DIALOGUE_SINGLE_SHOT, null, false);
+        assertTrue(gateway.isConsentWithdrawn(unpermitted));
+        AtomicReference<String> unpermErr = new AtomicReference<>();
+        gateway.run("фраза", unpermitted, true, true, (t, e) -> unpermErr.set(e));
+        assertEquals("disabled", unpermErr.get());
+        assertEquals(2, completeCount.get());
     }
 
     @Test
@@ -349,7 +397,8 @@ public class AiExecutionGatewayTest {
         assertEquals("disabled", err.get());
         assertEquals(0, listModelsCount.get());
 
-        // Explicit user connection test runs even while dictation processing is OFF.
+        // Explicit user connection test runs even while dictation processing is OFF and model is empty.
+        store.model = "";
         gateway.listModels(false, (m, e) -> {
             models.set(m);
             err.set(e);
@@ -357,6 +406,59 @@ public class AiExecutionGatewayTest {
         assertEquals(Arrays.asList("model-a", "model-b"), models.get());
         assertNull(err.get());
         assertEquals(1, listModelsCount.get());
+
+        // Explicit user connection test must STILL fail closed when revocationUnsettled is true.
+        store.revocationUnsettled = true;
+        models.set(Arrays.asList("stale"));
+        err.set(null);
+        gateway.listModels(false, (m, e) -> {
+            models.set(m);
+            err.set(e);
+        });
+        assertNull(models.get());
+        assertEquals("disabled", err.get());
+        assertEquals("revocationUnsettled must block explicit listModels", 1, listModelsCount.get());
+
+        // Mid-flight host change or global revocation epoch bump must also drop explicit listModels.
+        store.revocationUnsettled = false;
+        AiExecutionGateway midFlightGw = new AiExecutionGateway(
+                new AiExecutionGateway.Transport() {
+                    @Override public OpenAiCompatibleClient.Result complete(
+                            String ep, String m, String k, String p, int t, ModelParams mp,
+                            boolean r, boolean o, OpenAiCompatibleClient.ConnectionSink sink) {
+                        return OpenAiCompatibleClient.Result.cancelled();
+                    }
+                    @Override public OpenAiCompatibleClient.Models listModels(
+                            String ep, String k, int t, OpenAiCompatibleClient.ConnectionSink sink) {
+                        assertFalse(sink.isCancelled());
+                        store.globalRevocationEpoch++;
+                        assertTrue("listModels sink must observe global revocation epoch change",
+                                sink.isCancelled());
+                        return OpenAiCompatibleClient.Models.cancelled();
+                    }
+                    @Override public void abortAsync(HttpURLConnection c) {}
+                },
+                store,
+                Runnable::run,
+                watchdog,
+                Runnable::run,
+                fakeClock::get);
+        midFlightGw.listModels(false, (m, e) -> {
+            models.set(m);
+            err.set(e);
+        });
+        assertNull(models.get());
+        assertEquals("disabled", err.get());
+    }
+
+    @Test
+    public void forAppAndImeControllerStaySafeOnUnattachedContextWrapper() {
+        // Simulates Service / InputMethodService field initialization before attachBaseContext().
+        android.content.Context unattached = new android.content.ContextWrapper(null);
+        AiExecutionGateway lazyGateway = AiExecutionGateway.forApp(unattached);
+        assertNotNull(lazyGateway);
+        ImePostProcessingController ctrl = ImePostProcessingController.forContext(unattached);
+        assertNotNull(ctrl);
     }
 
     @Test

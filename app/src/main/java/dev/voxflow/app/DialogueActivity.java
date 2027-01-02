@@ -970,6 +970,13 @@ public class DialogueActivity extends AppCompatActivity
                 case FINAL_NEEDS_TRANSLATION:
                     releaseAudioFocus();
                     if (outcome.turn != null) {
+                        if (outcome.createdNewTurn) {
+                            renderTurns();
+                        } else {
+                            syncLatestStreamingText(outcome.turn);
+                        }
+                        updateSplitTexts();
+                        updateVisualState();
                         startTranslationForTurn(outcome.turn);
                     }
                     return;
@@ -1049,19 +1056,22 @@ public class DialogueActivity extends AppCompatActivity
                     ? getString(R.string.dialogue_single_retry_body_glossary,
                             check.displayHost, check.model, check.glossaryCount)
                     : getString(R.string.dialogue_single_retry_body, check.displayHost, check.model);
+            Runnable onDeclined = () -> {
+                turn.translating = false;
+                renderTurns();
+                updateSplitTexts();
+                updateVisualState();
+            };
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.dialogue_single_retry_title)
                     .setMessage(msg)
-                    .setNegativeButton(R.string.variant_cancel, (d, w) -> {
-                        turn.translating = false;
-                        renderTurns();
-                        updateSplitTexts();
-                        updateVisualState();
-                    })
+                    .setNegativeButton(R.string.variant_cancel, (d, w) -> onDeclined.run())
+                    .setOnCancelListener(d -> onDeclined.run())
                     .setPositiveButton(R.string.dialogue_single_retry_btn, (d, w) -> {
                         PostProcessor.Config config = gateway.confirmAndAuthorize(check);
                         if (config == null) {
                             Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                            onDeclined.run();
                             return;
                         }
                         launchTranslation(gateway, turn, config);
@@ -1085,20 +1095,23 @@ public class DialogueActivity extends AppCompatActivity
             if (check.glossaryCount > 0) {
                 body = body + "\n\n" + getString(R.string.processing_consent_glossary_count, check.glossaryCount);
             }
+            Runnable onDeclined = () -> {
+                turn.translating = false;
+                turn.translationError = getString(R.string.ime_failed);
+                renderTurns();
+                updateSplitTexts();
+                updateVisualState();
+            };
             new MaterialAlertDialogBuilder(this)
                     .setTitle(getString(R.string.dialogue_resume_consent_title, check.displayHost))
                     .setMessage(body)
-                    .setNegativeButton(R.string.variant_cancel, (d, w) -> {
-                        turn.translating = false;
-                        turn.translationError = getString(R.string.ime_failed);
-                        renderTurns();
-                        updateSplitTexts();
-                        updateVisualState();
-                    })
+                    .setNegativeButton(R.string.variant_cancel, (d, w) -> onDeclined.run())
+                    .setOnCancelListener(d -> onDeclined.run())
                     .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
                         PostProcessor.Config config = gateway.confirmAndAuthorize(check);
                         if (config == null) {
                             Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                            onDeclined.run();
                             return;
                         }
                         session.rememberConsentedRecipient(check.recipientKey, gateway.currentGlobalRevocationEpoch());

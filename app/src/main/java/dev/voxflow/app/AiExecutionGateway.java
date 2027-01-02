@@ -135,7 +135,7 @@ final class AiExecutionGateway {
         final String model;
         final int glossaryCount;
         final long revocationEpoch;
-        @Nullable final PostProcessor.Config frozenConfig;
+        @Nullable private final PostProcessor.Config frozenConfig;
 
         private ConsentCheck(Status status,
                              ConsentScope scope,
@@ -165,6 +165,10 @@ final class AiExecutionGateway {
 
         boolean needsConsent() {
             return status == Status.NEEDS_CONSENT;
+        }
+
+        int timeoutMs() {
+            return frozenConfig != null ? frozenConfig.timeoutMs : PostProcessingSettings.DEFAULT_TIMEOUT_MS;
         }
 
         String destinationSummary() {
@@ -208,7 +212,15 @@ final class AiExecutionGateway {
             Executors.newFixedThreadPool(2, daemonFactory("post-processing"));
     private static final ScheduledExecutorService DEFAULT_WATCHDOG =
             Executors.newSingleThreadScheduledExecutor(daemonFactory("post-processing-watchdog"));
-    private static volatile Executor defaultMainExecutor;
+    private static volatile Handler defaultMainHandler;
+    private static final Executor DEFAULT_MAIN_EXECUTOR = runnable -> {
+        Handler handler = defaultMainHandler;
+        if (handler == null) {
+            handler = new Handler(Looper.getMainLooper());
+            defaultMainHandler = handler;
+        }
+        handler.post(runnable);
+    };
 
     private final Transport transport;
     private final SettingsStore store;
@@ -216,7 +228,7 @@ final class AiExecutionGateway {
     private final ScheduledExecutorService watchdogExecutor;
     private final Executor deliveryExecutor;
     private final Clock clock;
-    @Nullable private final Context appContext;
+    @Nullable private final Context rawContext;
 
     AiExecutionGateway(@NonNull Transport transport,
                        @NonNull SettingsStore store,
@@ -233,37 +245,46 @@ final class AiExecutionGateway {
                                @NonNull ScheduledExecutorService watchdogExecutor,
                                @NonNull Executor deliveryExecutor,
                                @NonNull Clock clock,
-                               @Nullable Context appContext) {
+                               @Nullable Context rawContext) {
         this.transport = transport;
         this.store = store;
         this.workerExecutor = workerExecutor;
         this.watchdogExecutor = watchdogExecutor;
         this.deliveryExecutor = deliveryExecutor;
         this.clock = clock;
-        this.appContext = appContext;
+        this.rawContext = rawContext;
     }
 
+    /**
+     * Builds a production gateway bound lazily to {@code context}. Safe to call
+     * during {@link android.app.Service} or {@link android.app.Activity} field
+     * initialization before {@code attachBaseContext()} has run.
+     */
     static AiExecutionGateway forApp(@NonNull Context context) {
-        Context app = context.getApplicationContext();
-        Context safeCtx = app != null ? app : context;
         return new AiExecutionGateway(
                 HTTP_TRANSPORT,
-                new AndroidSettingsStore(safeCtx),
+                new AndroidSettingsStore(context),
                 DEFAULT_EXECUTOR,
                 DEFAULT_WATCHDOG,
-                getDefaultMainExecutor(),
+                DEFAULT_MAIN_EXECUTOR,
                 System::currentTimeMillis,
-                safeCtx);
+                context);
     }
 
-    private static Executor getDefaultMainExecutor() {
-        Executor exec = defaultMainExecutor;
-        if (exec == null) {
-            Handler handler = new Handler(Looper.getMainLooper());
-            exec = handler::post;
-            defaultMainExecutor = exec;
+    @Nullable
+    private Context resolveAppContext() {
+        return safeAppContext(rawContext);
+    }
+
+    @Nullable
+    static Context safeAppContext(@Nullable Context context) {
+        if (context == null) return null;
+        try {
+            Context app = context.getApplicationContext();
+            return app != null ? app : context;
+        } catch (NullPointerException ignored) {
+            return context;
         }
-        return exec;
     }
 
     private static ThreadFactory daemonFactory(String name) {
@@ -313,7 +334,7 @@ final class AiExecutionGateway {
         int glossaryCount = store.getGlossaryCount();
         String prompt = promptTemplate != null ? promptTemplate : store.getDefaultPrompt();
         PostProcessor.Config config = new PostProcessor.Config(
-                appContext,
+                resolveAppContext(),
                 true,
                 endpoint,
                 model,
@@ -327,7 +348,8 @@ final class AiExecutionGateway {
                 TranslationSettings.ORIGINAL,
                 glossaryPrefix,
                 scope,
-                null);
+                null,
+                false);
 
         boolean authorized;
         if (scope == ConsentScope.DIALOGUE_SINGLE_SHOT) {
@@ -380,6 +402,9 @@ final class AiExecutionGateway {
      * recipient and revocation epoch, records consent only for persistent
      * scopes (never for {@link ConsentScope#DIALOGUE_SINGLE_SHOT}), and fails
      * closed if the recipient changed or persistence failed.
+     *
+     * <p>For {@link ConsentScope#DIALOGUE_SINGLE_SHOT}, issues a fresh single-use
+     * authorization token consumed atomically on the first {@link #run} call.
      */
     @Nullable
     PostProcessor.Config confirmAndAuthorize(@Nullable ConsentCheck check) {
@@ -394,6 +419,10 @@ final class AiExecutionGateway {
                     || !store.hasScopeConsent(check.scope, check.recipientKey)) {
                 return null;
             }
+            return check.frozenConfig;
+        }
+        if (check.scope == ConsentScope.DIALOGUE_SINGLE_SHOT) {
+            return check.frozenConfig.withSingleShotPermit();
         }
         return check.frozenConfig;
     }
@@ -419,7 +448,7 @@ final class AiExecutionGateway {
         String language = trAvailable ? store.getSelectedTranslationLanguage() : TranslationSettings.ORIGINAL;
         String prompt = promptOverride != null ? promptOverride : store.getDefaultPrompt();
         return new PostProcessor.Config(
-                appContext,
+                resolveAppContext(),
                 true,
                 endpoint,
                 model,
@@ -467,7 +496,7 @@ final class AiExecutionGateway {
                 ? store.getPromptForVariantIndex(appRule.variantIndex)
                 : store.getDefaultPrompt();
         return new PostProcessor.Config(
-                appContext,
+                resolveAppContext(),
                 enabled,
                 endpoint,
                 model,
@@ -498,7 +527,7 @@ final class AiExecutionGateway {
             return null;
         }
         PostProcessor.Config next = new PostProcessor.Config(
-                appContext,
+                resolveAppContext(),
                 true,
                 curEndpoint,
                 curModel,
@@ -555,8 +584,27 @@ final class AiExecutionGateway {
             }
             return false;
         }
+        if (scope == ConsentScope.DIALOGUE_SINGLE_SHOT && !config.hasSingleShotPermit()) {
+            return true;
+        }
         if (scope.requiresScopeConsent()) {
             return !store.hasScopeConsent(scope, config.recipientKey);
+        }
+        return false;
+    }
+
+    boolean isModelListAuthorizationWithdrawn(boolean requireConsent,
+                                              long consentEpoch,
+                                              long revocationEpoch,
+                                              String expectedHost) {
+        if (store.isRevocationUnsettled()) return true;
+        if (store.getGlobalRevocationEpoch() != revocationEpoch) return true;
+        if (expectedHost == null || expectedHost.isEmpty()
+                || !expectedHost.equals(PostProcessingSettings.hostOf(store.getEndpoint()))) {
+            return true;
+        }
+        if (requireConsent && !isKeyboardConsentCurrent(consentEpoch)) {
+            return true;
         }
         return false;
     }
@@ -592,8 +640,17 @@ final class AiExecutionGateway {
         PostProcessor.Task task = new PostProcessor.Task();
         task.app = config.app;
         task.gateway = this;
-        workerExecutor.execute(() -> execute(task, config, transcript, callback,
-                reportSkipped, retryRejectedFields));
+        // Single-shot permits are consumed atomically once per logical request
+        // (internal HTTP 400/422 retries stay within this single run()).
+        final boolean singleShotPermitted = config.scope != ConsentScope.DIALOGUE_SINGLE_SHOT
+                || config.consumeSingleShotPermit();
+        workerExecutor.execute(() -> {
+            if (!singleShotPermitted) {
+                deliverSkipped(task, callback, reportSkipped, transcript);
+                return;
+            }
+            execute(task, config, transcript, callback, reportSkipped, retryRejectedFields);
+        });
         return task;
     }
 
@@ -614,12 +671,22 @@ final class AiExecutionGateway {
     }
 
     PostProcessor.Task listModels(boolean requireConsent, PostProcessor.ModelsCallback callback) {
+        String endpoint = store.getEndpoint();
+        String expectedHost = PostProcessingSettings.hostOf(endpoint);
+        String apiKey = store.getApiKeyFor(endpoint);
+        int timeoutMs = store.getTimeoutMs();
+        long revEpoch = store.getGlobalRevocationEpoch();
+        long consentEpoch = requireConsent ? store.getConsentEpoch() : 0L;
+
         PostProcessor.Task task = new PostProcessor.Task();
-        task.app = requireConsent ? appContext : null;
+        task.app = requireConsent ? resolveAppContext() : null;
         task.gateway = this;
         task.requiresConsentForModels = requireConsent;
-        task.consentEpoch = requireConsent ? store.getConsentEpoch() : 0L;
-        workerExecutor.execute(() -> executeListModels(task, requireConsent, callback));
+        task.consentEpoch = consentEpoch;
+        task.modelsRevocationEpoch = revEpoch;
+        task.modelsExpectedHost = expectedHost;
+        workerExecutor.execute(() -> executeListModels(
+                task, requireConsent, endpoint, expectedHost, apiKey, timeoutMs, revEpoch, callback));
         return task;
     }
 
@@ -758,19 +825,19 @@ final class AiExecutionGateway {
 
     private void executeListModels(PostProcessor.Task task,
                                    boolean requireConsent,
+                                   String endpoint,
+                                   String expectedHost,
+                                   String apiKey,
+                                   int timeoutMs,
+                                   long revocationEpoch,
                                    PostProcessor.ModelsCallback callback) {
         if (task.isUserCancelled()) return;
-        if (requireConsent && !isKeyboardConsentCurrent(task.consentEpoch)) {
-            deliverModels(task, callback, null, "disabled");
+        if (expectedHost.isEmpty()) {
+            deliverModels(task, callback, null, "not configured");
             return;
         }
-
-        String endpoint = store.getEndpoint();
-        String apiKey = store.getApiKeyFor(endpoint);
-        int timeoutMs = store.getTimeoutMs();
-
-        if (PostProcessingSettings.hostOf(endpoint).isEmpty()) {
-            deliverModels(task, callback, null, "not configured");
+        if (isModelListAuthorizationWithdrawn(requireConsent, task.consentEpoch, revocationEpoch, expectedHost)) {
+            deliverModels(task, callback, null, "disabled");
             return;
         }
 
@@ -797,17 +864,19 @@ final class AiExecutionGateway {
             return;
         }
         if (result.cancelled) {
-            if (task.consentRevoked) {
+            if (task.consentRevoked
+                    || isModelListAuthorizationWithdrawn(
+                            requireConsent, task.consentEpoch, revocationEpoch, expectedHost)) {
                 deliverModels(task, callback, null, "disabled");
             }
             return;
         }
-        if (result.error != null) {
-            deliverModels(task, callback, null, result.error);
+        if (isModelListAuthorizationWithdrawn(requireConsent, task.consentEpoch, revocationEpoch, expectedHost)) {
+            deliverModels(task, callback, null, "disabled");
             return;
         }
-        if (requireConsent && !isKeyboardConsentCurrent(task.consentEpoch)) {
-            deliverModels(task, callback, null, "disabled");
+        if (result.error != null) {
+            deliverModels(task, callback, null, result.error);
             return;
         }
         deliverModels(task, callback, result.ids, null);
@@ -926,7 +995,12 @@ final class AiExecutionGateway {
         if (!task.markDelivered()) return;
         deliveryExecutor.execute(() -> {
             if (task.isUserCancelled()) return;
-            if (task.requiresConsentForModels && !isKeyboardConsentCurrent(task.consentEpoch)) {
+            if (!"not configured".equals(error)
+                    && isModelListAuthorizationWithdrawn(
+                            task.requiresConsentForModels,
+                            task.consentEpoch,
+                            task.modelsRevocationEpoch,
+                            task.modelsExpectedHost)) {
                 callback.onResult(null, "disabled");
                 return;
             }
@@ -948,8 +1022,7 @@ final class AiExecutionGateway {
         }
 
         private Context app() {
-            Context a = context.getApplicationContext();
-            return a != null ? a : context;
+            return safeAppContext(context);
         }
 
         @Override public boolean isConfigured() { return PostProcessingSettings.isConfigured(app()); }

@@ -170,10 +170,36 @@ public class DialogueSessionTest {
         DialogueSession.StreamingOutcome stale = session.onStreamingResult(cap1 - 1, "Шум", true, false);
         assertEquals(DialogueSession.StreamingAction.IGNORED, stale.action);
 
-        DialogueSession.StreamingOutcome fin = session.onStreamingResult(cap1, "Начало и конец.", true, false);
+        DialogueSession.StreamingOutcome fin = session.onStreamingResult(cap1, "Не переноси встречу.", true, false);
         assertEquals(DialogueSession.StreamingAction.FINAL_NEEDS_TRANSLATION, fin.action);
+        assertFalse("Updating an existing streaming turn must keep createdNewTurn=false", fin.createdNewTurn);
+        assertNotNull(fin.turn);
+        assertEquals("Не переноси встречу.", fin.turn.originalText);
         assertFalse(session.isRecording());
         assertNull(session.getLiveStreamingTurn());
+
+        // Duplicate final result or late delta with the finished captureId must be ignored.
+        DialogueSession.StreamingOutcome dupFinal = session.onStreamingResult(cap1, "Дубль", true, false);
+        assertEquals(DialogueSession.StreamingAction.IGNORED, dupFinal.action);
+        DialogueSession.StreamingOutcome lateDelta = session.onStreamingResult(cap1, "Поздний текст", false, false);
+        assertEquals(DialogueSession.StreamingAction.IGNORED, lateDelta.action);
+        assertEquals(1, session.getTurns().size());
+
+        // Single-shot final streaming result with no prior delta reports createdNewTurn=true.
+        int cap2 = session.beginRecording(false, true);
+        DialogueSession.StreamingOutcome immediateFinal = session.onStreamingResult(cap2, "Сразу финал.", true, false);
+        assertEquals(DialogueSession.StreamingAction.FINAL_NEEDS_TRANSLATION, immediateFinal.action);
+        assertTrue(immediateFinal.createdNewTurn);
+        assertEquals(2, session.getTurns().size());
+        assertEquals("Сразу финал.", immediateFinal.turn.originalText);
+
+        // Offline transcribed captureId is also invalidated after terminal delivery.
+        int cap3 = session.beginRecording(true, false);
+        assertEquals(DialogueSession.TranscribedAction.NEEDS_TRANSLATION,
+                session.onOfflineTranscribed(cap3, "Офлайн реплика").action);
+        assertEquals(DialogueSession.TranscribedAction.IGNORED,
+                session.onOfflineTranscribed(cap3, "Повтор").action);
+        assertEquals(3, session.getTurns().size());
     }
 
     @Test

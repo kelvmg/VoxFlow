@@ -227,22 +227,34 @@ final class ActivityChrome {
 
     /**
      * Applies {@code 640dp} wide-screen centering immediately and keeps it in
-     * sync automatically on window/configuration width changes without requiring
-     * per-Activity {@code onConfigurationChanged} boilerplate.
+     * sync automatically on window/configuration width changes or replaced
+     * scroll content without requiring per-Activity {@code onConfigurationChanged}
+     * boilerplate. Idempotent when called more than once on the same Activity.
      */
     static void bindScrollContentWidth(@NonNull Activity activity, int baseHorizontalPaddingDp) {
         View contentRoot = activity.findViewById(android.R.id.content);
         if (contentRoot == null) return;
-        applyToFirstScrollContent(contentRoot, activity.getResources().getConfiguration(), baseHorizontalPaddingDp);
-        final int[] lastWidthDp = { activity.getResources().getConfiguration().screenWidthDp };
-        contentRoot.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+        Object existing = contentRoot.getTag(R.id.tag_content_width_listener);
+        if (existing instanceof View.OnLayoutChangeListener) {
+            contentRoot.removeOnLayoutChangeListener((View.OnLayoutChangeListener) existing);
+        }
+        Configuration initialCfg = activity.getResources().getConfiguration();
+        View initialTarget = findFirstScrollContent(contentRoot);
+        applyMaxContentWidth(initialTarget, initialCfg, baseHorizontalPaddingDp);
+        final int[] lastWidthDp = { initialCfg.screenWidthDp };
+        final View[] lastTarget = { initialTarget };
+        View.OnLayoutChangeListener listener = (v, l, t, r, b, ol, ot, or, ob) -> {
             Configuration cfg = activity.getResources().getConfiguration();
-            if (cfg.screenWidthDp != lastWidthDp[0]) {
+            View currentTarget = findFirstScrollContent(contentRoot);
+            if (cfg.screenWidthDp != lastWidthDp[0] || currentTarget != lastTarget[0]) {
                 lastWidthDp[0] = cfg.screenWidthDp;
+                lastTarget[0] = currentTarget;
                 contentRoot.post(() -> applyToFirstScrollContent(
                         contentRoot, activity.getResources().getConfiguration(), baseHorizontalPaddingDp));
             }
-        });
+        };
+        contentRoot.setTag(R.id.tag_content_width_listener, listener);
+        contentRoot.addOnLayoutChangeListener(listener);
     }
 
     @Nullable

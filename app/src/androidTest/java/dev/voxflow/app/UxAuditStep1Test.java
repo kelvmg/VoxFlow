@@ -334,8 +334,10 @@ public class UxAuditStep1Test {
                             wd,
                             Runnable::run,
                             System::currentTimeMillis);
-                    PostProcessor.Config cfg = gw.prepareConsent(
-                            AiExecutionGateway.ConsentScope.DIALOGUE_LIVE, "${output}", 0, false).frozenConfig;
+                    AiExecutionGateway.ConsentCheck check = gw.prepareConsent(
+                            AiExecutionGateway.ConsentScope.DIALOGUE_LIVE, "${output}", 0, false);
+                    PostProcessor.Config cfg = gw.authorizeExisting(check);
+                    assertNotNull(cfg);
                     DialogueSession.TranslationListener noop = new DialogueSession.TranslationListener() {
                         @Override public void onStateChanged(boolean rerenderTurns) {}
                         @Override public void onTranslationSuccess(DialogueTurn t, boolean shouldAutoSpeak) {}
