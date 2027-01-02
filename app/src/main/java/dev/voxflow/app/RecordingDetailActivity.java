@@ -60,15 +60,12 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private static final long SEEK_STEP_MS = 10_000L;
 
     private JournalStore store;
+    private RecordingDocumentSession doc;
     private Markwon markwon;
     private long entryId = -1L;
-    private JournalEntry entry;
-    private boolean deleted = false;
-    private String lastPersistedTranscript = "";
-    private String lastPersistedSummary = "";
-    private static final int TAB_TEXT = 0;
-    private static final int TAB_SUMMARY = 1;
-    private static final int TAB_TASKS = 2;
+    private static final int TAB_TEXT = RecordingDocumentSession.TAB_TEXT;
+    private static final int TAB_SUMMARY = RecordingDocumentSession.TAB_SUMMARY;
+    private static final int TAB_TASKS = RecordingDocumentSession.TAB_TASKS;
 
     private int activeTab = TAB_TEXT;
     private boolean editingSummary = false;
@@ -76,19 +73,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private String selectedTemplateId = JournalAiTemplates.ID_MEETING;
     private String activeSearchQuery = "";
     private int activeSearchHitIndex = 0;
-    private final List<RecordingSearchHit> searchHits = new ArrayList<>();
-
-    private static final class RecordingSearchHit {
-        final int tab;
-        final int itemIndex;
-        final int charOffset;
-
-        RecordingSearchHit(int tab, int itemIndex, int charOffset) {
-            this.tab = tab;
-            this.itemIndex = itemIndex;
-            this.charOffset = charOffset;
-        }
-    }
+    private final List<RecordingDocumentSession.SearchHit> searchHits = new ArrayList<>();
 
     private int[] speakerPalette;
     private List<TranscriptTurns.Turn> parsedTurns = new ArrayList<>();
@@ -155,12 +140,6 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private RecordingPlaybackController playback;
-    private AudioTranscriber.Handle transcribeHandle;
-    private PostProcessor.Task aiTask;
-    private long aiRequestSeq = 0L;
-    private String activeJobId = null;
-    private String interruptedJobId = null;
-    @Nullable private String preRetranscribeTranscript = null;
     private View searchRow;
     private EditText recordingSearchInput;
     private View recordingSearchClearBtn;
@@ -175,6 +154,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         store = JournalStore.get(this);
         markwon = VoxFlowMarkdown.create(this);
         entryId = getIntent().getLongExtra(EXTRA_ENTRY_ID, -1L);
+        doc = RecordingDocumentSession.createProduction(this, entryId);
         speakerPalette = new int[]{
                 getColor(R.color.speaker_color_0),
                 getColor(R.color.speaker_color_1),
@@ -186,7 +166,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         playback = new RecordingPlaybackController(this, mainHandler, new RecordingPlaybackController.Callbacks() {
             @Override
             public long getFallbackDurationMs() {
-                return entry == null ? 1L : Math.max(1L, entry.durationMs);
+                JournalEntry cur = doc.getEntry();
+                return cur == null ? 1L : Math.max(1L, cur.durationMs);
             }
 
             @Override
@@ -476,20 +457,21 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
         reloadEntry();
 
-        if (entry != null && getIntent().getBooleanExtra(EXTRA_AUTO_TRANSCRIBE, false)
-                && entry.body.trim().isEmpty()) {
+        JournalEntry loaded = doc.getEntry();
+        if (loaded != null && getIntent().getBooleanExtra(EXTRA_AUTO_TRANSCRIBE, false)
+                && loaded.body.trim().isEmpty()) {
             switchTab(TAB_TEXT);
             String preferredKey = getIntent().getStringExtra(EXTRA_MODEL_KEY);
             startTranscriptionWithModel(resolveModelByKey(preferredKey));
-        } else if (entry != null && (!activeSearchQuery.isEmpty() || highlightMs >= 0L || autoplayMs >= 0L)) {
+        } else if (loaded != null && (!activeSearchQuery.isEmpty() || highlightMs >= 0L || autoplayMs >= 0L)) {
             switchTab(TAB_TEXT);
             if (autoplayMs >= 0L && hasAudioFile()) {
                 titleView.post(() -> seekAndPlay(autoplayMs));
             } else if (highlightMs >= 0L) {
                 titleView.post(() -> seekSilentlyAndHighlight(highlightMs));
             }
-        } else if (entry != null) {
-            switchTab(!entry.summary.trim().isEmpty() ? TAB_SUMMARY : TAB_TEXT);
+        } else if (loaded != null) {
+            switchTab(!loaded.summary.trim().isEmpty() ? TAB_SUMMARY : TAB_TEXT);
         }
     }
 
@@ -532,144 +514,130 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         mainHandler.removeCallbacksAndMessages(null);
         releasePlayer();
         // Background transcription continues in VoxFlowJobQueue/TranscriptionService.
-        if (aiTask != null) {
-            aiTask.cancel();
-            aiTask = null;
-        }
+        doc.cancelAiSummary();
         super.onDestroy();
+    }
+
+    private String liveTranscriptText() {
+        return transcriptInput == null || transcriptInput.getText() == null
+                ? "" : transcriptInput.getText().toString();
+    }
+
+    private String liveSummaryText() {
+        return summaryInput == null || summaryInput.getText() == null
+                ? "" : summaryInput.getText().toString();
     }
 
     @Override
     public void onJobUpdated(VoxFlowJobQueue.JobSnapshot snapshot) {
         if (snapshot == null || snapshot.entryId != entryId || isFinishing() || isDestroyed()) return;
-        // Ignore late terminal notifications from superseded jobs for this same entry.
-        if (activeJobId != null && !activeJobId.equals(snapshot.jobId) && !snapshot.isActive()) {
-            return;
-        }
-        applyJobSnapshot(snapshot);
+        renderJobUpdate(doc.handleJobSnapshot(snapshot, liveSummaryText()));
     }
 
     private void syncActiveJobUi() {
-        VoxFlowJobQueue.JobSnapshot snap = VoxFlowJobQueue.getSnapshotForEntry(this, entryId);
-        if (snap != null) {
-            applyJobSnapshot(snap);
+        renderJobUpdate(doc.syncJobSnapshot(liveSummaryText()));
+    }
+
+    private void renderJobUpdate(RecordingDocumentSession.JobUpdateResult result) {
+        switch (result.outcome) {
+            case IGNORED:
+                return;
+            case ACTIVE: {
+                VoxFlowJobQueue.JobSnapshot snap = result.snapshot;
+                progressCard.setVisibility(View.VISIBLE);
+                transcribeWaveform.setWaveState(WaveformView.WaveState.TRANSCRIBING);
+                // Lock transcript editing while background ASR is active so user edits cannot be clobbered.
+                transcriptModeToggle.setEnabled(false);
+                transcriptModeToggle.setAlpha(0.4f);
+                if (editingTranscript) {
+                    editingTranscript = false;
+                    updateTranscriptDisplay();
+                }
+                if (snap != null && JournalStore.BackgroundJob.STATUS_DIARIZING.equals(snap.status)) {
+                    progressStatusView.setText(R.string.diar_status_diarizing);
+                } else if (snap != null
+                        && JournalStore.BackgroundJob.STATUS_RUNNING.equals(snap.status)
+                        && snap.totalChunks > 0) {
+                    int pct = Math.min(100, (snap.doneChunks * 100) / snap.totalChunks);
+                    String statusLine = getString(R.string.transcribe_notif_progress, pct);
+                    if (!snap.partialTranscript.isEmpty()) {
+                        String preview = snap.partialTranscript.length() > 140
+                                ? "…" + snap.partialTranscript.substring(snap.partialTranscript.length() - 140)
+                                : snap.partialTranscript;
+                        progressStatusView.setText(statusLine + "\n" + preview);
+                    } else {
+                        progressStatusView.setText(statusLine);
+                    }
+                } else {
+                    progressStatusView.setText(R.string.transcribe_notif_queued);
+                }
+                return;
+            }
+            case INTERRUPTED:
+                progressCard.setVisibility(View.VISIBLE);
+                transcribeWaveform.setWaveState(WaveformView.WaveState.IDLE);
+                progressStatusView.setText(R.string.job_interrupted_by_system);
+                transcriptModeToggle.setEnabled(true);
+                transcriptModeToggle.setAlpha(1f);
+                return;
+            case COMPLETED:
+                clearProgressBanner();
+                bindLoadedEntry(result.preservedUnsavedSummary);
+                if (result.summarySaveFailed) {
+                    Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
+                } else {
+                    Snackbar.make(titleView, R.string.recording_detail_transcribed, Snackbar.LENGTH_SHORT).show();
+                }
+                return;
+            case CANCELLED:
+                clearProgressBanner();
+                if (result.restoredTranscript != null) {
+                    transcriptInput.setText(result.restoredTranscript);
+                    updateTranscriptDisplay();
+                }
+                Snackbar.make(titleView, R.string.recording_detail_transcribe_cancelled, Snackbar.LENGTH_SHORT).show();
+                return;
+            case FAILED:
+                clearProgressBanner();
+                if (result.restoredTranscript != null) {
+                    transcriptInput.setText(result.restoredTranscript);
+                    updateTranscriptDisplay();
+                }
+                String msg = result.errorMessage.isEmpty()
+                        ? getString(R.string.recorder_error_transcribe) : result.errorMessage;
+                Snackbar.make(titleView, msg, Snackbar.LENGTH_LONG).show();
+                return;
         }
     }
 
-    private void applyJobSnapshot(VoxFlowJobQueue.JobSnapshot snap) {
-        if (snap.isActive()) {
-            activeJobId = snap.jobId;
-            interruptedJobId = null;
-            progressCard.setVisibility(View.VISIBLE);
-            transcribeWaveform.setWaveState(WaveformView.WaveState.TRANSCRIBING);
-            // Lock transcript editing while background ASR is active so user edits cannot be clobbered.
-            transcriptModeToggle.setEnabled(false);
-            transcriptModeToggle.setAlpha(0.4f);
-            if (editingTranscript) {
-                editingTranscript = false;
-                updateTranscriptDisplay();
-            }
-            if (JournalStore.BackgroundJob.STATUS_DIARIZING.equals(snap.status)) {
-                progressStatusView.setText(R.string.diar_status_diarizing);
-            } else if (JournalStore.BackgroundJob.STATUS_RUNNING.equals(snap.status) && snap.totalChunks > 0) {
-                int pct = Math.min(100, (snap.doneChunks * 100) / snap.totalChunks);
-                String statusLine = getString(R.string.transcribe_notif_progress, pct);
-                if (!snap.partialTranscript.isEmpty()) {
-                    String preview = snap.partialTranscript.length() > 140
-                            ? "…" + snap.partialTranscript.substring(snap.partialTranscript.length() - 140)
-                            : snap.partialTranscript;
-                    progressStatusView.setText(statusLine + "\n" + preview);
-                } else {
-                    progressStatusView.setText(statusLine);
-                }
-            } else {
-                progressStatusView.setText(R.string.transcribe_notif_queued);
-            }
-            return;
-        }
-
-        if (JournalStore.BackgroundJob.STATUS_INTERRUPTED.equals(snap.status)) {
-            // Interrupted job is NOT active: keep activeJobId null so manual edits remain saveable!
-            activeJobId = null;
-            interruptedJobId = snap.jobId;
-            progressCard.setVisibility(View.VISIBLE);
-            transcribeWaveform.setWaveState(WaveformView.WaveState.IDLE);
-            progressStatusView.setText(R.string.job_interrupted_by_system);
-            transcriptModeToggle.setEnabled(true);
-            transcriptModeToggle.setAlpha(1f);
-            return;
-        }
-
-        activeJobId = null;
-        interruptedJobId = null;
+    private void clearProgressBanner() {
         progressCard.setVisibility(View.GONE);
         transcribeWaveform.setWaveState(WaveformView.WaveState.IDLE);
         transcriptModeToggle.setEnabled(true);
         transcriptModeToggle.setAlpha(1f);
-
-        if (JournalStore.BackgroundJob.STATUS_COMPLETED.equals(snap.status)) {
-            preRetranscribeTranscript = null;
-            VoxFlowJobQueue.clearFinishedEntrySnapshot(entryId);
-            // Preserve any unsaved manual summary edit even if SQLite write fails.
-            boolean summarySaved = persistSummaryEditsOnly();
-            String unsavedSummary = summarySaved
-                    ? null
-                    : (summaryInput.getText() == null ? "" : summaryInput.getText().toString());
-            reloadEntry(unsavedSummary);
-            if (!summarySaved) {
-                Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
-            } else {
-                Snackbar.make(titleView, R.string.recording_detail_transcribed, Snackbar.LENGTH_SHORT).show();
-            }
-        } else if (JournalStore.BackgroundJob.STATUS_CANCELLED.equals(snap.status)) {
-            VoxFlowJobQueue.clearFinishedEntrySnapshot(entryId);
-            restorePreRetranscribeTranscript();
-            Snackbar.make(titleView, R.string.recording_detail_transcribe_cancelled, Snackbar.LENGTH_SHORT).show();
-        } else if (JournalStore.BackgroundJob.STATUS_FAILED.equals(snap.status)) {
-            VoxFlowJobQueue.clearFinishedEntrySnapshot(entryId);
-            restorePreRetranscribeTranscript();
-            String msg = snap.errorMessage.isEmpty()
-                    ? getString(R.string.recorder_error_transcribe) : snap.errorMessage;
-            Snackbar.make(titleView, msg, Snackbar.LENGTH_LONG).show();
-        }
-    }
-
-    private void restorePreRetranscribeTranscript() {
-        String restored = preRetranscribeTranscript;
-        preRetranscribeTranscript = null;
-        if (restored == null) {
-            JournalEntry live = store.getById(entryId);
-            if (live != null) restored = live.body;
-        }
-        if (restored != null) {
-            transcriptInput.setText(restored);
-            lastPersistedTranscript = restored;
-            updateTranscriptDisplay();
-        }
     }
 
     private void reloadEntry() {
-        reloadEntry(null);
+        doc.reload();
+        bindLoadedEntry(null);
     }
 
-    private void reloadEntry(@Nullable String preservedUnsavedSummary) {
-        entry = store.getById(entryId);
-        if (entry == null) {
+    private void bindLoadedEntry(@Nullable String preservedUnsavedSummary) {
+        JournalEntry cur = doc.getEntry();
+        if (cur == null) {
             finish();
             return;
         }
-        titleView.setText(entry.title.isEmpty() ? getString(R.string.recording_detail_title) : entry.title);
-        lastPersistedTranscript = entry.body;
-        lastPersistedSummary = entry.summary;
-        transcriptInput.setText(entry.body);
+        titleView.setText(cur.title.isEmpty() ? getString(R.string.recording_detail_title) : cur.title);
+        transcriptInput.setText(cur.body);
         if (preservedUnsavedSummary != null) {
             summaryInput.setText(preservedUnsavedSummary);
             editingSummary = true;
         } else {
-            summaryInput.setText(entry.summary);
-            editingSummary = entry.summary.trim().isEmpty();
+            summaryInput.setText(cur.summary);
+            editingSummary = cur.summary.trim().isEmpty();
         }
-        editingTranscript = entry.body.trim().isEmpty() && activeJobId == null && transcribeHandle == null;
+        editingTranscript = cur.body.trim().isEmpty() && !doc.isTranscriptionRunning();
         bindAudioSection();
         bindMarks();
         updateTranscriptDisplay();
@@ -689,8 +657,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private boolean hasAudioFile() {
-        File audioFile = entry == null ? null : store.audioFileFor(entry);
-        return audioFile != null && audioFile.exists() && audioFile.length() > 0L;
+        return doc.hasAudioFile();
     }
 
     private int speakerColorFor(@Nullable String speakerName) {
@@ -743,19 +710,11 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             summaryPreview.setVisibility(View.VISIBLE);
             summaryModeToggle.setVisibility(View.VISIBLE);
             summaryModeToggle.setText(R.string.md_mode_edit);
-            String renderedText = summaryForStructuredPreview(text);
+            String renderedText = doc.summaryForStructuredPreview(text);
             VoxFlowMarkdown.render(markwon, summaryPreview, renderedText, updated -> {
                 // Only fires when preview contains checkboxes (e.g., unstructured checklist-only summary).
                 summaryInput.setText(updated);
-                long dur = entry == null ? 0L : entry.durationMs;
-                List<RecordingTasks.TaskItem> syncedTasks =
-                        RecordingTasks.parseFromMarkdown(updated, dur, null);
-                String encodedTasks = syncedTasks.isEmpty()
-                        ? (entry == null ? "" : entry.tasksJson)
-                        : RecordingTasks.encode(syncedTasks);
-                if (store.updateSummaryWithTasks(entryId, updated, null, encodedTasks)) {
-                    lastPersistedSummary = updated;
-                    entry = store.getById(entryId);
+                if (doc.applySummaryPreviewCheckboxEdit(updated)) {
                     renderRecordingTasks();
                 } else {
                     Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
@@ -809,82 +768,24 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             if (searchNextButton != null) searchNextButton.setVisibility(View.GONE);
             return;
         }
-        String needle = activeSearchQuery.toLowerCase(java.util.Locale.ROOT);
-        int trMatches = 0;
-        if (!editingTranscript && !parsedTurns.isEmpty() && !transcriptCards.isEmpty()) {
-            for (int i = 0; i < parsedTurns.size(); i++) {
-                TranscriptTurns.Turn t = parsedTurns.get(i);
-                String timeHay = t.timestampLabel == null ? "" : t.timestampLabel.toLowerCase(java.util.Locale.ROOT);
-                if (!timeHay.isEmpty() && timeHay.contains(needle)) {
-                    searchHits.add(new RecordingSearchHit(TAB_TEXT, i, -1));
-                    trMatches++;
-                }
-                String speakerHay = t.speakerName == null ? "" : t.speakerName.toLowerCase(java.util.Locale.ROOT);
-                int spIdx = 0;
-                while ((spIdx = speakerHay.indexOf(needle, spIdx)) >= 0) {
-                    searchHits.add(new RecordingSearchHit(TAB_TEXT, i, -1));
-                    trMatches++;
-                    spIdx += needle.length();
-                }
-                String bodyHay = t.text == null ? "" : t.text.toLowerCase(java.util.Locale.ROOT);
-                int idx = 0;
-                while ((idx = bodyHay.indexOf(needle, idx)) >= 0) {
-                    searchHits.add(new RecordingSearchHit(TAB_TEXT, i, idx));
-                    trMatches++;
-                    idx += needle.length();
-                }
-            }
-        } else {
-            String trText = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString();
-            String hay = trText.toLowerCase(java.util.Locale.ROOT);
-            int idx = 0;
-            while ((idx = hay.indexOf(needle, idx)) >= 0) {
-                searchHits.add(new RecordingSearchHit(TAB_TEXT, -1, idx));
-                trMatches++;
-                idx += needle.length();
-            }
-        }
-
-        String rawSumText = summaryInput.getText() == null ? "" : summaryInput.getText().toString();
+        String rawSumText = liveSummaryText();
         String visibleSumText = (!editingSummary && summaryPreview != null && summaryPreview.getVisibility() == View.VISIBLE)
                 ? (summaryPreview.getText() == null ? "" : summaryPreview.getText().toString())
                 : rawSumText;
-        String sumHay = visibleSumText.toLowerCase(java.util.Locale.ROOT);
-        int sumMatches = 0;
-        int sIdx = 0;
-        while ((sIdx = sumHay.indexOf(needle, sIdx)) >= 0) {
-            searchHits.add(new RecordingSearchHit(TAB_SUMMARY, -1, sIdx));
-            sumMatches++;
-            sIdx += needle.length();
-        }
-
-        List<RecordingTasks.TaskItem> tasks = resolveEffectiveTasks(entry, rawSumText);
-        int taskMatches = 0;
-        for (int i = 0; i < tasks.size(); i++) {
-            RecordingTasks.TaskItem taskItem = tasks.get(i);
-            String display = taskItem.timeMs >= 0
-                    ? cleanTaskText(taskItem.text) : taskItem.text;
-            String hay = display.toLowerCase(java.util.Locale.ROOT);
-            int tIdx = 0;
-            boolean matchedTask = false;
-            while ((tIdx = hay.indexOf(needle, tIdx)) >= 0) {
-                searchHits.add(new RecordingSearchHit(TAB_TASKS, i, tIdx));
-                taskMatches++;
-                matchedTask = true;
-                tIdx += needle.length();
-            }
-            if (!matchedTask && taskItem.timeMs >= 0) {
-                String timeText = RecorderMark.formatTime(taskItem.timeMs).toLowerCase(java.util.Locale.ROOT);
-                if (timeText.contains(needle)) {
-                    searchHits.add(new RecordingSearchHit(TAB_TASKS, i, 0));
-                    taskMatches++;
-                }
-            }
-        }
+        RecordingDocumentSession.SearchIndex index = doc.buildSearchIndex(
+                activeSearchQuery,
+                editingTranscript,
+                parsedTurns,
+                !transcriptCards.isEmpty(),
+                liveTranscriptText(),
+                visibleSumText,
+                rawSumText);
+        searchHits.addAll(index.hits);
 
         if (activeSearchHitIndex >= searchHits.size()) activeSearchHitIndex = 0;
         recordingSearchCountsView.setVisibility(View.VISIBLE);
-        String counts = getString(R.string.recording_search_counts, trMatches, sumMatches, taskMatches);
+        String counts = getString(R.string.recording_search_counts,
+                index.transcriptMatches, index.summaryMatches, index.taskMatches);
         if (!searchHits.isEmpty()) {
             String pos = getString(R.string.search_match_pos, activeSearchHitIndex + 1, searchHits.size());
             recordingSearchCountsView.setText(pos + " · " + counts);
@@ -908,7 +809,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
     private boolean navigateToSearchHit(int index) {
         if (index < 0 || index >= searchHits.size()) return false;
-        RecordingSearchHit hit = searchHits.get(index);
+        RecordingDocumentSession.SearchHit hit = searchHits.get(index);
         if (activeTab != hit.tab && !switchTab(hit.tab)) {
             return false;
         }
@@ -997,20 +898,13 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         scroll.smoothScrollTo(0, Math.max(0, y - 48));
     }
 
-    private List<RecordingTasks.TaskItem> resolveEffectiveTasks(JournalEntry cur, String liveSummary) {
-        List<RecordingTasks.TaskItem> structured = RecordingTasks.decode(cur == null ? "" : cur.tasksJson);
-        if (!structured.isEmpty()) return structured;
-        if (liveSummary == null || liveSummary.trim().isEmpty()) return Collections.emptyList();
-        long dur = cur == null ? 0L : cur.durationMs;
-        return RecordingTasks.parseFromMarkdown(liveSummary, dur, null);
-    }
-
     private void renderRecordingTasks() {
         if (recordingTasksContainer == null) return;
+        JournalEntry cur = doc.getEntry();
         String liveSummary = summaryInput.getText() == null
-                ? (entry == null ? "" : entry.summary)
+                ? (cur == null ? "" : cur.summary)
                 : summaryInput.getText().toString();
-        List<RecordingTasks.TaskItem> tasks = resolveEffectiveTasks(entry, liveSummary);
+        List<RecordingTasks.TaskItem> tasks = doc.resolveEffectiveTasks(liveSummary);
         int done = 0;
         for (RecordingTasks.TaskItem t : tasks) {
             if (t.done) done++;
@@ -1044,16 +938,11 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 new RecordingTasksViewRenderer.Callbacks() {
                     @Override
                     public void onToggleTask(List<RecordingTasks.TaskItem> allTasks, RecordingTasks.TaskItem item) {
-                        List<RecordingTasks.TaskItem> updated = RecordingTasks.toggleById(allTasks, item.id);
-                        String encoded = RecordingTasks.encode(updated);
-                        String currentSummary = summaryInput.getText() == null
-                                ? (entry == null ? "" : entry.summary)
-                                : summaryInput.getText().toString();
-                        String syncedSummary = RecordingTasks.syncCheckmarksIntoMarkdown(currentSummary, updated);
-                        if (store.updateSummaryWithTasks(entryId, syncedSummary, null, encoded)) {
-                            summaryInput.setText(syncedSummary);
-                            lastPersistedSummary = syncedSummary;
-                            entry = store.getById(entryId);
+                        RecordingDocumentSession.TaskToggleResult res =
+                                doc.toggleTask(allTasks, item.id, summaryInput.getText() == null
+                                        ? null : summaryInput.getText().toString());
+                        if (res.saved) {
+                            summaryInput.setText(res.syncedSummary);
                             updateSummaryDisplay();
                         } else {
                             Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
@@ -1068,10 +957,10 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void toggleTranscriptEditMode() {
-        if (activeJobId != null || transcribeHandle != null) return;
+        if (doc.isTranscriptionRunning()) return;
         if (editingTranscript) {
             persistEditsIfChanged();
-            String current = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString().trim();
+            String current = liveTranscriptText().trim();
             editingTranscript = current.isEmpty();
         } else {
             editingTranscript = true;
@@ -1080,9 +969,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void updateTranscriptDisplay() {
-        String text = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString();
+        String text = liveTranscriptText();
         boolean hasText = !text.trim().isEmpty();
-        boolean jobRunning = activeJobId != null || transcribeHandle != null;
+        boolean jobRunning = doc.isTranscriptionRunning();
         transcriptInput.setEnabled(!jobRunning);
         if (jobRunning) {
             editingTranscript = false;
@@ -1090,8 +979,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             editingTranscript = true;
         }
 
+        JournalEntry cur = doc.getEntry();
         List<SpeakerMatcher.RecordingSpeaker> recordingSpeakers =
-                SpeakerMatcher.decodeRecordingSpeakers(entry == null ? "" : entry.speakersJson);
+                SpeakerMatcher.decodeRecordingSpeakers(cur == null ? "" : cur.speakersJson);
         parsedTurns = TranscriptTurns.parse(text, getEffectiveDurationMs());
         speakerColorSlots = TranscriptTurns.buildSpeakerColorSlots(
                 recordingSpeakers, parsedTurns, speakerPalette.length);
@@ -1150,8 +1040,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             segs.add(new TimelineSeekBarView.Segment(t.startMs, end, speakerColorFor(t.speakerName)));
         }
         List<Long> markTimes = new ArrayList<>();
-        if (entry != null) {
-            for (RecorderMark m : RecorderMark.decodeList(entry.marksJson)) {
+        JournalEntry cur = doc.getEntry();
+        if (cur != null) {
+            for (RecorderMark m : RecorderMark.decodeList(cur.marksJson)) {
                 if (m != null && m.timeMs >= 0L) {
                     markTimes.add(m.timeMs);
                 }
@@ -1183,7 +1074,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void showReassignTurnSpeakerSheet(TranscriptTurns.Turn turn) {
-        if (entry == null) return;
+        JournalEntry cur = doc.getEntry();
+        if (cur == null) return;
         RecordingSpeakerReassignSheet.show(
                 this,
                 new RecordingSpeakerReassignSheet.Host() {
@@ -1220,7 +1112,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                                 t, newName, profileId, scopeAll, remember);
                     }
                 },
-                entry,
+                cur,
                 turn,
                 parsedTurns,
                 store.listSpeakerProfiles());
@@ -1232,163 +1124,38 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             long matchedProfileId,
             boolean applyToAllOfOldSpeaker,
             boolean rememberVoice) {
-        if (entry == null || newSpeakerName == null || newSpeakerName.trim().isEmpty()) return;
-        String cleanName = newSpeakerName.trim();
-        boolean isGenericTarget = SpeakerMatcher.isGenericSpeakerName(cleanName);
-        boolean effectiveRemember = rememberVoice && !isGenericTarget;
-        String currentTranscript = transcriptInput.getText() == null
-                ? "" : transcriptInput.getText().toString();
-        String oldName = turn.hasSpeaker() ? turn.speakerName : "";
-        boolean canRenameAll = applyToAllOfOldSpeaker && !oldName.isEmpty();
+        RecordingDocumentSession.SpeakerAssignmentResult res = doc.applySpeakerAssignment(
+                turn, liveTranscriptText(), newSpeakerName, matchedProfileId,
+                applyToAllOfOldSpeaker, rememberVoice);
+        if (res == null) return;
 
-        String updatedTranscript = canRenameAll
-                ? SpeakerMatcher.renameSpeakerInTranscript(currentTranscript, oldName, cleanName)
-                : TranscriptTurns.replaceTurnSpeaker(currentTranscript, turn.index, cleanName);
-        if (updatedTranscript.equals(currentTranscript)) return;
-
-        transcriptInput.setText(updatedTranscript);
-        lastPersistedTranscript = updatedTranscript;
-        store.updateRecordingTranscript(entryId, null, updatedTranscript, null);
-
-        List<SpeakerMatcher.RecordingSpeaker> speakers =
-                SpeakerMatcher.decodeRecordingSpeakers(entry.speakersJson);
-        String normOld = TranscriptTurns.normalizeSpeakerKey(oldName);
-        String normNew = TranscriptTurns.normalizeSpeakerKey(cleanName);
-        boolean needAsyncSliceEmbedding = false;
-        long targetProfileId = matchedProfileId;
-
-        if (canRenameAll) {
-            SpeakerMatcher.RecordingSpeaker oldSpk = null;
-            SpeakerMatcher.RecordingSpeaker existingTargetSpk = null;
-            for (SpeakerMatcher.RecordingSpeaker s : speakers) {
-                if (s == null) continue;
-                String k = TranscriptTurns.normalizeSpeakerKey(s.name);
-                if (k.equals(normOld)) oldSpk = s;
-                if (k.equals(normNew)) existingTargetSpk = s;
-            }
-            if (oldSpk != null) {
-                float[] embToSave = oldSpk.embedding;
-                if (existingTargetSpk != null && existingTargetSpk != oldSpk) {
-                    // Merging old speaker cluster into an existing recording speaker
-                    if (targetProfileId <= 0L && existingTargetSpk.matchedProfileId > 0L) {
-                        targetProfileId = existingTargetSpk.matchedProfileId;
-                    }
-                    if (effectiveRemember && embToSave.length > 0) {
-                        long savedId = store.upsertSpeakerProfile(targetProfileId, cleanName, embToSave);
-                        if (savedId > 0L) existingTargetSpk.matchedProfileId = savedId;
-                    }
-                    speakers.remove(oldSpk);
-                } else {
-                    oldSpk.name = cleanName;
-                    oldSpk.confirmed = !isGenericTarget;
-                    oldSpk.autoMatched = false;
-                    if (isGenericTarget) {
-                        oldSpk.matchedProfileId = -1L;
-                        oldSpk.suggestedName = "";
-                        oldSpk.matchConfidence = 0f;
-                    }
-                    if (targetProfileId <= 0L && cleanName.equalsIgnoreCase(oldSpk.suggestedName)) {
-                        targetProfileId = oldSpk.matchedProfileId;
-                    }
-                    if (effectiveRemember) {
-                        if (embToSave.length > 0) {
-                            long savedId = store.upsertSpeakerProfile(targetProfileId, cleanName, embToSave);
-                            if (savedId > 0L) oldSpk.matchedProfileId = savedId;
-                        } else {
-                            needAsyncSliceEmbedding = true;
-                        }
-                    } else if (targetProfileId > 0L) {
-                        oldSpk.matchedProfileId = targetProfileId;
-                    }
-                }
-            } else {
-                SpeakerMatcher.RecordingSpeaker added =
-                        new SpeakerMatcher.RecordingSpeaker(speakers.size(), cleanName, new float[0]);
-                added.confirmed = !isGenericTarget;
-                if (targetProfileId > 0L) added.matchedProfileId = targetProfileId;
-                speakers.add(added);
-                if (effectiveRemember) needAsyncSliceEmbedding = true;
-            }
-        } else {
-            SpeakerMatcher.RecordingSpeaker targetSpk = null;
-            for (SpeakerMatcher.RecordingSpeaker s : speakers) {
-                if (s != null && TranscriptTurns.normalizeSpeakerKey(s.name).equals(normNew)) {
-                    targetSpk = s;
-                    break;
-                }
-            }
-            if (targetSpk == null) {
-                SpeakerMatcher.RecordingSpeaker added =
-                        new SpeakerMatcher.RecordingSpeaker(speakers.size(), cleanName, new float[0]);
-                added.confirmed = !isGenericTarget;
-                if (targetProfileId > 0L) added.matchedProfileId = targetProfileId;
-                speakers.add(added);
-            } else {
-                if (!isGenericTarget) {
-                    targetSpk.confirmed = true;
-                }
-                if (targetProfileId > 0L && targetSpk.matchedProfileId <= 0L) {
-                    targetSpk.matchedProfileId = targetProfileId;
-                }
-            }
-            if (effectiveRemember) {
-                needAsyncSliceEmbedding = true;
-            }
-        }
-
-        store.updateRecordingSpeakers(entryId, SpeakerMatcher.encodeRecordingSpeakers(speakers));
-        entry = store.getById(entryId);
+        transcriptInput.setText(res.updatedTranscript);
         updateTranscriptDisplay();
         bindSpeakers();
 
-        String tsLabel = turn.hasTimestamp() ? turn.timestampLabel : "#" + (turn.index + 1);
-        String msg = canRenameAll
-                ? getString(R.string.diar_reassign_all_done, oldName, cleanName)
-                : getString(R.string.diar_reassign_done, tsLabel, cleanName);
+        String msg = res.canRenameAll
+                ? getString(R.string.diar_reassign_all_done, res.oldName, res.cleanName)
+                : getString(R.string.diar_reassign_done, res.timestampLabel, res.cleanName);
         Snackbar.make(titleView, msg, Snackbar.LENGTH_SHORT).show();
 
-        if (needAsyncSliceEmbedding && turn.hasTimestamp() && hasAudioFile()
+        if (res.needAsyncSliceEmbedding && turn.hasTimestamp() && hasAudioFile()
                 && DiarizationModels.isInstalled(this)) {
-            extractAndSaveSliceVoiceprint(entryId, cleanName, targetProfileId, turn.startMs, turn.endMs);
+            extractAndSaveSliceVoiceprint(res.cleanName, res.targetProfileId, turn.startMs, turn.endMs);
         }
     }
 
     private void extractAndSaveSliceVoiceprint(
-            long targetEntryId, String speakerName, long profileIdHint, long startMs, long endMs) {
-        if (entry == null) return;
-        File audioFile = store.audioFileFor(entry);
+            String speakerName, long profileIdHint, long startMs, long endMs) {
+        File audioFile = doc.getAudioFile();
         if (audioFile == null || !audioFile.exists()) return;
         AudioTranscriber.extractSpeakerEmbeddingAsync(this, audioFile, startMs, endMs, embedding -> {
-            if (isFinishing() || deleted || embedding == null || embedding.length == 0) return;
-            long savedProfileId = store.upsertSpeakerProfile(profileIdHint, speakerName, embedding);
-            JournalEntry latest = store.getById(targetEntryId);
-            if (latest == null) return;
-            List<SpeakerMatcher.RecordingSpeaker> list =
-                    SpeakerMatcher.decodeRecordingSpeakers(latest.speakersJson);
-            String key = TranscriptTurns.normalizeSpeakerKey(speakerName);
-            boolean updatedAny = false;
-            for (int i = 0; i < list.size(); i++) {
-                SpeakerMatcher.RecordingSpeaker s = list.get(i);
-                if (s != null && TranscriptTurns.normalizeSpeakerKey(s.name).equals(key)) {
-                    SpeakerMatcher.RecordingSpeaker enriched = new SpeakerMatcher.RecordingSpeaker(
-                            s.index, s.name, s.embedding.length > 0 ? s.embedding : embedding);
-                    enriched.confirmed = true;
-                    enriched.matchedProfileId = savedProfileId > 0L ? savedProfileId : s.matchedProfileId;
-                    enriched.suggestedName = s.suggestedName;
-                    enriched.matchConfidence = s.matchConfidence;
-                    list.set(i, enriched);
-                    updatedAny = true;
-                    break;
-                }
-            }
-            if (updatedAny) {
-                store.updateRecordingSpeakers(targetEntryId, SpeakerMatcher.encodeRecordingSpeakers(list));
-                entry = store.getById(targetEntryId);
+            if (isFinishing() || doc.isDeleted() || embedding == null || embedding.length == 0) return;
+            if (doc.applyExtractedSliceVoiceprint(speakerName, profileIdHint, embedding)) {
                 bindSpeakers();
+                Snackbar.make(titleView,
+                        getString(R.string.diar_reassign_voice_learned, speakerName),
+                        Snackbar.LENGTH_SHORT).show();
             }
-            Snackbar.make(titleView,
-                    getString(R.string.diar_reassign_voice_learned, speakerName),
-                    Snackbar.LENGTH_SHORT).show();
         });
     }
 
@@ -1464,14 +1231,14 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         final int ID_DELETE_ENTRY = 5;
         menu.getMenu().add(0, ID_EXPORT, 0, R.string.recording_export_title);
         menu.getMenu().add(0, ID_COPY, 1, R.string.journal_copy);
-        String curSummary = summaryInput != null && summaryInput.getText() != null
-                ? summaryInput.getText().toString().trim() : "";
-        if (!curSummary.isEmpty() && aiTask == null) {
+        String curSummary = liveSummaryText().trim();
+        if (!curSummary.isEmpty() && !doc.isAiRunning()) {
             menu.getMenu().add(0, ID_UPDATE_SUMMARY, 2, R.string.ai_btn_regenerate);
         }
-        if (hasAudioFile() && activeJobId == null && transcribeHandle == null) {
+        JournalEntry cur = doc.getEntry();
+        if (hasAudioFile() && !doc.isTranscriptionRunning()) {
             menu.getMenu().add(0, ID_RETRANSCRIBE, 3,
-                    entry != null && entry.body.trim().isEmpty()
+                    cur != null && cur.body.trim().isEmpty()
                             ? R.string.recording_detail_transcribe_now
                             : R.string.recording_detail_retranscribe);
         }
@@ -1524,7 +1291,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         if (summaryRegenerateCompact != null) {
             // On narrow/large-font viewports, keep "Update summary" in the overflow menu so
             // template meta + "Edit" stay crisp and summary content stays visible above the player.
-            boolean showInline = hasSummary && aiTask == null && !isNarrowOrLargeFont();
+            boolean showInline = hasSummary && !doc.isAiRunning() && !isNarrowOrLargeFont();
             summaryRegenerateCompact.setVisibility(showInline ? View.VISIBLE : View.GONE);
         }
     }
@@ -1532,15 +1299,15 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private void updateAiSetupBanner() {
         if (aiSetupCard == null) return;
         boolean configured = PostProcessingSettings.isConfigured(this);
-        boolean hasSummary = summaryInput != null && summaryInput.getText() != null
-                && !summaryInput.getText().toString().trim().isEmpty();
+        boolean hasSummary = !liveSummaryText().trim().isEmpty();
         aiSetupCard.setVisibility((configured || hasSummary) ? View.GONE : View.VISIBLE);
     }
 
     private void updateSummaryMeta() {
-        if (entry != null && !entry.summaryTemplate.isEmpty() && !entry.summary.trim().isEmpty()) {
+        JournalEntry cur = doc.getEntry();
+        if (cur != null && !cur.summaryTemplate.isEmpty() && !cur.summary.trim().isEmpty()) {
             summaryTemplateMeta.setVisibility(View.VISIBLE);
-            summaryTemplateMeta.setText(getString(R.string.ai_summary_template_label, entry.summaryTemplate));
+            summaryTemplateMeta.setText(getString(R.string.ai_summary_template_label, cur.summaryTemplate));
         } else {
             summaryTemplateMeta.setVisibility(View.GONE);
         }
@@ -1574,7 +1341,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             chip.setOnClickListener(v -> {
                 selectedTemplateId = tpl.id;
                 renderTemplateChips();
-                if (PostProcessingSettings.isConfigured(this) && aiTask == null) {
+                if (PostProcessingSettings.isConfigured(this) && !doc.isAiRunning()) {
                     runAiSummary(getString(tpl.labelRes), tpl.instruction);
                 }
             });
@@ -1593,27 +1360,6 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         customChip.setFocusable(true);
         customChip.setOnClickListener(v -> promptCustomAiInstruction());
         templateChipsContainer.addView(customChip);
-    }
-
-    private String summaryForStructuredPreview(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return "";
-        long dur = entry == null ? 0L : entry.durationMs;
-        List<RecordingTasks.TaskItem> tasks = RecordingTasks.parseFromMarkdown(raw, dur, null);
-        if (tasks.isEmpty()) return raw;
-        String stripped = stripChecklistFromSummary(raw).trim();
-        // Preserve unstructured or checklist-only summaries (e.g. only headings left) without losing text.
-        return hasNonHeadingContent(stripped) ? stripped : raw;
-    }
-
-    private static boolean hasNonHeadingContent(String text) {
-        if (text == null || text.isEmpty()) return false;
-        for (String line : text.split("\\r?\\n")) {
-            String trimmed = line.trim();
-            if (!trimmed.isEmpty() && !trimmed.startsWith("#")) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private void showAiTemplatePickerDialog() {
@@ -1677,185 +1423,148 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void runAiSummary(String templateLabel, String instruction) {
-        if (aiTask != null) return;
-        if (!PostProcessingSettings.isConfigured(this)) {
-            updateAiSetupBanner();
-            Snackbar.make(summaryInput, R.string.ai_setup_needed_title, Snackbar.LENGTH_SHORT).show();
-            return;
-        }
-        String sourceText = transcriptInput.getText() == null
-                ? "" : transcriptInput.getText().toString().trim();
-        if (sourceText.isEmpty()) {
-            Snackbar.make(summaryInput, R.string.ai_need_transcript, Snackbar.LENGTH_SHORT).show();
-            return;
-        }
-        if (!persistEditsIfChanged()) {
-            Snackbar.make(summaryInput, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
-            return;
-        }
-        entry = store.getById(entryId);
-        if (entry == null) return;
-
-        // One-time disclosure & consent for recordings per server host+model
-        // (separate from note consent; cleared on server/model change or consent reset).
-        final AiExecutionGateway gateway = AiExecutionGateway.forApp(this);
-        List<RecorderMark> marks = entry == null ? new ArrayList<>() : RecorderMark.decodeList(entry.marksJson);
-        String promptTemplate = JournalAiTemplates.buildPromptTemplate(instruction, marks);
-        final AiExecutionGateway.ConsentCheck check = gateway.prepareConsent(
-                AiExecutionGateway.ConsentScope.RECORDING_AI, promptTemplate, 90_000, true);
-        if (check.isNotConfigured()) {
-            updateAiSetupBanner();
-            Snackbar.make(summaryInput, R.string.ai_setup_needed_title, Snackbar.LENGTH_SHORT).show();
-            return;
-        }
-        if (check.isAuthorized()) {
-            PostProcessor.Config config = gateway.authorizeExisting(check);
-            if (config == null) {
-                Snackbar.make(summaryInput, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+        RecordingDocumentSession.AiPrepareResult prep =
+                doc.prepareAiSummary(instruction, liveTranscriptText(), liveSummaryText());
+        switch (prep.status) {
+            case ALREADY_RUNNING:
+            case ENTRY_MISSING:
                 return;
-            }
-            executeAiSummaryConfirmed(gateway, templateLabel, sourceText, config);
-            return;
-        }
-        StringBuilder disclosure = new StringBuilder();
-        disclosure.append(check.destinationSummary()).append("\n\n");
-        disclosure.append(check.glossaryCount > 0
-                ? getString(R.string.recording_ai_disclosure_glossary, check.glossaryCount)
-                : getString(R.string.recording_ai_disclosure));
-        if (!marks.isEmpty()) {
-            disclosure.append(" (+").append(marks.size()).append(" ").append(getString(R.string.recorder_marks_header, marks.size())).append(")");
-        }
-        disclosure.append("\n\n").append(getString(R.string.consent_remembered_hint));
-
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(templateLabel)
-                .setMessage(disclosure.toString())
-                .setNegativeButton(R.string.variant_cancel, null)
-                .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
-                    PostProcessor.Config config = gateway.confirmAndAuthorize(check);
-                    if (config == null) {
-                        Snackbar.make(summaryInput, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
-                        return;
-                    }
-                    executeAiSummaryConfirmed(gateway, templateLabel, sourceText, config);
-                })
-                .show();
-    }
-
-    private void executeAiSummaryConfirmed(AiExecutionGateway gateway, String templateLabel,
-                                           String sourceText, PostProcessor.Config config) {
-        if (aiTask != null || entry == null) return;
-        if (gateway.isConsentWithdrawn(config)) {
-            Snackbar.make(summaryInput, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
-            return;
-        }
-        final int expectedRevision = entry.revision;
-        final long reqId = ++aiRequestSeq;
-        final String priorSummary = summaryInput.getText() == null
-                ? "" : summaryInput.getText().toString().trim();
-
-        aiProgressCard.setVisibility(View.VISIBLE);
-        aiWaveform.setWaveState(WaveformView.WaveState.POST_PROCESSING);
-        aiRunButton.setEnabled(false);
-        if (summaryRegenerateCompact != null) summaryRegenerateCompact.setVisibility(View.GONE);
-
-        aiTask = gateway.run(sourceText, config, true, true, (resultText, error) -> {
-            aiTask = null;
-            if (isFinishing() || isDestroyed() || deleted || reqId != aiRequestSeq) return;
-            aiProgressCard.setVisibility(View.GONE);
-            aiWaveform.setWaveState(WaveformView.WaveState.IDLE);
-            aiRunButton.setEnabled(true);
-            updateAiRunButtonLabel();
-
-            // Drop stale responses if entry was deleted or authorization changed in flight.
-            JournalEntry live = store.getById(entryId);
-            if (live == null || live.isDeleted() || gateway.isConsentWithdrawn(config)) {
+            case NOT_CONFIGURED:
+                updateAiSetupBanner();
+                Snackbar.make(summaryInput, R.string.ai_setup_needed_title, Snackbar.LENGTH_SHORT).show();
                 return;
-            }
-
-            if (error != null) {
-                String friendly = PostProcessingFailure.describe(this, error, config.timeoutMs);
-                Snackbar.make(summaryInput,
-                        getString(R.string.ai_error_prefix, friendly),
-                        Snackbar.LENGTH_LONG).show();
+            case NEED_TRANSCRIPT:
+                Snackbar.make(summaryInput, R.string.ai_need_transcript, Snackbar.LENGTH_SHORT).show();
                 return;
-            }
-            String cleaned = resultText == null ? "" : resultText.trim();
-            String liveEditorSummary = summaryInput.getText() == null
-                    ? "" : summaryInput.getText().toString().trim();
-            boolean changedDuringWait = (live.revision != expectedRevision)
-                    || !liveEditorSummary.equals(priorSummary)
-                    || !live.body.trim().equals(sourceText.trim());
-            if (changedDuringWait) {
-                String currentShown = !liveEditorSummary.isEmpty() ? liveEditorSummary : live.summary.trim();
-                String conflictMsg = getString(R.string.note_conflict_title) + "\n\n"
-                        + getString(R.string.note_conflict_now_label) + ":\n"
-                        + (currentShown.length() > 260 ? currentShown.substring(0, 260) + "…" : currentShown)
-                        + "\n\n" + templateLabel + ":\n"
-                        + (cleaned.length() > 360 ? cleaned.substring(0, 360) + "…" : cleaned);
+            case SAVE_FAILED:
+                Snackbar.make(summaryInput, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
+                return;
+            case AUTHORIZED:
+                if (prep.authorizedConfig == null) {
+                    Snackbar.make(summaryInput, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                    return;
+                }
+                executeAiSummaryConfirmed(templateLabel, prep.sourceText, prep.authorizedConfig);
+                return;
+            case NEEDS_CONSENT: {
+                AiExecutionGateway.ConsentCheck check = prep.consentCheck;
+                if (check == null) return;
+                StringBuilder disclosure = new StringBuilder();
+                disclosure.append(check.destinationSummary()).append("\n\n");
+                disclosure.append(check.glossaryCount > 0
+                        ? getString(R.string.recording_ai_disclosure_glossary, check.glossaryCount)
+                        : getString(R.string.recording_ai_disclosure));
+                if (prep.marksCount > 0) {
+                    disclosure.append(" (+").append(prep.marksCount).append(" ")
+                            .append(getString(R.string.recorder_marks_header, prep.marksCount)).append(")");
+                }
+                disclosure.append("\n\n").append(getString(R.string.consent_remembered_hint));
+
                 new MaterialAlertDialogBuilder(this)
-                        .setTitle(R.string.note_conflict_title)
-                        .setMessage(conflictMsg)
+                        .setTitle(templateLabel)
+                        .setMessage(disclosure.toString())
                         .setNegativeButton(R.string.variant_cancel, null)
-                        .setPositiveButton(R.string.note_conflict_copy_result, (d, w) -> {
-                            ClipboardManager cm = getSystemService(ClipboardManager.class);
-                            if (cm != null) {
-                                cm.setPrimaryClip(ClipData.newPlainText("VoxFlow AI", cleaned));
-                                Snackbar.make(titleView, R.string.ai_summary_copied, Snackbar.LENGTH_SHORT).show();
+                        .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
+                            PostProcessor.Config config = doc.confirmAiConsent(check);
+                            if (config == null) {
+                                Snackbar.make(summaryInput, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                                return;
                             }
+                            executeAiSummaryConfirmed(templateLabel, prep.sourceText, config);
                         })
                         .show();
                 return;
             }
-            if (!priorSummary.isEmpty() && !priorSummary.equals(cleaned)) {
-                String previewMsg = getString(R.string.note_conflict_sent_label) + ":\n"
-                        + (priorSummary.length() > 260 ? priorSummary.substring(0, 260) + "…" : priorSummary)
-                        + "\n\n" + templateLabel + ":\n"
-                        + (cleaned.length() > 360 ? cleaned.substring(0, 360) + "…" : cleaned);
-                new MaterialAlertDialogBuilder(this)
-                        .setTitle(templateLabel)
-                        .setMessage(previewMsg)
-                        .setNegativeButton(R.string.variant_cancel, null)
-                        .setPositiveButton(R.string.note_save, (d, w) ->
-                                applyAiSummaryResult(cleaned, templateLabel, expectedRevision))
-                        .show();
-            } else {
-                applyAiSummaryResult(cleaned, templateLabel, expectedRevision);
-            }
-        });
+        }
     }
 
-    private void applyAiSummaryResult(String cleaned, String templateLabel, int expectedRevision) {
-        JournalEntry live = store.getById(entryId);
-        if (live == null || live.isDeleted()) return;
-        List<RecordingTasks.TaskItem> existingTasks = RecordingTasks.decode(live.tasksJson);
-        List<RecordingTasks.TaskItem> parsedTasks =
-                RecordingTasks.parseFromMarkdown(cleaned, live.durationMs, existingTasks);
-        String tasksJson = parsedTasks.isEmpty() ? live.tasksJson : RecordingTasks.encode(parsedTasks);
-        String syncedSummary = parsedTasks.isEmpty()
-                ? cleaned
-                : RecordingTasks.syncCheckmarksIntoMarkdown(cleaned, parsedTasks);
-
-        boolean ok = expectedRevision > 0
-                ? store.updateSummaryWithTasksIfRevisionMatches(entryId, expectedRevision, syncedSummary, templateLabel, tasksJson)
-                : store.updateSummaryWithTasks(entryId, syncedSummary, templateLabel, tasksJson);
-        if (!ok) {
-            Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
-            return;
-        }
-        summaryInput.setText(syncedSummary);
-        lastPersistedSummary = syncedSummary;
-        entry = store.getById(entryId);
-        editingSummary = syncedSummary.isEmpty();
-        updateSummaryDisplay();
-        updateSummaryMeta();
-        Snackbar.make(titleView, R.string.ai_summary_ready, Snackbar.LENGTH_SHORT).show();
+    private void executeAiSummaryConfirmed(String templateLabel,
+                                           String sourceText,
+                                           PostProcessor.Config config) {
+        doc.executeAiSummary(templateLabel, sourceText, liveSummaryText(), config,
+                new RecordingDocumentSession.AiCallbacks() {
+                    @Override public boolean isUiDestroyed() {
+                        return isFinishing() || isDestroyed();
+                    }
+                    @Override public String getLiveSummaryEditorText() {
+                        return liveSummaryText();
+                    }
+                    @Override public void onAiStarted() {
+                        aiProgressCard.setVisibility(View.VISIBLE);
+                        aiWaveform.setWaveState(WaveformView.WaveState.POST_PROCESSING);
+                        aiRunButton.setEnabled(false);
+                        if (summaryRegenerateCompact != null) summaryRegenerateCompact.setVisibility(View.GONE);
+                    }
+                    @Override public void onAiFinishedUi() {
+                        aiProgressCard.setVisibility(View.GONE);
+                        aiWaveform.setWaveState(WaveformView.WaveState.IDLE);
+                        aiRunButton.setEnabled(true);
+                        updateAiRunButtonLabel();
+                    }
+                    @Override public void onAiError(String error, int timeoutMs) {
+                        String friendly = PostProcessingFailure.describe(
+                                RecordingDetailActivity.this, error, timeoutMs);
+                        Snackbar.make(summaryInput,
+                                getString(R.string.ai_error_prefix, friendly),
+                                Snackbar.LENGTH_LONG).show();
+                    }
+                    @Override public void onAiConflict(String currentShown, String cleaned, String label) {
+                        String conflictMsg = getString(R.string.note_conflict_title) + "\n\n"
+                                + getString(R.string.note_conflict_now_label) + ":\n"
+                                + (currentShown.length() > 260 ? currentShown.substring(0, 260) + "…" : currentShown)
+                                + "\n\n" + label + ":\n"
+                                + (cleaned.length() > 360 ? cleaned.substring(0, 360) + "…" : cleaned);
+                        new MaterialAlertDialogBuilder(RecordingDetailActivity.this)
+                                .setTitle(R.string.note_conflict_title)
+                                .setMessage(conflictMsg)
+                                .setNegativeButton(R.string.variant_cancel, null)
+                                .setPositiveButton(R.string.note_conflict_copy_result, (d, w) -> {
+                                    ClipboardManager cm = getSystemService(ClipboardManager.class);
+                                    if (cm != null) {
+                                        cm.setPrimaryClip(ClipData.newPlainText("VoxFlow AI", cleaned));
+                                        Snackbar.make(titleView, R.string.ai_summary_copied, Snackbar.LENGTH_SHORT).show();
+                                    }
+                                })
+                                .show();
+                    }
+                    @Override public void onAiConfirmOverwrite(String priorSummary, String cleaned,
+                                                               String label, int expectedRevision) {
+                        String previewMsg = getString(R.string.note_conflict_sent_label) + ":\n"
+                                + (priorSummary.length() > 260 ? priorSummary.substring(0, 260) + "…" : priorSummary)
+                                + "\n\n" + label + ":\n"
+                                + (cleaned.length() > 360 ? cleaned.substring(0, 360) + "…" : cleaned);
+                        new MaterialAlertDialogBuilder(RecordingDetailActivity.this)
+                                .setTitle(label)
+                                .setMessage(previewMsg)
+                                .setNegativeButton(R.string.variant_cancel, null)
+                                .setPositiveButton(R.string.note_save, (d, w) -> {
+                                    String synced = doc.applyAiSummaryResult(cleaned, label, expectedRevision);
+                                    if (synced != null) {
+                                        onAiApplied(synced);
+                                    } else {
+                                        onAiSaveFailed();
+                                    }
+                                })
+                                .show();
+                    }
+                    @Override public void onAiApplied(String syncedSummary) {
+                        summaryInput.setText(syncedSummary);
+                        editingSummary = syncedSummary.isEmpty();
+                        updateSummaryDisplay();
+                        updateSummaryMeta();
+                        Snackbar.make(titleView, R.string.ai_summary_ready, Snackbar.LENGTH_SHORT).show();
+                    }
+                    @Override public void onAiSaveFailed() {
+                        Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
+                    }
+                    @Override public void onAiConsentAborted() {
+                        Snackbar.make(summaryInput, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                    }
+                });
     }
 
     private void cancelAiAnalysis() {
-        if (aiTask != null) {
-            aiTask.cancel();
-            aiTask = null;
+        if (doc.cancelAiSummary()) {
             aiProgressCard.setVisibility(View.GONE);
             aiWaveform.setWaveState(WaveformView.WaveState.IDLE);
             aiRunButton.setEnabled(true);
@@ -1864,20 +1573,21 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void bindAudioSection() {
-        File audioFile = store.audioFileFor(entry);
+        JournalEntry cur = doc.getEntry();
+        File audioFile = doc.getAudioFile();
         boolean available = audioFile != null && audioFile.exists() && audioFile.length() > 0L;
-        if (available) {
+        if (available && cur != null) {
             audioMetaRow.setVisibility(View.VISIBLE);
             playerCard.setVisibility(View.VISIBLE);
             audioRemovedBanner.setVisibility(View.GONE);
             String sizeText = RecorderMark.formatBytes(audioFile.length());
-            playerMetaView.setText(entry.modelName.isEmpty()
+            playerMetaView.setText(cur.modelName.isEmpty()
                     ? getString(R.string.journal_audio_meta, sizeText)
-                    : getString(R.string.journal_audio_meta_model, sizeText, entry.modelName));
-            timelineView.setDurationMs(Math.max(1L, entry.durationMs));
+                    : getString(R.string.journal_audio_meta_model, sizeText, cur.modelName));
+            timelineView.setDurationMs(Math.max(1L, cur.durationMs));
             timelineView.setProgressMs(0L);
             playback.resetPosition();
-            playerTimeView.setText("00:00 / " + RecorderMark.formatTime(entry.durationMs));
+            playerTimeView.setText("00:00 / " + RecorderMark.formatTime(cur.durationMs));
             preparePlayer(audioFile);
         } else {
             releasePlayer();
@@ -1890,7 +1600,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void bindMarks() {
-        List<RecorderMark> marks = RecorderMark.decodeList(entry.marksJson);
+        JournalEntry cur = doc.getEntry();
+        List<RecorderMark> marks = RecorderMark.decodeList(cur == null ? "" : cur.marksJson);
         marksChips.removeAllViews();
         if (marks.isEmpty()) {
             marksScroll.setVisibility(View.GONE);
@@ -1923,8 +1634,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void bindSpeakers() {
+        JournalEntry cur = doc.getEntry();
         List<SpeakerMatcher.RecordingSpeaker> speakers =
-                SpeakerMatcher.decodeRecordingSpeakers(entry == null ? "" : entry.speakersJson);
+                SpeakerMatcher.decodeRecordingSpeakers(cur == null ? "" : cur.speakersJson);
         speakersChips.removeAllViews();
         if (speakers.isEmpty()) {
             speakersScroll.setVisibility(View.GONE);
@@ -1985,25 +1697,24 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 this,
                 titleView,
                 store,
-                entry,
+                doc.getEntry(),
                 speakers,
                 parsedTurns,
                 pos,
                 new RecordingSpeakerRenameDialog.Callbacks() {
                     @Override
                     public String getCurrentTranscript() {
-                        return transcriptInput.getText() == null
-                                ? "" : transcriptInput.getText().toString();
+                        return liveTranscriptText();
                     }
 
                     @Override
                     public void onSpeakerRenamed(String updatedTranscript,
                                                  List<SpeakerMatcher.RecordingSpeaker> updatedSpeakers) {
+                        if (!doc.applySpeakerRename(updatedTranscript, updatedSpeakers)) {
+                            Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
+                            return;
+                        }
                         transcriptInput.setText(updatedTranscript);
-                        lastPersistedTranscript = updatedTranscript;
-                        store.updateRecordingTranscript(entryId, null, updatedTranscript, null);
-                        store.updateRecordingSpeakers(entryId, SpeakerMatcher.encodeRecordingSpeakers(updatedSpeakers));
-                        entry = store.getById(entryId);
                         updateTranscriptDisplay();
                         bindSpeakers();
                         Snackbar.make(titleView, R.string.diar_speaker_saved, Snackbar.LENGTH_SHORT).show();
@@ -2021,32 +1732,15 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
      * restoring a clean generic "Спикер N" label and unlinking it from any Voice DB profile.
      */
     private void resetSpeakerToGeneric(List<SpeakerMatcher.RecordingSpeaker> speakers, int pos) {
-        if (entry == null || pos < 0 || pos >= speakers.size()) return;
-        SpeakerMatcher.RecordingSpeaker spk = speakers.get(pos);
-        String oldName = spk.name;
-        String genericLabel = SpeakerMatcher.nextAvailableGenericName(
-                speakers, parsedTurns, getString(R.string.diar_speaker_default), spk.index);
-
-        spk.name = genericLabel;
-        spk.confirmed = false;
-        spk.autoMatched = false;
-        spk.matchedProfileId = -1L;
-        spk.suggestedName = "";
-        spk.matchConfidence = 0f;
-
-        String currentTranscript = transcriptInput.getText() == null
-                ? "" : transcriptInput.getText().toString();
-        String updatedTranscript = SpeakerMatcher.renameSpeakerInTranscript(
-                currentTranscript, oldName, genericLabel);
-        transcriptInput.setText(updatedTranscript);
-        lastPersistedTranscript = updatedTranscript;
-        store.updateRecordingTranscript(entryId, null, updatedTranscript, null);
-        store.updateRecordingSpeakers(entryId, SpeakerMatcher.encodeRecordingSpeakers(speakers));
-        entry = store.getById(entryId);
+        RecordingDocumentSession.SpeakerResetResult res = doc.resetSpeakerToGeneric(
+                speakers, parsedTurns, pos, liveTranscriptText(),
+                getString(R.string.diar_speaker_default));
+        if (res == null) return;
+        transcriptInput.setText(res.updatedTranscript);
         updateTranscriptDisplay();
         bindSpeakers();
         Snackbar.make(titleView,
-                getString(R.string.diar_speaker_reset_done, oldName, genericLabel),
+                getString(R.string.diar_speaker_reset_done, res.oldName, res.genericLabel),
                 Snackbar.LENGTH_SHORT).show();
     }
 
@@ -2121,7 +1815,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void showModelPickerAndTranscribe() {
-        if (transcribeHandle != null) return;
+        if (doc.isTranscriptionRunning()) return;
         List<DialogueSettings.InstalledModel> models = loadInstalledModels();
         if (models.isEmpty()) {
             Snackbar.make(titleView, R.string.recorder_error_no_model, Snackbar.LENGTH_LONG).show();
@@ -2155,18 +1849,19 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void startTranscriptionWithModel(DialogueSettings.InstalledModel model) {
-        if (entry == null || model == null) return;
-        File audioFile = store.audioFileFor(entry);
+        JournalEntry cur = doc.getEntry();
+        if (cur == null || model == null) return;
+        File audioFile = doc.getAudioFile();
         if (audioFile == null || !audioFile.exists()) {
             Snackbar.make(titleView, R.string.recorder_error_no_audio, Snackbar.LENGTH_SHORT).show();
             return;
         }
         if (AudioImporter.isImportedFile(audioFile)
-                && AudioImporter.isOverTranscribeLimit(entry.durationMs, audioFile.length())) {
+                && AudioImporter.isOverTranscribeLimit(cur.durationMs, audioFile.length())) {
             Snackbar.make(titleView, R.string.recorder_import_limit_note, Snackbar.LENGTH_LONG).show();
             return;
         }
-        String currentText = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString().trim();
+        String currentText = liveTranscriptText().trim();
         if (!currentText.isEmpty()) {
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.recording_detail_retranscribe)
@@ -2182,40 +1877,27 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
     private void enqueueBackgroundTranscription(DialogueSettings.InstalledModel model) {
         pausePlayback();
-        persistEditsIfChanged();
-        preRetranscribeTranscript = transcriptInput.getText() == null
-                ? lastPersistedTranscript : transcriptInput.getText().toString();
-        activeJobId = VoxFlowJobQueue.enqueueTranscription(this, entryId, model, "");
+        doc.enqueueTranscription(model, liveTranscriptText(), liveSummaryText());
         syncActiveJobUi();
     }
 
     private void cancelTranscription() {
-        if (activeJobId != null) {
-            VoxFlowJobQueue.cancelJob(this, activeJobId);
-        } else {
-            VoxFlowJobQueue.cancelJobsForEntry(this, entryId);
-        }
-        if (transcribeHandle != null) {
-            transcribeHandle.cancel();
-            transcribeHandle = null;
-        }
+        doc.cancelTranscription();
     }
 
     private void confirmDeleteAudioOnly() {
-        if (entry == null) return;
-        File audioFile = store.audioFileFor(entry);
-        String sizeText = RecorderMark.formatBytes(audioFile == null ? entry.audioSizeBytes : audioFile.length());
+        JournalEntry cur = doc.getEntry();
+        if (cur == null) return;
+        File audioFile = doc.getAudioFile();
+        String sizeText = RecorderMark.formatBytes(audioFile == null ? cur.audioSizeBytes : audioFile.length());
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.recording_detail_delete_audio_title)
                 .setMessage(getString(R.string.recording_detail_delete_audio_body, sizeText)
                         + "\n\n" + getString(R.string.recorder_delete_audio_irreversible))
                 .setNegativeButton(R.string.variant_cancel, null)
                 .setPositiveButton(R.string.journal_delete, (d, w) -> {
-                    cancelTranscription();
                     releasePlayer();
-                    persistEditsIfChanged();
-                    store.deleteAudioOnly(entryId);
-                    entry = store.getById(entryId);
+                    doc.deleteAudioOnly(liveTranscriptText(), liveSummaryText());
                     bindAudioSection();
                     updateTranscriptDisplay();
                     Snackbar.make(titleView, R.string.recording_detail_audio_deleted, Snackbar.LENGTH_SHORT).show();
@@ -2234,12 +1916,12 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                     releasePlayer();
                     long timeoutMs = DeletionFinalizer.softDeleteWithUndo(this, entryId, null);
                     if (timeoutMs <= 0) return;
-                    deleted = true;
+                    doc.setDeleted(true);
                     Snackbar snackbar = Snackbar.make(titleView, R.string.undo_deleted_recording,
                             (int) Math.min(Integer.MAX_VALUE, timeoutMs));
                     snackbar.setAction(R.string.undo_delete_action, v -> {
                         if (DeletionFinalizer.undoDelete(this, entryId)) {
-                            deleted = false;
+                            doc.setDeleted(false);
                             reloadEntry();
                             Snackbar.make(titleView, R.string.undo_restored, Snackbar.LENGTH_SHORT).show();
                         }
@@ -2247,7 +1929,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                     snackbar.addCallback(new Snackbar.Callback() {
                         @Override
                         public void onDismissed(Snackbar transientBottomBar, int event) {
-                            if (deleted && !isFinishing() && !isDestroyed()) {
+                            if (doc.isDeleted() && !isFinishing() && !isDestroyed()) {
                                 finish();
                             }
                         }
@@ -2258,7 +1940,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void promptRename() {
-        if (entry == null) return;
+        if (doc.getEntry() == null) return;
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setHint(R.string.recording_detail_rename_hint);
@@ -2276,9 +1958,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 .setNegativeButton(R.string.variant_cancel, null)
                 .setPositiveButton(R.string.note_save, (d, w) -> {
                     String next = input.getText() == null ? "" : input.getText().toString().trim();
-                    if (!next.isEmpty()) {
-                        store.updateTitle(entryId, next);
-                        entry = store.getById(entryId);
+                    if (doc.renameTitle(next)) {
                         titleView.setText(next);
                     }
                 })
@@ -2286,110 +1966,37 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private String composeActiveExportText() {
-        String title = titleView.getText() == null ? "" : titleView.getText().toString().trim();
-        String body;
-        if (activeTab == TAB_SUMMARY) {
-            body = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
-        } else if (activeTab == TAB_TASKS) {
-            String liveSum = summaryInput.getText() == null ? "" : summaryInput.getText().toString();
-            body = formatTasksAsMarkdown(resolveEffectiveTasks(entry, liveSum), true);
-        } else {
-            body = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString().trim();
-        }
-        if (body.isEmpty()) return title;
-        if (title.isEmpty()) return body;
-        return title + "\n\n" + body;
+        String title = titleView.getText() == null ? "" : titleView.getText().toString();
+        return doc.composeActiveExportText(title, activeTab, liveTranscriptText(), liveSummaryText());
     }
 
     static String cleanTaskText(String text) {
-        if (text == null) return "";
-        return text.replaceAll("\\s*\\[\\d{1,2}:\\d{2}(?::\\d{2})?]\\s*", " ")
-                .replaceAll("\\s{2,}", " ")
-                .trim();
+        return RecordingDocumentSession.cleanTaskText(text);
     }
 
     static String formatTasksAsMarkdown(List<RecordingTasks.TaskItem> tasks, boolean includeTimecodes) {
-        StringBuilder sb = new StringBuilder();
-        if (tasks == null) return "";
-        for (RecordingTasks.TaskItem t : tasks) {
-            if (sb.length() > 0) sb.append('\n');
-            sb.append(t.done ? "- [x]" : "- [ ]");
-            String cleaned = cleanTaskText(t.text);
-            if (includeTimecodes && t.timeMs >= 0) {
-                sb.append(" [").append(RecorderMark.formatTime(t.timeMs)).append(']');
-            }
-            if (!cleaned.isEmpty()) {
-                sb.append(' ').append(cleaned);
-            }
-        }
-        return sb.toString();
+        return RecordingDocumentSession.formatTasksAsMarkdown(tasks, includeTimecodes);
     }
 
-    /**
-     * Removes Markdown checklist items outside fenced code blocks (and an empty
-     * "## Задачи" / "## Tasks" heading) from a summary so selective export neither
-     * leaks tasks when unchecked nor duplicates them alongside the Tasks section.
-     */
     static String stripChecklistFromSummary(String summary) {
         return RecordingExportDialog.stripChecklistFromSummary(summary);
     }
 
-    /**
-     * Strips leading "[MM:SS]" / "[H:MM:SS]" timestamps and explicit speaker prefixes
-     * ("**Анна:** ", "**Анна**: ", or "[00:18] Борис: ") without touching bold emphasis
-     * (e.g. "**Не** переносить") or ordinary prose containing a colon ("Сумма: 500 рублей").
-     */
     static String stripMarksAndSpeakers(String transcript) {
         return RecordingExportDialog.stripMarksAndSpeakers(transcript);
     }
 
     private String composeSelectiveExport(boolean includeText, boolean includeSummary,
                                           boolean includeTasks, boolean includeMarks) {
-        StringBuilder sb = new StringBuilder();
-        String title = titleView.getText() == null ? "" : titleView.getText().toString().trim();
-        if (!title.isEmpty()) {
-            sb.append("# ").append(title).append("\n\n");
-        }
-        String rawSum = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
-        if (includeSummary) {
-            String sum = stripChecklistFromSummary(rawSum);
-            if (!sum.isEmpty()) {
-                sb.append("## ").append(getString(R.string.recording_tab_summary)).append("\n\n")
-                        .append(sum).append("\n\n");
-            }
-        }
-        if (includeTasks) {
-            List<RecordingTasks.TaskItem> tasks = resolveEffectiveTasks(entry, rawSum);
-            if (!tasks.isEmpty()) {
-                sb.append("## ").append(getString(R.string.recording_tab_tasks)).append("\n\n")
-                        .append(formatTasksAsMarkdown(tasks, includeMarks)).append("\n\n");
-            }
-        }
-        if (includeMarks && entry != null) {
-            List<RecorderMark> marks = RecorderMark.decodeList(entry.marksJson);
-            if (!marks.isEmpty()) {
-                sb.append("## ").append(getString(R.string.recording_export_part_marks)).append("\n\n");
-                for (RecorderMark m : marks) {
-                    sb.append("- [").append(RecorderMark.formatTime(m.timeMs)).append("]");
-                    if (m.label != null && !m.label.trim().isEmpty()) {
-                        sb.append(' ').append(m.label.trim());
-                    }
-                    sb.append('\n');
-                }
-                sb.append('\n');
-            }
-        }
-        if (includeText) {
-            String tr = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString().trim();
-            if (!tr.isEmpty()) {
-                if (!includeMarks) {
-                    tr = stripMarksAndSpeakers(tr);
-                }
-                sb.append("## ").append(getString(R.string.recording_tab_text)).append("\n\n")
-                        .append(tr.trim()).append('\n');
-            }
-        }
-        return sb.toString().trim();
+        String title = titleView.getText() == null ? "" : titleView.getText().toString();
+        RecordingDocumentSession.ExportLabels labels = new RecordingDocumentSession.ExportLabels(
+                getString(R.string.recording_tab_summary),
+                getString(R.string.recording_tab_tasks),
+                getString(R.string.recording_export_part_marks),
+                getString(R.string.recording_tab_text));
+        return doc.composeSelectiveExport(
+                title, liveTranscriptText(), liveSummaryText(),
+                includeText, includeSummary, includeTasks, includeMarks, labels);
     }
 
     private void copyActiveText() {
@@ -2406,75 +2013,36 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
     private void showSelectiveExportDialog() {
         persistEditsIfChanged();
-        JournalEntry latest = store.getById(entryId);
-        JournalEntry current = latest != null ? latest : entry;
-        File audioFile = current == null ? null : store.audioFileFor(current);
-        String rawTr = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString().trim();
-        String rawSum = summaryInput.getText() == null ? "" : summaryInput.getText().toString().trim();
-        List<RecordingTasks.TaskItem> tasks = resolveEffectiveTasks(current, rawSum);
+        JournalEntry current = doc.refreshEntry();
+        File audioFile = doc.getAudioFile();
+        String rawTr = liveTranscriptText().trim();
+        String rawSum = liveSummaryText().trim();
+        List<RecordingTasks.TaskItem> tasks = doc.resolveEffectiveTasks(rawSum);
         RecordingExportDialog.show(
                 this, current, audioFile, rawTr, rawSum, tasks,
                 this::composeSelectiveExport, titleView);
     }
 
-    private String syncTasksJsonForSummary(String summaryText) {
-        long dur = entry == null ? 0L : entry.durationMs;
-        List<RecordingTasks.TaskItem> parsed = RecordingTasks.parseFromMarkdown(summaryText, dur, null);
-        if (!parsed.isEmpty()) {
-            return RecordingTasks.encode(parsed);
-        }
-        // Distinguish explicit deletion of checklist items that previously existed in the summary
-        // from manual edits of a summary that never contained checklist items (where prior tasksJson is preserved).
-        List<RecordingTasks.TaskItem> prevParsed =
-                RecordingTasks.parseFromMarkdown(lastPersistedSummary, dur, null);
-        if (!prevParsed.isEmpty()) {
-            return "[]";
-        }
-        return entry == null ? "" : entry.tasksJson;
-    }
-
     private boolean persistSummaryEditsOnly() {
-        if (deleted || entryId <= 0) return true;
-        String currentSummary = summaryInput.getText() == null ? "" : summaryInput.getText().toString();
-        if (!currentSummary.equals(lastPersistedSummary)) {
-            String encodedTasks = syncTasksJsonForSummary(currentSummary);
-            if (!store.updateSummaryWithTasks(entryId, currentSummary, null, encodedTasks)) {
-                return false;
-            }
-            lastPersistedSummary = currentSummary;
-            entry = store.getById(entryId);
+        String prevSummary = doc.getLastPersistedSummary();
+        String curSummary = liveSummaryText();
+        boolean ok = doc.persistSummaryEditsOnly(curSummary);
+        if (ok && !curSummary.equals(prevSummary)) {
             renderRecordingTasks();
         }
-        return true;
+        return ok;
     }
 
     private boolean persistEditsIfChanged() {
-        if (deleted || entryId <= 0) return true;
-        boolean changed = false;
-        if (transcribeHandle == null && activeJobId == null) {
-            String currentTranscript = transcriptInput.getText() == null ? "" : transcriptInput.getText().toString();
-            if (!currentTranscript.equals(lastPersistedTranscript)) {
-                if (!store.updateRecordingTranscript(entryId, null, currentTranscript, null)) {
-                    return false;
-                }
-                lastPersistedTranscript = currentTranscript;
-                changed = true;
-            }
-        }
-        String currentSummary = summaryInput.getText() == null ? "" : summaryInput.getText().toString();
-        if (!currentSummary.equals(lastPersistedSummary)) {
-            String encodedTasks = syncTasksJsonForSummary(currentSummary);
-            if (!store.updateSummaryWithTasks(entryId, currentSummary, null, encodedTasks)) {
-                return false;
-            }
-            lastPersistedSummary = currentSummary;
-            changed = true;
-        }
-        if (changed) {
-            entry = store.getById(entryId);
+        String prevSummary = doc.getLastPersistedSummary();
+        String prevTranscript = doc.getLastPersistedTranscript();
+        String curTranscript = liveTranscriptText();
+        String curSummary = liveSummaryText();
+        boolean ok = doc.persistEditsIfChanged(curTranscript, curSummary);
+        if (ok && (!curTranscript.equals(prevTranscript) || !curSummary.equals(prevSummary))) {
             renderRecordingTasks();
         }
-        return true;
+        return ok;
     }
 
     private void finishWithAutoSave() {
@@ -2482,8 +2050,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             Snackbar.make(summaryInput, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
             return;
         }
-        entry = store.getById(entryId);
-        if (entry == null) return;
+        if (doc.refreshEntry() == null) return;
         finish();
     }
 }
