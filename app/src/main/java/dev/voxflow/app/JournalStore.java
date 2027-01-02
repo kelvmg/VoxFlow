@@ -604,6 +604,25 @@ final class JournalStore extends SQLiteOpenHelper {
         }
     }
 
+    /** Atomically persists updated transcript text and speaker metadata in a single SQLite UPDATE. */
+    boolean updateRecordingTranscriptAndSpeakers(long id, String body, String speakersJson) {
+        if (id <= 0) return false;
+        try {
+            SQLiteDatabase db = getWritableDatabase();
+            ContentValues cv = new ContentValues();
+            cv.put("body", body == null ? "" : body);
+            cv.put("speakers_json", speakersJson == null ? "" : speakersJson);
+            cv.put("revision", currentRevision(db, id) + 1);
+            cv.put("updated_at", System.currentTimeMillis());
+            boolean ok = db.update(TABLE, cv, "id = ? AND deleted_at = 0",
+                    new String[]{String.valueOf(id)}) > 0;
+            if (ok) notifyMirrorUpdated(id);
+            return ok;
+        } catch (SQLiteException e) {
+            return false;
+        }
+    }
+
     boolean updateRecordingTasks(long id, String tasksJson) {
         if (id <= 0) return false;
         try {
