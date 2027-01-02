@@ -187,9 +187,21 @@ final class ImeDictationSession {
     private int noticeToken = 0;
     @Nullable private Runnable activeNoticeTimer;
 
+    private static final class PendingStreamingResult {
+        final String text;
+        final int captureId;
+        final boolean finished;
+
+        PendingStreamingResult(String text, int captureId, boolean finished) {
+            this.text = text;
+            this.captureId = captureId;
+            this.finished = finished;
+        }
+    }
+
     @Nullable private StreamingComposition streaming;
     @Nullable private AutofillId streamingFieldId;
-    @Nullable private Runnable nextStreamingResult;
+    @Nullable private PendingStreamingResult nextStreamingResult;
     private int lastConfigOrientation = Configuration.ORIENTATION_UNDEFINED;
     private int lastConfigScreenLayout = 0;
     private int lastConfigSmallestWidthDp = 0;
@@ -834,7 +846,9 @@ final class ImeDictationSession {
         if (!finished && !isRecording) return;
 
         if (streaming.awaitingEditor()) {
-            nextStreamingResult = () -> applyStreamingResult(text, captureId, finished, false);
+            boolean combinedFinal = finished || (nextStreamingResult != null
+                    && nextStreamingResult.captureId == captureId && nextStreamingResult.finished);
+            nextStreamingResult = new PendingStreamingResult(text, captureId, combinedFinal);
             return;
         }
         if (!finished) {
@@ -1322,6 +1336,11 @@ final class ImeDictationSession {
 
     private void enterStreamingRotationHold(long timeoutMs) {
         streamingRotationHold = true;
+        if (nextStreamingResult != null && nextStreamingResult.captureId == dictationSeq) {
+            bufferedStreamingText = nextStreamingResult.text;
+            bufferedStreamingSeq = nextStreamingResult.captureId;
+            bufferedStreamingFinal = bufferedStreamingFinal || nextStreamingResult.finished;
+        }
         nextStreamingResult = null;
         sys.removeCallbacks(rotationHoldTimeout);
         sys.postDelayed(rotationHoldTimeout, timeoutMs);
@@ -1351,9 +1370,11 @@ final class ImeDictationSession {
         sys.postDelayed(() -> {
             if (streaming != owner) return;
             if (owner.confirmDraft(attemptsLeft == 1)) {
-                Runnable next = nextStreamingResult;
+                PendingStreamingResult next = nextStreamingResult;
                 nextStreamingResult = null;
-                if (next != null) next.run();
+                if (next != null) {
+                    applyStreamingResult(next.text, next.captureId, next.finished, false);
+                }
             } else if (attemptsLeft > 1) {
                 scheduleDraftConfirmation(owner, attemptsLeft - 1);
             } else {

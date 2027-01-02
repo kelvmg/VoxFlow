@@ -56,6 +56,7 @@ public class ImeDictationSessionTest {
         int composingStart = -1;
         int composingEnd = -1;
         boolean acceptCommit = true;
+        boolean delayComposingReadback = false;
 
         FakeEditorBuffer(String initial) {
             text.append(initial);
@@ -114,6 +115,7 @@ public class ImeDictationSessionTest {
                             return true;
                         }
                         if ("getTextBeforeCursor".equals(name)) {
+                            if (delayComposingReadback) return "";
                             int n = (Integer) args[0];
                             int start = Math.max(0, selStart - n);
                             return text.substring(start, selStart);
@@ -171,6 +173,8 @@ public class ImeDictationSessionTest {
         long nowUptimeMs = 10_000L;
         boolean hasMicPermission = true;
         boolean streamingEnabled = false;
+        @Nullable File streamingModelDir = null;
+        @Nullable String streamingRuntimePath = null;
         boolean hasAnyOfflineModel = true;
         boolean pauseAudioEnabled = true;
         boolean stopOnHideEnabled = false;
@@ -187,6 +191,7 @@ public class ImeDictationSessionTest {
         String recipientKey = "example.invalid|model";
         boolean fixApplied = false;
         int fixAnchorRecords = 0;
+        int nonSensitiveFixAnchors = 0;
         int fixFlushes = 0;
         int transportCalls = 0;
         OpenAiCompatibleClient.Result nextStyleResult = OpenAiCompatibleClient.Result.ok("Очищенный текст");
@@ -214,6 +219,9 @@ public class ImeDictationSessionTest {
                 @Override public void recordFixAnchor(InputConnection ic, EditorInfo info,
                                                       String committed, int session, boolean sensitive) {
                     fixAnchorRecords++;
+                    if (!sensitive && EditorTarget.isDictationLearningAllowed(info)) {
+                        nonSensitiveFixAnchors++;
+                    }
                 }
                 @Override public void flushFixObservation() { fixFlushes++; }
                 @Override public void clearFixObservation() {}
@@ -226,9 +234,9 @@ public class ImeDictationSessionTest {
                 @Override public void removeCallbacks(Runnable action) { delayedQueue.remove(action); }
                 @Override public boolean hasMicPermission() { return hasMicPermission; }
                 @Override public boolean isStreamingEnabled() { return streamingEnabled; }
-                @Override public File streamingModelDirectory() { return null; }
-                @Override public boolean hasStreamingModel() { return false; }
-                @Override public String streamingRuntimePath() { return null; }
+                @Override public File streamingModelDirectory() { return streamingModelDir; }
+                @Override public boolean hasStreamingModel() { return streamingModelDir != null; }
+                @Override public String streamingRuntimePath() { return streamingRuntimePath; }
                 @Override public boolean hasAnyOfflineModel() { return hasAnyOfflineModel; }
                 @Override public boolean isPauseAudioEnabled() { return pauseAudioEnabled; }
                 @Override public boolean isStopOnHideEnabled() { return stopOnHideEnabled; }
@@ -405,7 +413,7 @@ public class ImeDictationSessionTest {
 
     @Test
     public void passwordFieldStartOrMidDictationTaintBlocksServerAndFixes() {
-        // Part A: starting in a password field skips server post-processing and dictation fixes.
+        // Part A: starting in a password field skips server post-processing, fixes, and learning.
         Harness h = new Harness();
         h.processingEnabled = true;
         h.currentInfo = textEditor("org.example.login", 10,
@@ -419,15 +427,55 @@ public class ImeDictationSessionTest {
 
         assertEquals(0, h.transportCalls);
         assertFalse("DictationFixStore must not run in password field", h.fixApplied);
+        assertEquals("Learning anchor must never record for password field",
+                0, h.nonSensitiveFixAnchors);
         assertEquals("секретный пароль", h.editorBuffer.text.toString());
 
-        // Part B: touching a password field mid-dictation taints the active session permanently
-        // and cancels active server post-processing.
-        Harness h2 = new Harness();
-        h2.processingEnabled = true;
+        // Part B: starting in a normal strong-id field, touching a password field mid-recording,
+        // and returning to the original normal field keeps dictationSensitive sticky: no server
+        // request, no DictationFixStore application, and no learning anchor.
+        Harness hSticky = new Harness();
+        hSticky.processingEnabled = true;
         EditorInfo normalField = textEditor("org.example.notes", 20, InputType.TYPE_CLASS_TEXT);
         EditorInfo pwdField = textEditor("org.example.notes", 21,
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        hSticky.currentInfo = normalField;
+        hSticky.session.onStartInput(normalField, false);
+
+        hSticky.session.startCapture();
+        int taintedSeq = hSticky.session.getDictationSeq();
+        // Focus briefly enters a password field while recording, then returns to normalField
+        hSticky.currentInfo = pwdField;
+        hSticky.session.onStartInput(pwdField, false);
+        hSticky.currentInfo = normalField;
+        hSticky.session.onStartInput(normalField, false);
+
+        hSticky.session.finishCapture();
+        hSticky.session.onTextTranscribed("чувствительная фраза", taintedSeq);
+        hSticky.drainGatewayWork();
+
+        assertEquals("Sticky password taint must block server processing even after returning to normal field",
+                0, hSticky.transportCalls);
+        assertFalse("Sticky password taint must skip DictationFixStore", hSticky.fixApplied);
+        assertEquals("Sticky password taint must block fix learning even on normal field",
+                0, hSticky.nonSensitiveFixAnchors);
+        assertEquals("чувствительная фраза ", hSticky.editorBuffer.text.toString());
+
+        // Subsequent normal dictation on the same normal field must NOT inherit old taint.
+        hSticky.editorBuffer = new FakeEditorBuffer("");
+        hSticky.currentIc = hSticky.editorBuffer.asConnection();
+        hSticky.session.startCapture();
+        int cleanSeq = hSticky.session.getDictationSeq();
+        hSticky.session.finishCapture();
+        hSticky.session.onTextTranscribed("обычная фраза", cleanSeq);
+        hSticky.drainGatewayWork();
+        assertEquals("Next normal dictation must allow server processing again", 1, hSticky.transportCalls);
+        assertEquals("Очищенный текст ", hSticky.editorBuffer.text.toString());
+
+        // Part C: touching a password field while server post-processing is already active
+        // cancels the in-flight server task immediately.
+        Harness h2 = new Harness();
+        h2.processingEnabled = true;
         h2.currentInfo = normalField;
         h2.session.onStartInput(normalField, false);
 
@@ -513,6 +561,42 @@ public class ImeDictationSessionTest {
         assertFalse(h.editorBuffer.text.toString().contains("Очищенный текст"));
         assertTrue(h.uiLog.contains("closeDeferred"));
         assertEquals(ImeDictationSession.NOTICE_SUCCESS, h.session.getNoticeKind());
+    }
+
+    @Test
+    public void deferredCommitWithActiveConsentDeliversProcessedTextOnce() {
+        Harness h = new Harness();
+        h.processingEnabled = true;
+        EditorInfo strongField = textEditor("org.example.mail", 778, InputType.TYPE_CLASS_TEXT);
+        h.currentInfo = strongField;
+        h.editorBuffer = new FakeEditorBuffer("Тема");
+        h.editorBuffer.moveCursor(4);
+        h.currentIc = h.editorBuffer.asConnection();
+        h.session.onStartInput(strongField, false);
+
+        h.session.startCapture();
+        h.session.finishCapture();
+        h.session.onTextTranscribed("сырой текст", 1);
+        h.session.onFinishInput();
+        h.currentIc = null;
+        h.drainGatewayWork();
+
+        assertEquals(1, h.transportCalls);
+        assertTrue(h.session.hasPendingCommit());
+
+        // Return to the exact same field with consent still active -> inserts processed text once.
+        h.currentIc = h.editorBuffer.asConnection();
+        h.session.onStartInput(strongField, false);
+        h.session.onStartInputViewBegin(strongField);
+        h.session.onStartInputViewReady();
+
+        assertFalse(h.session.hasPendingCommit());
+        assertEquals("Тема Очищенный текст ", h.editorBuffer.text.toString());
+        assertEquals(ImeDictationSession.NOTICE_SUCCESS, h.session.getNoticeKind());
+
+        // Repeated onStartInputViewReady() must never re-insert the deferred text.
+        h.session.onStartInputViewReady();
+        assertEquals("Тема Очищенный текст ", h.editorBuffer.text.toString());
     }
 
     @Test
@@ -615,6 +699,107 @@ public class ImeDictationSessionTest {
         assertFalse(hRot.session.isRecording());
         assertFalse(hRot.micHeld);
         assertTrue(hRot.nativeLog.contains("cancelRec"));
+
+        // Case D: stopOnHide = true during rotation grace, window returns BEFORE timeout ->
+        // timer is removed and recording stays alive!
+        Harness hRotReturn = new Harness();
+        hRotReturn.stopOnHideEnabled = true;
+        hRotReturn.session.startCapture();
+        hRotReturn.session.onConfigurationChanged(Configuration.ORIENTATION_LANDSCAPE, 0, 411);
+        hRotReturn.session.onWindowHidden();
+        assertFalse("Rotation grace timer must be scheduled on hide", hRotReturn.delayedQueue.isEmpty());
+
+        hRotReturn.session.onWindowShown(false);
+        assertTrue("Returning before timeout must remove the rotation hold timer",
+                hRotReturn.delayedQueue.isEmpty());
+        assertTrue(hRotReturn.session.isRecording());
+        assertTrue(hRotReturn.micHeld);
+        assertFalse(hRotReturn.nativeLog.contains("cancelRec"));
+    }
+
+    @Test
+    public void streamingRotationPreservesBufferedPartialAndPendingDraftFinalResult() {
+        // Case 1: partial arrives DURING rotation hold while still recording -> buffered & flushed on return.
+        Harness hBuf = new Harness();
+        hBuf.streamingEnabled = true;
+        hBuf.streamingModelDir = new File("/tmp/fake-stream-model");
+        hBuf.streamingRuntimePath = "/tmp/libfake.so";
+        EditorInfo chatField = textEditor("org.example.chat", 0, InputType.TYPE_CLASS_TEXT);
+        hBuf.currentInfo = chatField;
+        hBuf.session.onStartInput(chatField, false);
+        hBuf.session.startCapture();
+        int bufSeq = hBuf.session.getDictationSeq();
+        hBuf.session.onStreamingResult("Привет", bufSeq, false, false);
+        assertEquals("Привет", hBuf.editorBuffer.text.toString());
+
+        hBuf.session.onConfigurationChanged(Configuration.ORIENTATION_LANDSCAPE, 0, 411);
+        hBuf.session.onFinishInputView(false);
+        hBuf.session.onWindowHidden();
+        hBuf.session.onFinishInput();
+
+        // Partial arrives while host editor is detached during rotation
+        hBuf.session.onStreamingResult("Привет как дела", bufSeq, false, false);
+        assertTrue(hBuf.session.isStreamingActive());
+
+        // Host recreates editor keeping previous text; buffered partial flushes cleanly
+        hBuf.editorBuffer = new FakeEditorBuffer("Привет");
+        hBuf.currentIc = hBuf.editorBuffer.asConnection();
+        hBuf.session.onStartInput(chatField, false);
+        hBuf.session.onStartInputViewBegin(chatField);
+        hBuf.session.onStartInputViewReady();
+        hBuf.session.onWindowShown(false);
+        assertEquals("Привет как дела", hBuf.editorBuffer.text.toString());
+
+        hBuf.session.finishCapture();
+        hBuf.session.onStreamingResult("Привет как дела сегодня", bufSeq, true, false);
+        assertEquals("Привет как дела сегодня ", hBuf.editorBuffer.text.toString());
+        assertFalse(hBuf.session.isStreamingActive());
+
+        // Case 2 (F5): final result queued in nextStreamingResult while awaiting draft confirmation
+        // survives rotation instead of being dropped.
+        Harness h = new Harness();
+        h.streamingEnabled = true;
+        h.streamingModelDir = new File("/tmp/fake-stream-model");
+        h.streamingRuntimePath = "/tmp/libfake.so";
+
+        EditorInfo field = textEditor("org.example.chat", 0, InputType.TYPE_CLASS_TEXT);
+        h.currentInfo = field;
+        // Simulate an editor that delays confirming the composing draft on first partial.
+        h.editorBuffer.delayComposingReadback = true;
+        h.currentIc = h.editorBuffer.asConnection();
+        h.session.onStartInput(field, false);
+
+        h.session.startCapture();
+        assertTrue(h.session.isStreamingActive());
+        int seq = h.session.getDictationSeq();
+
+        // 1. Partial arrives while editor readback lags -> enters awaitingEditor()
+        h.session.onStreamingResult("Привет", seq, false, false);
+        // 2. User stops recording and final transcript arrives BEFORE editor confirmed draft
+        h.session.finishCapture();
+        h.session.onStreamingResult("Привет мир", seq, true, false);
+        assertTrue("Final result must still be pending while draft awaits confirmation",
+                h.session.isAwaitingTranscript());
+
+        // 3. Screen rotates BEFORE confirmation completes -> pending final MUST migrate to
+        // rotation buffer instead of being dropped!
+        h.session.onConfigurationChanged(Configuration.ORIENTATION_LANDSCAPE, 0, 411);
+        h.session.onFinishInputView(false);
+        h.session.onWindowHidden();
+        h.session.onFinishInput();
+
+        // 4. Activity recreates the same weak-id field in landscape (clearing uncommitted draft)
+        h.editorBuffer = new FakeEditorBuffer("");
+        h.currentIc = h.editorBuffer.asConnection();
+        h.session.onStartInput(field, false);
+        h.session.onStartInputViewBegin(field);
+        h.session.onStartInputViewReady();
+        h.session.onWindowShown(false);
+
+        assertFalse("Migrated final result must complete streaming cleanly after rotation",
+                h.session.isStreamingActive());
+        assertFalse(h.session.isAwaitingTranscript());
+        assertEquals("Привет мир ", h.editorBuffer.text.toString());
     }
 
     @Test
