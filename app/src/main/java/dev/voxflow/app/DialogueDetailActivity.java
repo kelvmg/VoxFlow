@@ -217,6 +217,7 @@ public class DialogueDetailActivity extends AppCompatActivity
             return;
         }
         final String consentedRecipient = PostProcessingSettings.recipientKey(this);
+        final long currentRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
         final int expectedRevision = entry.revision;
         String host = PostProcessingSettings.displayHost(this);
         String model = PostProcessingSettings.getModel(this);
@@ -226,6 +227,10 @@ public class DialogueDetailActivity extends AppCompatActivity
         String template = DialoguePrompt.buildTemplate(
                 turn.sourceLang, turn.targetLang, Collections.emptyList(), glossary, false);
         final PostProcessor.Config consentedConfig = PostProcessor.Config.forDialogue(this, template);
+        if (PostProcessingSettings.hasDialogueConsentFor(this, consentedRecipient)) {
+            executeSingleTurnRetry(turn, consentedRecipient, expectedRevision, consentedConfig);
+            return;
+        }
         String body = glossaryCount > 0
                 ? getString(R.string.dialogue_single_retry_body_glossary, host, model, glossaryCount)
                 : getString(R.string.dialogue_single_retry_body, host, model);
@@ -234,10 +239,12 @@ public class DialogueDetailActivity extends AppCompatActivity
                 .setMessage(body)
                 .setNegativeButton(R.string.variant_cancel, null)
                 .setPositiveButton(R.string.dialogue_single_retry_btn, (d, w) -> {
-                    if (!consentedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+                    if (!consentedRecipient.equals(PostProcessingSettings.recipientKey(this))
+                            || currentRevocationEpoch != PostProcessingSettings.getGlobalRevocationEpoch(this)) {
                         Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
                         return;
                     }
+                    PostProcessingSettings.recordDialogueConsent(this, consentedRecipient);
                     executeSingleTurnRetry(turn, consentedRecipient, expectedRevision, consentedConfig);
                 })
                 .show();

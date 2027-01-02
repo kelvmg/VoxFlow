@@ -285,6 +285,66 @@ public class PostProcessingConsentNegativeTest {
         }
     }
 
+    @Test
+    public void dialogueAndNoteAiConsentsPersistPerRecipientAndResetOnChangeOrRevocation() throws Exception {
+        try (CountingServer server = new CountingServer()) {
+            Context ctx = isolatedContext(server, "model-a");
+            String origUrl = PostProcessingSettings.getEndpoint(ctx);
+            String recipient = PostProcessingSettings.recipientKey(ctx);
+
+            assertFalse(PostProcessingSettings.hasDialogueConsent(ctx));
+            assertFalse(PostProcessingSettings.hasDialogueConsentFor(ctx, recipient));
+            assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmedFor(ctx, recipient));
+
+            // Mismatched recipient must be rejected.
+            PostProcessingSettings.recordDialogueConsent(ctx, "evil.invalid|model-a");
+            PostProcessingSettings.confirmNoteAiDestinationFor(ctx, "evil.invalid|model-a");
+            assertFalse(PostProcessingSettings.hasDialogueConsent(ctx));
+            assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmed(ctx));
+
+            // Recording for exact recipient persists.
+            PostProcessingSettings.recordDialogueConsent(ctx, recipient);
+            PostProcessingSettings.confirmNoteAiDestinationFor(ctx, recipient);
+            assertTrue(PostProcessingSettings.hasDialogueConsentFor(ctx, recipient));
+            assertTrue(PostProcessingSettings.isNoteAiDestinationConfirmedFor(ctx, recipient));
+
+            // Switching to Style mode keeps keyboard translation consent intact for instant re-enable.
+            assertTrue(PostProcessingSettings.enableTranslationMode(ctx, recipient, TranslationSettings.ENGLISH));
+            assertTrue(PostProcessingSettings.enableProcessingMode(ctx, recipient));
+            assertTrue(PostProcessingSettings.hasProcessingConsentFor(ctx, recipient));
+            assertTrue(PostProcessingSettings.hasTranslationConsentFor(ctx, recipient));
+
+            // Explicit reset clears ALL 4 consents atomically.
+            PostProcessingSettings.RevocationReport report = PostProcessingSettings.revokeConsentsAndDisable(ctx);
+            assertTrue(report.persisted);
+            assertEquals(4, report.clearedConsents);
+            assertFalse(PostProcessingSettings.hasProcessingConsent(ctx));
+            assertFalse(PostProcessingSettings.hasTranslationConsent(ctx));
+            assertFalse(PostProcessingSettings.hasDialogueConsent(ctx));
+            assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmed(ctx));
+
+            // Model change clears dialogue & note AI consents and returning does not restore them.
+            PostProcessingSettings.recordDialogueConsent(ctx, recipient);
+            PostProcessingSettings.confirmNoteAiDestinationFor(ctx, recipient);
+            PostProcessingSettings.setModel(ctx, "model-b");
+            assertFalse(PostProcessingSettings.hasDialogueConsent(ctx));
+            assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmed(ctx));
+            PostProcessingSettings.setModel(ctx, "model-a");
+            assertFalse(PostProcessingSettings.hasDialogueConsent(ctx));
+            assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmed(ctx));
+
+            // Host change also clears dialogue & note AI consents and returning does not restore them.
+            PostProcessingSettings.recordDialogueConsent(ctx, recipient);
+            PostProcessingSettings.confirmNoteAiDestinationFor(ctx, recipient);
+            assertTrue(PostProcessingSettings.setEndpoint(ctx, "http://localhost:" + server.port()));
+            assertFalse(PostProcessingSettings.hasDialogueConsent(ctx));
+            assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmed(ctx));
+            assertTrue(PostProcessingSettings.setEndpoint(ctx, origUrl));
+            assertFalse(PostProcessingSettings.hasDialogueConsent(ctx));
+            assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmed(ctx));
+        }
+    }
+
     private static void runExpectDisabled(String input, PostProcessor.Config cfg) throws Exception {
         LinkedBlockingQueue<String[]> out = new LinkedBlockingQueue<>();
         PostProcessor.runOnce(input, cfg, (t, e) -> out.add(new String[]{t, e}));

@@ -1170,17 +1170,23 @@ public class DialogueActivity extends AppCompatActivity
         final String glossary = VariantStore.glossaryPrefix(this);
         final int glossaryCount = VariantStore.glossaryCount(this);
 
+        final long currentRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
         if (isPreBoundaryTurn) {
-            // Saved pre-boundary history turns are NEVER covered by new-phrase session consent;
-            // require explicit single-phrase consent and send with zero conversation context.
+            // Saved pre-boundary history turns are ALWAYS sent with zero conversation context.
+            String template = DialoguePrompt.buildTemplate(
+                    turn.sourceLang, turn.targetLang, Collections.emptyList(), glossary, false);
+            final PostProcessor.Config consentedConfig = PostProcessor.Config.forDialogue(this, template);
+            if (PostProcessingSettings.hasDialogueConsentFor(this, currentRecipient)) {
+                consentedRecipientKey = currentRecipient;
+                consentedRevocationEpoch = currentRevocationEpoch;
+                executeTranslationForTurn(turn, currentRecipient, consentedConfig, false);
+                return;
+            }
             String host = PostProcessingSettings.displayHost(this);
             String model = PostProcessingSettings.getModel(this);
             String msg = glossaryCount > 0
                     ? getString(R.string.dialogue_single_retry_body_glossary, host, model, glossaryCount)
                     : getString(R.string.dialogue_single_retry_body, host, model);
-            String template = DialoguePrompt.buildTemplate(
-                    turn.sourceLang, turn.targetLang, Collections.emptyList(), glossary, false);
-            final PostProcessor.Config consentedConfig = PostProcessor.Config.forDialogue(this, template);
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.dialogue_single_retry_title)
                     .setMessage(msg)
@@ -1191,19 +1197,21 @@ public class DialogueActivity extends AppCompatActivity
                         updateVisualState();
                     })
                     .setPositiveButton(R.string.dialogue_single_retry_btn, (d, w) -> {
-                        if (!currentRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+                        if (!currentRecipient.equals(PostProcessingSettings.recipientKey(this))
+                                || currentRevocationEpoch != PostProcessingSettings.getGlobalRevocationEpoch(this)) {
                             Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
                             return;
                         }
+                        PostProcessingSettings.recordDialogueConsent(this, currentRecipient);
+                        consentedRecipientKey = currentRecipient;
+                        consentedRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
                         executeTranslationForTurn(turn, currentRecipient, consentedConfig, false);
                     })
                     .show();
             return;
         }
 
-        final long currentRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
-        if (!currentRecipient.equals(consentedRecipientKey)
-                || consentedRevocationEpoch != currentRevocationEpoch) {
+        if (!PostProcessingSettings.hasDialogueConsentFor(this, currentRecipient)) {
             String host = PostProcessingSettings.displayHost(this);
             String model = PostProcessingSettings.getModel(this);
             String body = getString(R.string.dialogue_resume_consent_body, host, model);
@@ -1226,6 +1234,7 @@ public class DialogueActivity extends AppCompatActivity
                             Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
                             return;
                         }
+                        PostProcessingSettings.recordDialogueConsent(this, currentRecipient);
                         consentedRecipientKey = currentRecipient;
                         consentedRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
                         executeTranslationForTurn(turn, currentRecipient, null, true);
@@ -1233,6 +1242,8 @@ public class DialogueActivity extends AppCompatActivity
                     .show();
             return;
         }
+        consentedRecipientKey = currentRecipient;
+        consentedRevocationEpoch = currentRevocationEpoch;
         executeTranslationForTurn(turn, currentRecipient, null, true);
     }
 

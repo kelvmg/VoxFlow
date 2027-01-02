@@ -214,6 +214,8 @@ public class VoxFlow040DeviceTest {
         android.content.SharedPreferences ppPrefs = PostProcessingSettings.prefs(context);
         String prevProcConsent = ppPrefs.getString("consented_processing_recipient", null);
         String prevTransConsent = ppPrefs.getString("consented_translation_recipient", null);
+        String prevDialogueConsent = ppPrefs.getString("consented_dialogue_recipient", null);
+        String prevNoteAiConsent = ppPrefs.getString("note_ai_confirmed_target", null);
         boolean prevFaceToFace = DialogueSettings.isFaceToFace(context);
 
         android.content.SharedPreferences mirrorPrefs =
@@ -345,6 +347,12 @@ public class VoxFlow040DeviceTest {
                     if (!prevTransConsent.equals(ppPrefs.getString("consented_translation_recipient", null))) {
                         cleanupProblems.append("translation consent restore mismatch; ");
                     }
+                }
+                if (prevDialogueConsent != null && !prevDialogueConsent.isEmpty()) {
+                    PostProcessingSettings.recordDialogueConsent(context, prevDialogueConsent);
+                }
+                if (prevNoteAiConsent != null && !prevNoteAiConsent.isEmpty()) {
+                    PostProcessingSettings.confirmNoteAiDestinationFor(context, prevNoteAiConsent);
                 }
                 if (prevProcessing) {
                     PostProcessingSettings.setEnabled(context, true);

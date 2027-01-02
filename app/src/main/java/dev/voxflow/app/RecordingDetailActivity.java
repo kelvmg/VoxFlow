@@ -1660,14 +1660,19 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         entry = store.getById(entryId);
         if (entry == null) return;
 
-        // Explicit per-operation disclosure & consent separate from keyboard M2 consent.
+        // One-time disclosure & consent per server host+model (cleared on server/model change or consent reset).
         final String consentedRecipient = PostProcessingSettings.recipientKey(this);
-        String host = PostProcessingSettings.displayHost(this);
-        String model = PostProcessingSettings.getModel(this);
-        int glossaryCount = VariantStore.glossaryCount(this);
+        final long currentRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
         List<RecorderMark> marks = entry == null ? new ArrayList<>() : RecorderMark.decodeList(entry.marksJson);
         String promptTemplate = JournalAiTemplates.buildPromptTemplate(instruction, marks);
         final PostProcessor.Config consentedConfig = PostProcessor.Config.forJournalAnalysis(this, promptTemplate);
+        if (PostProcessingSettings.isNoteAiDestinationConfirmedFor(this, consentedRecipient)) {
+            executeAiSummaryConfirmed(templateLabel, sourceText, consentedRecipient, consentedConfig);
+            return;
+        }
+        String host = PostProcessingSettings.displayHost(this);
+        String model = PostProcessingSettings.getModel(this);
+        int glossaryCount = VariantStore.glossaryCount(this);
         StringBuilder disclosure = new StringBuilder();
         disclosure.append(host).append(" · ").append(model).append("\n\n");
         disclosure.append(glossaryCount > 0
@@ -1682,10 +1687,12 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 .setMessage(disclosure.toString())
                 .setNegativeButton(R.string.variant_cancel, null)
                 .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
-                    if (!consentedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+                    if (!consentedRecipient.equals(PostProcessingSettings.recipientKey(this))
+                            || currentRevocationEpoch != PostProcessingSettings.getGlobalRevocationEpoch(this)) {
                         Snackbar.make(summaryInput, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
                         return;
                     }
+                    PostProcessingSettings.confirmNoteAiDestinationFor(this, consentedRecipient);
                     executeAiSummaryConfirmed(templateLabel, sourceText, consentedRecipient, consentedConfig);
                 })
                 .show();

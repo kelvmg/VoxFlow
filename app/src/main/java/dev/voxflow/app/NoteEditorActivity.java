@@ -1286,25 +1286,32 @@ public class NoteEditorActivity extends AppCompatActivity {
         sheet.show();
     }
 
-    /** Whole-note AI processing always asks explicit "Send" confirmation per Handoff.md §2. */
+    /** Asks explicit confirmation once per server host+model; cleared on server/model change or consent reset. */
     private void confirmSendWholeNoteAndRun(String templateLabel, String instruction, String body) {
         final String consentedRecipient = PostProcessingSettings.recipientKey(this);
+        final long currentRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
+        String promptTemplate = JournalAiTemplates.buildPromptTemplate(instruction, Collections.emptyList());
+        final PostProcessor.Config consentedConfig = PostProcessor.Config.forJournalAnalysis(this, promptTemplate);
+        if (PostProcessingSettings.isNoteAiDestinationConfirmedFor(this, consentedRecipient)) {
+            runAiOnNote(templateLabel, instruction, body, consentedRecipient, consentedConfig);
+            return;
+        }
         String destination = PostProcessingSettings.displayHost(this) + " · " + PostProcessingSettings.getModel(this);
         int glossaryCount = VariantStore.glossaryCount(this);
         String disclosure = glossaryCount > 0
                 ? getString(R.string.note_ai_disclosure_glossary, glossaryCount)
                 : getString(R.string.note_ai_disclosure);
-        String promptTemplate = JournalAiTemplates.buildPromptTemplate(instruction, Collections.emptyList());
-        final PostProcessor.Config consentedConfig = PostProcessor.Config.forJournalAnalysis(this, promptTemplate);
         new MaterialAlertDialogBuilder(this)
                 .setTitle(templateLabel)
                 .setMessage(destination + "\n\n" + disclosure)
                 .setNegativeButton(R.string.variant_cancel, null)
                 .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
-                    if (!consentedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+                    if (!consentedRecipient.equals(PostProcessingSettings.recipientKey(this))
+                            || currentRevocationEpoch != PostProcessingSettings.getGlobalRevocationEpoch(this)) {
                         makeAnchoredSnackbar(R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
                         return;
                     }
+                    PostProcessingSettings.confirmNoteAiDestinationFor(this, consentedRecipient);
                     runAiOnNote(templateLabel, instruction, body, consentedRecipient, consentedConfig);
                 })
                 .show();

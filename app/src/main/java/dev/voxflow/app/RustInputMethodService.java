@@ -1087,14 +1087,23 @@ public class RustInputMethodService extends InputMethodService {
             return;
         }
         View triggerView = inputView != null ? inputView.findViewById(R.id.translation_trigger) : null;
+        String currentRecipient = PostProcessingSettings.recipientKey(this);
         boolean processingOn = PostProcessingSettings.isEnabled(this);
         if (!processingOn) {
+            if (!styleRouter.hasActiveAppRule()
+                    && PostProcessingSettings.hasProcessingConsentFor(this, currentRecipient)
+                    && PostProcessingSettings.hasTranslationConsentFor(this, currentRecipient)) {
+                clearSessionStyleOverride();
+                PostProcessingSettings.enableTranslationMode(this, currentRecipient, language);
+                translationPanel.close();
+                return;
+            }
             translationPanel.closeSilently();
             sheetController.showConsentSheet(triggerView,
                     ImeSheetController.ConsentMode.PROCESSING_AND_TRANSLATION, -1, language);
             return;
         }
-        if (!TranslationSettings.featureEnabled(this) || !PostProcessingSettings.hasTranslationConsent(this)) {
+        if (!PostProcessingSettings.hasTranslationConsentFor(this, currentRecipient)) {
             translationPanel.closeSilently();
             sheetController.showConsentSheet(triggerView,
                     ImeSheetController.ConsentMode.TRANSLATION_ONLY, -1, language);
@@ -1107,7 +1116,11 @@ public class RustInputMethodService extends InputMethodService {
                     -1, VariantStore.getSelected(this));
             setSessionStyleOverride(false, resolvedStyle);
         }
-        TranslationSettings.select(this, language);
+        if (!TranslationSettings.featureEnabled(this)) {
+            PostProcessingSettings.enableTranslationMode(this, currentRecipient, language);
+        } else {
+            TranslationSettings.select(this, language);
+        }
         translationPanel.close();
     }
 
