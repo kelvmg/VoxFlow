@@ -106,22 +106,56 @@ public class RustInputMethodService extends InputMethodService {
     private String noticeText;
     private static final long SUCCESS_NOTICE_MS = 2000;
     private String committedText;
-    private static final int RETRY_NONE = 0;
-    private static final int RETRY_PROCESSING = 1;
-    private static final int RETRY_TRANSLATION = 2;
-    private boolean retryAvailable = false;
-    private int retryKind = RETRY_NONE;
-    private String retryRaw;
-    private PostProcessor.Config retryConfig;
-    private StreamingComposition.CommittedText retryStreamingText;
-    private EditorTarget retryTarget;
-    private int retrySession = -1;
-    private static final int RECOVERY_NONE = 0;
-    private static final int RECOVERY_RAW_IN_FIELD = 1;
-    private static final int RECOVERY_STYLED_IN_FIELD = 2;
-    private static final int RECOVERY_FIELD_CHANGED = 3;
-    private static final int RECOVERY_DEFERRED = 4;
-    private int recoveryKind = RECOVERY_NONE;
+    private final ImePostProcessingController postProc = new ImePostProcessingController(
+            ImePostProcessingController.createProductionRunner(this));
+    private final ImePostProcessingController.Host postProcHost = new ImePostProcessingController.Host() {
+        @Override public int currentDictationSeq() { return dictationSeq; }
+        @Override public int currentInputSession() { return inputSession; }
+        @Override public int currentTargetInputSession() { return targetInputSession; }
+        @Override public boolean isDictationSensitiveOrPassword() {
+            return dictationSensitive || isPasswordEditor(getCurrentInputEditorInfo());
+        }
+        @Override public boolean isEffectiveProcessingEnabled() { return effectiveProcessingEnabled(); }
+        @Override public boolean isWindowVisible() { return windowVisible; }
+        @Override public PostProcessor.Config getDictationConfig() { return dictationConfig; }
+        @Override public void setDictationConfig(PostProcessor.Config config) { dictationConfig = config; }
+        @Override public String getCommittedText() { return committedText; }
+        @Override public InputConnection getInputConnection() { return getCurrentInputConnection(); }
+        @Override public boolean isCommittedBatchValid(InputConnection ic, int seq) {
+            return committedGuard != null && committedGuard.operationId == seq && committedGuard.verify(ic);
+        }
+        @Override public boolean editorStillSame(EditorTarget target, int session) {
+            return RustInputMethodService.this.editorStillSame(target, session);
+        }
+        @Override public boolean deliverDictationText(String text, int seq, EditorTarget target, String rawFallback) {
+            return RustInputMethodService.this.deliverDictationText(text, seq, target, rawFallback);
+        }
+        @Override public boolean replaceDictationText(String text, int seq, EditorTarget target,
+                                                      String inserted,
+                                                      StreamingComposition.CommittedText streamingText) {
+            return RustInputMethodService.this.replaceDictationText(text, seq, target, inserted, streamingText);
+        }
+        @Override public void handleNoSpeech() { RustInputMethodService.this.handleNoSpeech(); }
+        @Override public void finishDictationUi() { RustInputMethodService.this.finishDictationUi(); }
+        @Override public void updateUiState() { RustInputMethodService.this.updateUiState(); }
+        @Override public void clearNotice() { setNotice(NOTICE_NONE, null, 0); }
+        @Override public void showSuccessNotice() { setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS); }
+        @Override public void clearCommittedGuard() { committedGuard = null; }
+        @Override public String describeFailure(String error, int timeoutMs) {
+            return postProcessingFailure(error, timeoutMs);
+        }
+        @Override public String emptyResultMessage() { return getString(R.string.ime_empty); }
+        @Override public void presentIssue(ImeSheetController.SheetKind kind, String reason) {
+            presentIssueSheetOrLetterState(kind, reason);
+        }
+        @Override public void presentFailure(boolean translationFailed, String reason) {
+            presentPostProcessingFailure(translationFailed, reason);
+        }
+        @Override public void showTranslationFailedBackgroundToast() {
+            android.widget.Toast.makeText(getApplicationContext(), R.string.translation_failed,
+                    android.widget.Toast.LENGTH_LONG).show();
+        }
+    };
     private long recordingStartedAt = 0;
     private final Runnable recordingTick = new Runnable() {
         @Override
@@ -163,7 +197,6 @@ public class RustInputMethodService extends InputMethodService {
     private final AudioFocusPauser audioPauser = new AudioFocusPauser();
     private final MicSilenceMonitor micSilenceMonitor = new MicSilenceMonitor();
     private boolean pauseAudioActive = false;
-    private boolean postProcessingInPlace = false;
     // Whether an editor is currently focused/started for input. Tracked via
     // onStartInput/onFinishInput because getCurrentInputConnection() returns a
     // non-null no-op connection when nothing is focused, so commitText would be
@@ -210,9 +243,6 @@ public class RustInputMethodService extends InputMethodService {
     // text that is about to arrive.
     private boolean awaitingTranscript = false;
 
-    private PostProcessor.Task postProcessingTask = null;
-    private boolean postProcessingActive = false;
-    private StreamingComposition.CommittedText activeStreamingCommit = null;
     // Bumped when a new dictation starts, so an old "notice" cannot reset the
     // status line over the new state.
     private int noticeToken = 0;
@@ -245,7 +275,7 @@ public class RustInputMethodService extends InputMethodService {
             return;
         }
         if (!windowVisible && isStopOnHideEnabled()
-                && (isRecording || awaitingTranscript || postProcessingActive)) {
+                && (isRecording || awaitingTranscript || postProc.isActive())) {
             if (isRecording || awaitingTranscript) {
                 try { cancelRecording(); } catch (Throwable ignored) { }
             }
@@ -500,8 +530,8 @@ public class RustInputMethodService extends InputMethodService {
                             PostProcessingSettings.setLocalMode(RustInputMethodService.this);
                         }
                         clearRetry();
-                        recoveryKind = RECOVERY_NONE;
-                        if (postProcessingActive) {
+                        postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_NONE);
+                        if (postProc.isActive()) {
                             invalidateDictation();
                         }
                         sheetController.close();
@@ -551,7 +581,7 @@ public class RustInputMethodService extends InputMethodService {
                     }
                     @Override public void onKeepExistingText() {
                         clearRetry();
-                        recoveryKind = RECOVERY_NONE;
+                        postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_NONE);
                         lastErrorReason = null;
                         sheetController.close();
                     }
@@ -561,7 +591,7 @@ public class RustInputMethodService extends InputMethodService {
                     }
                     @Override public void onCancelDeferredCommit() {
                         clearPendingCommit();
-                        recoveryKind = RECOVERY_NONE;
+                        postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_NONE);
                         sheetController.close();
                     }
                     @Override public void onOpenToolsFromSettings() {
@@ -831,7 +861,7 @@ public class RustInputMethodService extends InputMethodService {
         emojiToggle = root.findViewById(R.id.ime_emoji_toggle);
         Haptics.attachKeyTap(emojiToggle);
         emojiToggle.setOnClickListener(v -> {
-            if (isBottomBarLocked() || postProcessingActive) return;
+            if (isBottomBarLocked() || postProc.isActive()) return;
             closeOverlayPanelsSilently();
             showEmojiRow(!emojiToggle.isSelected());
         });
@@ -1138,15 +1168,10 @@ public class RustInputMethodService extends InputMethodService {
         if (sheetController == null) return;
         closeOverlayPanelsSilently();
         showEmojiRow(false);
-        if (recoveryKind == RECOVERY_STYLED_IN_FIELD && retryAvailable && retryKind == RETRY_TRANSLATION) {
-            sheetController.showIssueSheet(ImeSheetController.SheetKind.FAILED, null, null);
-        } else if (recoveryKind == RECOVERY_RAW_IN_FIELD && retryAvailable && retryKind == RETRY_PROCESSING) {
-            sheetController.showIssueSheet(ImeSheetController.SheetKind.ERROR, null, lastErrorReason);
-        } else if (recoveryKind == RECOVERY_DEFERRED && pendingCommit != null) {
-            sheetController.showIssueSheet(ImeSheetController.SheetKind.DEFERRED, null, null);
-        } else if (recoveryKind == RECOVERY_FIELD_CHANGED) {
-            sheetController.showIssueSheet(ImeSheetController.SheetKind.MOVED, null, null);
-        }
+        ImeSheetController.SheetKind kind = postProc.resolveRecoverySheet(pendingCommit != null);
+        if (kind == null) return;
+        String reason = kind == ImeSheetController.SheetKind.ERROR ? lastErrorReason : null;
+        sheetController.showIssueSheet(kind, null, reason);
     }
 
     private void clearPendingCommit() {
@@ -1219,11 +1244,7 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void onRetryRequested() {
-        if (retryKind == RETRY_TRANSLATION) {
-            retryTranslation();
-        } else {
-            retryProcessing();
-        }
+        postProc.onRetryRequested(postProcHost);
     }
 
     private void cancelCurrent() {
@@ -1248,148 +1269,13 @@ public class RustInputMethodService extends InputMethodService {
             updateUiState();
             return;
         }
-        if (awaitingTranscript || postProcessingActive) {
+        if (awaitingTranscript || postProc.isActive()) {
             if (awaitingTranscript) {
                 try { cancelRecording(); } catch (Throwable ignored) { }
             }
             invalidateDictation();
             finishDictationUi();
         }
-    }
-
-    private void retryProcessing() {
-        if (!retryAvailable || retryKind == RETRY_TRANSLATION || retryRaw == null) return;
-        if (dictationSensitive || isPasswordEditor(getCurrentInputEditorInfo()) || !effectiveProcessingEnabled()) {
-            clearRetry();
-            recoveryKind = RECOVERY_NONE;
-            updateUiState();
-            return;
-        }
-        InputConnection ic = getCurrentInputConnection();
-        boolean streamingValid = retryStreamingText != null && retrySession == inputSession
-                && retryStreamingText.matches(ic);
-        boolean batchValid = retryStreamingText == null && committedGuard != null
-                && committedGuard.operationId == dictationSeq && committedGuard.verify(ic);
-        if (ic == null || !editorStillSame(retryTarget, retrySession)
-                || (!streamingValid && !batchValid)) {
-            clearRetry();
-            committedGuard = null;
-            recoveryKind = RECOVERY_FIELD_CHANGED;
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
-            return;
-        }
-        String inserted = committedText;
-        if (inserted == null) {
-            clearRetry();
-            committedGuard = null;
-            recoveryKind = RECOVERY_FIELD_CHANGED;
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
-            return;
-        }
-        PostProcessor.Config base = retryConfig != null ? retryConfig : dictationConfig;
-        if (base == null
-                || !PostProcessingSettings.isConsentedProcessingActive(this, base.consentEpoch, base.recipientKey)
-                || PostProcessingSettings.getGlobalRevocationEpoch(this) != base.revocationEpoch
-                || !PostProcessingSettings.isConfigured(this)
-                || !base.matchesCurrentServer()) {
-            clearRetry();
-            recoveryKind = RECOVERY_NONE;
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.NO_SERVER, null);
-            return;
-        }
-        String raw = retryRaw;
-        EditorTarget target = retryTarget;
-        StreamingComposition.CommittedText streamingText = retryStreamingText;
-        dictationConfig = base.forRetry();
-        clearRetry();
-        recoveryKind = RECOVERY_NONE;
-        setNotice(NOTICE_NONE, null, 0);
-        // Keep the raw transcript in the field until the new answer is ready:
-        // a cancelled or failed retry must not leave the user with an empty
-        // field.
-        startPostProcessing(raw, dictationSeq, target, inserted, dictationConfig, streamingText);
-    }
-
-    private void retryTranslation() {
-        if (!retryAvailable || retryKind != RETRY_TRANSLATION || retryRaw == null || retryConfig == null) {
-            return;
-        }
-        if (dictationSensitive || isPasswordEditor(getCurrentInputEditorInfo()) || !effectiveProcessingEnabled()) {
-            clearRetry();
-            recoveryKind = RECOVERY_NONE;
-            updateUiState();
-            return;
-        }
-        InputConnection ic = getCurrentInputConnection();
-        boolean streamingValid = retryStreamingText != null && retrySession == inputSession
-                && retryStreamingText.matches(ic);
-        boolean batchValid = retryStreamingText == null && committedGuard != null
-                && committedGuard.operationId == dictationSeq && committedGuard.verify(ic);
-        if (ic == null || !editorStillSame(retryTarget, retrySession)
-                || (!streamingValid && !batchValid)) {
-            clearRetry();
-            committedGuard = null;
-            recoveryKind = RECOVERY_FIELD_CHANGED;
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
-            return;
-        }
-        String inserted = committedText;
-        if (inserted == null) {
-            clearRetry();
-            committedGuard = null;
-            recoveryKind = RECOVERY_FIELD_CHANGED;
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
-            return;
-        }
-        PostProcessor.Config trConfig = retryConfig.forTranslationRetry();
-        if (trConfig == null) {
-            clearRetry();
-            recoveryKind = RECOVERY_NONE;
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.NO_SERVER, null);
-            return;
-        }
-        String styled = retryRaw;
-        EditorTarget target = retryTarget;
-        StreamingComposition.CommittedText streamingText = retryStreamingText;
-        int seq = dictationSeq;
-        clearRetry();
-        recoveryKind = RECOVERY_NONE;
-        postProcessingActive = true;
-        postProcessingInPlace = true;
-        activeStreamingCommit = streamingText;
-        setNotice(NOTICE_NONE, null, 0);
-        updateUiState();
-
-        postProcessingTask = PostProcessor.runTranslationOnly(styled, trConfig, (translated, error) -> {
-            if (seq != dictationSeq) return;
-            postProcessingTask = null;
-            postProcessingActive = false;
-            postProcessingInPlace = false;
-            activeStreamingCommit = null;
-            if ("disabled".equals(error)) {
-                finishDictationUi();
-                return;
-            }
-            if (error != null || translated == null || translated.trim().isEmpty()) {
-                finishDictationUi();
-                if (editorStillSame(target, targetInputSession) && trConfig.forTranslationRetry() != null) {
-                    rememberTranslationRetry(styled, target, streamingText, trConfig);
-                    recoveryKind = RECOVERY_STYLED_IN_FIELD;
-                }
-                presentPostProcessingFailure(true, null);
-                return;
-            }
-            if (trConfig.forTranslationRetry() == null) {
-                finishDictationUi();
-                return;
-            }
-            boolean replaced = replaceDictationText(translated, seq, target, inserted, streamingText);
-            if (replaced) {
-                clearRetry();
-                recoveryKind = RECOVERY_NONE;
-                setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
-            }
-        });
     }
 
     private boolean editorStillSame(EditorTarget target, int session) {
@@ -1400,20 +1286,16 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void clearRetry() {
-        retryAvailable = false;
-        retryKind = RETRY_NONE;
-        retryRaw = null;
-        retryConfig = null;
-        retryStreamingText = null;
-        retryTarget = null;
-        retrySession = -1;
+        postProc.clearRetry();
     }
 
     private void clearRecoveryAndRetryOnEdit() {
         committedGuard = null;
-        if (retryAvailable || recoveryKind != RECOVERY_NONE || lastErrorReason != null) {
+        if (postProc.isRetryAvailable()
+                || postProc.getRecoveryKind() != ImePostProcessingController.RECOVERY_NONE
+                || lastErrorReason != null) {
             clearRetry();
-            recoveryKind = RECOVERY_NONE;
+            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_NONE);
             lastErrorReason = null;
             if (noticeKind == NOTICE_ERROR) {
                 noticeKind = NOTICE_NONE;
@@ -1541,7 +1423,7 @@ public class RustInputMethodService extends InputMethodService {
      */
     private void syncKeepScreenOn() {
         boolean keepOn = windowVisible && (isRecording || awaitingTranscript
-                || recordPendingLoad || postProcessingActive || streaming != null);
+                || recordPendingLoad || postProc.isActive() || streaming != null);
         if (inputView != null) {
             inputView.setKeepScreenOn(keepOn);
         }
@@ -1837,7 +1719,7 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private boolean captureBusy() {
-        return isRecording || awaitingTranscript || postProcessingActive;
+        return isRecording || awaitingTranscript || postProc.isActive();
     }
 
     private boolean isBottomBarLocked() {
@@ -1853,7 +1735,7 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void cancelBatchPostProcessingOnManualEdit() {
-        if (postProcessingActive) {
+        if (postProc.isActive()) {
             invalidateDictation();
             updateUiState();
         }
@@ -1965,7 +1847,7 @@ public class RustInputMethodService extends InputMethodService {
             // text area); never auto-start a recording from here.
             return;
         }
-        if (awaitingTranscript || postProcessingActive) {
+        if (awaitingTranscript || postProc.isActive()) {
             // The previous dictation is still finishing. Starting another one
             // now would silently discard its text.
             updateUiState();
@@ -2006,14 +1888,14 @@ public class RustInputMethodService extends InputMethodService {
             return;
         }
         if (isInRotationGrace() && isStopOnHideEnabled()
-                && (isRecording || awaitingTranscript || postProcessingActive)) {
+                && (isRecording || awaitingTranscript || postProc.isActive())) {
             if (mainHandler != null) {
                 mainHandler.removeCallbacks(rotationHoldTimeout);
                 mainHandler.postDelayed(rotationHoldTimeout, ROTATION_GRACE_MS);
             }
             return;
         }
-        if (!isRecording && (awaitingTranscript || postProcessingActive) && isStopOnHideEnabled()) {
+        if (!isRecording && (awaitingTranscript || postProc.isActive()) && isStopOnHideEnabled()) {
             // "Stop on hide" also means: do not paste a result after the user
             // has left the field. This covers the gap between stopping the
             // recording and the transcript arriving, before post-processing
@@ -2062,11 +1944,11 @@ public class RustInputMethodService extends InputMethodService {
         }
         if (isPasswordEditor(attribute)) {
             clearPendingFixObservation();
-            if (isRecording || awaitingTranscript || postProcessingActive) {
+            if (isRecording || awaitingTranscript || postProc.isActive()) {
                 // Once focus touches a password field during an active dictation, permanently taint
                 // this dictation as sensitive so it can never leave the device or apply/learn fixes.
                 dictationSensitive = true;
-                if (postProcessingActive) {
+                if (postProc.isActive()) {
                     cancelPostProcessing();
                     clearRetry();
                     updateUiState();
@@ -2130,19 +2012,12 @@ public class RustInputMethodService extends InputMethodService {
             if (inRotation && isEditor) {
                 // Screen rotation caused the host app to restart input on the same field.
                 // Keep weak-identity fields bound to the active or pending dictation.
-                if ((isRecording || awaitingTranscript || postProcessingActive)
+                if ((isRecording || awaitingTranscript || postProc.isActive())
                         && targetEditor != null && targetEditor.matches(attribute)) {
                     targetInputSession = inputSession;
-                    if (activeStreamingCommit != null) {
-                        activeStreamingCommit.rebind(getCurrentInputConnection());
-                    }
+                    postProc.rebindActiveStreamingCommit(getCurrentInputConnection());
                 }
-                if (retryAvailable && retryTarget != null && retryTarget.matches(attribute)) {
-                    retrySession = inputSession;
-                    if (retryStreamingText != null) {
-                        retryStreamingText.rebind(getCurrentInputConnection());
-                    }
-                }
+                postProc.rebindRetryOnRotation(attribute, inputSession, getCurrentInputConnection());
                 if (pendingCommit != null && pendingCommit.matchesEditor(attribute)) {
                     pendingCommit.rebindSession(inputSession);
                 }
@@ -2161,23 +2036,22 @@ public class RustInputMethodService extends InputMethodService {
         // A field change makes both an in-flight clean-up, stale retries, and text
         // deferred for the previous field stale. Drop them instead of pasting into
         // whatever is focused now.
-        if (inputActive && retryAvailable && retryTarget != null
-                && !isSameField(retryTarget, attribute, retrySession)) {
+        if (inputActive && postProc.isRetryStaleForField(attribute, this::isSameField)) {
             clearRetry();
             committedGuard = null;
-            recoveryKind = RECOVERY_NONE;
+            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_NONE);
             lastErrorReason = null;
             if (noticeKind == NOTICE_ERROR) {
                 noticeKind = NOTICE_NONE;
                 noticeText = null;
             }
         }
-        if (inputActive && postProcessingTask != null && targetEditor != null
+        if (inputActive && postProc.hasActiveTask() && targetEditor != null
                 && !isSameField(targetEditor, attribute, targetInputSession)) {
             cancelPostProcessing();
             clearRetry();
             committedGuard = null;
-            recoveryKind = RECOVERY_FIELD_CHANGED;
+            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
             presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
         }
         if (inputActive && pendingCommit != null
@@ -2185,7 +2059,7 @@ public class RustInputMethodService extends InputMethodService {
             clearPendingCommit();
             clearRetry();
             committedGuard = null;
-            recoveryKind = RECOVERY_FIELD_CHANGED;
+            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
             presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
         }
         if (resumed && !streamingRotationHold && isEditor) {
@@ -2354,17 +2228,17 @@ public class RustInputMethodService extends InputMethodService {
             }
             boolean ownUpdate = committedGuard != null
                     && committedGuard.consumeExpectedSelfSelection(newSelStart, newSelEnd);
-            if (!ownUpdate && (retryAvailable || postProcessingActive
-                    || postProcessingInPlace || committedGuard != null)) {
+            if (!ownUpdate && (postProc.isRetryAvailable() || postProc.isActive()
+                    || postProc.isInPlace() || committedGuard != null)) {
                 // User manually moved cursor or edited the field: cancel pending
                 // processing/replacement and invalidate retry so manual edits are never overwritten.
-                boolean hadPendingInsert = postProcessingActive && !postProcessingInPlace;
-                if (postProcessingActive) {
+                boolean hadPendingInsert = postProc.isActive() && !postProc.isInPlace();
+                if (postProc.isActive()) {
                     invalidateDictation();
                 }
                 clearRecoveryAndRetryOnEdit();
                 if (hadPendingInsert) {
-                    recoveryKind = RECOVERY_FIELD_CHANGED;
+                    postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
                     presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
                 }
             }
@@ -2428,11 +2302,11 @@ public class RustInputMethodService extends InputMethodService {
                 && lastStatus != null
                 && lastStatus.startsWith("Loading");
         boolean backgroundPrep = modelLoading && !recordPendingLoad
-                && !isRecording && !awaitingTranscript && !postProcessingActive;
+                && !isRecording && !awaitingTranscript && !postProc.isActive();
         WaveformView.WaveState waveState;
         if (isRecording) {
             waveState = WaveformView.WaveState.RECORDING;
-        } else if (postProcessingActive) {
+        } else if (postProc.isActive()) {
             waveState = WaveformView.WaveState.POST_PROCESSING;
         } else if (awaitingTranscript) {
             waveState = WaveformView.WaveState.TRANSCRIBING;
@@ -2446,7 +2320,7 @@ public class RustInputMethodService extends InputMethodService {
             recordContainer.setVisibility(backgroundPrep ? View.GONE : View.VISIBLE);
         }
         boolean micGranted = hasMicPermission();
-        boolean isTranslating = postProcessingActive && dictationConfig != null
+        boolean isTranslating = postProc.isActive() && dictationConfig != null
                 && dictationConfig.targetLanguage != null && !dictationConfig.targetLanguage.isEmpty();
         recordContainer.setTranslating(isTranslating);
         recordContainer.setContentDescription(getString(
@@ -2696,7 +2570,7 @@ public class RustInputMethodService extends InputMethodService {
         updateRecordVisual();
 
         boolean locked = isBottomBarLocked();
-        boolean busy = recordPendingLoad || awaitingTranscript || postProcessingActive;
+        boolean busy = recordPendingLoad || awaitingTranscript || postProc.isActive();
         if (locked) {
             cancelVoiceBackspaceGesture(true);
             if (voiceSpaceController != null) voiceSpaceController.cancelGesture(spaceButton);
@@ -2709,7 +2583,7 @@ public class RustInputMethodService extends InputMethodService {
             styleController.setProcessingLocked(isRecording || busy);
         }
         if (emojiToggle != null) {
-            boolean available = !locked && !postProcessingActive;
+            boolean available = !locked && !postProc.isActive();
             if (!available) showEmojiRow(false);
             emojiToggle.setEnabled(available);
             emojiToggle.setAlpha(available ? 1f : 0.48f);
@@ -2749,8 +2623,8 @@ public class RustInputMethodService extends InputMethodService {
     private void updateStatusRow() {
         if (statusView == null || styleChipView == null) return;
         boolean enabled = effectiveProcessingEnabled();
-        boolean busy = recordPendingLoad || isRecording || awaitingTranscript || postProcessingActive;
-        boolean serverVisual = enabled || postProcessingActive;
+        boolean busy = recordPendingLoad || isRecording || awaitingTranscript || postProc.isActive();
+        boolean serverVisual = enabled || postProc.isActive();
 
         CharSequence chip = VariantStore.shortLabel(this, effectiveStyleIndex());
         styleChipView.setText(chip);
@@ -2851,10 +2725,9 @@ public class RustInputMethodService extends InputMethodService {
 
         // Sync letter keyboard bottom-left mode key WITHOUT ever covering digits.
         if (letterKeyboard != null) {
-            if (postProcessingActive) {
+            if (postProc.isActive()) {
                 letterKeyboard.setVoiceKeyMode(LetterKeyboardView.MODE_PROCESSING);
-            } else if (retryAvailable
-                    && (recoveryKind == RECOVERY_RAW_IN_FIELD || recoveryKind == RECOVERY_STYLED_IN_FIELD)) {
+            } else if (postProc.hasFieldRetryRecovery()) {
                 letterKeyboard.setVoiceKeyMode(LetterKeyboardView.MODE_RECOVERY);
             } else {
                 letterKeyboard.setVoiceKeyMode(LetterKeyboardView.MODE_NORMAL);
@@ -2866,7 +2739,7 @@ public class RustInputMethodService extends InputMethodService {
         updateUiState();
         if (lettersOpen) {
             if ((kind == ImeSheetController.SheetKind.ERROR || kind == ImeSheetController.SheetKind.FAILED)
-                    && retryAvailable && letterKeyboard != null) {
+                    && postProc.isRetryAvailable() && letterKeyboard != null) {
                 letterKeyboard.setVoiceKeyMode(LetterKeyboardView.MODE_RECOVERY);
                 letterKeyboard.announceForAccessibility(getString(
                         kind == ImeSheetController.SheetKind.FAILED
@@ -2887,15 +2760,11 @@ public class RustInputMethodService extends InputMethodService {
 
     private void presentPostProcessingFailure(boolean translationFailed, String reason) {
         lastErrorReason = reason;
-        ImeSheetController.SheetKind kind = translationFailed
-                ? ImeSheetController.SheetKind.FAILED : ImeSheetController.SheetKind.ERROR;
-        if (retryAvailable && (recoveryKind == RECOVERY_RAW_IN_FIELD || recoveryKind == RECOVERY_STYLED_IN_FIELD)) {
-            presentIssueSheetOrLetterState(kind, reason);
-        } else if (recoveryKind == RECOVERY_DEFERRED && pendingCommit != null) {
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.DEFERRED, null);
-        } else {
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
-        }
+        ImeSheetController.SheetKind sheet = postProc.resolveFailureSheet(
+                translationFailed, pendingCommit != null);
+        String sheetReason = (sheet == ImeSheetController.SheetKind.ERROR
+                || sheet == ImeSheetController.SheetKind.FAILED) ? reason : null;
+        presentIssueSheetOrLetterState(sheet, sheetReason);
     }
 
     /** TalkBack wording for the chip; the chip itself shows number and icon. */
@@ -3003,113 +2872,7 @@ public class RustInputMethodService extends InputMethodService {
     private void startPostProcessing(String rawText, int seq, EditorTarget target,
                                      String replaceInserted, PostProcessor.Config config,
                                      StreamingComposition.CommittedText streamingText) {
-        if (!config.enabled
-                || PostProcessor.isConsentWithdrawn(config)) {
-            // Consent was withdrawn before the request started, even if the
-            // switch was turned back on: keep the raw transcript and never
-            // open a connection.
-            postProcessingActive = false;
-            clearRetry();
-            setNotice(NOTICE_NONE, null, 0);
-            if (replaceInserted == null) {
-                deliverDictationText(rawText, seq, target);
-            } else if (streamingText != null) {
-                finishDictationUi();
-            }
-            updateUiState();
-            return;
-        }
-        postProcessingActive = true;
-        postProcessingInPlace = replaceInserted != null;
-        activeStreamingCommit = streamingText;
-        clearRetry();
-        setNotice(NOTICE_NONE, null, 0);
-        updateUiState();
-
-        PostProcessor.Callback callback = (cleaned, error) -> {
-            // The callback is on the main thread already.
-            if (seq != dictationSeq) {
-                // Post-processing was cancelled or a new dictation started;
-                // PostProcessor normally suppresses this, but check anyway.
-                return;
-            }
-            postProcessingTask = null;
-            postProcessingActive = false;
-            postProcessingInPlace = false;
-            activeStreamingCommit = null;
-
-            if (replaceInserted != null && "disabled".equals(error)) {
-                if (streamingText != null) finishDictationUi();
-                else updateUiState();
-                return;
-            }
-            boolean translationFailed = PostProcessor.TRANSLATION_FAILED.equals(error);
-            if (error != null && !translationFailed) {
-                boolean confirmedInField = false;
-                if (replaceInserted != null) {
-                    if (streamingText != null) finishDictationUi();
-                    confirmedInField = editorStillSame(target, targetInputSession) && committedText != null;
-                } else {
-                    confirmedInField = deliverDictationText(rawText, seq, target);
-                }
-                if (confirmedInField) {
-                    rememberRetry(rawText, target, streamingText, config);
-                    recoveryKind = RECOVERY_RAW_IN_FIELD;
-                }
-                presentPostProcessingFailure(false, postProcessingFailure(error, config.timeoutMs));
-                return;
-            }
-            // Some models answer "эээ, ммм" with the same filler sounds
-            // instead of an empty string. Never insert those; if content was
-            // lost, keep the raw transcript instead.
-            boolean usable = cleaned != null && !cleaned.trim().isEmpty()
-                    && !PostProcessingLogic.isFillerOnly(cleaned);
-            if (!usable) {
-                if (replaceInserted != null) {
-                    if (streamingText != null) finishDictationUi();
-                    if (editorStillSame(target, targetInputSession) && committedText != null) {
-                        rememberRetry(rawText, target, streamingText, config);
-                        recoveryKind = RECOVERY_RAW_IN_FIELD;
-                    }
-                    presentPostProcessingFailure(false, getString(R.string.ime_empty));
-                } else if (PostProcessingLogic.isFillerOnly(rawText)) {
-                    handleNoSpeech();
-                } else {
-                    if (deliverDictationText(rawText, seq, target)) {
-                        rememberRetry(rawText, target, streamingText, config);
-                        recoveryKind = RECOVERY_RAW_IN_FIELD;
-                    }
-                    presentPostProcessingFailure(false, getString(R.string.ime_empty));
-                }
-                return;
-            }
-            boolean delivered = replaceInserted == null
-                    ? deliverDictationText(cleaned, seq, target, rawText)
-                    : replaceDictationText(cleaned, seq, target, replaceInserted, streamingText);
-            if (delivered) {
-                clearRetry();
-                recoveryKind = RECOVERY_NONE;
-                if (!translationFailed) {
-                    setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
-                } else {
-                    if (editorStillSame(target, targetInputSession) && config.forTranslationRetry() != null) {
-                        StreamingComposition.CommittedText updatedStreaming = streamingText != null
-                                ? streamingText.forUpdatedText(committedText) : null;
-                        rememberTranslationRetry(cleaned, target, updatedStreaming, config);
-                        recoveryKind = RECOVERY_STYLED_IN_FIELD;
-                    }
-                    if (!windowVisible) {
-                        android.widget.Toast.makeText(getApplicationContext(), R.string.translation_failed,
-                                android.widget.Toast.LENGTH_LONG).show();
-                    } else {
-                        presentPostProcessingFailure(true, null);
-                    }
-                }
-            }
-        };
-        postProcessingTask = streamingText == null
-                ? PostProcessor.run(rawText, config, replaceInserted != null, callback)
-                : PostProcessor.runOnce(rawText, config, callback);
+        postProc.start(rawText, seq, target, replaceInserted, config, streamingText, postProcHost);
     }
 
     /**
@@ -3172,7 +2935,7 @@ public class RustInputMethodService extends InputMethodService {
         finishDictationUi();
         clearRetry();
         committedGuard = null;
-        recoveryKind = RECOVERY_FIELD_CHANGED;
+        postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
         presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
         return false;
     }
@@ -3182,30 +2945,6 @@ public class RustInputMethodService extends InputMethodService {
         boolean leadSpace = originalFragment.startsWith(" ");
         boolean trailSpace = originalFragment.endsWith(" ");
         return (leadSpace ? " " : "") + nextTrimmed + (trailSpace ? " " : "");
-    }
-
-    private void rememberRetry(String raw, EditorTarget target,
-                               StreamingComposition.CommittedText streamingText,
-                               PostProcessor.Config config) {
-        retryAvailable = true;
-        retryKind = RETRY_PROCESSING;
-        retryRaw = raw;
-        retryConfig = config;
-        retryStreamingText = streamingText;
-        retryTarget = target;
-        retrySession = targetInputSession;
-    }
-
-    private void rememberTranslationRetry(String styled, EditorTarget target,
-                                          StreamingComposition.CommittedText streamingText,
-                                          PostProcessor.Config config) {
-        retryAvailable = true;
-        retryKind = RETRY_TRANSLATION;
-        retryRaw = styled;
-        retryConfig = config;
-        retryStreamingText = streamingText;
-        retryTarget = target;
-        retrySession = targetInputSession;
     }
 
     /**
@@ -3241,7 +2980,7 @@ public class RustInputMethodService extends InputMethodService {
                 finishDictationUi();
                 clearRetry();
                 committedGuard = null;
-                recoveryKind = RECOVERY_FIELD_CHANGED;
+                postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
                 presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
                 return false;
             }
@@ -3250,7 +2989,7 @@ public class RustInputMethodService extends InputMethodService {
             if (!committed) {
                 clearRetry();
                 committedGuard = null;
-                recoveryKind = RECOVERY_FIELD_CHANGED;
+                postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
                 presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
                 return false;
             }
@@ -3262,7 +3001,7 @@ public class RustInputMethodService extends InputMethodService {
             finishDictationUi();
             clearRetry();
             committedGuard = null;
-            recoveryKind = RECOVERY_FIELD_CHANGED;
+            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
             presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
             return false;
         }
@@ -3283,7 +3022,7 @@ public class RustInputMethodService extends InputMethodService {
         finishDictationUi();
         clearRetry();
         committedGuard = null;
-        recoveryKind = RECOVERY_DEFERRED;
+        postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_DEFERRED);
         presentIssueSheetOrLetterState(ImeSheetController.SheetKind.DEFERRED, null);
         return false;
     }
@@ -3328,17 +3067,18 @@ public class RustInputMethodService extends InputMethodService {
         if (timeoutMs <= 0) return;
         mainHandler.postDelayed(() -> {
             if (token != noticeToken || isRecording
-                    || postProcessingActive || awaitingTranscript) {
+                    || postProc.isActive() || awaitingTranscript) {
                 return;
             }
             // An error with a retry stays until the next dictation, a field
             // change or an explicit dismissal: the timer must not remove the
             // only way to repeat the processing.
-            if (retryAvailable && noticeKind == NOTICE_ERROR) return;
+            if (postProc.isRetryAvailable() && noticeKind == NOTICE_ERROR) return;
             noticeKind = NOTICE_NONE;
             noticeText = null;
-            if (recoveryKind != RECOVERY_DEFERRED || pendingCommit == null) {
-                recoveryKind = RECOVERY_NONE;
+            if (postProc.getRecoveryKind() != ImePostProcessingController.RECOVERY_DEFERRED
+                    || pendingCommit == null) {
+                postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_NONE);
             }
             lastStatus = "Ready";
             updateUiState();
@@ -3362,9 +3102,7 @@ public class RustInputMethodService extends InputMethodService {
         noticeKind = NOTICE_NONE;
         noticeText = null;
         committedText = null;
-        recoveryKind = RECOVERY_NONE;
-        clearRetry();
-        cancelPostProcessing();
+        postProc.resetForNewDictation();
         EditorInfo info = getCurrentInputEditorInfo();
         dictationSensitive = isPasswordEditor(info);
         targetEditor = EditorTarget.from(info);
@@ -3390,19 +3128,11 @@ public class RustInputMethodService extends InputMethodService {
         committedText = null;
         committedGuard = null;
         initialDictationSelection = null;
-        recoveryKind = RECOVERY_NONE;
-        clearRetry();
-        cancelPostProcessing();
+        postProc.resetForNewDictation();
     }
 
     private void cancelPostProcessing() {
-        if (postProcessingTask != null) {
-            postProcessingTask.cancel();
-            postProcessingTask = null;
-        }
-        postProcessingActive = false;
-        postProcessingInPlace = false;
-        activeStreamingCommit = null;
+        postProc.cancel();
     }
 
     private boolean commitTranscribedText(InputConnection ic, EditorInfo info, String rawText, int seq) {
@@ -3437,14 +3167,14 @@ public class RustInputMethodService extends InputMethodService {
                 && isSameField(deferred.target, info, deferred.session);
         if (!deferred.matchesSession(dictationSeq, sameField)) {
             clearPendingCommit();
-            recoveryKind = RECOVERY_FIELD_CHANGED;
+            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
             presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
             return;
         }
         int[] liveSel = DictationRangeGuard.captureLiveSelection(ic);
         if (!deferred.canFlush(dictationSeq, sameField, liveSel)) {
             clearPendingCommit();
-            recoveryKind = RECOVERY_FIELD_CHANGED;
+            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
             presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
             return;
         }
@@ -3459,13 +3189,13 @@ public class RustInputMethodService extends InputMethodService {
         if (sheetController != null && sheetController.getActiveKind() == ImeSheetController.SheetKind.DEFERRED) {
             sheetController.close();
         }
-        if (recoveryKind == RECOVERY_DEFERRED) {
-            recoveryKind = RECOVERY_NONE;
+        if (postProc.getRecoveryKind() == ImePostProcessingController.RECOVERY_DEFERRED) {
+            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_NONE);
         }
         if (ok) {
             setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
         } else {
-            recoveryKind = RECOVERY_FIELD_CHANGED;
+            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
             presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
         }
     }

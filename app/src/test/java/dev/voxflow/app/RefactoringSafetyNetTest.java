@@ -6,6 +6,7 @@ import android.view.inputmethod.InputConnection;
 
 import org.junit.Test;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -478,5 +479,214 @@ public class RefactoringSafetyNetTest {
         executor.execute(ImeSheetController.EditAction.DELETE_WORD, false, 12, host);
         assertEquals(null, capturedForDelete[0]);
         assertEquals(-1, capturedSessionForDelete[0]);
+    }
+
+    @Test
+    public void postProcessingControllerEnforcesConsentStaleSeqRetryAndTranslationTransitions() {
+        final List<String> log = new ArrayList<>();
+        final int[] seq = { 1 };
+        final int[] inputSession = { 3 };
+        final int[] targetSession = { 3 };
+        final boolean[] sensitive = { false };
+        final boolean[] effectiveEnabled = { true };
+        final boolean[] windowVisible = { true };
+        final boolean[] consentWithdrawn = { false };
+        final boolean[] retryServerAllowed = { true };
+        final boolean[] batchValid = { true };
+        final boolean[] editorSame = { true };
+        final String[] committedText = { null };
+        final PostProcessor.Config[] dictationConfig = { null };
+        final PostProcessor.Callback[] pendingCallback = { null };
+        final PostProcessor.Task[] lastTask = { null };
+        final boolean[] deliverResult = { true };
+        final boolean[] replaceResult = { true };
+
+        InputConnection dummyIc = (InputConnection) Proxy.newProxyInstance(
+                InputConnection.class.getClassLoader(),
+                new Class<?>[] { InputConnection.class },
+                (proxy, method, args) -> {
+                    Class<?> ret = method.getReturnType();
+                    if (ret == boolean.class) return false;
+                    if (ret == int.class) return 0;
+                    return null;
+                });
+
+        PostProcessor.Config baseCfg = newTestPostConfig(true, 15_000, "");
+        PostProcessor.Config trCfg = newTestPostConfig(true, 15_000, "en");
+
+        ImePostProcessingController.Runner runner = new ImePostProcessingController.Runner() {
+            @Override public boolean isConsentWithdrawn(PostProcessor.Config c) { return consentWithdrawn[0]; }
+            @Override public boolean isRetryServerAllowed(PostProcessor.Config b) { return retryServerAllowed[0]; }
+            @Override public PostProcessor.Config forProcessingRetry(PostProcessor.Config b) { return b; }
+            @Override public PostProcessor.Config forTranslationRetry(PostProcessor.Config c) {
+                return (c.targetLanguage != null && !c.targetLanguage.isEmpty()) ? c : null;
+            }
+            @Override public PostProcessor.Task runProcessing(String raw, PostProcessor.Config c,
+                                                              boolean isRetry, PostProcessor.Callback cb) {
+                log.add("runProcessing:" + isRetry + ":" + raw);
+                pendingCallback[0] = cb;
+                lastTask[0] = new PostProcessor.Task();
+                return lastTask[0];
+            }
+            @Override public PostProcessor.Task runOnce(String raw, PostProcessor.Config c,
+                                                        PostProcessor.Callback cb) {
+                log.add("runOnce:" + raw);
+                pendingCallback[0] = cb;
+                lastTask[0] = new PostProcessor.Task();
+                return lastTask[0];
+            }
+            @Override public PostProcessor.Task runTranslationOnly(String styled, PostProcessor.Config c,
+                                                                   PostProcessor.Callback cb) {
+                log.add("runTranslationOnly:" + styled);
+                pendingCallback[0] = cb;
+                lastTask[0] = new PostProcessor.Task();
+                return lastTask[0];
+            }
+        };
+
+        ImePostProcessingController.Host host = new ImePostProcessingController.Host() {
+            @Override public int currentDictationSeq() { return seq[0]; }
+            @Override public int currentInputSession() { return inputSession[0]; }
+            @Override public int currentTargetInputSession() { return targetSession[0]; }
+            @Override public boolean isDictationSensitiveOrPassword() { return sensitive[0]; }
+            @Override public boolean isEffectiveProcessingEnabled() { return effectiveEnabled[0]; }
+            @Override public boolean isWindowVisible() { return windowVisible[0]; }
+            @Override public PostProcessor.Config getDictationConfig() { return dictationConfig[0]; }
+            @Override public void setDictationConfig(PostProcessor.Config c) { dictationConfig[0] = c; }
+            @Override public String getCommittedText() { return committedText[0]; }
+            @Override public InputConnection getInputConnection() { return dummyIc; }
+            @Override public boolean isCommittedBatchValid(InputConnection ic, int s) { return batchValid[0]; }
+            @Override public boolean editorStillSame(EditorTarget t, int s) { return editorSame[0]; }
+            @Override public boolean deliverDictationText(String text, int s, EditorTarget t, String rawFallback) {
+                log.add("deliver:" + text);
+                if (deliverResult[0]) committedText[0] = text;
+                return deliverResult[0];
+            }
+            @Override public boolean replaceDictationText(String text, int s, EditorTarget t,
+                                                          String inserted,
+                                                          StreamingComposition.CommittedText st) {
+                log.add("replace:" + inserted + "->" + text);
+                if (replaceResult[0]) committedText[0] = text;
+                return replaceResult[0];
+            }
+            @Override public void handleNoSpeech() { log.add("noSpeech"); }
+            @Override public void finishDictationUi() { log.add("finishUi"); }
+            @Override public void updateUiState() { }
+            @Override public void clearNotice() { }
+            @Override public void showSuccessNotice() { log.add("success"); }
+            @Override public void clearCommittedGuard() { log.add("clearGuard"); }
+            @Override public String describeFailure(String error, int timeoutMs) { return "err:" + error; }
+            @Override public String emptyResultMessage() { return "empty"; }
+            @Override public void presentIssue(ImeSheetController.SheetKind kind, String reason) {
+                log.add("issue:" + kind.name());
+            }
+            @Override public void presentFailure(boolean translationFailed, String reason) {
+                log.add("failure:" + translationFailed + ":" + reason);
+            }
+            @Override public void showTranslationFailedBackgroundToast() { log.add("bgToast"); }
+        };
+
+        ImePostProcessingController ctrl = new ImePostProcessingController(runner);
+
+        // 1. Consent withdrawn delivers raw directly without opening a network request
+        consentWithdrawn[0] = true;
+        ctrl.start("привет мир", 1, null, null, baseCfg, null, host);
+        assertFalse(ctrl.isActive());
+        assertTrue(log.contains("deliver:привет мир"));
+        assertFalse(log.stream().anyMatch(s -> s.startsWith("runProcessing")));
+
+        // 2. Server failure delivers raw, arms RETRY_PROCESSING + RECOVERY_RAW_IN_FIELD; retry replaces in place
+        consentWithdrawn[0] = false;
+        log.clear();
+        ctrl.start("привет мир", 1, null, null, baseCfg, null, host);
+        assertTrue(ctrl.isActive());
+        pendingCallback[0].onResult(null, "timeout");
+        assertFalse(ctrl.isActive());
+        assertTrue(ctrl.isRetryAvailable());
+        assertEquals(ImePostProcessingController.RETRY_PROCESSING, ctrl.getRetryKind());
+        assertEquals(ImePostProcessingController.RECOVERY_RAW_IN_FIELD, ctrl.getRecoveryKind());
+        assertEquals(ImeSheetController.SheetKind.ERROR, ctrl.resolveRecoverySheet(false));
+        assertTrue(log.contains("deliver:привет мир"));
+        assertTrue(log.contains("failure:false:err:timeout"));
+
+        log.clear();
+        ctrl.onRetryRequested(host);
+        assertTrue(ctrl.isActive());
+        assertTrue(ctrl.isInPlace());
+        assertTrue(log.contains("runProcessing:true:привет мир"));
+        pendingCallback[0].onResult("Привет, мир!", null);
+        assertFalse(ctrl.isActive());
+        assertFalse(ctrl.isRetryAvailable());
+        assertEquals(ImePostProcessingController.RECOVERY_NONE, ctrl.getRecoveryKind());
+        assertTrue(log.contains("replace:привет мир->Привет, мир!"));
+        assertTrue(log.contains("success"));
+
+        // 3. Stale sequence callback is completely ignored
+        log.clear();
+        ctrl.start("первый", 1, null, null, baseCfg, null, host);
+        PostProcessor.Callback staleCb = pendingCallback[0];
+        seq[0] = 2;
+        staleCb.onResult("Устаревший", null);
+        assertTrue("Stale callback must not clear active flag of newer state", ctrl.isActive());
+        assertFalse(log.contains("deliver:Устаревший"));
+        ctrl.cancel();
+        assertTrue(lastTask[0].isUserCancelled());
+
+        // 4. Filler-only raw + empty response triggers noSpeech without retry
+        log.clear();
+        ctrl.start("эээ ммм", 2, null, null, baseCfg, null, host);
+        pendingCallback[0].onResult("эээ", null);
+        assertTrue(log.contains("noSpeech"));
+        assertFalse(ctrl.isRetryAvailable());
+
+        // 5. Partial translation failure delivers styled, arms RETRY_TRANSLATION, respects background toast
+        log.clear();
+        windowVisible[0] = false;
+        ctrl.start("сырой текст", 2, null, null, trCfg, null, host);
+        pendingCallback[0].onResult("Сырой текст.", PostProcessor.TRANSLATION_FAILED);
+        assertTrue(ctrl.isRetryAvailable());
+        assertEquals(ImePostProcessingController.RETRY_TRANSLATION, ctrl.getRetryKind());
+        assertEquals(ImePostProcessingController.RECOVERY_STYLED_IN_FIELD, ctrl.getRecoveryKind());
+        assertEquals(ImeSheetController.SheetKind.FAILED, ctrl.resolveRecoverySheet(false));
+        assertTrue(log.contains("bgToast"));
+
+        // 6. Translation retry succeeds in place
+        log.clear();
+        windowVisible[0] = true;
+        ctrl.onRetryRequested(host);
+        assertTrue(log.contains("runTranslationOnly:Сырой текст."));
+        pendingCallback[0].onResult("Raw text.", null);
+        assertFalse(ctrl.isRetryAvailable());
+        assertTrue(log.contains("replace:Сырой текст.->Raw text."));
+        assertTrue(log.contains("success"));
+
+        // 7. Retry is aborted with MOVED if editor guard is invalid
+        log.clear();
+        ctrl.start("текст", 2, null, null, baseCfg, null, host);
+        pendingCallback[0].onResult(null, "network");
+        assertTrue(ctrl.isRetryAvailable());
+        batchValid[0] = false;
+        log.clear();
+        ctrl.onRetryRequested(host);
+        assertFalse(ctrl.isRetryAvailable());
+        assertEquals(ImePostProcessingController.RECOVERY_FIELD_CHANGED, ctrl.getRecoveryKind());
+        assertTrue(log.contains("clearGuard"));
+        assertTrue(log.contains("issue:MOVED"));
+    }
+
+    private static PostProcessor.Config newTestPostConfig(boolean enabled, int timeoutMs, String targetLanguage) {
+        try {
+            Constructor<PostProcessor.Config> ctor = PostProcessor.Config.class.getDeclaredConstructor(
+                    android.content.Context.class, boolean.class, String.class, String.class, String.class,
+                    String.class, int.class, ModelParams.class, long.class, long.class, long.class,
+                    String.class, String.class, boolean.class);
+            ctor.setAccessible(true);
+            return ctor.newInstance(
+                    null, enabled, "https://example.invalid/v1/chat/completions", "model", "key",
+                    "prompt", timeoutMs, null, 1L, 1L, targetLanguage.isEmpty() ? 0L : 1L,
+                    targetLanguage, "", true);
+        } catch (Exception e) {
+            throw new AssertionError("Failed to construct PostProcessor.Config for unit test", e);
+        }
     }
 }
