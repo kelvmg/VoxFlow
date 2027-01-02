@@ -242,10 +242,8 @@ public class DialogueDetailActivity extends AppCompatActivity
         String glossary = VariantStore.glossaryPrefix(this);
         // Zero conversation context for single-phrase retry from saved history;
         // DIALOGUE_SINGLE_SHOT always asks explicit confirmation even when live-dialogue consent exists.
-        String template = DialoguePrompt.buildTemplate(
-                turn.sourceLang, turn.targetLang, Collections.emptyList(), glossary, false);
-        final AiExecutionGateway.ConsentCheck check = gateway.prepareConsent(
-                AiExecutionGateway.ConsentScope.DIALOGUE_SINGLE_SHOT, template, 0, false);
+        final AiExecutionGateway.ConsentCheck check =
+                DialogueSession.prepareSingleShotRetry(gateway, turn, glossary);
         if (check.isNotConfigured()) {
             return;
         }
