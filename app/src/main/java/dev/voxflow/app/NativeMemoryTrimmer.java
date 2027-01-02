@@ -89,7 +89,7 @@ final class NativeMemoryTrimmer {
         if (!NATIVE_LOADED.get()) return 0;
         boolean effectiveAggressive = aggressive
                 && !MicrophoneArbiter.isInteractiveDictationActive()
-                && VoxFlowJobQueue.getRunningRequest() == null;
+                && !VoxFlowJobQueue.hasRunningJob();
         try {
             return trimMemoryNative(effectiveAggressive);
         } catch (Throwable t) {
