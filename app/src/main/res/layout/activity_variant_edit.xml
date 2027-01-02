@@ -96,6 +96,8 @@
                             android:id="@+id/input_name"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:imeOptions="actionNext"
+                            android:importantForAutofill="no"
                             android:inputType="textCapSentences"
                             android:maxLength="40"
                             android:maxLines="1" />
@@ -115,6 +117,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="top|start"
+                        android:importantForAutofill="no"
                         android:inputType="textMultiLine|textCapSentences"
                         android:minLines="4"
                         android:maxLines="20"

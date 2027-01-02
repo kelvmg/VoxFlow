@@ -26,6 +26,8 @@ public class RecordingSettingsActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_recording_settings);
+        LayoutWidthHelper.applyToFirstScrollContent(
+                findViewById(android.R.id.content), getResources().getConfiguration(), 16);
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         micBanner = findViewById(R.id.banner_mic_permission);
@@ -74,6 +76,12 @@ public class RecordingSettingsActivity extends AppCompatActivity {
         super.onResume();
         refreshMicBanner();
         refreshChoiceLabels();
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        LayoutWidthHelper.applyToFirstScrollContent(findViewById(android.R.id.content), newConfig, 16);
     }
 
     @Override

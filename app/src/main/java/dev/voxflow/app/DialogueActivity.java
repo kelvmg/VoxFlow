@@ -130,8 +130,11 @@ public class DialogueActivity extends AppCompatActivity
 
     // Views (180-degree Face-to-Face mode)
     private View splitRoot;
+    private ScrollView splitScrollB;
+    private ScrollView splitScrollA;
     private TextView splitTextBPrimary;
     private TextView splitTextBSecondary;
+    private View splitBtnRetryB;
     private RecordPadView splitPadB;
     private ImageView splitIconB;
     private TextView splitLabelB;
@@ -146,6 +149,7 @@ public class DialogueActivity extends AppCompatActivity
     private TextView splitLangPairText;
     private TextView splitTextAPrimary;
     private TextView splitTextASecondary;
+    private View splitBtnRetryA;
     private View splitWarningCard;
     private TextView splitWarningTitle;
     private TextView splitWarningBody;
@@ -164,6 +168,8 @@ public class DialogueActivity extends AppCompatActivity
     private int speakingTurnId = DialogueTts.TURN_NONE;
     private int splitTurnBId = DialogueTts.TURN_NONE;
     private int splitTurnAId = DialogueTts.TURN_NONE;
+    private int lastDisplayedSplitTurnAId = DialogueTts.TURN_NONE;
+    private int lastDisplayedSplitTurnBId = DialogueTts.TURN_NONE;
 
     // Explicit save-to-journal state (dialogues stay ephemeral until saved)
     private long savedEntryId = -1L;
@@ -384,8 +390,11 @@ public class DialogueActivity extends AppCompatActivity
         padSideB.setSecondaryIdleStyle(true);
 
         splitRoot = findViewById(R.id.dialogue_split_root);
+        splitScrollB = findViewById(R.id.split_scroll_b);
+        splitScrollA = findViewById(R.id.split_scroll_a);
         splitTextBPrimary = findViewById(R.id.split_text_b_primary);
         splitTextBSecondary = findViewById(R.id.split_text_b_secondary);
+        splitBtnRetryB = findViewById(R.id.split_btn_retry_b);
         splitPadB = findViewById(R.id.split_pad_b);
         splitIconB = findViewById(R.id.split_icon_b);
         splitLabelB = findViewById(R.id.split_label_b);
@@ -413,6 +422,7 @@ public class DialogueActivity extends AppCompatActivity
         }
         splitTextAPrimary = findViewById(R.id.split_text_a_primary);
         splitTextASecondary = findViewById(R.id.split_text_a_secondary);
+        splitBtnRetryA = findViewById(R.id.split_btn_retry_a);
         splitWarningCard = findViewById(R.id.split_warning_card);
         splitWarningTitle = findViewById(R.id.split_warning_title);
         splitWarningBody = findViewById(R.id.split_warning_body);
@@ -1549,6 +1559,11 @@ public class DialogueActivity extends AppCompatActivity
         if (splitTextBPrimary == null || splitTextAPrimary == null) return;
         boolean translationAvailable = !offlineOnly && PostProcessingSettings.isConfigured(this)
                 && !installedModels.isEmpty() && modelA != null && modelB != null && hasMicPermission();
+        int secondaryMuted = MaterialColors.getColor(splitTextBSecondary,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+        int warnInk = getColor(R.color.status_warn);
+        boolean busy = isOperationActive();
+
         DialogueTurn lastFromA = null;
         DialogueTurn lastFromB = null;
         for (int i = turns.size() - 1; i >= 0; i--) {
@@ -1558,64 +1573,129 @@ public class DialogueActivity extends AppCompatActivity
             if (lastFromA != null && lastFromB != null) break;
         }
         // Top half (partner B) shows what A said translated into B's language!
+        int nextTurnBId = lastFromA != null ? lastFromA.id : DialogueTts.TURN_NONE;
+        if (nextTurnBId != lastDisplayedSplitTurnBId) {
+            lastDisplayedSplitTurnBId = nextTurnBId;
+            if (splitScrollB != null) splitScrollB.scrollTo(0, 0);
+        }
         if (lastFromA != null) {
-            splitTextBPrimary.setText(lastFromA.hasTranslation()
-                    ? lastFromA.translatedText
-                    : (lastFromA.translating ? getString(R.string.dialogue_translating) : lastFromA.originalText));
-            splitTextBSecondary.setText(lastFromA.originalText);
-            if (lastFromA.hasTranslation()) {
-                DialogueTurn speakTurn = lastFromA;
-                splitTurnBId = speakTurn.id;
-                splitBtnSpeakB.setVisibility(View.VISIBLE);
-                if (latestSpeakBtn != null) {
-                    applySpeakTint(latestSpeakBtn,
-                            latestTurnId != DialogueTts.TURN_NONE && speakingTurnId == latestTurnId, true);
-                }
-                applySpeakTint(splitBtnSpeakB, speakingTurnId == speakTurn.id, true);
-                splitBtnSpeakB.setOnClickListener(v -> onToggleSpeakTurn(
-                        speakTurn.translatedText, speakTurn.targetLang, speakTurn.id));
-            } else {
-                splitTurnBId = DialogueTts.TURN_NONE;
-                splitBtnSpeakB.setVisibility(View.GONE);
-            }
+            bindSplitTurnHalf(lastFromA, splitTextBPrimary, splitTextBSecondary,
+                    splitBtnSpeakB, splitBtnRetryB, secondaryMuted, warnInk, busy, true);
         } else {
             splitTurnBId = DialogueTts.TURN_NONE;
             splitBtnSpeakB.setVisibility(View.GONE);
+            if (splitBtnRetryB != null) splitBtnRetryB.setVisibility(View.GONE);
             splitTextBPrimary.setText(localizedPartnerSplitPrompt(langB, translationAvailable));
             splitTextBSecondary.setText("");
+            splitTextBSecondary.setVisibility(View.GONE);
         }
         // Bottom half (user A) shows what B said translated into A's language!
+        int nextTurnAId = lastFromB != null ? lastFromB.id : DialogueTts.TURN_NONE;
+        if (nextTurnAId != lastDisplayedSplitTurnAId) {
+            lastDisplayedSplitTurnAId = nextTurnAId;
+            if (splitScrollA != null) splitScrollA.scrollTo(0, 0);
+        }
         if (lastFromB != null) {
             splitTextAPrimary.setVisibility(View.VISIBLE);
-            splitTextAPrimary.setText(lastFromB.hasTranslation()
-                    ? lastFromB.translatedText
-                    : (lastFromB.translating ? getString(R.string.dialogue_translating) : lastFromB.originalText));
-            splitTextASecondary.setText(lastFromB.originalText);
-            if (lastFromB.hasTranslation()) {
-                DialogueTurn speakTurn = lastFromB;
-                splitTurnAId = speakTurn.id;
-                splitBtnSpeakA.setVisibility(View.VISIBLE);
-                applySpeakTint(splitBtnSpeakA, speakingTurnId == speakTurn.id, true);
-                splitBtnSpeakA.setOnClickListener(v -> onToggleSpeakTurn(
-                        speakTurn.translatedText, speakTurn.targetLang, speakTurn.id));
-            } else {
-                splitTurnAId = DialogueTts.TURN_NONE;
-                splitBtnSpeakA.setVisibility(View.GONE);
-            }
+            bindSplitTurnHalf(lastFromB, splitTextAPrimary, splitTextASecondary,
+                    splitBtnSpeakA, splitBtnRetryA, secondaryMuted, warnInk, busy, false);
         } else {
             splitTurnAId = DialogueTts.TURN_NONE;
             splitBtnSpeakA.setVisibility(View.GONE);
+            if (splitBtnRetryA != null) splitBtnRetryA.setVisibility(View.GONE);
             if (isWarningBlockingReady()) {
                 splitTextAPrimary.setVisibility(View.GONE);
                 splitTextASecondary.setText("");
+                splitTextASecondary.setVisibility(View.GONE);
             } else {
                 splitTextAPrimary.setVisibility(View.VISIBLE);
                 splitTextAPrimary.setText(offlineOnly
                         ? R.string.dialogue_split_offline_waiting_a
                         : R.string.dialogue_split_waiting_a);
                 splitTextASecondary.setText("");
+                splitTextASecondary.setVisibility(View.GONE);
             }
         }
+    }
+
+    private void bindSplitTurnHalf(DialogueTurn turn,
+                                   TextView primaryView,
+                                   TextView secondaryView,
+                                   ImageView speakBtn,
+                                   View retryBtn,
+                                   int mutedColor,
+                                   int warnColor,
+                                   boolean busy,
+                                   boolean isPartnerTopHalf) {
+        if (turn.hasTranslation()) {
+            primaryView.setText(turn.translatedText);
+            secondaryView.setText(turn.originalText);
+            secondaryView.setTextColor(mutedColor);
+            secondaryView.setVisibility(View.VISIBLE);
+            if (isPartnerTopHalf) {
+                splitTurnBId = turn.id;
+                if (latestSpeakBtn != null) {
+                    applySpeakTint(latestSpeakBtn,
+                            latestTurnId != DialogueTts.TURN_NONE && speakingTurnId == latestTurnId, true);
+                }
+            } else {
+                splitTurnAId = turn.id;
+            }
+            speakBtn.setVisibility(View.VISIBLE);
+            applySpeakTint(speakBtn, speakingTurnId == turn.id, true);
+            speakBtn.setOnClickListener(v -> onToggleSpeakTurn(
+                    turn.translatedText, turn.targetLang, turn.id));
+            if (retryBtn != null) retryBtn.setVisibility(View.GONE);
+        } else if (turn.translating) {
+            primaryView.setText(R.string.dialogue_translating);
+            secondaryView.setText(turn.originalText);
+            secondaryView.setTextColor(mutedColor);
+            secondaryView.setVisibility(View.VISIBLE);
+            if (isPartnerTopHalf) splitTurnBId = DialogueTts.TURN_NONE;
+            else splitTurnAId = DialogueTts.TURN_NONE;
+            speakBtn.setVisibility(View.GONE);
+            if (retryBtn != null) retryBtn.setVisibility(View.GONE);
+        } else if (turn.translationError != null) {
+            primaryView.setText(turn.originalText);
+            secondaryView.setText(getString(R.string.dialogue_translation_error_short, turn.translationError));
+            secondaryView.setTextColor(warnColor);
+            secondaryView.setVisibility(View.VISIBLE);
+            if (isPartnerTopHalf) splitTurnBId = DialogueTts.TURN_NONE;
+            else splitTurnAId = DialogueTts.TURN_NONE;
+            speakBtn.setVisibility(View.GONE);
+            if (retryBtn != null) {
+                retryBtn.setVisibility(View.VISIBLE);
+                retryBtn.setEnabled(!busy);
+                retryBtn.setAlpha(busy ? 0.45f : 1.0f);
+                retryBtn.setOnClickListener(v -> {
+                    if (!isOperationActive()) {
+                        startTranslationForTurn(turn);
+                    }
+                });
+            }
+        } else {
+            // Untranslated (offline or live partial): never duplicate originalText in secondaryView.
+            primaryView.setText(turn.originalText);
+            secondaryView.setText("");
+            secondaryView.setVisibility(View.GONE);
+            if (isPartnerTopHalf) splitTurnBId = DialogueTts.TURN_NONE;
+            else splitTurnAId = DialogueTts.TURN_NONE;
+            speakBtn.setVisibility(View.GONE);
+            if (retryBtn != null) retryBtn.setVisibility(View.GONE);
+        }
+    }
+
+    /** Test helper for adding an untranslated / failed turn without mic or network. */
+    void addSyntheticUntranslatedTurnForTest(boolean fromSideA, String original, String error) {
+        String src = fromSideA ? langA : langB;
+        String dst = fromSideA ? langB : langA;
+        DialogueTurn t = new DialogueTurn(nextTurnId++, fromSideA, src, dst, original);
+        t.translationError = error;
+        t.localOnly = (error == null);
+        turns.add(t);
+        renderTurns();
+        updateSplitTexts();
+        updateVisualState();
     }
 
     private void openLatestTurnFullscreen(boolean fromSideA) {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Constrains settings and form columns to a comfortable 640dp reading width
+         on tablets and unfolded foldables (sw600dp). -->
+    <dimen name="content_max_width">640dp</dimen>
+</resources>

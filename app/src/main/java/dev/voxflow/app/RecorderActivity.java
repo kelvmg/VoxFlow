@@ -78,7 +78,7 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
         cancelButton = findViewById(R.id.btn_recorder_cancel);
         pauseButton = findViewById(R.id.btn_recorder_pause);
         stopButton = findViewById(R.id.btn_recorder_stop);
-        applyResponsiveSecondaryButtons();
+        applyResponsiveSecondaryButtons(getResources().getConfiguration());
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         modelRow.setOnClickListener(v -> showModelPicker());
@@ -98,9 +98,14 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
         cancelButton.setOnClickListener(v -> confirmDiscard());
     }
 
-    private void applyResponsiveSecondaryButtons() {
-        if (secondaryButtonsRow == null || addMarkButton == null || pauseButton == null) return;
-        android.content.res.Configuration cfg = getResources().getConfiguration();
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyResponsiveSecondaryButtons(newConfig);
+    }
+
+    void applyResponsiveSecondaryButtons(android.content.res.Configuration cfg) {
+        if (secondaryButtonsRow == null || addMarkButton == null || pauseButton == null || cfg == null) return;
         boolean stack = cfg.screenWidthDp < 360 && cfg.fontScale >= 1.3f;
         float d = getResources().getDisplayMetrics().density;
         int gap = Math.round(8 * d);
@@ -111,6 +116,16 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
             LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             lp2.topMargin = gap;
+            addMarkButton.setLayoutParams(lp1);
+            pauseButton.setLayoutParams(lp2);
+        } else {
+            secondaryButtonsRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            lp1.setMarginEnd(Math.round(5 * d));
+            LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            lp2.setMarginStart(Math.round(5 * d));
             addMarkButton.setLayoutParams(lp1);
             pauseButton.setLayoutParams(lp2);
         }

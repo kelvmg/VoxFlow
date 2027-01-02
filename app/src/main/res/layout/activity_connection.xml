@@ -136,6 +136,8 @@
                             android:id="@+id/input_endpoint"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:imeOptions="actionNext"
+                            android:importantForAutofill="no"
                             android:inputType="textUri"
                             android:maxLines="1"
                             android:textAppearance="?attr/textAppearanceBodyLarge" />
@@ -164,6 +166,8 @@
                             android:id="@+id/input_key"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:imeOptions="actionDone"
+                            android:importantForAutofill="no"
                             android:inputType="textPassword"
                             android:maxLines="1"
                             android:saveEnabled="false"
@@ -390,6 +394,8 @@
                             android:id="@+id/input_max_tokens"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:imeOptions="actionDone"
+                            android:importantForAutofill="no"
                             android:inputType="number"
                             android:maxLines="1"
                             android:textAppearance="?attr/textAppearanceBodyLarge" />

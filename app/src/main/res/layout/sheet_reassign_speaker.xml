@@ -215,7 +215,7 @@
                 android:text="@string/diar_reassign_from_db_only"
                 android:textAllCaps="true"
                 android:letterSpacing="0.06"
-                android:textSize="11sp"
+                android:textSize="12sp"
                 android:textStyle="bold"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -242,7 +242,7 @@
             android:text="@string/diar_reassign_in_recording"
             android:textAllCaps="true"
             android:letterSpacing="0.06"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:textStyle="bold"
             android:textColor="?attr/colorOnSurfaceVariant" />
 

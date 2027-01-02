@@ -315,7 +315,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Full-height 232dp inline sheets (replace panel cleanly on the same height) -->
+        <!-- Full-height inline sheets (match ime_panel_height: 244dp portrait / 176dp landscape) -->
         <include layout="@layout/style_panel" />
         <include layout="@layout/translation_panel" />
 

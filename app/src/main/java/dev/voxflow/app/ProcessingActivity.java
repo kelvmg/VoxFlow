@@ -342,9 +342,20 @@ public class ProcessingActivity extends AppCompatActivity {
         return getString(R.string.processing_connection_set);
     }
 
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyResponsiveModeLayout(newConfig);
+    }
+
     private void applyResponsiveModeLayout() {
+        applyResponsiveModeLayout(getResources().getConfiguration());
+    }
+
+    void applyResponsiveModeLayout(android.content.res.Configuration cfg) {
+        if (cfg == null) return;
+        LayoutWidthHelper.applyToFirstScrollContent(findViewById(android.R.id.content), cfg, 16);
         if (modeCardsContainer == null) return;
-        android.content.res.Configuration cfg = getResources().getConfiguration();
         boolean stackVertically = cfg.screenWidthDp < 360 || cfg.fontScale >= 1.25f;
         float density = getResources().getDisplayMetrics().density;
         int padH = Math.round((stackVertically ? 14 : 8) * density);

@@ -479,18 +479,25 @@ public class HomeActivity extends AppCompatActivity
         segThemeDark = findViewById(R.id.seg_theme_dark);
 
         ((TextView) findViewById(R.id.text_version)).setText(versionLine());
-        applyCompactResponsiveAdjustments();
+        applyCompactResponsiveAdjustments(getResources().getConfiguration());
     }
 
-    private void applyCompactResponsiveAdjustments() {
-        android.content.res.Configuration cfg = getResources().getConfiguration();
+    @Override
+    public void onConfigurationChanged(@NonNull android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyCompactResponsiveAdjustments(newConfig);
+    }
+
+    void applyCompactResponsiveAdjustments(android.content.res.Configuration cfg) {
+        if (cfg == null) return;
+        float d = getResources().getDisplayMetrics().density;
         boolean narrowOrLargeFont = cfg.screenWidthDp < 360 || cfg.fontScale >= 1.25f;
-        if (narrowOrLargeFont) {
-            LinearLayout recActions = findViewById(R.id.rec_bottom_actions);
-            View btnRecord = findViewById(R.id.btn_tab_record);
-            View btnImport = findViewById(R.id.btn_tab_import_audio);
-            if (recActions != null && btnRecord != null && btnImport != null) {
-                float d = getResources().getDisplayMetrics().density;
+
+        LinearLayout recActions = findViewById(R.id.rec_bottom_actions);
+        View btnRecord = findViewById(R.id.btn_tab_record);
+        View btnImport = findViewById(R.id.btn_tab_import_audio);
+        if (recActions != null && btnRecord != null && btnImport != null) {
+            if (narrowOrLargeFont) {
                 recActions.setOrientation(LinearLayout.VERTICAL);
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -500,16 +507,28 @@ public class HomeActivity extends AppCompatActivity
                 ilp.topMargin = Math.round(8 * d);
                 ilp.setMarginStart(0);
                 btnImport.setLayoutParams(ilp);
+            } else {
+                recActions.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f);
+                btnRecord.setLayoutParams(rlp);
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                ilp.topMargin = 0;
+                ilp.setMarginStart(Math.round(10 * d));
+                btnImport.setLayoutParams(ilp);
             }
-            LinearLayout themeRow = findViewById(R.id.row_theme);
-            if (themeRow != null && segThemeSystem != null && segThemeLight != null && segThemeDark != null) {
-                float d = getResources().getDisplayMetrics().density;
+        }
+
+        LinearLayout themeRow = findViewById(R.id.row_theme);
+        if (themeRow != null && segThemeSystem != null && segThemeLight != null && segThemeDark != null) {
+            int minH = Math.round(48 * d);
+            TextView[] segs = { segThemeSystem, segThemeLight, segThemeDark };
+            if (narrowOrLargeFont) {
                 int padH = Math.round(14 * d);
                 int padV = Math.round(10 * d);
                 int gap = Math.round(4 * d);
-                int minH = Math.round(48 * d);
                 themeRow.setOrientation(LinearLayout.VERTICAL);
-                TextView[] segs = { segThemeSystem, segThemeLight, segThemeDark };
                 for (int i = 0; i < segs.length; i++) {
                     TextView seg = segs[i];
                     LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
@@ -520,25 +539,34 @@ public class HomeActivity extends AppCompatActivity
                     seg.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
                     seg.setPadding(padH, padV, padH, padV);
                 }
+            } else {
+                int padH = Math.round(6 * d);
+                int padV = Math.round(8 * d);
+                themeRow.setOrientation(LinearLayout.HORIZONTAL);
+                for (TextView seg : segs) {
+                    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                            0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+                    slp.topMargin = 0;
+                    seg.setLayoutParams(slp);
+                    seg.setMinimumHeight(minH);
+                    seg.setGravity(Gravity.CENTER);
+                    seg.setPadding(padH, padV, padH, padV);
+                }
             }
-            if (cfg.screenWidthDp < 360) {
-                float d = getResources().getDisplayMetrics().density;
-                int pad12 = Math.round(12 * d);
-                if (pageSettings != null) {
-                    pageSettings.setPadding(pad12, pageSettings.getPaddingTop(),
-                            pad12, pageSettings.getPaddingBottom());
-                }
-                int[] settingsRows = {
-                        R.id.row_settings_quickstart, R.id.row_keyboard, R.id.row_model,
-                        R.id.row_recording, R.id.row_processing, R.id.row_ai_server,
-                        R.id.row_markdown_mirror, R.id.row_help, R.id.row_data_transfer
-                };
-                for (int id : settingsRows) {
-                    View row = findViewById(id);
-                    if (row != null) {
-                        row.setPadding(pad12, row.getPaddingTop(), pad12, row.getPaddingBottom());
-                    }
-                }
+        }
+
+        int settingsBasePadDp = cfg.screenWidthDp < 360 ? 12 : 16;
+        LayoutWidthHelper.applyMaxContentWidth(pageSettings, cfg, settingsBasePadDp);
+        int rowPad = Math.round(settingsBasePadDp * d);
+        int[] settingsRows = {
+                R.id.row_settings_quickstart, R.id.row_keyboard, R.id.row_model,
+                R.id.row_recording, R.id.row_processing, R.id.row_ai_server,
+                R.id.row_markdown_mirror, R.id.row_help, R.id.row_data_transfer
+        };
+        for (int id : settingsRows) {
+            View row = findViewById(id);
+            if (row != null) {
+                row.setPadding(rowPad, row.getPaddingTop(), rowPad, row.getPaddingBottom());
             }
         }
     }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Full-height 232dp style picker sheet: 2x2 grid on phones, 4x1 on wide screens. -->
+<!-- Full-height style picker sheet (matches ime_panel_height: 244dp portrait / 176dp landscape). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/ime_panel_style"
     android:layout_width="match_parent"
