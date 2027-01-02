@@ -8,6 +8,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -35,6 +36,7 @@ public class TranscriptionService extends Service {
     private final Object notifLock = new Object();
     @Nullable private Handler mainHandler;
     private boolean foregroundActive = false;
+    private int lastStartId = -1;
 
     private final TranscriptionEngine.NotificationSink notificationSink =
             new TranscriptionEngine.NotificationSink() {
@@ -59,7 +61,7 @@ public class TranscriptionService extends Service {
                 public void onPumpIdle(long idleGeneration) {
                     getMainHandler().post(() -> {
                         if (VoxFlowJobQueue.isIdleAtGeneration(idleGeneration)) {
-                            stopForegroundAndSelf();
+                            stopForegroundAndSelf(lastStartId);
                         }
                     });
                 }
@@ -88,12 +90,13 @@ public class TranscriptionService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        lastStartId = startId;
         String action = intent == null ? null : intent.getAction();
         if (ACTION_CANCEL_JOB.equals(action)) {
             String jobId = intent.getStringExtra(EXTRA_JOB_ID);
             VoxFlowJobQueue.cancelJob(this, jobId);
             if (!VoxFlowJobQueue.hasRunningOrPendingJobs()) {
-                stopForegroundAndSelf();
+                stopForegroundAndSelf(startId);
             }
             return START_NOT_STICKY;
         }
@@ -122,12 +125,17 @@ public class TranscriptionService extends Service {
         super.onDestroy();
     }
 
-    private void stopForegroundAndSelf() {
+    private void stopForegroundAndSelf(int startId) {
+        if (startId < 0) return;
         synchronized (notifLock) {
-            foregroundActive = false;
-            stopForeground(STOP_FOREGROUND_REMOVE);
+            if (stopSelfResult(startId)) {
+                boolean wasForeground = foregroundActive;
+                foregroundActive = false;
+                if (wasForeground) {
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                }
+            }
         }
-        stopSelf();
     }
 
     private void startForegroundSafe(Notification notification) {
@@ -180,6 +188,7 @@ public class TranscriptionService extends Service {
         if (jobId != null && !jobId.isEmpty()) {
             Intent cancelIntent = new Intent(this, TranscriptionService.class);
             cancelIntent.setAction(ACTION_CANCEL_JOB);
+            cancelIntent.setData(Uri.parse("voxflow://transcribe/cancel/" + Uri.encode(jobId)));
             cancelIntent.putExtra(EXTRA_JOB_ID, jobId);
             PendingIntent cancelPi = PendingIntent.getService(
                     this, 11, cancelIntent,

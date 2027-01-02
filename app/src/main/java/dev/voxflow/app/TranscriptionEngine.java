@@ -119,6 +119,8 @@ final class TranscriptionEngine {
         final int speakerCountHint;
         volatile boolean cancelled;
         volatile boolean terminalPersisted;
+        volatile boolean terminalPublished;
+        @Nullable volatile String lastFailureError;
         @Nullable volatile JobHandle activeHandle;
         RequestLifecycle lifecycle = RequestLifecycle.ACTIVE;
 
@@ -326,6 +328,11 @@ final class TranscriptionEngine {
         flushUnpersistedCancellations();
         VoxFlowJobQueue.JobSnapshot live = latestByEntry.get(entryId);
         if (live != null) return live;
+        return readPersistedSnapshotSynchronized(entryId);
+    }
+
+    @Nullable
+    VoxFlowJobQueue.JobSnapshot readPersistedSnapshotSynchronized(long entryId) {
         synchronized (cancelPersistLock) {
             JournalStore.BackgroundJob persisted = store.getLatestTranscribeJob(entryId);
             if (persisted == null) return null;
@@ -459,7 +466,7 @@ final class TranscriptionEngine {
         synchronized (cancelPersistLock) {
             unpersistedCancellations.add(jobId);
         }
-        publish(new VoxFlowJobQueue.JobSnapshot(
+        publishTerminal(target, new VoxFlowJobQueue.JobSnapshot(
                 jobId, target.entryId, JournalStore.BackgroundJob.STATUS_CANCELLED, 0, 0, "", ""));
         persistCancellationSynchronized(target, jobId);
         return true;
@@ -607,41 +614,60 @@ final class TranscriptionEngine {
 
                     @Override
                     public void onCompleted(String transcript, String modelName, String speakersJson) {
-                        try {
-                            if (!tryBeginCommit(req)) {
-                                ensureTerminalPersisted(req, JournalStore.BackgroundJob.STATUS_CANCELLED, "");
-                                return;
-                            }
-                            JournalStore.TranscriptionApplyResult res =
-                                    store.applyTranscriptionAndCompleteJobIfRevisionMatches(
-                                            req.entryId, req.expectedRevision,
-                                            transcript, modelName, speakersJson, req.jobId);
-                            if (res == JournalStore.TranscriptionApplyResult.APPLIED) {
-                                finishCommitState(req, RequestLifecycle.COMPLETED);
-                                req.terminalPersisted = true;
-                                publish(new VoxFlowJobQueue.JobSnapshot(
-                                        req.jobId, req.entryId,
-                                        JournalStore.BackgroundJob.STATUS_COMPLETED,
-                                        1, 1, transcript, ""));
-                            } else if (res == JournalStore.TranscriptionApplyResult.MISSING_OR_DELETED) {
-                                finishCommitState(req, RequestLifecycle.CANCELLED);
-                                updateTerminalProgress(req, JournalStore.BackgroundJob.STATUS_CANCELLED, "");
-                            } else if (res == JournalStore.TranscriptionApplyResult.REVISION_CONFLICT) {
-                                finishCommitState(req, RequestLifecycle.FAILED);
-                                updateTerminalProgress(req, JournalStore.BackgroundJob.STATUS_FAILED,
-                                        env.errorRevisionConflict());
-                            } else {
-                                finishCommitState(req, RequestLifecycle.FAILED);
-                                updateTerminalProgress(req, JournalStore.BackgroundJob.STATUS_FAILED,
-                                        env.errorSqliteFailed());
-                            }
-                        } catch (Throwable t) {
-                            logError("onCompleted callback failed", t);
-                            finishCommitState(req, RequestLifecycle.FAILED);
+                        if (!tryBeginCommit(req)) {
                             try {
-                                updateTerminalProgress(req, JournalStore.BackgroundJob.STATUS_FAILED,
-                                        env.errorTranscribeFailed());
-                            } catch (Throwable ignored) {
+                                ensureTerminalPersisted(req, JournalStore.BackgroundJob.STATUS_CANCELLED, "");
+                            } catch (Throwable t) {
+                                logError("Failed to persist cancellation after skipped commit", t);
+                            }
+                            return;
+                        }
+                        JournalStore.TranscriptionApplyResult res;
+                        try {
+                            res = store.applyTranscriptionAndCompleteJobIfRevisionMatches(
+                                    req.entryId, req.expectedRevision,
+                                    transcript, modelName, speakersJson, req.jobId);
+                        } catch (Throwable t) {
+                            logError("onCompleted commit failed", t);
+                            if (finishCommitState(req, RequestLifecycle.FAILED)) {
+                                try {
+                                    updateTerminalProgress(req, JournalStore.BackgroundJob.STATUS_FAILED,
+                                            env.errorTranscribeFailed());
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                            return;
+                        }
+                        if (res == JournalStore.TranscriptionApplyResult.APPLIED) {
+                            if (finishCommitState(req, RequestLifecycle.COMPLETED)) {
+                                req.terminalPersisted = true;
+                                try {
+                                    publishTerminal(req, new VoxFlowJobQueue.JobSnapshot(
+                                            req.jobId, req.entryId,
+                                            JournalStore.BackgroundJob.STATUS_COMPLETED,
+                                            1, 1, transcript, ""));
+                                } catch (Throwable t) {
+                                    logError("Failed to deliver COMPLETED snapshot for job " + req.jobId, t);
+                                }
+                            }
+                        } else if (res == JournalStore.TranscriptionApplyResult.MISSING_OR_DELETED) {
+                            if (finishCommitState(req, RequestLifecycle.CANCELLED)) {
+                                try {
+                                    updateTerminalProgress(req, JournalStore.BackgroundJob.STATUS_CANCELLED, "");
+                                } catch (Throwable t) {
+                                    logError("Failed to finalize MISSING_OR_DELETED for job " + req.jobId, t);
+                                }
+                            }
+                        } else {
+                            String errMsg = (res == JournalStore.TranscriptionApplyResult.REVISION_CONFLICT)
+                                    ? env.errorRevisionConflict()
+                                    : env.errorSqliteFailed();
+                            if (finishCommitState(req, RequestLifecycle.FAILED)) {
+                                try {
+                                    updateTerminalProgress(req, JournalStore.BackgroundJob.STATUS_FAILED, errMsg);
+                                } catch (Throwable t) {
+                                    logError("Failed to finalize commit failure for job " + req.jobId, t);
+                                }
                             }
                         }
                     }
@@ -728,24 +754,15 @@ final class TranscriptionEngine {
                     logWarn("Could not persist fallback CANCELLED status for job " + req.jobId, null);
                 }
             } else if (state == RequestLifecycle.FAILED) {
-                if (!ensureTerminalPersisted(req, JournalStore.BackgroundJob.STATUS_FAILED, fallbackError)) {
+                String effectiveError = req.lastFailureError != null ? req.lastFailureError : fallbackError;
+                if (!ensureTerminalPersisted(req, JournalStore.BackgroundJob.STATUS_FAILED, effectiveError)) {
                     logWarn("Could not persist fallback FAILED status for job " + req.jobId, null);
                 }
-                publishTerminalIfStillActive(req, JournalStore.BackgroundJob.STATUS_FAILED, fallbackError);
-            }
-        }
-    }
-
-    private void publishTerminalIfStillActive(QueuedRequest req, String status, String error) {
-        synchronized (stateLock) {
-            VoxFlowJobQueue.JobSnapshot current = latestByEntry.get(req.entryId);
-            if (current != null && req.jobId.equals(current.jobId) && !current.isActive()) {
-                return;
-            }
-            VoxFlowJobQueue.JobSnapshot terminal = new VoxFlowJobQueue.JobSnapshot(
-                    req.jobId, req.entryId, status, 0, 0, "", error);
-            if (acceptSnapshotLocked(terminal)) {
-                enqueueDeliveryLocked(terminal);
+                if (!req.terminalPublished) {
+                    publishTerminal(req, new VoxFlowJobQueue.JobSnapshot(
+                            req.jobId, req.entryId, JournalStore.BackgroundJob.STATUS_FAILED,
+                            0, 0, "", effectiveError));
+                }
             }
         }
     }
@@ -785,11 +802,13 @@ final class TranscriptionEngine {
         }
     }
 
-    private void finishCommitState(QueuedRequest req, RequestLifecycle finalState) {
+    private boolean finishCommitState(QueuedRequest req, RequestLifecycle finalState) {
         synchronized (stateLock) {
             if (req.lifecycle == RequestLifecycle.COMMITTING) {
                 req.lifecycle = finalState;
+                return true;
             }
+            return false;
         }
     }
 
@@ -879,12 +898,15 @@ final class TranscriptionEngine {
         if (JournalStore.BackgroundJob.STATUS_CANCELLED.equals(status)) {
             persisted = ensureTerminalPersisted(req, status, "");
         } else {
+            if (JournalStore.BackgroundJob.STATUS_FAILED.equals(status)) {
+                req.lastFailureError = error;
+            }
             persisted = persistJobStateWithRetry(req.jobId, status, 0, 0, error, true);
             if (persisted) {
                 req.terminalPersisted = true;
             }
         }
-        publish(new VoxFlowJobQueue.JobSnapshot(
+        publishTerminal(req, new VoxFlowJobQueue.JobSnapshot(
                 req.jobId, req.entryId, status, 0, 0, "", error));
         return persisted;
     }
@@ -993,6 +1015,19 @@ final class TranscriptionEngine {
 
     private void publish(VoxFlowJobQueue.JobSnapshot snapshot) {
         synchronized (stateLock) {
+            if (!acceptSnapshotLocked(snapshot)) {
+                return;
+            }
+            enqueueDeliveryLocked(snapshot);
+        }
+    }
+
+    private void publishTerminal(QueuedRequest req, VoxFlowJobQueue.JobSnapshot snapshot) {
+        synchronized (stateLock) {
+            if (req.terminalPublished) {
+                return;
+            }
+            req.terminalPublished = true;
             if (!acceptSnapshotLocked(snapshot)) {
                 return;
             }

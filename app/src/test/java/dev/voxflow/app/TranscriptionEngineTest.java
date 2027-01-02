@@ -79,6 +79,8 @@ public class TranscriptionEngineTest {
         final Map<Long, String> appliedTranscripts = new ConcurrentHashMap<>();
         final AtomicInteger applyCalls = new AtomicInteger();
         final AtomicInteger updateStateCalls = new AtomicInteger();
+        final AtomicInteger getLatestJobCalls = new AtomicInteger();
+        final List<String> updatedStatuses = new CopyOnWriteArrayList<>();
 
         volatile boolean upsertSucceeds = true;
         volatile boolean updateStateSucceeds = true;
@@ -87,6 +89,8 @@ public class TranscriptionEngineTest {
                 JournalStore.TranscriptionApplyResult.APPLIED;
         @Nullable volatile Runnable onBeforeApply;
         @Nullable volatile RuntimeException throwOnApply;
+        @Nullable volatile RuntimeException throwOnUpdateState;
+        @Nullable volatile Runnable onGetLatestJob;
 
         void putEntry(long id, int revision, boolean deleted, @Nullable File audio) {
             entries.put(id, new TranscriptionEngine.EntryInfo(id, revision, deleted, audio));
@@ -109,6 +113,9 @@ public class TranscriptionEngineTest {
         @Override
         public boolean updateJobState(String jobId, String status, int done, int total, String error) {
             updateStateCalls.incrementAndGet();
+            updatedStatuses.add(status);
+            RuntimeException err = throwOnUpdateState;
+            if (err != null) throw err;
             if (!updateStateSucceeds) return false;
             if (JournalStore.BackgroundJob.STATUS_CANCELLED.equals(status)) {
                 synchronized (this) {
@@ -142,8 +149,12 @@ public class TranscriptionEngineTest {
         @Override
         @Nullable
         public JournalStore.BackgroundJob getLatestTranscribeJob(long entryId) {
+            getLatestJobCalls.incrementAndGet();
             String jobId = latestJobIdByEntry.get(entryId);
-            return jobId == null ? null : jobsById.get(jobId);
+            JournalStore.BackgroundJob snapshot = jobId == null ? null : jobsById.get(jobId);
+            Runnable hook = onGetLatestJob;
+            if (hook != null) hook.run();
+            return snapshot;
         }
 
         @Override
@@ -462,8 +473,8 @@ public class TranscriptionEngineTest {
     public void unpersistedCancellationPinsSnapshotAndRetryingFlushClearsItSafely() throws Exception {
         FakeJobStore store = new FakeJobStore();
         store.putEntry(99L, 1, false, validAudio);
-        // Fail both initial attempt and retry during cancelJob()
-        store.failNextCancelWrites = 2;
+        // Keep DB writes failing across cancelJob(), clearFinishedEntrySnapshot(), and first read.
+        store.updateStateSucceeds = false;
         FakeEnvironment env = new FakeEnvironment();
 
         TranscriptionEngine engine = new TranscriptionEngine(
@@ -480,27 +491,38 @@ public class TranscriptionEngineTest {
         assertEquals(JournalStore.BackgroundJob.STATUS_QUEUED, store.jobsById.get(jobId).status);
         assertEquals(1, env.sleepCalls.get());
 
-        // Attempting to clear finished snapshot while cancellation is unpersisted must keep it pinned.
+        // Attempting to clear finished snapshot while DB STILL fails must keep it pinned in memory
+        // so getSnapshotForEntry() serves CANCELLED without falling back to the stale QUEUED DB row.
         engine.clearFinishedEntrySnapshot(99L);
+        VoxFlowJobQueue.JobSnapshot pinned = engine.getSnapshotForEntry(99L);
+        assertNotNull(pinned);
+        assertEquals(JournalStore.BackgroundJob.STATUS_CANCELLED, pinned.status);
+        assertEquals("Pinned snapshot must satisfy read without hitting DB",
+                0, store.getLatestJobCalls.get());
+        assertEquals("DB still holds stale queued while writes fail",
+                JournalStore.BackgroundJob.STATUS_QUEUED, store.jobsById.get(jobId).status);
+
+        // Once DB recovers, getSnapshotForEntry() flushes CANCELLED to DB; now clear succeeds and
+        // the next read hits DB and sees persisted CANCELLED.
+        store.updateStateSucceeds = true;
         assertEquals(JournalStore.BackgroundJob.STATUS_CANCELLED,
                 engine.getSnapshotForEntry(99L).status);
-        // Calling getSnapshotForEntry() above also ran flushUnpersistedCancellations(), which succeeded!
         assertEquals(JournalStore.BackgroundJob.STATUS_CANCELLED, store.jobsById.get(jobId).status);
 
-        // Now clearing the in-memory snapshot succeeds, and DB read still returns CANCELLED.
         engine.clearFinishedEntrySnapshot(99L);
         VoxFlowJobQueue.JobSnapshot fromDb = engine.getSnapshotForEntry(99L);
         assertNotNull(fromDb);
         assertEquals(JournalStore.BackgroundJob.STATUS_CANCELLED, fromDb.status);
+        assertEquals("After flush and clear, read must fall back to DB",
+                1, store.getLatestJobCalls.get());
     }
 
     @Test
-    public void deletedEntryCancelFailurePinsSnapshotAndSurvivesConcurrentClearAndFlush() throws Exception {
+    public void concurrentDbReadAndFlushSerializeUnderCancelPersistLock() throws Exception {
         FakeJobStore store = new FakeJobStore();
-        store.putEntry(50L, 1, true, validAudio); // deleted entry -> terminateAsCancelled in pump
-        store.failNextCancelWrites = 2; // fail both attempts inside updateTerminalProgress
+        store.putEntry(50L, 1, false, validAudio);
+        store.updateStateSucceeds = false;
         FakeEnvironment env = new FakeEnvironment();
-        RecordingSink sink = new RecordingSink();
 
         TranscriptionEngine engine = new TranscriptionEngine(
                 store,
@@ -508,62 +530,166 @@ public class TranscriptionEngineTest {
                     @Override public void cancel() {}
                     @Override public void awaitWorkerDone() {}
                 },
-                env, null, sink, pumpPool, DIRECT_EXECUTOR);
+                env, null, null, pumpPool, DIRECT_EXECUTOR);
 
         String jobId = engine.enqueueTranscription(50L, TEST_MODEL, "ru");
-        // Keep DB failing through pump's post-job flush too (2 in updateTerminalProgress + 1 in finally)
-        store.failNextCancelWrites = 3;
-        engine.kickPump();
-        assertTrue(sink.idleLatch.await(3, TimeUnit.SECONDS));
-
-        // DB still holds QUEUED, so snapshot MUST stay pinned against clearFinishedEntrySnapshot.
+        assertTrue(engine.cancelJob(jobId));
         assertEquals(JournalStore.BackgroundJob.STATUS_QUEUED, store.jobsById.get(jobId).status);
-        engine.clearFinishedEntrySnapshot(50L);
 
-        // Concurrent reader + clearer + flusher as DB recovers: reader must ALWAYS see CANCELLED.
-        CountDownLatch startGate = new CountDownLatch(1);
-        List<String> observedStatuses = new CopyOnWriteArrayList<>();
-        Thread reader = new Thread(() -> {
+        // Hold reader inside readPersistedSnapshotSynchronized() after reading stale QUEUED from DB,
+        // while a concurrent thread enables DB writes and calls flushUnpersistedCancellations().
+        // Production cancelPersistLock must serialize them so reader still sees CANCELLED.
+        CountDownLatch readerInsideDb = new CountDownLatch(1);
+        CountDownLatch flushStarted = new CountDownLatch(1);
+        store.onGetLatestJob = () -> {
+            readerInsideDb.countDown();
             try {
-                startGate.await(2, TimeUnit.SECONDS);
+                flushStarted.await(1, TimeUnit.SECONDS);
+                Thread.sleep(30L);
             } catch (InterruptedException ignored) {
             }
-            for (int i = 0; i < 20; i++) {
-                VoxFlowJobQueue.JobSnapshot snap = engine.getSnapshotForEntry(50L);
-                observedStatuses.add(snap == null ? "null" : snap.status);
-            }
-        });
-        Thread clearer = new Thread(() -> {
-            try {
-                startGate.await(2, TimeUnit.SECONDS);
-            } catch (InterruptedException ignored) {
-            }
-            for (int i = 0; i < 20; i++) {
-                engine.clearFinishedEntrySnapshot(50L);
-            }
-        });
+        };
+
+        VoxFlowJobQueue.JobSnapshot[] readResult = {null};
+        Thread reader = new Thread(() -> readResult[0] = engine.readPersistedSnapshotSynchronized(50L));
         Thread flusher = new Thread(() -> {
             try {
-                startGate.await(2, TimeUnit.SECONDS);
+                readerInsideDb.await(1, TimeUnit.SECONDS);
             } catch (InterruptedException ignored) {
             }
+            store.updateStateSucceeds = true;
+            flushStarted.countDown();
             engine.flushUnpersistedCancellations();
         });
 
         reader.start();
-        clearer.start();
         flusher.start();
-        startGate.countDown();
         reader.join(3000L);
-        clearer.join(3000L);
         flusher.join(3000L);
 
-        assertEquals(20, observedStatuses.size());
-        for (String status : observedStatuses) {
-            assertEquals("Reader must never observe stale queued or null during concurrent flush/clear",
-                    JournalStore.BackgroundJob.STATUS_CANCELLED, status);
-        }
-        assertEquals(JournalStore.BackgroundJob.STATUS_CANCELLED, store.jobsById.get(jobId).status);
+        assertNotNull(readResult[0]);
+        assertEquals("Reader must observe CANCELLED despite concurrent flush removing marker",
+                JournalStore.BackgroundJob.STATUS_CANCELLED, readResult[0].status);
+        assertEquals("Flush must persist CANCELLED to DB",
+                JournalStore.BackgroundJob.STATUS_CANCELLED, store.jobsById.get(jobId).status);
+    }
+
+    @Test
+    public void deliveryExceptionAfterCommitAndCancelPersistExceptionNeverWriteFailed() throws Exception {
+        // 1. Delivery executor throws on COMPLETED -> DB and snapshot must remain COMPLETED.
+        FakeJobStore store = new FakeJobStore();
+        store.putEntry(11L, 1, false, validAudio);
+        FakeEnvironment env = new FakeEnvironment();
+        RecordingSink sink = new RecordingSink();
+        Executor throwingOnComplete = r -> {
+            r.run();
+        };
+        AtomicBoolean throwOnNextComplete = new AtomicBoolean(false);
+        Executor flakyDelivery = r -> {
+            if (throwOnNextComplete.compareAndSet(true, false)) {
+                throw new IllegalStateException("simulated delivery rejection");
+            }
+            throwingOnComplete.execute(r);
+        };
+
+        TranscriptionEngine engine = new TranscriptionEngine(
+                store,
+                (audio, model, lang, diarize, hint, cb) -> new TranscriptionEngine.JobHandle() {
+                    @Override public void cancel() {}
+                    @Override public void awaitWorkerDone() {
+                        throwOnNextComplete.set(true);
+                        cb.onCompleted("committed-ok", model.name, "");
+                    }
+                },
+                env, null, sink, pumpPool, flakyDelivery);
+
+        String jobId = engine.enqueueTranscription(11L, TEST_MODEL, "ru");
+        engine.kickPump();
+        assertTrue(sink.idleLatch.await(3, TimeUnit.SECONDS));
+
+        assertEquals("committed-ok", store.appliedTranscripts.get(11L));
+        assertEquals(JournalStore.BackgroundJob.STATUS_COMPLETED, store.jobsById.get(jobId).status);
+        assertEquals(JournalStore.BackgroundJob.STATUS_COMPLETED,
+                engine.getSnapshotForEntry(11L).status);
+        assertFalse("COMPLETED must never be overwritten with FAILED",
+                store.updatedStatuses.contains(JournalStore.BackgroundJob.STATUS_FAILED));
+
+        // 2. Exception while persisting already-accepted cancellation inside onCompleted
+        // must never overwrite CANCELLED with FAILED.
+        FakeJobStore cancelStore = new FakeJobStore();
+        cancelStore.putEntry(12L, 1, false, validAudio);
+        cancelStore.updateStateSucceeds = false; // keep terminalPersisted == false during cancelJob
+        CountDownLatch workerReady = new CountDownLatch(1);
+        CountDownLatch proceedComplete = new CountDownLatch(1);
+        RecordingSink cancelSink = new RecordingSink();
+
+        TranscriptionEngine cancelEngine = new TranscriptionEngine(
+                cancelStore,
+                (audio, model, lang, diarize, hint, cb) -> new TranscriptionEngine.JobHandle() {
+                    @Override public void cancel() {}
+                    @Override public void awaitWorkerDone() throws InterruptedException {
+                        workerReady.countDown();
+                        assertTrue(proceedComplete.await(3, TimeUnit.SECONDS));
+                        cb.onCompleted("late-text", model.name, "");
+                    }
+                },
+                env, null, cancelSink, pumpPool, DIRECT_EXECUTOR);
+
+        String cancelJobId = cancelEngine.enqueueTranscription(12L, TEST_MODEL, "ru");
+        cancelEngine.kickPump();
+        assertTrue(workerReady.await(2, TimeUnit.SECONDS));
+        assertTrue(cancelEngine.cancelJob(cancelJobId));
+        cancelStore.throwOnUpdateState = new IllegalStateException("simulated sqlite crash on cancel");
+        proceedComplete.countDown();
+        assertTrue(cancelSink.idleLatch.await(3, TimeUnit.SECONDS));
+
+        assertEquals(0, cancelStore.applyCalls.get());
+        assertFalse("Accepted cancellation must never transition to FAILED on persist exception",
+                cancelStore.updatedStatuses.contains(JournalStore.BackgroundJob.STATUS_FAILED));
+        cancelStore.throwOnUpdateState = null;
+        assertEquals(JournalStore.BackgroundJob.STATUS_CANCELLED,
+                cancelEngine.getSnapshotForEntry(12L).status);
+    }
+
+    @Test
+    public void failedCommitRetryDoesNotRedeliverErrorAfterListenerClearsSnapshot() throws Exception {
+        FakeJobStore store = new FakeJobStore();
+        store.putEntry(31L, 1, false, validAudio);
+        store.nextApplyResult = JournalStore.TranscriptionApplyResult.REVISION_CONFLICT;
+        store.updateStateSucceeds = false; // fail initial updateTerminalProgress DB writes
+        FakeEnvironment env = new FakeEnvironment();
+        RecordingSink sink = new RecordingSink();
+
+        TranscriptionEngine engine = new TranscriptionEngine(
+                store,
+                (audio, model, lang, diarize, hint, cb) -> new TranscriptionEngine.JobHandle() {
+                    @Override public void cancel() {}
+                    @Override public void awaitWorkerDone() {
+                        cb.onCompleted("stale-rev-text", model.name, "");
+                        // Recover DB right before runSingleJob's fallback terminal persistence check
+                        store.updateStateSucceeds = true;
+                    }
+                },
+                env, null, sink, pumpPool, DIRECT_EXECUTOR);
+
+        List<String> failedMessages = new CopyOnWriteArrayList<>();
+        engine.addListener(snap -> {
+            if (JournalStore.BackgroundJob.STATUS_FAILED.equals(snap.status)) {
+                failedMessages.add(snap.errorMessage);
+                // Simulate RecordingDetailActivity clearing the finished snapshot immediately
+                engine.clearFinishedEntrySnapshot(snap.entryId);
+            }
+        });
+
+        String jobId = engine.enqueueTranscription(31L, TEST_MODEL, "ru");
+        engine.kickPump();
+        assertTrue(sink.idleLatch.await(3, TimeUnit.SECONDS));
+
+        assertEquals("Listener must receive FAILED exactly once with original error message",
+                java.util.Collections.singletonList("revision_conflict"), failedMessages);
+        assertEquals(JournalStore.BackgroundJob.STATUS_FAILED, store.jobsById.get(jobId).status);
+        assertEquals("Fallback DB retry must preserve the original failure reason",
+                "revision_conflict", store.jobsById.get(jobId).errorMessage);
     }
 
     @Test
@@ -809,10 +935,24 @@ public class TranscriptionEngineTest {
         assertTrue(engine.isIdleAtGeneration(idleGenAfterSecond));
         assertEquals("final-text", store.appliedTranscripts.get(42L));
 
-        // Enqueueing a third job must immediately invalidate the previous idle generation
-        // so a delayed onPumpIdle(idleGenAfterSecond) callback cannot stop the foreground service.
-        engine.enqueueTranscription(42L, TEST_MODEL, "ru");
-        assertFalse("Stale idle generation must be rejected after new enqueue",
+        // Enqueueing and immediately cancelling a third job leaves the queue empty again,
+        // yet bumps pumpGeneration so a delayed onPumpIdle(idleGenAfterSecond) is rejected
+        // purely by the generation counter (not just pendingQueue.isEmpty()).
+        String thirdJob = engine.enqueueTranscription(42L, TEST_MODEL, "ru");
+        assertTrue(engine.cancelJob(thirdJob));
+        assertFalse(engine.hasRunningOrPendingJobs());
+        assertFalse("Stale idle generation must be rejected even when queue is empty again",
                 engine.isIdleAtGeneration(idleGenAfterSecond));
+
+        // Re-attaching a notification sink (as a new onStartCommand does) also bumps generation,
+        // and kicking the idle pump delivers a fresh matching idle generation.
+        RecordingSink sink2 = new RecordingSink();
+        engine.attachNotificationSink(sink2);
+        engine.kickPump();
+        assertTrue(sink2.idleLatch.await(3, TimeUnit.SECONDS));
+        long freshIdleGen = sink2.lastIdleGeneration.get();
+        assertTrue(freshIdleGen > idleGenAfterSecond);
+        assertFalse(engine.isIdleAtGeneration(idleGenAfterSecond));
+        assertTrue(engine.isIdleAtGeneration(freshIdleGen));
     }
 }
