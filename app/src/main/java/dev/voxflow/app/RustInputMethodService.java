@@ -71,16 +71,10 @@ public class RustInputMethodService extends InputMethodService {
     private StylePanelController styleController;
     private TranslationPanelController translationPanel;
     private ImeSheetController sheetController;
-    private DictationRangeGuard committedGuard;
-    private boolean recordPendingLoad = false;
-    private EditorTarget pendingLoadTarget = null;
-    private int pendingLoadSession = -1;
-    private String lastErrorReason = null;
     // Night flag the current input view was inflated with, so it can be rebuilt
     // if the theme preference changes while this process stays alive.
     private boolean viewIsNight = false;
     private Handler mainHandler;
-    private boolean isRecording = false;
     private View dictationPanel;
     private LetterKeyboardView letterKeyboard;
     private NumericKeyboardView numericKeyboard;
@@ -91,92 +85,34 @@ public class RustInputMethodService extends InputMethodService {
     private ImeClipboardStore clipboardStore;
     private final ImeKeyboardPrefs.DoubleSpacePeriodController doubleSpaceController =
             new ImeKeyboardPrefs.DoubleSpacePeriodController();
-    private String lastStatus = "Initializing...";
 
     private static final int ACTION_NONE = 0;
     private static final int ACTION_CANCEL = 1;
     private static final int ACTION_RETRY = 2;
     private int actionKind = ACTION_NONE;
 
-    private static final int NOTICE_NONE = 0;
-    private static final int NOTICE_INFO = 1;
-    private static final int NOTICE_SUCCESS = 2;
-    private static final int NOTICE_ERROR = 3;
-    private int noticeKind = NOTICE_NONE;
-    private String noticeText;
-    private static final long SUCCESS_NOTICE_MS = 2000;
-    private String committedText;
-    private final ImePostProcessingController postProc = ImePostProcessingController.forContext(this);
-    private final ImePostProcessingController.Host postProcHost = new ImePostProcessingController.Host() {
-        @Override public int currentDictationSeq() { return dictationSeq; }
-        @Override public int currentInputSession() { return inputSession; }
-        @Override public int currentTargetInputSession() { return targetInputSession; }
-        @Override public boolean isDictationSensitiveOrPassword() {
-            return dictationSensitive || isPasswordEditor(getCurrentInputEditorInfo());
-        }
-        @Override public boolean isEffectiveProcessingEnabled() { return effectiveProcessingEnabled(); }
-        @Override public boolean isWindowVisible() { return windowVisible; }
-        @Override public PostProcessor.Config getDictationConfig() { return dictationConfig; }
-        @Override public void setDictationConfig(PostProcessor.Config config) { dictationConfig = config; }
-        @Override public String getCommittedText() { return committedText; }
-        @Override public InputConnection getInputConnection() { return getCurrentInputConnection(); }
-        @Override public boolean isCommittedBatchValid(InputConnection ic, int seq) {
-            return committedGuard != null && committedGuard.operationId == seq && committedGuard.verify(ic);
-        }
-        @Override public boolean editorStillSame(EditorTarget target, int session) {
-            return RustInputMethodService.this.editorStillSame(target, session);
-        }
-        @Override public boolean deliverDictationText(String text, int seq, EditorTarget target, String rawFallback) {
-            return RustInputMethodService.this.deliverDictationText(text, seq, target, rawFallback);
-        }
-        @Override public boolean replaceDictationText(String text, int seq, EditorTarget target,
-                                                      String inserted,
-                                                      StreamingComposition.CommittedText streamingText) {
-            return RustInputMethodService.this.replaceDictationText(text, seq, target, inserted, streamingText);
-        }
-        @Override public void handleNoSpeech() { RustInputMethodService.this.handleNoSpeech(); }
-        @Override public void finishDictationUi() { RustInputMethodService.this.finishDictationUi(); }
-        @Override public void updateUiState() { RustInputMethodService.this.updateUiState(); }
-        @Override public void clearNotice() { setNotice(NOTICE_NONE, null, 0); }
-        @Override public void showSuccessNotice() { setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS); }
-        @Override public void clearCommittedGuard() { committedGuard = null; }
-        @Override public String describeFailure(String error, int timeoutMs) {
-            return postProcessingFailure(error, timeoutMs);
-        }
-        @Override public String emptyResultMessage() { return getString(R.string.ime_empty); }
-        @Override public void presentIssue(ImeSheetController.SheetKind kind, String reason) {
-            presentIssueSheetOrLetterState(kind, reason);
-        }
-        @Override public void presentFailure(boolean translationFailed, String reason) {
-            presentPostProcessingFailure(translationFailed, reason);
-        }
-        @Override public void showTranslationFailedBackgroundToast() {
-            android.widget.Toast.makeText(getApplicationContext(), R.string.translation_failed,
-                    android.widget.Toast.LENGTH_LONG).show();
-        }
-    };
     private long recordingStartedAt = 0;
     private final Runnable recordingTick = new Runnable() {
         @Override
         public void run() {
-            if (!isRecording) return;
+            if (!dictationSession.isRecording()) return;
             updateStatusRow();
-            mainHandler.postDelayed(this, 1000);
+            getMainHandler().postDelayed(this, 1000);
         }
     };
     private ImeVoiceBackspaceController voiceBackspaceController;
     private final ImeEditActionExecutor editActionExecutor = new ImeEditActionExecutor();
     private final ImeEditActionExecutor.Host editActionHost = new ImeEditActionExecutor.Host() {
-        @Override public int currentSession() { return inputSession; }
-        @Override public boolean isInputActive() { return inputActive; }
+        @Override public int currentSession() { return dictationSession.getInputSession(); }
+        @Override public boolean isInputActive() { return dictationSession.isInputActive(); }
         @Override public boolean isClipboardAllowed() {
             return RustInputMethodService.isClipboardAllowed(getCurrentInputEditorInfo());
         }
         @Override public void prepareForManualEdit() {
-            if (streaming != null) cancelStreaming(true);
+            if (dictationSession.isStreamingActive()) dictationSession.cancelStreaming(true);
             doubleSpaceController.onNonSpaceInput();
-            cancelBatchPostProcessingOnManualEdit();
-            clearRecoveryAndRetryOnEdit();
+            dictationSession.cancelBatchPostProcessingOnManualEdit();
+            dictationSession.clearRecoveryAndRetryOnEdit();
         }
         @Override public InputConnection getInputConnection() {
             return getCurrentInputConnection();
@@ -187,7 +123,7 @@ public class RustInputMethodService extends InputMethodService {
         @Override public ImeDeleteSlideSession.DeleteWordResult deleteOneWord(InputConnection ic, int session) {
             return deleteSlide.deleteOneWord(
                     ic, session,
-                    RustInputMethodService.this::cancelBatchPostProcessingOnManualEdit);
+                    dictationSession::cancelBatchPostProcessingOnManualEdit);
         }
         @Override public void deleteBackward() {
             RustInputMethodService.this.deleteBackward();
@@ -195,57 +131,9 @@ public class RustInputMethodService extends InputMethodService {
     };
     private final AudioFocusPauser audioPauser = new AudioFocusPauser();
     private final MicSilenceMonitor micSilenceMonitor = new MicSilenceMonitor();
-    private boolean pauseAudioActive = false;
-    // Whether an editor is currently focused/started for input. Tracked via
-    // onStartInput/onFinishInput because getCurrentInputConnection() returns a
-    // non-null no-op connection when nothing is focused, so commitText would be
-    // silently dropped.
-    private boolean inputActive = false;
-    // Whether the keyboard window is currently on screen. Some frameworks
-    // (notably OEM builds) call onWindowShown again for events that don't
-    // follow an onWindowHidden, e.g. tapping the text area to move the
-    // cursor while the keyboard stays visible. Auto-record must only fire on
-    // a genuine hidden -> shown transition, or a cursor tap starts a
-    // recording the user never asked for.
-    private boolean windowVisible = false;
     private Object backInvokedCallback;
     private boolean backCallbackRegistered = false;
     private final ImeDeleteSlideSession deleteSlide = new ImeDeleteSlideSession();
-    // Transcribed text waiting to be committed because no editor was focused
-    // when transcription finished. Flushed from onStartInputView once the
-    // *same* field is focused again so text is never lost or misrouted.
-    private ImeDeferredCommit pendingCommit = null;
-
-    // One dictation = one sequence number. Cancelling, hiding with
-    // "stop on hide", or starting a new recording increments it, which makes
-    // every late recognition or post-processing result stale and unusable.
-    private int dictationSeq = 0;
-    /** Sticky flag: once a dictation starts in or enters a password field, never send it to a server or apply/learn fixes. */
-    private boolean dictationSensitive = false;
-    /** Server settings and the chosen variant captured when the capture starts. */
-    private PostProcessor.Config dictationConfig;
-    private int pendingTranscriptSeq = -1;
-    private StreamingComposition streaming;
-    private android.view.autofill.AutofillId streamingFieldId;
-    private Runnable nextStreamingResult;
-    private static final int EDITOR_CONFIRM_INTERVAL_MS = 50;
-    private static final int EDITOR_CONFIRM_ATTEMPTS = 6;
-    private EditorTarget targetEditor = null;
-    // Incremented on every onStartInput. When a field exposes no stable view id
-    // or field name, two different fields can carry identical EditorInfo; an
-    // unchanged session is then the only evidence that it is still the same
-    // editor. The dictation remembers the session it started in.
-    private int inputSession = 0;
-    private int targetInputSession = -1;
-    // Between "stop" and the final text callback, the record button must stay
-    // disabled: otherwise a new recording could start and silently discard the
-    // text that is about to arrive.
-    private boolean awaitingTranscript = false;
-
-    // Bumped when a new dictation starts, so an old "notice" cannot reset the
-    // status line over the new state.
-    private int noticeToken = 0;
-    private int[] initialDictationSelection = null;
 
     // Per-app style/mode routing (AppStyleRules) and temporary per-field M2 override.
     private final ImeStyleSessionRouter styleRouter = new ImeStyleSessionRouter();
@@ -254,36 +142,235 @@ public class RustInputMethodService extends InputMethodService {
     // corrections in non-password fields when user finishes editing or starts next dictation.
     private final ImeFixObservationTracker fixObservation = new ImeFixObservationTracker();
 
-    // Rotation / foldable screen-change resilience: keeps live streaming and
-    // offline dictation alive across portrait <-> landscape tilts and Z Fold
-    // fold/unfold transitions without relaxing field-change protection.
-    private static final long ROTATION_GRACE_MS = 2500L;
-    private static final long FINISH_INPUT_RACE_MS = 180L;
-    private int lastConfigOrientation = Configuration.ORIENTATION_UNDEFINED;
-    private int lastConfigScreenLayout = 0;
-    private int lastConfigSmallestWidthDp = 0;
-    private long lastConfigChangeAtMs = 0L;
-    private boolean streamingRotationHold = false;
-    private String bufferedStreamingText = null;
-    private int bufferedStreamingSeq = -1;
-    private boolean bufferedStreamingFinal = false;
-    private final Runnable rotationHoldTimeout = () -> {
-        if (streaming != null && streamingRotationHold) {
-            Log.d(TAG, "Rotation hold expired without returning to same field; cancelling streaming");
-            cancelStreaming(false);
-            return;
+    private final ImeDictationSession dictationSession = createDictationSession();
+
+    private Handler getMainHandler() {
+        if (mainHandler == null) {
+            mainHandler = new Handler(Looper.getMainLooper());
         }
-        if (!windowVisible && isStopOnHideEnabled()
-                && (isRecording || awaitingTranscript || postProc.isActive())) {
-            if (isRecording || awaitingTranscript) {
-                try { cancelRecording(); } catch (Throwable ignored) { }
+        return mainHandler;
+    }
+
+    private ImeDictationSession createDictationSession() {
+        ImeDictationSession.NativeBridge nativeBridge = new ImeDictationSession.NativeBridge() {
+            @Override public void startRecording(int captureId) {
+                RustInputMethodService.this.startRecording(captureId);
             }
-            invalidateDictation();
-            updateRecordButtonUI(false);
-            updateUiState();
-            releaseAudioFocus();
-        }
-    };
+            @Override public void stopRecording() {
+                RustInputMethodService.this.stopRecording();
+            }
+            @Override public void cancelRecording() {
+                RustInputMethodService.this.cancelRecording();
+            }
+            @Override public void startStreaming(int captureId, String modelDirectory, String runtimePath) {
+                RustInputMethodService.this.startStreaming(captureId, modelDirectory, runtimePath);
+            }
+        };
+
+        ImeDictationSession.EditorAdapter editorAdapter = new ImeDictationSession.EditorAdapter() {
+            @Override public InputConnection getInputConnection() {
+                return getCurrentInputConnection();
+            }
+            @Override public EditorInfo getEditorInfo() {
+                return getCurrentInputEditorInfo();
+            }
+            @Override public boolean isSelectTranscriptionEnabled() {
+                return new File(getFilesDir(), "select_transcription").exists();
+            }
+            @Override public String applyDictationFixes(String text) {
+                return DictationFixStore.applyToDictation(RustInputMethodService.this, text);
+            }
+            @Override public void recordFixAnchor(InputConnection ic, EditorInfo info,
+                                                  String committed, int session, boolean sensitive) {
+                fixObservation.recordAnchor(RustInputMethodService.this, ic, info,
+                        committed, session, sensitive);
+            }
+            @Override public void flushFixObservation() {
+                fixObservation.flush(RustInputMethodService.this,
+                        getCurrentInputConnection(), getCurrentInputEditorInfo(),
+                        dictationSession.getInputSession());
+            }
+            @Override public void clearFixObservation() {
+                fixObservation.clear();
+            }
+        };
+
+        ImeDictationSession.SystemAdapter systemAdapter = new ImeDictationSession.SystemAdapter() {
+            @Override public long uptimeMs() { return SystemClock.uptimeMillis(); }
+            @Override public void post(Runnable action) { getMainHandler().post(action); }
+            @Override public void postDelayed(Runnable action, long delayMs) {
+                getMainHandler().postDelayed(action, delayMs);
+            }
+            @Override public void removeCallbacks(Runnable action) {
+                if (mainHandler != null) mainHandler.removeCallbacks(action);
+            }
+            @Override public boolean hasMicPermission() {
+                return RustInputMethodService.this.hasMicPermission();
+            }
+            @Override public boolean isStreamingEnabled() {
+                return StreamingSettings.enabled(RustInputMethodService.this);
+            }
+            @Override public File streamingModelDirectory() {
+                return StreamingSettings.modelDirectory(RustInputMethodService.this);
+            }
+            @Override public boolean hasStreamingModel() {
+                return StreamingSettings.hasModel(RustInputMethodService.this);
+            }
+            @Override public String streamingRuntimePath() {
+                return StreamingSettings.runtimePath(RustInputMethodService.this);
+            }
+            @Override public boolean hasAnyOfflineModel() {
+                return ModelStore.hasAnyModel(RustInputMethodService.this);
+            }
+            @Override public boolean isPauseAudioEnabled() {
+                return new File(getFilesDir(), "pause_audio").exists();
+            }
+            @Override public boolean isStopOnHideEnabled() {
+                return new File(getFilesDir(), "stop_on_hide").exists();
+            }
+            @Override public boolean isAutoRecordEnabled() {
+                return new File(getFilesDir(), "auto_record").exists();
+            }
+            @Override public MicrophoneArbiter.Conflict checkMicAvailability() {
+                return MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.KEYBOARD);
+            }
+            @Override public boolean tryAcquireMic() {
+                return MicrophoneArbiter.tryAcquireMic(MicrophoneArbiter.Owner.KEYBOARD);
+            }
+            @Override public void releaseMic() {
+                MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.KEYBOARD);
+            }
+            @Override public String micConflictMessage(MicrophoneArbiter.Conflict conflict) {
+                return MicrophoneArbiter.conflictMessage(RustInputMethodService.this, conflict);
+            }
+            @Override public void requestAudioPause() {
+                audioPauser.request(RustInputMethodService.this);
+            }
+            @Override public void abandonAudioPause() {
+                audioPauser.abandon(RustInputMethodService.this);
+            }
+            @Override public void startMicSilenceMonitor(Runnable onSilencedChanged) {
+                micSilenceMonitor.start(RustInputMethodService.this, getMainHandler(),
+                        silenced -> onSilencedChanged.run());
+            }
+            @Override public void stopMicSilenceMonitor() { micSilenceMonitor.stop(); }
+            @Override public void resetMicSilenceCapture() { micSilenceMonitor.resetCapture(); }
+            @Override public boolean isMicCurrentlySilenced() {
+                return micSilenceMonitor.isCurrentlySilenced();
+            }
+            @Override public boolean wasMicBlockedByOtherApp() {
+                return micSilenceMonitor.wasBlockedByOtherApp();
+            }
+            @Override public void onMicAudioLevel(float level) {
+                micSilenceMonitor.onAudioLevel(level);
+            }
+            @Override public PostProcessor.Config freezeConfig(boolean sensitive) {
+                return PostProcessor.Config.freeze(RustInputMethodService.this,
+                        effectiveAppRule(), sensitive);
+            }
+            @Override public boolean isEffectiveProcessingEnabled() {
+                return effectiveProcessingEnabled();
+            }
+            @Override public boolean isConsentedProcessingActive(long consentEpoch, String recipientKey) {
+                return PostProcessingSettings.isConsentedProcessingActive(
+                        RustInputMethodService.this, consentEpoch, recipientKey);
+            }
+            @Override public boolean isConsentedTranslationActive(long consentEpoch,
+                                                                  long translationEpoch,
+                                                                  String recipientKey) {
+                return PostProcessingSettings.isConsentedTranslationActive(
+                        RustInputMethodService.this, consentEpoch, translationEpoch, recipientKey);
+            }
+            @Override public long getConsentEpoch() {
+                return PostProcessingSettings.getConsentEpoch(RustInputMethodService.this);
+            }
+            @Override public long getTranslationEpoch() {
+                return TranslationSettings.epoch(RustInputMethodService.this);
+            }
+            @Override public String getRecipientKey() {
+                return PostProcessingSettings.recipientKey(RustInputMethodService.this);
+            }
+            @Override public long getGlobalRevocationEpoch() {
+                return PostProcessingSettings.getGlobalRevocationEpoch(RustInputMethodService.this);
+            }
+            @Override public String describePostProcessingFailure(String error, int timeoutMs) {
+                Log.w(TAG, "Post-processing failed: " + PostProcessingLogic.failureCode(error));
+                return PostProcessingFailure.describe(RustInputMethodService.this, error, timeoutMs);
+            }
+            @Override public String message(ImeDictationSession.UiMessage msg) {
+                switch (msg) {
+                    case EMPTY_RESULT:
+                        return getString(R.string.ime_empty);
+                    case RECOGNIZE_FAILED:
+                        return getString(R.string.ime_recognize_failed);
+                    case STREAMING_EDITOR_UNAVAILABLE:
+                        return getString(R.string.streaming_editor_unavailable);
+                    case NOT_CONFIGURED:
+                    default:
+                        return getString(R.string.ime_not_configured);
+                }
+            }
+        };
+
+        ImeDictationSession.UiCallbacks uiCallbacks = new ImeDictationSession.UiCallbacks() {
+            @Override public boolean isLettersSurfaceOpen() { return lettersOpen; }
+            @Override public void onRecordingStateChanged(boolean recording, boolean wasRecording) {
+                updateRecordButtonUI(recording, wasRecording);
+            }
+            @Override public void onUiStateChanged() { updateUiState(); }
+            @Override public void onStatusRowUpdated() { updateStatusRow(); }
+            @Override public void onCloseOverlaysForCapture() {
+                closeOverlayPanelsSilently();
+                showEmojiRow(false);
+            }
+            @Override public void onRecordHaptic(boolean start) {
+                if (start) Haptics.recordStart(recordContainer);
+                else Haptics.recordStop(recordContainer);
+            }
+            @Override public void onAudioLevelVisual(float level) {
+                if (waveform != null) waveform.setLevel(level);
+            }
+            @Override public void onShowToast(String message) {
+                android.widget.Toast.makeText(RustInputMethodService.this, message,
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onShowTranslationFailedBackgroundToast() {
+                android.widget.Toast.makeText(getApplicationContext(), R.string.translation_failed,
+                        android.widget.Toast.LENGTH_LONG).show();
+            }
+            @Override public void onAnnounceNotice(String message) {
+                if (statusView != null) statusView.announceForAccessibility(message);
+            }
+            @Override public void onPresentIssue(ImeSheetController.SheetKind kind, String reason) {
+                presentIssueSheetOrLetterState(kind, reason);
+            }
+            @Override public void onCloseDeferredSheetIfOpen() {
+                if (sheetController != null
+                        && sheetController.getActiveKind() == ImeSheetController.SheetKind.DEFERRED) {
+                    sheetController.close();
+                }
+            }
+            @Override public void onCloseRecoverySheetsIfOpen() {
+                if (sheetController != null && sheetController.isOpen()) {
+                    ImeSheetController.SheetKind k = sheetController.getActiveKind();
+                    if (k == ImeSheetController.SheetKind.ERROR
+                            || k == ImeSheetController.SheetKind.FAILED
+                            || k == ImeSheetController.SheetKind.MOVED) {
+                        sheetController.close();
+                    }
+                }
+            }
+            @Override public void onRefreshLetterCaseIfOpen() {
+                if (lettersOpen && letterKeyboard != null) {
+                    refreshLetterCase(getCurrentInputEditorInfo());
+                }
+            }
+        };
+
+        return new ImeDictationSession(
+                nativeBridge, editorAdapter, systemAdapter, uiCallbacks,
+                AiExecutionGateway.forApp(this));
+    }
 
     @Override
     public void onCreate() {
@@ -292,9 +379,7 @@ public class RustInputMethodService extends InputMethodService {
         clipboardStore = new ImeClipboardStore(this);
         clipboardStore.startListening();
         Configuration cfg = getResources().getConfiguration();
-        lastConfigOrientation = cfg.orientation;
-        lastConfigScreenLayout = cfg.screenLayout;
-        lastConfigSmallestWidthDp = cfg.smallestScreenWidthDp;
+        dictationSession.initConfiguration(cfg.orientation, cfg.screenLayout, cfg.smallestScreenWidthDp);
         Log.d(TAG, "Service onCreate");
         try {
             ModelStore.migrateLegacyModelIfPresent(this);
@@ -314,47 +399,11 @@ public class RustInputMethodService extends InputMethodService {
 
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
-        boolean layoutChanged = newConfig != null && (
-                newConfig.orientation != lastConfigOrientation
-                || newConfig.screenLayout != lastConfigScreenLayout
-                || newConfig.smallestScreenWidthDp != lastConfigSmallestWidthDp);
-        if (layoutChanged) {
-            lastConfigOrientation = newConfig.orientation;
-            lastConfigScreenLayout = newConfig.screenLayout;
-            lastConfigSmallestWidthDp = newConfig.smallestScreenWidthDp;
-            lastConfigChangeAtMs = SystemClock.uptimeMillis();
-            if (streaming != null) {
-                enterStreamingRotationHold(ROTATION_GRACE_MS);
-            }
+        if (newConfig != null) {
+            dictationSession.onConfigurationChanged(
+                    newConfig.orientation, newConfig.screenLayout, newConfig.smallestScreenWidthDp);
         }
         super.onConfigurationChanged(newConfig);
-    }
-
-    private boolean isInRotationGrace() {
-        return lastConfigChangeAtMs > 0L
-                && (SystemClock.uptimeMillis() - lastConfigChangeAtMs) <= ROTATION_GRACE_MS;
-    }
-
-    private void enterStreamingRotationHold(long timeoutMs) {
-        streamingRotationHold = true;
-        nextStreamingResult = null;
-        if (mainHandler != null) {
-            mainHandler.removeCallbacks(rotationHoldTimeout);
-            mainHandler.postDelayed(rotationHoldTimeout, timeoutMs);
-        }
-    }
-
-    private void clearStreamingRotationHold() {
-        streamingRotationHold = false;
-        if (mainHandler != null) {
-            mainHandler.removeCallbacks(rotationHoldTimeout);
-        }
-    }
-
-    private void clearBufferedStreaming() {
-        bufferedStreamingText = null;
-        bufferedStreamingSeq = -1;
-        bufferedStreamingFinal = false;
     }
 
     @Override
@@ -452,14 +501,14 @@ public class RustInputMethodService extends InputMethodService {
             });
 
             statusGroup.setOnClickListener(v -> {
-                if (!captureBusy() && !recordPendingLoad) {
+                if (!captureBusy() && !dictationSession.isRecordPendingLoad()) {
                     Haptics.keyTap(v);
                     openStylePanel(statusGroup);
                 }
             });
             Haptics.attachKeyTap(netButton);
             netButton.setOnClickListener(v -> {
-                if (!captureBusy() && !recordPendingLoad) {
+                if (!captureBusy() && !dictationSession.isRecordPendingLoad()) {
                     closeOverlayPanelsSilently();
                     showEmojiRow(false);
                     sheetController.showNetSheet(netButton, effectiveProcessingEnabled());
@@ -471,13 +520,13 @@ public class RustInputMethodService extends InputMethodService {
             if (toolsButton != null) {
                 Haptics.attachKeyTap(toolsButton);
                 toolsButton.setOnClickListener(v -> {
-                    if (captureBusy() || recordPendingLoad) return;
+                    if (captureBusy() || dictationSession.isRecordPendingLoad()) return;
                     openToolsSheet(toolsButton, false);
                 });
             }
             Haptics.attachKeyTap(settingsButton);
             settingsButton.setOnClickListener(v -> {
-                if (!captureBusy() && !recordPendingLoad) {
+                if (!captureBusy() && !dictationSession.isRecordPendingLoad()) {
                     closeOverlayPanelsSilently();
                     showEmojiRow(false);
                     sheetController.showSettingsSheet(settingsButton,
@@ -491,10 +540,10 @@ public class RustInputMethodService extends InputMethodService {
             bindVoiceBottomControls(themed);
 
             updateEnterButtonForEditor(getCurrentInputEditorInfo());
-            if (isRecording) {
+            if (dictationSession.isRecording()) {
                 view.setKeepScreenOn(true);
-                mainHandler.removeCallbacks(recordingTick);
-                mainHandler.postDelayed(recordingTick, 1000);
+                getMainHandler().removeCallbacks(recordingTick);
+                getMainHandler().postDelayed(recordingTick, 1000);
             }
             updateUiState();
             return view;
@@ -528,11 +577,7 @@ public class RustInputMethodService extends InputMethodService {
                             clearSessionStyleOverride();
                             PostProcessingSettings.setLocalMode(RustInputMethodService.this);
                         }
-                        clearRetry();
-                        postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_NONE);
-                        if (postProc.isActive()) {
-                            invalidateDictation();
-                        }
+                        dictationSession.onSelectLocalOnly();
                         sheetController.close();
                     }
                     @Override public void onRequestServerProcessing() {
@@ -576,12 +621,10 @@ public class RustInputMethodService extends InputMethodService {
                     }
                     @Override public void onStartNewRecording() {
                         sheetController.close();
-                        startCapture();
+                        dictationSession.startCapture();
                     }
                     @Override public void onKeepExistingText() {
-                        clearRetry();
-                        postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_NONE);
-                        lastErrorReason = null;
+                        dictationSession.onKeepExistingText();
                         sheetController.close();
                     }
                     @Override public void onRetryCurrentFailure() {
@@ -589,8 +632,7 @@ public class RustInputMethodService extends InputMethodService {
                         onRetryRequested();
                     }
                     @Override public void onCancelDeferredCommit() {
-                        clearPendingCommit();
-                        postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_NONE);
+                        dictationSession.onCancelDeferredCommit();
                         sheetController.close();
                     }
                     @Override public void onOpenToolsFromSettings() {
@@ -665,7 +707,7 @@ public class RustInputMethodService extends InputMethodService {
                 }
             }
             @Override public void openTools() {
-                if (captureBusy() || recordPendingLoad) return;
+                if (captureBusy() || dictationSession.isRecordPendingLoad()) return;
                 returnToLettersAfterTools = true;
                 lettersOpen = false;
                 numericOpen = false;
@@ -673,7 +715,7 @@ public class RustInputMethodService extends InputMethodService {
                 openToolsSheet(toolsButton != null ? toolsButton : settingsButton, false);
             }
             @Override public void cancelProcessing() {
-                cancelCurrent();
+                dictationSession.cancelCurrent();
             }
             @Override public void openRecovery() {
                 setLettersOpen(false);
@@ -708,29 +750,32 @@ public class RustInputMethodService extends InputMethodService {
 
         numericKeyboard = new NumericKeyboardView(themed, new NumericKeyboardView.Listener() {
             @Override public void type(String text) {
-                if (!numericOpen || !inputActive || captureBusy() || recordPendingLoad
+                if (!numericOpen || !dictationSession.isInputActive()
+                        || captureBusy() || dictationSession.isRecordPendingLoad()
                         || getCurrentInputConnection() == null) return;
                 doubleSpaceController.onNonSpaceInput();
-                cancelBatchPostProcessingOnManualEdit();
-                clearRecoveryAndRetryOnEdit();
+                dictationSession.cancelBatchPostProcessingOnManualEdit();
+                dictationSession.clearRecoveryAndRetryOnEdit();
                 getCurrentInputConnection().commitText(text, 1);
             }
             @Override public void backspace() {
-                if (!numericOpen || !inputActive || captureBusy() || recordPendingLoad
+                if (!numericOpen || !dictationSession.isInputActive()
+                        || captureBusy() || dictationSession.isRecordPendingLoad()
                         || getCurrentInputConnection() == null) return;
                 doubleSpaceController.onNonSpaceInput();
-                cancelBatchPostProcessingOnManualEdit();
+                dictationSession.cancelBatchPostProcessingOnManualEdit();
                 deleteBackward();
             }
             @Override public void enter() {
-                if (!numericOpen || !inputActive || captureBusy() || recordPendingLoad
+                if (!numericOpen || !dictationSession.isInputActive()
+                        || captureBusy() || dictationSession.isRecordPendingLoad()
                         || getCurrentInputConnection() == null) return;
                 doubleSpaceController.onNonSpaceInput();
-                cancelBatchPostProcessingOnManualEdit();
+                dictationSession.cancelBatchPostProcessingOnManualEdit();
                 pressEnter();
             }
             @Override public void openLetters() {
-                if (!numericOpen || captureBusy() || recordPendingLoad) return;
+                if (!numericOpen || captureBusy() || dictationSession.isRecordPendingLoad()) return;
                 numericDismissedInSession = true;
                 numericOpen = false;
                 lettersOpen = true;
@@ -786,11 +831,11 @@ public class RustInputMethodService extends InputMethodService {
                     @Override public boolean isBottomBarLocked() {
                         return RustInputMethodService.this.isBottomBarLocked();
                     }
-                    @Override public boolean isInputActive() { return inputActive; }
-                    @Override public int currentSession() { return inputSession; }
+                    @Override public boolean isInputActive() { return dictationSession.isInputActive(); }
+                    @Override public int currentSession() { return dictationSession.getInputSession(); }
                     @Override public void onNonSpaceInput() { doubleSpaceController.onNonSpaceInput(); }
                     @Override public void cancelBatchPostProcessingOnManualEdit() {
-                        RustInputMethodService.this.cancelBatchPostProcessingOnManualEdit();
+                        dictationSession.cancelBatchPostProcessingOnManualEdit();
                     }
                     @Override public void deleteBackward() {
                         RustInputMethodService.this.deleteBackward();
@@ -834,10 +879,10 @@ public class RustInputMethodService extends InputMethodService {
                 sheetController.showIssueSheet(ImeSheetController.SheetKind.PERMISSION, recordContainer, null);
                 return;
             }
-            if (isRecording) {
-                finishCapture();
+            if (dictationSession.isRecording()) {
+                dictationSession.finishCapture();
             } else {
-                startCapture();
+                dictationSession.startCapture();
             }
         });
     }
@@ -860,7 +905,7 @@ public class RustInputMethodService extends InputMethodService {
         emojiToggle = root.findViewById(R.id.ime_emoji_toggle);
         Haptics.attachKeyTap(emojiToggle);
         emojiToggle.setOnClickListener(v -> {
-            if (isBottomBarLocked() || postProc.isActive()) return;
+            if (isBottomBarLocked() || dictationSession.isPostProcessingActive()) return;
             closeOverlayPanelsSilently();
             showEmojiRow(!emojiToggle.isSelected());
         });
@@ -874,11 +919,12 @@ public class RustInputMethodService extends InputMethodService {
         EditorInfo info = getCurrentInputEditorInfo();
         boolean allowHistory = !isPasswordEditor(info) && !isNoPersonalizedLearning(info);
         EmojiPalette.populate(emojiRow, false, widthDp < 360, allowHistory, emoji -> {
-            if (!inputActive || !emojiToggle.isSelected() || captureBusy() || recordPendingLoad) return;
+            if (!dictationSession.isInputActive() || !emojiToggle.isSelected()
+                    || captureBusy() || dictationSession.isRecordPendingLoad()) return;
             InputConnection connection = getCurrentInputConnection();
             if (connection != null) {
                 doubleSpaceController.onNonSpaceInput();
-                clearRecoveryAndRetryOnEdit();
+                dictationSession.clearRecoveryAndRetryOnEdit();
                 connection.commitText(emoji, 1);
             }
             showEmojiRow(false);
@@ -927,7 +973,7 @@ public class RustInputMethodService extends InputMethodService {
         if (dlg == null || dlg.getWindow() == null) return;
         android.window.OnBackInvokedDispatcher dispatcher = dlg.getWindow().getOnBackInvokedDispatcher();
         if (dispatcher == null) return;
-        boolean shouldIntercept = windowVisible && hasOpenImeOverlay();
+        boolean shouldIntercept = dictationSession.isWindowVisible() && hasOpenImeOverlay();
         if (shouldIntercept && !backCallbackRegistered) {
             if (backInvokedCallback == null) {
                 backInvokedCallback = (android.window.OnBackInvokedCallback) () -> {
@@ -1001,7 +1047,7 @@ public class RustInputMethodService extends InputMethodService {
     /** Opens the style panel, but never in the middle of a dictation. */
     private void openStylePanel(View opener) {
         if (styleController == null) return;
-        if (captureBusy() || recordPendingLoad) return;
+        if (captureBusy() || dictationSession.isRecordPendingLoad()) return;
         if (translationPanel != null) translationPanel.closeSilently();
         if (sheetController != null) sheetController.closeSilently();
         showEmojiRow(false);
@@ -1181,14 +1227,11 @@ public class RustInputMethodService extends InputMethodService {
         if (sheetController == null) return;
         closeOverlayPanelsSilently();
         showEmojiRow(false);
-        ImeSheetController.SheetKind kind = postProc.resolveRecoverySheet(pendingCommit != null);
+        ImeSheetController.SheetKind kind = dictationSession.resolveRecoverySheet();
         if (kind == null) return;
-        String reason = kind == ImeSheetController.SheetKind.ERROR ? lastErrorReason : null;
+        String reason = kind == ImeSheetController.SheetKind.ERROR
+                ? dictationSession.getLastErrorReason() : null;
         sheetController.showIssueSheet(kind, null, reason);
-    }
-
-    private void clearPendingCommit() {
-        pendingCommit = null;
     }
 
     private void setSessionStyleOverride(boolean local, int styleIndex) {
@@ -1197,12 +1240,6 @@ public class RustInputMethodService extends InputMethodService {
 
     private void clearSessionStyleOverride() {
         styleRouter.clearManualOverride();
-    }
-
-    private void clearRecordPendingLoad() {
-        recordPendingLoad = false;
-        pendingLoadTarget = null;
-        pendingLoadSession = -1;
     }
 
     private void updateEnterButtonForEditor(EditorInfo info) {
@@ -1246,7 +1283,7 @@ public class RustInputMethodService extends InputMethodService {
     private void onActionClicked() {
         switch (actionKind) {
             case ACTION_CANCEL:
-                cancelCurrent();
+                dictationSession.cancelCurrent();
                 break;
             case ACTION_RETRY:
                 onRetryRequested();
@@ -1257,73 +1294,15 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void onRetryRequested() {
-        postProc.onRetryRequested(postProcHost);
+        dictationSession.onRetryRequested();
     }
 
-    private void cancelCurrent() {
-        if (recordPendingLoad) {
-            clearRecordPendingLoad();
-            updateUiState();
-            return;
-        }
-        if (streaming != null) {
-            cancelStreaming(true);
-            return;
-        }
-        if (isRecording) {
-            try {
-                cancelRecording();
-            } catch (Throwable t) {
-                Log.w(TAG, "cancelRecording failed, falling back to stopRecording", t);
-                try { stopRecording(); } catch (Throwable ignored) { }
-            }
-            invalidateDictation();
-            updateRecordButtonUI(false);
-            updateUiState();
-            return;
-        }
-        if (awaitingTranscript || postProc.isActive()) {
-            if (awaitingTranscript) {
-                try { cancelRecording(); } catch (Throwable ignored) { }
-            }
-            invalidateDictation();
-            finishDictationUi();
-        }
-    }
-
-    private boolean editorStillSame(EditorTarget target, int session) {
-        InputConnection ic = getCurrentInputConnection();
-        EditorInfo info = getCurrentInputEditorInfo();
-        return inputActive && ic != null && isTextEditor(info)
-                && isSameField(target, info, session);
-    }
-
-    private void clearRetry() {
-        postProc.clearRetry();
+    private void cancelBatchPostProcessingOnManualEdit() {
+        dictationSession.cancelBatchPostProcessingOnManualEdit();
     }
 
     private void clearRecoveryAndRetryOnEdit() {
-        committedGuard = null;
-        if (postProc.isRetryAvailable()
-                || postProc.getRecoveryKind() != ImePostProcessingController.RECOVERY_NONE
-                || lastErrorReason != null) {
-            clearRetry();
-            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_NONE);
-            lastErrorReason = null;
-            if (noticeKind == NOTICE_ERROR) {
-                noticeKind = NOTICE_NONE;
-                noticeText = null;
-            }
-            if (sheetController != null && sheetController.isOpen()) {
-                ImeSheetController.SheetKind k = sheetController.getActiveKind();
-                if (k == ImeSheetController.SheetKind.ERROR
-                        || k == ImeSheetController.SheetKind.FAILED
-                        || k == ImeSheetController.SheetKind.MOVED) {
-                    sheetController.close();
-                }
-            }
-            updateUiState();
-        }
+        dictationSession.clearRecoveryAndRetryOnEdit();
     }
 
     private int dp(float value) {
@@ -1367,7 +1346,7 @@ public class RustInputMethodService extends InputMethodService {
     private void pressEnter() {
         doubleSpaceController.reset();
         flushPendingFixObservation();
-        if (streaming != null) cancelStreaming(true);
+        if (dictationSession.isStreamingActive()) dictationSession.cancelStreaming(true);
         clearRecoveryAndRetryOnEdit();
         InputConnection connection = getCurrentInputConnection();
         if (connection == null) return;
@@ -1395,7 +1374,7 @@ public class RustInputMethodService extends InputMethodService {
 
     private void deleteBackward() {
         doubleSpaceController.reset();
-        if (streaming != null) cancelStreaming(true);
+        if (dictationSession.isStreamingActive()) dictationSession.cancelStreaming(true);
         clearRecoveryAndRetryOnEdit();
         InputConnection ic = getCurrentInputConnection();
         if (ic != null) {
@@ -1411,19 +1390,19 @@ public class RustInputMethodService extends InputMethodService {
     private void onDeleteSlideSelect(int wordCount) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null || wordCount <= 0) return;
-        if (streaming != null) cancelStreaming(true);
-        deleteSlide.onSelect(ic, inputSession, wordCount);
+        if (dictationSession.isStreamingActive()) dictationSession.cancelStreaming(true);
+        deleteSlide.onSelect(ic, dictationSession.getInputSession(), wordCount);
     }
 
     private void onDeleteSlideCommit(int wordCount) {
-        deleteSlide.onCommit(getCurrentInputConnection(), inputSession, () -> {
+        deleteSlide.onCommit(getCurrentInputConnection(), dictationSession.getInputSession(), () -> {
             cancelBatchPostProcessingOnManualEdit();
             clearRecoveryAndRetryOnEdit();
         });
     }
 
     private void onDeleteSlideCancel() {
-        deleteSlide.onCancel(getCurrentInputConnection(), inputSession);
+        deleteSlide.onCancel(getCurrentInputConnection(), dictationSession.getInputSession());
     }
 
     private void resetDeleteSlideState() {
@@ -1435,8 +1414,7 @@ public class RustInputMethodService extends InputMethodService {
      * or post-processing (requires no permission) so screen timeout never kills dictation.
      */
     private void syncKeepScreenOn() {
-        boolean keepOn = windowVisible && (isRecording || awaitingTranscript
-                || recordPendingLoad || postProc.isActive() || streaming != null);
+        boolean keepOn = dictationSession.shouldKeepScreenOn();
         if (inputView != null) {
             inputView.setKeepScreenOn(keepOn);
         }
@@ -1481,12 +1459,9 @@ public class RustInputMethodService extends InputMethodService {
         return EditorTarget.isDictationLearningAllowed(info);
     }
 
-    private void recordPendingFixAnchor(InputConnection ic, EditorInfo info, String committed) {
-        fixObservation.recordAnchor(this, ic, info, committed, inputSession, dictationSensitive);
-    }
-
     private void flushPendingFixObservation() {
-        fixObservation.flush(this, getCurrentInputConnection(), getCurrentInputEditorInfo(), inputSession);
+        fixObservation.flush(this, getCurrentInputConnection(), getCurrentInputEditorInfo(),
+                dictationSession.getInputSession());
     }
 
     private void clearPendingFixObservation() {
@@ -1494,7 +1469,7 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     private void insertSpace() {
-        if (streaming != null) cancelStreaming(true);
+        if (dictationSession.isStreamingActive()) dictationSession.cancelStreaming(true);
         clearRecoveryAndRetryOnEdit();
         commitTypedText(" ");
     }
@@ -1506,6 +1481,7 @@ public class RustInputMethodService extends InputMethodService {
     private void commitTypedText(String text) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null || text == null) return;
+        int currentSession = dictationSession.getInputSession();
         if (" ".equals(text)) {
             EditorInfo info = getCurrentInputEditorInfo();
             boolean isPassword = isPasswordEditor(info);
@@ -1515,7 +1491,7 @@ public class RustInputMethodService extends InputMethodService {
             CharSequence before = (enabled && !isPassword && sel != null && sel[0] == sel[1])
                     ? ic.getTextBeforeCursor(256, 0) : null;
             if (doubleSpaceController.shouldConvertSecondSpace(
-                    now, inputSession, sel, before, enabled, isPassword)) {
+                    now, currentSession, sel, before, enabled, isPassword)) {
                 boolean converted = false;
                 ic.beginBatchEdit();
                 try {
@@ -1537,7 +1513,7 @@ public class RustInputMethodService extends InputMethodService {
             }
             boolean committed = ic.commitText(" ", 1);
             if (committed && enabled && !isPassword && sel != null && sel[0] >= 0 && sel[0] == sel[1]) {
-                doubleSpaceController.armFirstSpace(now, inputSession, sel[0] + 1);
+                doubleSpaceController.armFirstSpace(now, currentSession, sel[0] + 1);
             } else {
                 doubleSpaceController.reset();
             }
@@ -1558,13 +1534,14 @@ public class RustInputMethodService extends InputMethodService {
                 isClipboardAllowed(getCurrentInputEditorInfo()),
                 openEditTab,
                 clipboardStore,
-                inputSession);
+                dictationSession.getInputSession());
         syncBackInvokedCallback();
     }
 
     private void pasteTextIntoEditor(String text, int expectedSession) {
         if (text == null || text.isEmpty()) return;
-        if (expectedSession != inputSession || !inputActive) return;
+        if (expectedSession != dictationSession.getInputSession()
+                || !dictationSession.isInputActive()) return;
         if (!isClipboardAllowed(getCurrentInputEditorInfo())) return;
         if (clipboardStore == null || !clipboardStore.containsActive(text)) {
             if (sheetController != null) sheetController.refreshToolsSheetIfOpen();
@@ -1572,7 +1549,7 @@ public class RustInputMethodService extends InputMethodService {
         }
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
-        if (streaming != null) cancelStreaming(true);
+        if (dictationSession.isStreamingActive()) dictationSession.cancelStreaming(true);
         doubleSpaceController.onNonSpaceInput();
         cancelBatchPostProcessingOnManualEdit();
         clearRecoveryAndRetryOnEdit();
@@ -1599,159 +1576,32 @@ public class RustInputMethodService extends InputMethodService {
 
     private void moveCursorBy(int steps) {
         doubleSpaceController.reset();
-        if (streaming != null) cancelStreaming(true);
+        if (dictationSession.isStreamingActive()) dictationSession.cancelStreaming(true);
         if (lettersOpen) {
             if (!canEditLetters()) return;
             cancelBatchPostProcessingOnManualEdit();
-        } else if (!inputActive || getCurrentInputConnection() == null) {
+        } else if (!dictationSession.isInputActive() || getCurrentInputConnection() == null) {
             return;
         }
         int key = steps < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
         for (int i = 0; i < Math.abs(steps); i++) sendDownUpKeyEvents(key);
     }
 
-    private void startCapture() {
-        flushPendingFixObservation();
-        MicrophoneArbiter.Conflict conflict =
-                MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.KEYBOARD);
-        if (conflict != MicrophoneArbiter.Conflict.NONE) {
-            String msg = MicrophoneArbiter.conflictMessage(this, conflict);
-            if (msg != null) {
-                android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show();
-            }
-            return;
-        }
-        if (!hasMicPermission()) {
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.PERMISSION, null);
-            return;
-        }
-        boolean useStreaming = StreamingSettings.enabled(this);
-        File model = null;
-        String runtime = null;
-        InputConnection streamingConn = null;
-        EditorInfo streamingInfo = null;
-        if (useStreaming) {
-            model = StreamingSettings.modelDirectory(this);
-            if (!StreamingSettings.hasModel(this)) {
-                presentIssueSheetOrLetterState(ImeSheetController.SheetKind.STREAM_MISSING, null);
-                return;
-            }
-            runtime = StreamingSettings.runtimePath(this);
-            if (runtime == null) {
-                presentIssueSheetOrLetterState(ImeSheetController.SheetKind.STREAM_MISSING, null);
-                return;
-            }
-            streamingConn = getCurrentInputConnection();
-            if (!inputActive || streamingConn == null) return;
-            streamingInfo = getCurrentInputEditorInfo();
-        } else if (!ModelStore.hasAnyModel(this)) {
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.NO_MODEL, null);
-            return;
-        } else if (lastStatus != null && lastStatus.startsWith("Loading")) {
-            // User explicitly tapped record while the model is still warming up:
-            // enter blocking warmup state bound to this exact field/session.
-            recordPendingLoad = true;
-            pendingLoadTarget = EditorTarget.from(getCurrentInputEditorInfo());
-            pendingLoadSession = inputSession;
-            closeOverlayPanelsSilently();
-            showEmojiRow(false);
-            updateUiState();
-            return;
-        }
-
-        if (!MicrophoneArbiter.tryAcquireMic(MicrophoneArbiter.Owner.KEYBOARD)) {
-            String msg = MicrophoneArbiter.conflictMessage(this,
-                    MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.KEYBOARD));
-            if (msg != null) {
-                android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show();
-            }
-            return;
-        }
-        clearRecordPendingLoad();
-        if (useStreaming) {
-            streamingFieldId = android.os.Build.VERSION.SDK_INT >= 36 && streamingInfo != null
-                    ? streamingInfo.getAutofillId() : null;
-            boolean autoSpace = streamingInfo == null
-                    || DictationSpacing.supportsAutoSpacing(streamingInfo.inputType);
-            streaming = new StreamingComposition(streamingConn, autoSpace);
-        }
-        closeOverlayPanelsSilently();
-        showEmojiRow(false);
-        beginDictation();
-        if (isPauseAudioEnabled()) {
-            audioPauser.request(this);
-            pauseAudioActive = true;
-        }
-        micSilenceMonitor.start(this, mainHandler, silenced -> updateStatusRow());
-        if (useStreaming) {
-            startStreaming(dictationSeq, model.getAbsolutePath(), runtime);
-        } else {
-            startRecording(dictationSeq);
-        }
-        updateRecordButtonUI(true);
-        Haptics.recordStart(recordContainer);
-    }
-
-    private void cancelStreaming(boolean restoreSelection) {
-        clearStreamingRotationHold();
-        clearBufferedStreaming();
-        nextStreamingResult = null;
-        if (restoreSelection && streaming != null) streaming.restore();
-        streaming = null;
-        cancelRecording();
-        invalidateDictation();
-        releaseAudioFocus();
-        updateRecordButtonUI(false);
-    }
-
-    /**
-     * Stops capture and hands the audio to transcription. Audio focus is
-     * released right away, so paused media can resume while the (possibly
-     * long) transcription runs.
-     */
-    private void finishCapture() {
-        if (!isRecording) return;
-        Haptics.recordStop(recordContainer);
-        // The text callback may arrive after the user has already moved on.
-        // Remember which dictation it belongs to.
-        pendingTranscriptSeq = dictationSeq;
-        awaitingTranscript = true;
-        micSilenceMonitor.stop();
-        stopRecording();
-        releaseAudioFocus();
-        updateRecordButtonUI(false);
-        updateUiState();
-    }
-
-    private void releaseAudioFocus() {
-        MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.KEYBOARD);
-        if (pauseAudioActive) {
-            audioPauser.abandon(this);
-            pauseAudioActive = false;
-        }
-    }
-
     private boolean captureBusy() {
-        return isRecording || awaitingTranscript || postProc.isActive();
+        return dictationSession.isCaptureBusy();
     }
 
     private boolean isBottomBarLocked() {
-        return recordPendingLoad || isRecording || awaitingTranscript;
+        return dictationSession.isBottomBarLocked();
     }
 
     private boolean recordingOrRecognizing() {
-        return recordPendingLoad || isRecording || awaitingTranscript;
+        return dictationSession.isRecordingOrRecognizing();
     }
 
     private boolean canEditLetters() {
-        return lettersOpen && inputActive && !recordingOrRecognizing() && getCurrentInputConnection() != null;
-    }
-
-    private void cancelBatchPostProcessingOnManualEdit() {
-        if (postProc.isActive()) {
-            invalidateDictation();
-            updateUiState();
-        }
+        return lettersOpen && dictationSession.isInputActive()
+                && !recordingOrRecognizing() && getCurrentInputConnection() != null;
     }
 
     private void setLettersOpen(boolean open) {
@@ -1844,34 +1694,7 @@ public class RustInputMethodService extends InputMethodService {
     @Override
     public void onWindowShown() {
         super.onWindowShown();
-        boolean wasVisible = windowVisible;
-        windowVisible = true;
-        if (mainHandler != null && !streamingRotationHold) {
-            mainHandler.removeCallbacks(rotationHoldTimeout);
-        }
-        if (isRecording) {
-            // A background recording is still running (or survived rotation):
-            // restore the recording UI.
-            updateRecordButtonUI(true);
-            return;
-        }
-        if (wasVisible || lettersOpen || numericOpen) {
-            // Not a real hidden -> shown transition (e.g. a cursor tap in the
-            // text area); never auto-start a recording from here.
-            return;
-        }
-        if (awaitingTranscript || postProc.isActive()) {
-            // The previous dictation is still finishing. Starting another one
-            // now would silently discard its text.
-            updateUiState();
-            return;
-        }
-        if (new File(getFilesDir(), "auto_record").exists()) {
-            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
-                    == PackageManager.PERMISSION_GRANTED) {
-                startCapture();
-            }
-        }
+        dictationSession.onWindowShown(lettersOpen || numericOpen);
     }
 
     @Override
@@ -1882,61 +1705,13 @@ public class RustInputMethodService extends InputMethodService {
         if (numericKeyboard != null) numericKeyboard.cancelGestures();
         resetVoiceBackspaceVisual();
         showEmojiRow(false);
-        windowVisible = false;
-        if (recordPendingLoad) {
-            clearRecordPendingLoad();
-        }
-        if (!isInRotationGrace()) {
+        if (!dictationSession.isInRotationGrace()) {
             clearSessionStyleOverride();
         }
+        resetDeleteSlideState();
+        dictationSession.onWindowHidden();
         syncBackInvokedCallback();
         syncKeepScreenOn();
-        resetDeleteSlideState();
-        if (streaming != null) {
-            if (isInRotationGrace()) {
-                enterStreamingRotationHold(ROTATION_GRACE_MS);
-                return;
-            }
-            cancelStreaming(true);
-            return;
-        }
-        if (isInRotationGrace() && isStopOnHideEnabled()
-                && (isRecording || awaitingTranscript || postProc.isActive())) {
-            if (mainHandler != null) {
-                mainHandler.removeCallbacks(rotationHoldTimeout);
-                mainHandler.postDelayed(rotationHoldTimeout, ROTATION_GRACE_MS);
-            }
-            return;
-        }
-        if (!isRecording && (awaitingTranscript || postProc.isActive()) && isStopOnHideEnabled()) {
-            // "Stop on hide" also means: do not paste a result after the user
-            // has left the field. This covers the gap between stopping the
-            // recording and the transcript arriving, before post-processing
-            // has started.
-            if (awaitingTranscript) {
-                try { cancelRecording(); } catch (Throwable ignored) { }
-            }
-            invalidateDictation();
-            updateUiState();
-        } else if (isRecording) {
-            if (isStopOnHideEnabled()) {
-                // Opt-in behavior: discard the recording when the keyboard hides.
-                try {
-                    cancelRecording();
-                } catch (Throwable t) {
-                    Log.w(TAG, "cancelRecording failed, falling back to stopRecording", t);
-                    try { stopRecording(); } catch (Throwable ignored) { }
-                }
-                invalidateDictation();
-                updateRecordButtonUI(false);
-                updateUiState();
-            } else {
-                // Default: keep recording in the background. The transcription
-                // is committed on return (or held in pendingCommitText).
-                return;
-            }
-        }
-        releaseAudioFocus();
     }
 
     @Override
@@ -1947,27 +1722,11 @@ public class RustInputMethodService extends InputMethodService {
         super.onStartInput(attribute, restarting);
         String pkg = (attribute != null && attribute.packageName != null)
                 ? attribute.packageName : "";
-        boolean inRotation = isInRotationGrace();
-        boolean isEditor = isTextEditor(attribute);
+        boolean inRotation = dictationSession.isInRotationGrace();
+        boolean isEditor = ImeDictationSession.isTextEditor(attribute);
         styleRouter.onEditorStarted(
                 pkg, attribute, isEditor, inRotation, restarting,
                 AppStyleRules.findForPackage(this, pkg));
-        if (recordPendingLoad && (!restarting || !isSameField(pendingLoadTarget, attribute, pendingLoadSession))) {
-            clearRecordPendingLoad();
-        }
-        if (isPasswordEditor(attribute)) {
-            clearPendingFixObservation();
-            if (isRecording || awaitingTranscript || postProc.isActive()) {
-                // Once focus touches a password field during an active dictation, permanently taint
-                // this dictation as sensitive so it can never leave the device or apply/learn fixes.
-                dictationSensitive = true;
-                if (postProc.isActive()) {
-                    cancelPostProcessing();
-                    clearRetry();
-                    updateUiState();
-                }
-            }
-        }
         if (clipboardStore != null && isEditor) {
             clipboardStore.setCaptureBlocked(!isClipboardAllowed(attribute));
         }
@@ -1994,49 +1753,8 @@ public class RustInputMethodService extends InputMethodService {
         editActionExecutor.resetSelectionAnchor();
         if (translationPanel != null) translationPanel.close();
         showEmojiRow(false);
-        int sessionBefore = inputSession;
-        boolean resumed = false;
 
-        if (streaming != null) {
-            if (restarting && sameStreamingField(attribute)
-                    && streaming.reconnect(getCurrentInputConnection())) {
-                resumed = true;
-                clearStreamingRotationHold();
-            } else if ((inRotation || streamingRotationHold) && isEditor
-                    && sameFieldForRotation(attribute)
-                    && streaming.reconnectAfterRotation(getCurrentInputConnection())) {
-                resumed = true;
-                clearStreamingRotationHold();
-                if (android.os.Build.VERSION.SDK_INT >= 36 && attribute != null) {
-                    streamingFieldId = attribute.getAutofillId();
-                }
-                if (targetEditor == null) {
-                    targetEditor = EditorTarget.from(attribute);
-                }
-            } else if ((inRotation || streamingRotationHold) && !isEditor) {
-                // Transient placeholder EditorInfo while host activity is rotating; keep holding.
-                resumed = true;
-            } else {
-                cancelStreaming(false);
-            }
-        }
-        if (!resumed) {
-            inputSession++;
-            if (inRotation && isEditor) {
-                // Screen rotation caused the host app to restart input on the same field.
-                // Keep weak-identity fields bound to the active or pending dictation.
-                if ((isRecording || awaitingTranscript || postProc.isActive())
-                        && targetEditor != null && targetEditor.matches(attribute)) {
-                    targetInputSession = inputSession;
-                    postProc.rebindActiveStreamingCommit(this::getCurrentInputConnection);
-                }
-                postProc.rebindRetryOnRotation(attribute, inputSession, this::getCurrentInputConnection);
-                if (pendingCommit != null && pendingCommit.matchesEditor(attribute)) {
-                    pendingCommit.rebindSession(inputSession);
-                }
-            }
-        }
-        if ((!restarting || !isClipboardAllowed(attribute) || inputSession != sessionBefore)
+        if ((!restarting || !isClipboardAllowed(attribute))
                 && sheetController != null
                 && sheetController.getActiveKind() == ImeSheetController.SheetKind.TOOLS) {
             returnToLettersAfterTools = false;
@@ -2044,95 +1762,22 @@ public class RustInputMethodService extends InputMethodService {
             if (mainPanel != null) mainPanel.setVisibility(View.VISIBLE);
             syncBackInvokedCallback();
         }
-        inputActive = isEditor;
 
-        // A field change makes both an in-flight clean-up, stale retries, and text
-        // deferred for the previous field stale. Drop them instead of pasting into
-        // whatever is focused now.
-        if (inputActive && postProc.isRetryStaleForField(attribute, this::isSameField)) {
-            clearRetry();
-            committedGuard = null;
-            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_NONE);
-            lastErrorReason = null;
-            if (noticeKind == NOTICE_ERROR) {
-                noticeKind = NOTICE_NONE;
-                noticeText = null;
-            }
+        ImeDictationSession.StartInputResult startResult = dictationSession.onStartInput(attribute, restarting);
+        if (startResult.sessionAfter != startResult.sessionBefore
+                && sheetController != null
+                && sheetController.getActiveKind() == ImeSheetController.SheetKind.TOOLS) {
+            returnToLettersAfterTools = false;
+            sheetController.closeSilently();
+            if (mainPanel != null) mainPanel.setVisibility(View.VISIBLE);
+            syncBackInvokedCallback();
         }
-        if (inputActive && postProc.hasActiveTask() && targetEditor != null
-                && !isSameField(targetEditor, attribute, targetInputSession)) {
-            cancelPostProcessing();
-            clearRetry();
-            committedGuard = null;
-            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
-        }
-        if (inputActive && pendingCommit != null
-                && !isSameField(pendingCommit.target, attribute, pendingCommit.session)) {
-            clearPendingCommit();
-            clearRetry();
-            committedGuard = null;
-            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
-        }
-        if (resumed && !streamingRotationHold && isEditor) {
-            flushBufferedStreamingResult();
-        }
-    }
-
-    private boolean sameFieldForRotation(EditorInfo next) {
-        if (targetEditor == null || !targetEditor.matches(next)) return false;
-        if (android.os.Build.VERSION.SDK_INT >= 36 && streamingFieldId != null
-                && next != null && next.getAutofillId() != null) {
-            return streamingFieldId.equals(next.getAutofillId());
-        }
-        return targetEditor.hasStrongIdentity() || isInRotationGrace();
-    }
-
-    private boolean sameStreamingField(EditorInfo next) {
-        if (targetEditor == null || !targetEditor.matches(next)) return false;
-        if (android.os.Build.VERSION.SDK_INT >= 36 && streamingFieldId != null) {
-            return streamingFieldId.equals(next.getAutofillId());
-        }
-        return targetEditor.hasStrongIdentity();
-    }
-
-    /**
-     * Conservative field identity. A stable view id or field name is trusted;
-     * without one, only an unchanged input session confirms that this is still
-     * the editor the dictation started in.
-     */
-    private boolean isSameField(EditorTarget target, EditorInfo info, int session) {
-        if (target == null) return session == inputSession;
-        return target.matches(info)
-                && (target.hasStrongIdentity() || session == inputSession);
-    }
-
-    /**
-     * Since Android 11 the keyboard also gets onStartInput for windows without
-     * any text field (e.g. the launcher after pressing Home, or a browser
-     * between page focus changes), with a placeholder EditorInfo. Text
-     * committed there is silently lost, so it doesn't count as an editor.
-     * Terminal-style views that really use TYPE_NULL still have a view id.
-     */
-    private static boolean isTextEditor(EditorInfo info) {
-        return info != null && !(info.inputType == android.text.InputType.TYPE_NULL
-                && info.initialSelStart < 0 && info.fieldId == 0);
     }
 
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
-        inputActive = isTextEditor(info);
-        if (streaming != null && streamingRotationHold && inputActive
-                && sameFieldForRotation(info)
-                && streaming.reconnectAfterRotation(getCurrentInputConnection())) {
-            clearStreamingRotationHold();
-            targetInputSession = inputSession;
-            if (android.os.Build.VERSION.SDK_INT >= 36 && info != null) {
-                streamingFieldId = info.getAutofillId();
-            }
-        }
+        dictationSession.onStartInputViewBegin(info);
         Haptics.refresh(this);
         styleRouter.setActiveAppRule(AppStyleRules.findForPackage(this, styleRouter.currentEditorPackage()));
         // Rebuild the keyboard if the theme preference changed while this
@@ -2147,7 +1792,7 @@ public class RustInputMethodService extends InputMethodService {
             // padding (otherwise the bottom key row is cut off).
             rebuilt.requestApplyInsets();
         }
-        if (clipboardStore != null && inputActive) {
+        if (clipboardStore != null && dictationSession.isInputActive()) {
             clipboardStore.setCaptureBlocked(!isClipboardAllowed(info));
         }
         if (letterKeyboard != null) {
@@ -2163,33 +1808,17 @@ public class RustInputMethodService extends InputMethodService {
         if (styleController != null && styleController.isOpen()) {
             styleController.refresh(effectiveProcessingEnabled(), effectiveStyleIndex());
         }
-        if (streaming != null && !streamingRotationHold && inputActive) {
-            flushBufferedStreamingResult();
-        }
-        // A field is focused and the input connection is live again — commit any
-        // text that finished transcribing while nothing was focused.
-        flushPendingText();
+        dictationSession.onStartInputViewReady();
     }
 
     @Override
     public void onFinishInput() {
-        if (!isInRotationGrace()) {
-            flushPendingFixObservation();
-        }
-        if (streaming != null) {
-            // Host app may rotate slightly before or after onConfigurationChanged;
-            // hold briefly so rotation can reattach, while genuine exits cancel promptly.
-            enterStreamingRotationHold(isInRotationGrace() ? ROTATION_GRACE_MS : FINISH_INPUT_RACE_MS);
-        }
+        dictationSession.onFinishInput();
         super.onFinishInput();
-        inputActive = false;
     }
 
     @Override
     public void onFinishInputView(boolean finishingInput) {
-        if (finishingInput && !isInRotationGrace()) {
-            flushPendingFixObservation();
-        }
         cancelVoiceBackspaceGesture(true);
         editActionExecutor.resetSelectionAnchor();
         if (voiceSpaceController != null) voiceSpaceController.cancelGesture(spaceButton);
@@ -2206,13 +1835,7 @@ public class RustInputMethodService extends InputMethodService {
         if (mainPanel != null && (sheetController == null || !sheetController.isOpen())) {
             mainPanel.setVisibility(View.VISIBLE);
         }
-        if (streaming != null) {
-            if (isInRotationGrace() || streamingRotationHold || !finishingInput) {
-                enterStreamingRotationHold(isInRotationGrace() ? ROTATION_GRACE_MS : FINISH_INPUT_RACE_MS);
-            } else {
-                cancelStreaming(true);
-            }
-        }
+        dictationSession.onFinishInputView(finishingInput);
         super.onFinishInputView(finishingInput);
     }
 
@@ -2228,51 +1851,32 @@ public class RustInputMethodService extends InputMethodService {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
                 candidatesStart, candidatesEnd);
         boolean selectionChanged = oldSelStart != newSelStart || oldSelEnd != newSelEnd;
-        if (lettersOpen && inputActive && letterKeyboard != null && selectionChanged) {
+        if (lettersOpen && dictationSession.isInputActive() && letterKeyboard != null && selectionChanged) {
             refreshLetterCase(getCurrentInputEditorInfo());
         }
-        if (streaming != null && !streamingRotationHold && streaming.selectionMoved(
-                oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)) {
-            cancelStreaming(candidatesStart >= 0);
-        }
-        if (selectionChanged && !isRecording && !awaitingTranscript) {
-            if (deleteSlide.shouldSuppressSelectionUpdate(inputSession, newSelStart, newSelEnd)) {
-                return;
-            }
-            boolean ownUpdate = committedGuard != null
-                    && committedGuard.consumeExpectedSelfSelection(newSelStart, newSelEnd);
-            if (!ownUpdate && (postProc.isRetryAvailable() || postProc.isActive()
-                    || postProc.isInPlace() || committedGuard != null)) {
-                // User manually moved cursor or edited the field: cancel pending
-                // processing/replacement and invalidate retry so manual edits are never overwritten.
-                boolean hadPendingInsert = postProc.isActive() && !postProc.isInPlace();
-                if (postProc.isActive()) {
-                    invalidateDictation();
-                }
-                clearRecoveryAndRetryOnEdit();
-                if (hadPendingInsert) {
-                    postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
-                    presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
-                }
-            }
-        }
+        boolean suppressedByDeleteSlide = selectionChanged
+                && !dictationSession.isRecording() && !dictationSession.isAwaitingTranscript()
+                && deleteSlide.shouldSuppressSelectionUpdate(
+                        dictationSession.getInputSession(), newSelStart, newSelEnd);
+        dictationSession.onUpdateSelection(
+                oldSelStart, oldSelEnd, newSelStart, newSelEnd,
+                candidatesStart, candidatesEnd, suppressedByDeleteSlide);
     }
 
-    private void updateRecordButtonUI(boolean recording) {
-        boolean wasRecording = isRecording;
-        isRecording = recording;
+    private void updateRecordButtonUI(boolean recording, boolean wasRecording) {
         if (styleController != null) styleController.setProcessingLocked(recording);
         // Keep the screen awake while recording so it never sleeps mid-capture
         // and cuts the recording short. Cleared automatically once we stop.
         if (inputView != null) {
             inputView.setKeepScreenOn(recording);
         }
-        mainHandler.removeCallbacks(recordingTick);
+        Handler h = mainHandler;
+        if (h != null) h.removeCallbacks(recordingTick);
         if (recording) {
             if (!wasRecording) recordingStartedAt = SystemClock.elapsedRealtime();
             if (styleController != null && styleController.isOpen()) styleController.close();
             if (waveform != null) waveform.reset();
-            mainHandler.postDelayed(recordingTick, 1000);
+            getMainHandler().postDelayed(recordingTick, 1000);
         } else {
             recordingStartedAt = 0;
             if (waveform != null) waveform.reset();
@@ -2311,15 +1915,21 @@ public class RustInputMethodService extends InputMethodService {
      */
     private void updateRecordVisual() {
         if (recordContainer == null || micIcon == null) return;
+        String lastStatus = dictationSession.getLastStatus();
+        boolean isRecording = dictationSession.isRecording();
+        boolean awaitingTranscript = dictationSession.isAwaitingTranscript();
+        boolean recordPendingLoad = dictationSession.isRecordPendingLoad();
+        boolean postProcActive = dictationSession.isPostProcessingActive();
+        PostProcessor.Config dictationConfig = dictationSession.getDictationConfig();
         boolean modelLoading = !StreamingSettings.enabled(this)
                 && lastStatus != null
                 && lastStatus.startsWith("Loading");
         boolean backgroundPrep = modelLoading && !recordPendingLoad
-                && !isRecording && !awaitingTranscript && !postProc.isActive();
+                && !isRecording && !awaitingTranscript && !postProcActive;
         WaveformView.WaveState waveState;
         if (isRecording) {
             waveState = WaveformView.WaveState.RECORDING;
-        } else if (postProc.isActive()) {
+        } else if (postProcActive) {
             waveState = WaveformView.WaveState.POST_PROCESSING;
         } else if (awaitingTranscript) {
             waveState = WaveformView.WaveState.TRANSCRIBING;
@@ -2333,7 +1943,7 @@ public class RustInputMethodService extends InputMethodService {
             recordContainer.setVisibility(backgroundPrep ? View.GONE : View.VISIBLE);
         }
         boolean micGranted = hasMicPermission();
-        boolean isTranslating = postProc.isActive() && dictationConfig != null
+        boolean isTranslating = postProcActive && dictationConfig != null
                 && dictationConfig.targetLanguage != null && !dictationConfig.targetLanguage.isEmpty();
         recordContainer.setTranslating(isTranslating);
         recordContainer.setContentDescription(getString(
@@ -2352,14 +1962,11 @@ public class RustInputMethodService extends InputMethodService {
             clipboardStore.stopListening();
         }
         stopKeyRepeats();
-        clearRecordPendingLoad();
-        micSilenceMonitor.stop();
-        micSilenceMonitor.resetCapture();
-        if (streaming != null) cancelStreaming(inputActive);
+        dictationSession.onDestroyBeforeCleanup();
         super.onDestroy();
-        cancelPostProcessing();
+        dictationSession.onDestroyAfterSuperBeforeNativeCleanup();
         cleanupNative(this);
-        releaseAudioFocus();
+        dictationSession.onDestroyAfterNativeCleanup();
         if (mainHandler != null) mainHandler.removeCallbacksAndMessages(null);
     }
 
@@ -2383,153 +1990,13 @@ public class RustInputMethodService extends InputMethodService {
     }
 
     public void onStreamingResult(String text, int captureId, boolean finished, boolean failed) {
-        mainHandler.post(() -> applyStreamingResult(text, captureId, finished, failed));
-    }
-
-    private void applyStreamingResult(String text, int captureId, boolean finished, boolean failed) {
-        if (streaming == null || captureId != dictationSeq) return;
-        if (streamingRotationHold) {
-            if (failed) {
-                cancelStreaming(false);
-                showNotice(getString(R.string.ime_recognize_failed));
-                return;
-            }
-            if (finished && captureId != pendingTranscriptSeq) return;
-            if (!finished && !isRecording) return;
-            bufferedStreamingText = text;
-            bufferedStreamingSeq = captureId;
-            bufferedStreamingFinal = bufferedStreamingFinal || finished;
-            return;
-        }
-        if (failed) {
-            boolean canRestore = inputActive && targetInputSession == inputSession;
-            cancelStreaming(canRestore);
-            showNotice(getString(R.string.ime_recognize_failed));
-            return;
-        }
-        if (!inputActive || targetInputSession != inputSession) return;
-        if (finished && captureId != pendingTranscriptSeq) return;
-        if (!finished && !isRecording) return;
-
-        if (streaming.awaitingEditor()) {
-            // Each partial is the entire draft. Keep only the newest result, including the final.
-            nextStreamingResult = () -> applyStreamingResult(text, captureId, finished, false);
-            return;
-        }
-        if (!finished) {
-            if (!streaming.update(text)) {
-                cancelStreaming(true);
-                showNotice(getString(R.string.streaming_editor_unavailable));
-            } else if (streaming.awaitingEditor()) {
-                scheduleDraftConfirmation(streaming, EDITOR_CONFIRM_ATTEMPTS);
-            }
-            return;
-        }
-
-        if (text.isEmpty()) {
-            streaming.restore();
-            streaming = null;
-            pendingTranscriptSeq = -1;
-            handleNoSpeech();
-            return;
-        }
-        EditorInfo streamingEditorInfo = getCurrentInputEditorInfo();
-        boolean sensitive = dictationSensitive || isPasswordEditor(streamingEditorInfo);
-        String fixedText = sensitive
-                ? text : DictationFixStore.applyToDictation(this, text);
-        InputConnection connection = streaming.connection;
-        String committed = streaming.prepareFinal(fixedText);
-        if (committed == null || !connection.commitText(committed, 1)) {
-            cancelStreaming(true);
-            showNotice(getString(R.string.streaming_editor_unavailable));
-            return;
-        }
-        if (!sensitive) {
-            recordPendingFixAnchor(connection, streamingEditorInfo, committed);
-        } else {
-            clearPendingFixObservation();
-        }
-        PostProcessor.Config config = dictationConfig;
-        StreamingComposition.CommittedText inserted = (!sensitive && config != null && config.enabled)
-                ? streaming.trackCommit(committed) : null;
-        streaming = null;
-        pendingTranscriptSeq = -1;
-        committedText = committed;
-        boolean selectAfter = new File(getFilesDir(), "select_transcription").exists();
-        committedGuard = DictationRangeGuard.captureAfterCommit(captureId, connection, committed, selectAfter);
-        if (inserted != null && config.isConfigured()) {
-            // Keep the original editor attached until processing finishes.
-            awaitingTranscript = false;
-            startPostProcessing(fixedText, captureId, targetEditor, committed, config, inserted);
-            return;
-        }
-        finishDictationUi();
-        if (inserted != null) showNotice(getString(R.string.ime_not_configured));
-    }
-
-    private void flushBufferedStreamingResult() {
-        if (bufferedStreamingText == null || streaming == null || streamingRotationHold) return;
-        String text = bufferedStreamingText;
-        int seq = bufferedStreamingSeq;
-        boolean fin = bufferedStreamingFinal;
-        clearBufferedStreaming();
-        applyStreamingResult(text, seq, fin, false);
-    }
-
-    private void scheduleDraftConfirmation(StreamingComposition owner, int attemptsLeft) {
-        mainHandler.postDelayed(() -> {
-            // Cancelling, changing editors and starting a new capture all discard this owner.
-            if (streaming != owner) return;
-            if (owner.confirmDraft(attemptsLeft == 1)) {
-                Runnable next = nextStreamingResult;
-                nextStreamingResult = null;
-                if (next != null) next.run();
-            } else if (attemptsLeft > 1) {
-                scheduleDraftConfirmation(owner, attemptsLeft - 1);
-            } else {
-                cancelStreaming(true);
-                showNotice(getString(R.string.streaming_editor_unavailable));
-            }
-        }, EDITOR_CONFIRM_INTERVAL_MS);
+        dictationSession.onStreamingResult(text, captureId, finished, failed);
     }
 
     // Called from Rust for process-wide model lifecycle events ("Loading...", "Ready", "Error...").
     // Capture-specific errors and state transitions arrive via onCaptureStatus(captureId, ...).
     public void onStatusUpdate(String status) {
-        mainHandler.post(() -> {
-            Log.d(TAG, "Status: " + status);
-            lastStatus = status;
-            boolean failed = status != null && status.startsWith("Error")
-                    && !ModelStore.NO_MODEL_STATUS.equals(status);
-            if (failed) {
-                // Only handle untagged model-load errors when this IME is actively
-                // waiting for the model to load before starting a dictation. Active
-                // captures are governed strictly by captureId-tagged callbacks so a
-                // late error from an older session never drops current audio focus.
-                if (recordPendingLoad) {
-                    clearRecordPendingLoad();
-                    presentIssueSheetOrLetterState(ImeSheetController.SheetKind.SPEECH, null);
-                    return;
-                }
-                updateUiState();
-                return;
-            }
-            if (recordPendingLoad && status != null && !status.startsWith("Loading")) {
-                EditorTarget expectedTarget = pendingLoadTarget;
-                int expectedSession = pendingLoadSession;
-                clearRecordPendingLoad();
-                if ("Ready".equals(status) && windowVisible && inputActive && !lettersOpen
-                        && hasMicPermission() && !isRecording && !awaitingTranscript
-                        && isSameField(expectedTarget, getCurrentInputEditorInfo(), expectedSession)) {
-                    startCapture();
-                    if (!isRecording) {
-                        updateUiState();
-                    }
-                    return;
-                }
-            }
-            updateUiState();
-        });
+        dictationSession.onStatusUpdate(status);
     }
 
     /**
@@ -2538,42 +2005,7 @@ public class RustInputMethodService extends InputMethodService {
      * from an earlier dictation never clear audio focus or UI of a newer one.
      */
     public void onCaptureStatus(int captureId, int statusCode, String detail) {
-        mainHandler.post(() -> {
-            if (statusCode == NativeCaptureStatus.BUFFER_LIMIT_REACHED) {
-                if (isRecording && streaming == null && captureId == dictationSeq) {
-                    finishCapture();
-                }
-                return;
-            }
-            if (NativeCaptureStatus.isError(statusCode)) {
-                boolean matchesPending = captureId == pendingTranscriptSeq;
-                boolean matchesRecording = isRecording && streaming == null && captureId == dictationSeq;
-                if (!matchesPending && !matchesRecording) {
-                    return;
-                }
-                lastStatus = NativeCaptureStatus.toLegacyLabel(statusCode);
-                if (matchesRecording) {
-                    cancelRecording();
-                }
-                pendingTranscriptSeq = -1;
-                awaitingTranscript = false;
-                micSilenceMonitor.stop();
-                micSilenceMonitor.resetCapture();
-                releaseAudioFocus();
-                updateRecordButtonUI(false);
-                if (statusCode == NativeCaptureStatus.ERROR_NO_AUDIO) {
-                    presentIssueSheetOrLetterState(ImeSheetController.SheetKind.SPEECH, null);
-                } else {
-                    showNotice(getString(R.string.ime_recognize_failed));
-                }
-                return;
-            }
-            if (captureId != dictationSeq && captureId != pendingTranscriptSeq) {
-                return;
-            }
-            lastStatus = NativeCaptureStatus.toLegacyLabel(statusCode);
-            updateUiState();
-        });
+        dictationSession.onCaptureStatus(captureId, statusCode, detail);
     }
 
     private void updateUiState() {
@@ -2582,8 +2014,13 @@ public class RustInputMethodService extends InputMethodService {
         updateStatusRow();
         updateRecordVisual();
 
+        boolean isRecording = dictationSession.isRecording();
         boolean locked = isBottomBarLocked();
-        boolean busy = recordPendingLoad || awaitingTranscript || postProc.isActive();
+        boolean postProcActive = dictationSession.isPostProcessingActive();
+        boolean busy = dictationSession.isRecordPendingLoad()
+                || dictationSession.isAwaitingTranscript()
+                || postProcActive;
+        PostProcessor.Config dictationConfig = dictationSession.getDictationConfig();
         if (locked) {
             cancelVoiceBackspaceGesture(true);
             if (voiceSpaceController != null) voiceSpaceController.cancelGesture(spaceButton);
@@ -2596,7 +2033,7 @@ public class RustInputMethodService extends InputMethodService {
             styleController.setProcessingLocked(isRecording || busy);
         }
         if (emojiToggle != null) {
-            boolean available = !locked && !postProc.isActive();
+            boolean available = !locked && !postProcActive;
             if (!available) showEmojiRow(false);
             emojiToggle.setEnabled(available);
             emojiToggle.setAlpha(available ? 1f : 0.48f);
@@ -2636,8 +2073,13 @@ public class RustInputMethodService extends InputMethodService {
     private void updateStatusRow() {
         if (statusView == null || styleChipView == null) return;
         boolean enabled = effectiveProcessingEnabled();
-        boolean busy = recordPendingLoad || isRecording || awaitingTranscript || postProc.isActive();
-        boolean serverVisual = enabled || postProc.isActive();
+        boolean isRecording = dictationSession.isRecording();
+        boolean postProcActive = dictationSession.isPostProcessingActive();
+        boolean busy = dictationSession.isRecordPendingLoad()
+                || isRecording
+                || dictationSession.isAwaitingTranscript()
+                || postProcActive;
+        boolean serverVisual = enabled || postProcActive;
 
         CharSequence chip = VariantStore.shortLabel(this, effectiveStyleIndex());
         styleChipView.setText(chip);
@@ -2679,6 +2121,8 @@ public class RustInputMethodService extends InputMethodService {
             netButton.setAlpha(busy ? 0.72f : 1f);
         }
 
+        int noticeKind = dictationSession.getNoticeKind();
+        String noticeText = dictationSession.getNoticeText();
         // Right side: Timer (recording) or brief "Готово" (confirmed insert) + Cancel (busy) or Settings (idle)
         if (isRecording) {
             long elapsed = Math.max(0, SystemClock.elapsedRealtime() - recordingStartedAt) / 1000;
@@ -2689,12 +2133,13 @@ public class RustInputMethodService extends InputMethodService {
             }
             if (timerDotView != null) timerDotView.setVisibility(View.VISIBLE);
             if (statusIcon != null) statusIcon.setVisibility(View.GONE);
-            statusView.setText(micSilenceMonitor.isCurrentlySilenced()
+            boolean micSilenced = dictationSession.isMicSilenced();
+            statusView.setText(micSilenced
                     ? getString(R.string.ime_err_mic_busy_title) : timeText);
-            statusView.setTextColor(uiColor(micSilenceMonitor.isCurrentlySilenced()
+            statusView.setTextColor(uiColor(micSilenced
                     ? R.color.ime_warning : R.color.ime_text));
             statusView.setVisibility(View.VISIBLE);
-        } else if (noticeKind == NOTICE_SUCCESS && !busy) {
+        } else if (noticeKind == ImeDictationSession.NOTICE_SUCCESS && !busy) {
             if (stateGroup != null) {
                 stateGroup.setVisibility(View.VISIBLE);
                 stateGroup.setContentDescription(getString(R.string.ime_done));
@@ -2708,7 +2153,8 @@ public class RustInputMethodService extends InputMethodService {
             statusView.setText(R.string.ime_done_short);
             statusView.setTextColor(uiColor(R.color.ime_selected));
             statusView.setVisibility(View.VISIBLE);
-        } else if (noticeKind == NOTICE_ERROR && !busy && noticeText != null && !noticeText.isEmpty()) {
+        } else if (noticeKind == ImeDictationSession.NOTICE_ERROR && !busy
+                && noticeText != null && !noticeText.isEmpty()) {
             if (stateGroup != null) {
                 stateGroup.setVisibility(View.VISIBLE);
                 stateGroup.setContentDescription(noticeText);
@@ -2738,9 +2184,9 @@ public class RustInputMethodService extends InputMethodService {
 
         // Sync letter keyboard bottom-left mode key WITHOUT ever covering digits.
         if (letterKeyboard != null) {
-            if (postProc.isActive()) {
+            if (postProcActive) {
                 letterKeyboard.setVoiceKeyMode(LetterKeyboardView.MODE_PROCESSING);
-            } else if (postProc.hasFieldRetryRecovery()) {
+            } else if (dictationSession.hasFieldRetryRecovery()) {
                 letterKeyboard.setVoiceKeyMode(LetterKeyboardView.MODE_RECOVERY);
             } else {
                 letterKeyboard.setVoiceKeyMode(LetterKeyboardView.MODE_NORMAL);
@@ -2752,7 +2198,7 @@ public class RustInputMethodService extends InputMethodService {
         updateUiState();
         if (lettersOpen) {
             if ((kind == ImeSheetController.SheetKind.ERROR || kind == ImeSheetController.SheetKind.FAILED)
-                    && postProc.isRetryAvailable() && letterKeyboard != null) {
+                    && dictationSession.isRetryAvailable() && letterKeyboard != null) {
                 letterKeyboard.setVoiceKeyMode(LetterKeyboardView.MODE_RECOVERY);
                 letterKeyboard.announceForAccessibility(getString(
                         kind == ImeSheetController.SheetKind.FAILED
@@ -2771,15 +2217,6 @@ public class RustInputMethodService extends InputMethodService {
         }
     }
 
-    private void presentPostProcessingFailure(boolean translationFailed, String reason) {
-        lastErrorReason = reason;
-        ImeSheetController.SheetKind sheet = postProc.resolveFailureSheet(
-                translationFailed, pendingCommit != null);
-        String sheetReason = (sheet == ImeSheetController.SheetKind.ERROR
-                || sheet == ImeSheetController.SheetKind.FAILED) ? reason : null;
-        presentIssueSheetOrLetterState(sheet, sheetReason);
-    }
-
     /** TalkBack wording for the chip; the chip itself shows number and icon. */
     private String chipDescription() {
         int index = effectiveStyleIndex();
@@ -2790,48 +2227,7 @@ public class RustInputMethodService extends InputMethodService {
 
     // Called from Rust with the dictation number its capture was started with.
     public void onTextTranscribed(String text, int captureId) {
-        mainHandler.post(() -> {
-            if (captureId != pendingTranscriptSeq || captureId != dictationSeq) {
-                // A new recording, a cancel or "stop on hide" replaced the
-                // capture that produced this text. Do not touch the current
-                // state: this stale result can arrive while a newer dictation
-                // is still recording, and clearing isRecording here would
-                // leave the live microphone running behind an idle button.
-                return;
-            }
-            int seq = captureId;
-            pendingTranscriptSeq = -1;
-            awaitingTranscript = false;
-
-            if (text == null || text.trim().isEmpty()) {
-                // Nothing recognized: don't insert a stray space.
-                handleNoSpeech();
-                return;
-            }
-            EditorInfo currentEditorInfo = getCurrentInputEditorInfo();
-            boolean sensitiveEditor = dictationSensitive || isPasswordEditor(currentEditorInfo);
-            String fixedText = sensitiveEditor
-                    ? text : DictationFixStore.applyToDictation(this, text);
-
-            PostProcessor.Config config = dictationConfig != null
-                    ? dictationConfig
-                    : PostProcessor.Config.freeze(this, effectiveAppRule(), sensitiveEditor);
-            // The switch is locked during a capture; this also covers a change,
-            // reset, or host/model change made while text was being recognised.
-            if (sensitiveEditor || !config.enabled
-                    || !PostProcessingSettings.isConsentedProcessingActive(
-                            this, config.consentEpoch, config.recipientKey)
-                    || PostProcessingSettings.getGlobalRevocationEpoch(this) != config.revocationEpoch) {
-                deliverDictationText(fixedText, seq, targetEditor);
-                return;
-            }
-            if (!config.isConfigured()) {
-                deliverDictationText(fixedText, seq, targetEditor);
-                showNotice(getString(R.string.ime_not_configured));
-                return;
-            }
-            startPostProcessing(fixedText, seq, targetEditor, null, config, null);
-        });
+        dictationSession.onTextTranscribed(text, captureId);
     }
 
     /**
@@ -2841,13 +2237,7 @@ public class RustInputMethodService extends InputMethodService {
      * cannot unblock the button of a newer one.
      */
     public void onTranscriptionFinished(int captureId) {
-        mainHandler.post(() -> {
-            if (captureId != pendingTranscriptSeq) return;
-            pendingTranscriptSeq = -1;
-            awaitingTranscript = false;
-            updateRecordButtonUI(false);
-            updateUiState();
-        });
+        dictationSession.onTranscriptionFinished(captureId);
     }
 
     /**
@@ -2856,377 +2246,11 @@ public class RustInputMethodService extends InputMethodService {
      * never steal audio focus or show an error over a newer recording.
      */
     public void onCaptureError(int captureId) {
-        mainHandler.post(() -> {
-            if (captureId == pendingTranscriptSeq) {
-                pendingTranscriptSeq = -1;
-                awaitingTranscript = false;
-                micSilenceMonitor.stop();
-                micSilenceMonitor.resetCapture();
-                releaseAudioFocus();
-                updateRecordButtonUI(false);
-                showNotice(getString(R.string.ime_recognize_failed));
-            } else if (isRecording && streaming == null && captureId == dictationSeq) {
-                // Release the native stream and accumulated audio buffer as well
-                // as the recording UI state and audio focus.
-                micSilenceMonitor.stop();
-                micSilenceMonitor.resetCapture();
-                cancelRecording();
-                releaseAudioFocus();
-                updateRecordButtonUI(false);
-                showNotice(getString(R.string.ime_recognize_failed));
-            }
-        });
-    }
-
-    /**
-     * Processes the final transcript. If it is already in the field, keep it
-     * there until a usable answer can replace the original fragment.
-     */
-    private void startPostProcessing(String rawText, int seq, EditorTarget target,
-                                     String replaceInserted, PostProcessor.Config config,
-                                     StreamingComposition.CommittedText streamingText) {
-        postProc.start(rawText, seq, target, replaceInserted, config, streamingText, postProcHost);
-    }
-
-    /**
-     * Names the reason for a failed clean-up request in the status row, and
-     * logs only its stable kind. The server answer is never shown or logged:
-     * it may repeat the request, while the row is 170 dp wide and cuts long
-     * words.
-     */
-    private String postProcessingFailure(String error, int timeoutMs) {
-        Log.w(TAG, "Post-processing failed: " + PostProcessingLogic.failureCode(error));
-        return PostProcessingFailure.describe(this, error, timeoutMs);
-    }
-
-    /**
-     * Swaps a retried transcript for the processed answer. If the raw text was
-     * edited or the field changed, nothing is deleted and the user gets a
-     * notice instead.
-     */
-    private boolean replaceDictationText(String text, int seq, EditorTarget target,
-                                         String inserted, StreamingComposition.CommittedText streamingText) {
-        if (seq != dictationSeq) return false;
-        InputConnection ic = getCurrentInputConnection();
-        EditorInfo info = getCurrentInputEditorInfo();
-        boolean editorActive = inputActive && ic != null && isTextEditor(info);
-        if (editorActive && isSameField(target, info, targetInputSession)) {
-            boolean selectAfter = new File(getFilesDir(), "select_transcription").exists();
-            if (streamingText == null && committedGuard != null && committedGuard.operationId == seq) {
-                String trimmed = text == null ? "" : text.trim();
-                String replacement = preserveEdgeSpaces(committedGuard.expectedText, trimmed);
-                DictationRangeGuard updated = committedGuard.replaceSafely(ic, replacement, selectAfter);
-                if (updated != null) {
-                    committedGuard = updated;
-                    committedText = updated.expectedText;
-                    if (dictationConfig != null && dictationConfig.targetLanguage != null
-                            && !dictationConfig.targetLanguage.isEmpty()) {
-                        clearPendingFixObservation();
-                    } else {
-                        recordPendingFixAnchor(ic, info, updated.expectedText);
-                    }
-                    finishDictationUi();
-                    return true;
-                }
-            }
-            if (streamingText != null && targetInputSession == inputSession) {
-                String replacement = streamingText.replace(ic, text);
-                if (replacement != null) {
-                    committedText = replacement;
-                    committedGuard = DictationRangeGuard.captureAfterCommit(seq, ic, replacement, selectAfter);
-                    if (dictationConfig != null && dictationConfig.targetLanguage != null
-                            && !dictationConfig.targetLanguage.isEmpty()) {
-                        clearPendingFixObservation();
-                    } else {
-                        recordPendingFixAnchor(ic, info, replacement);
-                    }
-                    finishDictationUi();
-                    return true;
-                }
-            }
-        }
-        finishDictationUi();
-        clearRetry();
-        committedGuard = null;
-        postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
-        presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
-        return false;
-    }
-
-    private static String preserveEdgeSpaces(String originalFragment, String nextTrimmed) {
-        if (originalFragment == null || originalFragment.isEmpty()) return nextTrimmed;
-        boolean leadSpace = originalFragment.startsWith(" ");
-        boolean trailSpace = originalFragment.endsWith(" ");
-        return (leadSpace ? " " : "") + nextTrimmed + (trailSpace ? " " : "");
-    }
-
-    /**
-     * Inserts text in the field the dictation started in. If that field is gone
-     * or a different one is focused, the text is dropped (or deferred for the
-     * same field when no editor is live right now) instead of being pasted
-     * into the wrong place.
-     */
-    private boolean deliverDictationText(String text, int seq, EditorTarget target) {
-        return deliverDictationText(text, seq, target, null);
-    }
-
-    /**
-     * @param rawFallback the unprocessed transcript behind {@code text}, kept
-     *     with deferred text so withdrawing processing before it is flushed
-     *     inserts the raw text instead of the processed answer.
-     */
-    private boolean deliverDictationText(String text, int seq, EditorTarget target,
-                                         String rawFallback) {
-        if (seq != dictationSeq) return false;
-        if (text == null || text.trim().isEmpty()) {
-            handleNoSpeech();
-            return false;
-        }
-
-        InputConnection ic = getCurrentInputConnection();
-        EditorInfo info = getCurrentInputEditorInfo();
-        boolean editorActive = inputActive && ic != null && isTextEditor(info);
-
-        if (editorActive && isSameField(target, info, targetInputSession)) {
-            int[] liveSel = DictationRangeGuard.captureLiveSelection(ic);
-            if (!DictationRangeGuard.liveSelectionMatches(initialDictationSelection, liveSel)) {
-                finishDictationUi();
-                clearRetry();
-                committedGuard = null;
-                postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
-                presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
-                return false;
-            }
-            boolean committed = commitTranscribedText(ic, info, text, seq);
-            finishDictationUi();
-            if (!committed) {
-                clearRetry();
-                committedGuard = null;
-                postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
-                presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
-                return false;
-            }
-            return true;
-        }
-
-        if (editorActive || target == null || !target.hasStrongIdentity()
-                || initialDictationSelection == null || dictationSensitive) {
-            finishDictationUi();
-            clearRetry();
-            committedGuard = null;
-            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
-            return false;
-        }
-
-        // No editor is focused right now: hold the text for the same field if identifiable
-        // AND its exact baseline selection coordinates are known.
-        pendingCommit = new ImeDeferredCommit(
-                text,
-                rawFallback,
-                dictationConfig != null ? dictationConfig.consentEpoch : PostProcessingSettings.getConsentEpoch(this),
-                dictationConfig != null ? dictationConfig.translationEpoch : TranslationSettings.epoch(this),
-                dictationConfig != null && dictationConfig.targetLanguage != null ? dictationConfig.targetLanguage : "",
-                dictationConfig != null ? dictationConfig.recipientKey : PostProcessingSettings.recipientKey(this),
-                target,
-                targetInputSession,
-                seq,
-                initialDictationSelection);
-        finishDictationUi();
-        clearRetry();
-        committedGuard = null;
-        postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_DEFERRED);
-        presentIssueSheetOrLetterState(ImeSheetController.SheetKind.DEFERRED, null);
-        return false;
-    }
-
-    private void handleNoSpeech() {
-        boolean micBusy = micSilenceMonitor.wasBlockedByOtherApp();
-        micSilenceMonitor.stop();
-        micSilenceMonitor.resetCapture();
-        awaitingTranscript = false;
-        lastStatus = "Ready";
-        releaseAudioFocus();
-        updateRecordButtonUI(false);
-        presentIssueSheetOrLetterState(
-                micBusy ? ImeSheetController.SheetKind.MIC_BUSY : ImeSheetController.SheetKind.SPEECH,
-                null);
-    }
-
-    private void finishDictationUi() {
-        micSilenceMonitor.stop();
-        micSilenceMonitor.resetCapture();
-        awaitingTranscript = false;
-        dictationSensitive = false;
-        lastStatus = "Ready";
-        releaseAudioFocus();
-        updateRecordButtonUI(false);
-        updateUiState();
-        if (lettersOpen && letterKeyboard != null) refreshLetterCase(getCurrentInputEditorInfo());
-    }
-
-    /**
-     * Shows a short explanation and returns to the idle status after a few
-     * seconds. The token makes sure a newer status (or a new recording) is not
-     * overwritten by an older timer. The round button is never repainted for a
-     * notice, so the next dictation stays one tap away.
-     */
-    private void setNotice(int kind, String text, long timeoutMs) {
-        if (statusView == null) return;
-        final int token = ++noticeToken;
-        noticeKind = kind;
-        noticeText = text;
-        updateUiState();
-        if (timeoutMs <= 0) return;
-        mainHandler.postDelayed(() -> {
-            if (token != noticeToken || isRecording
-                    || postProc.isActive() || awaitingTranscript) {
-                return;
-            }
-            // An error with a retry stays until the next dictation, a field
-            // change or an explicit dismissal: the timer must not remove the
-            // only way to repeat the processing.
-            if (postProc.isRetryAvailable() && noticeKind == NOTICE_ERROR) return;
-            noticeKind = NOTICE_NONE;
-            noticeText = null;
-            if (postProc.getRecoveryKind() != ImePostProcessingController.RECOVERY_DEFERRED
-                    || pendingCommit == null) {
-                postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_NONE);
-            }
-            lastStatus = "Ready";
-            updateUiState();
-        }, timeoutMs);
-    }
-
-    private void showNotice(String message) {
-        setNotice(NOTICE_ERROR, message, 8000);
-        if (statusView != null && windowVisible && message != null && !message.isEmpty()) {
-            statusView.announceForAccessibility(message);
-        }
-    }
-
-    /** Starts a new dictation and makes every older result stale. */
-    private void beginDictation() {
-        dictationSeq++;
-        pendingTranscriptSeq = -1;
-        awaitingTranscript = false;
-        clearPendingCommit();
-        noticeToken++;
-        noticeKind = NOTICE_NONE;
-        noticeText = null;
-        committedText = null;
-        postProc.resetForNewDictation();
-        EditorInfo info = getCurrentInputEditorInfo();
-        dictationSensitive = isPasswordEditor(info);
-        targetEditor = EditorTarget.from(info);
-        targetInputSession = inputSession;
-        initialDictationSelection = DictationRangeGuard.captureLiveSelection(getCurrentInputConnection());
-        // The variant and the server settings belong to this dictation. A
-        // change made in the panel while it runs must not rewrite the request.
-        dictationConfig = PostProcessor.Config.freeze(this, effectiveAppRule(), dictationSensitive);
-    }
-
-    /** Cancels the current dictation and every late result it could produce. */
-    private void invalidateDictation() {
-        micSilenceMonitor.stop();
-        micSilenceMonitor.resetCapture();
-        dictationSeq++;
-        dictationSensitive = false;
-        pendingTranscriptSeq = -1;
-        awaitingTranscript = false;
-        clearPendingCommit();
-        noticeToken++;
-        noticeKind = NOTICE_NONE;
-        noticeText = null;
-        committedText = null;
-        committedGuard = null;
-        initialDictationSelection = null;
-        postProc.resetForNewDictation();
-    }
-
-    private void cancelPostProcessing() {
-        postProc.cancel();
-    }
-
-    private boolean commitTranscribedText(InputConnection ic, EditorInfo info, String rawText, int seq) {
-        String trimmed = rawText == null ? "" : rawText.trim();
-        CharSequence before = ic.getTextBeforeCursor(1, 0);
-        CharSequence after = ic.getTextAfterCursor(1, 0);
-        boolean autoSpace = info == null || DictationSpacing.supportsAutoSpacing(info.inputType);
-        String committed = DictationSpacing.format(before, trimmed, after, autoSpace);
-        if (!ic.commitText(committed, 1)) {
-            return false;
-        }
-        committedText = committed;
-        boolean selectAfter = new File(getFilesDir(), "select_transcription").exists();
-        committedGuard = DictationRangeGuard.captureAfterCommit(seq, ic, committed, selectAfter);
-        if (dictationConfig != null && dictationConfig.targetLanguage != null
-                && !dictationConfig.targetLanguage.isEmpty()) {
-            clearPendingFixObservation();
-        } else {
-            recordPendingFixAnchor(ic, info, committed);
-        }
-        return true;
-    }
-
-    private void flushPendingText() {
-        ImeDeferredCommit deferred = pendingCommit;
-        if (deferred == null) return;
-        InputConnection ic = getCurrentInputConnection();
-        if (ic == null) return;
-
-        EditorInfo info = getCurrentInputEditorInfo();
-        boolean sameField = deferred.target != null
-                && isSameField(deferred.target, info, deferred.session);
-        if (!deferred.matchesSession(dictationSeq, sameField)) {
-            clearPendingCommit();
-            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
-            return;
-        }
-        int[] liveSel = DictationRangeGuard.captureLiveSelection(ic);
-        if (!deferred.canFlush(dictationSeq, sameField, liveSel)) {
-            clearPendingCommit();
-            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
-            return;
-        }
-        boolean processingStillValid = PostProcessingSettings.isConsentedProcessingActive(
-                this, deferred.consentEpoch, deferred.recipientKey);
-        boolean translationStillValid = deferred.targetLanguage.isEmpty()
-                || PostProcessingSettings.isConsentedTranslationActive(
-                        this, deferred.consentEpoch, deferred.translationEpoch, deferred.recipientKey);
-        String text = deferred.resolveText(processingStillValid, translationStillValid);
-        boolean ok = commitTranscribedText(ic, info, text, deferred.dictationSeq);
-        clearPendingCommit();
-        if (sheetController != null && sheetController.getActiveKind() == ImeSheetController.SheetKind.DEFERRED) {
-            sheetController.close();
-        }
-        if (postProc.getRecoveryKind() == ImePostProcessingController.RECOVERY_DEFERRED) {
-            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_NONE);
-        }
-        if (ok) {
-            setNotice(NOTICE_SUCCESS, null, SUCCESS_NOTICE_MS);
-        } else {
-            postProc.setRecoveryKind(ImePostProcessingController.RECOVERY_FIELD_CHANGED);
-            presentIssueSheetOrLetterState(ImeSheetController.SheetKind.MOVED, null);
-        }
+        dictationSession.onCaptureError(captureId);
     }
 
     public void onAudioLevel(float level) {
         if (mainHandler == null) return;
-        mainHandler.post(() -> {
-            if (isRecording) micSilenceMonitor.onAudioLevel(level);
-            if (waveform != null) waveform.setLevel(level);
-        });
-    }
-
-    private boolean isPauseAudioEnabled() {
-        return new File(getFilesDir(), "pause_audio").exists();
-    }
-
-    /** "Record in background" is default ON; the marker file is the opt-out. */
-    private boolean isStopOnHideEnabled() {
-        return new File(getFilesDir(), "stop_on_hide").exists();
+        dictationSession.onAudioLevel(level);
     }
 }

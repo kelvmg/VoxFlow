@@ -546,30 +546,16 @@ public class StreamingPostProcessingTest {
             set(service, "isRecording", false);
             set(service, "awaitingTranscript", true);
             set(service, "pendingTranscriptSeq", 3);
-            try {
-                java.lang.reflect.Method deliver = RustInputMethodService.class.getDeclaredMethod(
-                        "deliverDictationText", String.class, int.class, EditorTarget.class);
-                deliver.setAccessible(true);
-                boolean ok = (Boolean) deliver.invoke(service, "Тест после поворота", 3,
-                        get(service, "targetEditor"));
-                assertTrue("Text must be delivered to the same field after rotation", ok);
-            } catch (ReflectiveOperationException e) {
-                throw new AssertionError(e);
-            }
+            boolean ok = session(service).deliverDictationText(
+                    "Тест после поворота", 3, (EditorTarget) get(service, "targetEditor"));
+            assertTrue("Text must be delivered to the same field after rotation", ok);
             assertEquals("Тест после поворота ", service.editor.getEditable().toString());
         });
     }
 
     private static void invokeApplyStreaming(
             TestIme service, String text, int captureId, boolean finished, boolean failed) {
-        try {
-            java.lang.reflect.Method m = RustInputMethodService.class.getDeclaredMethod(
-                    "applyStreamingResult", String.class, int.class, boolean.class, boolean.class);
-            m.setAccessible(true);
-            m.invoke(service, text, captureId, finished, failed);
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError(e);
-        }
+        session(service).applyStreamingResult(text, captureId, finished, failed);
     }
 
     private static void checkAfterManualEdit(int status, String body, String finalText)
@@ -617,19 +603,31 @@ public class StreamingPostProcessingTest {
         }
     }
 
-    private static ImePostProcessingController postProc(TestIme service) {
-        return (ImePostProcessingController) get(service, "postProc");
+    private static ImeDictationSession session(TestIme service) {
+        try {
+            Field f = RustInputMethodService.class.getDeclaredField("dictationSession");
+            f.setAccessible(true);
+            return (ImeDictationSession) f.get(service);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
     }
 
-    private static Field field(String name) throws ReflectiveOperationException {
-        Field field = RustInputMethodService.class.getDeclaredField(name);
-        field.setAccessible(true);
-        return field;
+    private static ImePostProcessingController postProc(TestIme service) {
+        return session(service).postProc;
     }
 
     private static void set(TestIme service, String name, Object value) {
         try {
-            field(name).set(service, value);
+            if ("mainHandler".equals(name)) {
+                Field f = RustInputMethodService.class.getDeclaredField(name);
+                f.setAccessible(true);
+                f.set(service, value);
+                return;
+            }
+            Field f = ImeDictationSession.class.getDeclaredField(name);
+            f.setAccessible(true);
+            f.set(session(service), value);
         } catch (ReflectiveOperationException e) {
             throw new AssertionError(e);
         }
@@ -637,7 +635,14 @@ public class StreamingPostProcessingTest {
 
     private static Object get(TestIme service, String name) {
         try {
-            return field(name).get(service);
+            if ("mainHandler".equals(name)) {
+                Field f = RustInputMethodService.class.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(service);
+            }
+            Field f = ImeDictationSession.class.getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(session(service));
         } catch (ReflectiveOperationException e) {
             throw new AssertionError(e);
         }
