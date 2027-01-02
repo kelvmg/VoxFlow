@@ -6,7 +6,6 @@ import android.view.inputmethod.InputConnection;
 
 import org.junit.Test;
 
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -494,8 +493,10 @@ public class RefactoringSafetyNetTest {
         final boolean[] batchValid = { true };
         final String[] committedText = { null };
         final PostProcessor.Config[] dictationConfig = { null };
-        final PostProcessor.Callback[] pendingCallback = { null };
-        final PostProcessor.Task[] lastTask = { null };
+        final List<Runnable> pendingWork = new ArrayList<>();
+        final OpenAiCompatibleClient.Result[] nextStyleResult = { OpenAiCompatibleClient.Result.ok("ok") };
+        final OpenAiCompatibleClient.Result[] nextTransResult = { OpenAiCompatibleClient.Result.ok("ok") };
+        final int[] transportCalls = { 0 };
 
         InputConnection dummyIc = (InputConnection) Proxy.newProxyInstance(
                 InputConnection.class.getClassLoader(),
@@ -507,38 +508,78 @@ public class RefactoringSafetyNetTest {
                     return null;
                 });
 
-        PostProcessor.Config baseCfg = newTestPostConfig(true, 15_000, "");
-        PostProcessor.Config trCfg = newTestPostConfig(true, 15_000, "en");
-
-        ImePostProcessingController.Runner runner = new ImePostProcessingController.Runner() {
-            @Override public boolean isConsentWithdrawn(PostProcessor.Config c) { return consentWithdrawn[0]; }
-            @Override public boolean isRetryServerAllowed(PostProcessor.Config b) { return retryServerAllowed[0]; }
-            @Override public PostProcessor.Config forProcessingRetry(PostProcessor.Config b) { return b; }
-            @Override public PostProcessor.Config forTranslationRetry(PostProcessor.Config c) {
-                return (c.targetLanguage != null && !c.targetLanguage.isEmpty()) ? c : null;
+        AiExecutionGateway.SettingsStore fakeStore = new AiExecutionGateway.SettingsStore() {
+            @Override public boolean isConfigured() { return retryServerAllowed[0]; }
+            @Override public String getEndpoint() { return "https://example.invalid/v1/chat/completions"; }
+            @Override public String getModel() { return "model"; }
+            @Override public String getDisplayHost() { return "example.invalid"; }
+            @Override public String getRecipientKey() { return "example.invalid|model"; }
+            @Override public String getApiKeyFor(String endpoint) { return "key"; }
+            @Override public int getTimeoutMs() { return 15_000; }
+            @Override public ModelParams getModelParams(String endpoint, String model) { return new ModelParams(); }
+            @Override public String getDefaultPrompt() { return "prompt ${output}"; }
+            @Override public String getPromptForVariantIndex(int variantIndex) { return "prompt ${output}"; }
+            @Override public String getGlossaryPrefix() { return ""; }
+            @Override public int getGlossaryCount() { return 0; }
+            @Override public boolean isRevocationUnsettled() { return false; }
+            @Override public long getGlobalRevocationEpoch() { return 1L; }
+            @Override public long getConsentEpoch() { return 1L; }
+            @Override public boolean isKeyboardProcessingEnabled() { return !consentWithdrawn[0] && retryServerAllowed[0]; }
+            @Override public boolean isTranslationFeatureEnabled() { return !consentWithdrawn[0] && retryServerAllowed[0]; }
+            @Override public long getTranslationEpoch() { return 1L; }
+            @Override public String getSelectedTranslationLanguage() { return "en"; }
+            @Override public boolean hasScopeConsent(AiExecutionGateway.ConsentScope scope, String expectedRecipient) {
+                return !consentWithdrawn[0] && retryServerAllowed[0] && "example.invalid|model".equals(expectedRecipient);
             }
-            @Override public PostProcessor.Task runProcessing(String raw, PostProcessor.Config c,
-                                                              boolean isRetry, PostProcessor.Callback cb) {
-                log.add("runProcessing:" + isRetry + ":" + raw);
-                pendingCallback[0] = cb;
-                lastTask[0] = new PostProcessor.Task();
-                return lastTask[0];
-            }
-            @Override public PostProcessor.Task runOnce(String raw, PostProcessor.Config c,
-                                                        PostProcessor.Callback cb) {
-                log.add("runOnce:" + raw);
-                pendingCallback[0] = cb;
-                lastTask[0] = new PostProcessor.Task();
-                return lastTask[0];
-            }
-            @Override public PostProcessor.Task runTranslationOnly(String styled, PostProcessor.Config c,
-                                                                   PostProcessor.Callback cb) {
-                log.add("runTranslationOnly:" + styled);
-                pendingCallback[0] = cb;
-                lastTask[0] = new PostProcessor.Task();
-                return lastTask[0];
+            @Override public boolean recordScopeConsent(AiExecutionGateway.ConsentScope scope, String expectedRecipient) {
+                return true;
             }
         };
+
+        AiExecutionGateway.Transport fakeTransport = new AiExecutionGateway.Transport() {
+            @Override
+            public OpenAiCompatibleClient.Result complete(String endpoint, String model, String apiKey,
+                                                          String prompt, int timeoutMs, ModelParams params,
+                                                          boolean withReasoning, boolean withOptional,
+                                                          OpenAiCompatibleClient.ConnectionSink sink) {
+                transportCalls[0]++;
+                if (sink != null && sink.isCancelled()) {
+                    return OpenAiCompatibleClient.Result.cancelled();
+                }
+                boolean isTranslationPrompt = prompt != null && prompt.contains("Translate");
+                log.add(isTranslationPrompt ? "transport:translate" : "transport:style");
+                return isTranslationPrompt ? nextTransResult[0] : nextStyleResult[0];
+            }
+
+            @Override
+            public OpenAiCompatibleClient.Models listModels(String endpoint, String apiKey,
+                                                            int timeoutMs,
+                                                            OpenAiCompatibleClient.ConnectionSink sink) {
+                return OpenAiCompatibleClient.Models.ok(Collections.emptyList());
+            }
+
+            @Override
+            public void abortAsync(java.net.HttpURLConnection connection) {}
+        };
+
+        java.util.concurrent.ScheduledExecutorService watchdog =
+                java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+        AiExecutionGateway gateway = new AiExecutionGateway(
+                fakeTransport,
+                fakeStore,
+                pendingWork::add,
+                watchdog,
+                Runnable::run,
+                System::currentTimeMillis);
+
+        PostProcessor.Config baseCfg = new PostProcessor.Config(
+                null, true, "https://example.invalid/v1/chat/completions", "model", "key",
+                "prompt ${output}", 15_000, null, 1L, 1L, 0L, "", "",
+                AiExecutionGateway.ConsentScope.KEYBOARD_STYLE, null);
+        PostProcessor.Config trCfg = new PostProcessor.Config(
+                null, true, "https://example.invalid/v1/chat/completions", "model", "key",
+                "prompt ${output}", 15_000, null, 1L, 1L, 1L, "en", "",
+                AiExecutionGateway.ConsentScope.KEYBOARD_STYLE, null);
 
         ImePostProcessingController.Host host = new ImePostProcessingController.Host() {
             @Override public int currentDictationSeq() { return seq[0]; }
@@ -582,156 +623,150 @@ public class RefactoringSafetyNetTest {
             @Override public void showTranslationFailedBackgroundToast() { log.add("bgToast"); }
         };
 
-        ImePostProcessingController ctrl = new ImePostProcessingController(runner);
-
-        // 1. Consent withdrawn delivers raw directly without opening a network request
-        consentWithdrawn[0] = true;
-        ctrl.start("привет мир", 1, null, null, baseCfg, null, host);
-        assertFalse(ctrl.isActive());
-        assertTrue(log.contains("deliver:привет мир"));
-        assertFalse(log.stream().anyMatch(s -> s.startsWith("runProcessing")));
-
-        // 2. Server failure delivers raw, arms RETRY_PROCESSING + RECOVERY_RAW_IN_FIELD; retry replaces in place
-        consentWithdrawn[0] = false;
-        log.clear();
-        ctrl.start("привет мир", 1, null, null, baseCfg, null, host);
-        assertTrue(ctrl.isActive());
-        pendingCallback[0].onResult(null, "timeout");
-        assertFalse(ctrl.isActive());
-        assertTrue(ctrl.isRetryAvailable());
-        assertEquals(ImePostProcessingController.RETRY_PROCESSING, ctrl.getRetryKind());
-        assertEquals(ImePostProcessingController.RECOVERY_RAW_IN_FIELD, ctrl.getRecoveryKind());
-        assertEquals(ImeSheetController.SheetKind.ERROR, ctrl.resolveRecoverySheet(false));
-        assertTrue(log.contains("deliver:привет мир"));
-        assertTrue(log.contains("failure:false:err:timeout"));
-
-        log.clear();
-        ctrl.onRetryRequested(host);
-        assertTrue(ctrl.isActive());
-        assertTrue(ctrl.isInPlace());
-        assertTrue(log.contains("runProcessing:true:привет мир"));
-        pendingCallback[0].onResult("Привет, мир!", null);
-        assertFalse(ctrl.isActive());
-        assertFalse(ctrl.isRetryAvailable());
-        assertEquals(ImePostProcessingController.RECOVERY_NONE, ctrl.getRecoveryKind());
-        assertTrue(log.contains("replace:привет мир->Привет, мир!"));
-        assertTrue(log.contains("success"));
-
-        // 3. Stale callback from dictation 1 does NOT disturb an active dictation 2
-        log.clear();
-        ctrl.start("первый", 1, null, null, baseCfg, null, host);
-        PostProcessor.Callback staleCb = pendingCallback[0];
-        PostProcessor.Task firstTask = lastTask[0];
-        ctrl.resetForNewDictation();
-        assertTrue(firstTask.isUserCancelled());
-        seq[0] = 2;
-        ctrl.start("второй", 2, null, null, baseCfg, null, host);
-        PostProcessor.Callback secondCb = pendingCallback[0];
-        staleCb.onResult("Устаревший", null);
-        assertTrue("Stale callback must not clear active flag of dictation 2", ctrl.isActive());
-        assertFalse(log.contains("deliver:Устаревший"));
-        secondCb.onResult("Второй!", null);
-        assertFalse(ctrl.isActive());
-        assertTrue(log.contains("deliver:Второй!"));
-        assertTrue(log.contains("success"));
-
-        // 4. Filler-only raw + empty response triggers noSpeech without retry
-        log.clear();
-        ctrl.start("эээ ммм", 2, null, null, baseCfg, null, host);
-        pendingCallback[0].onResult("эээ", null);
-        assertTrue(log.contains("noSpeech"));
-        assertFalse(ctrl.isRetryAvailable());
-
-        // 5. Partial translation failure delivers styled, arms RETRY_TRANSLATION, respects background toast
-        log.clear();
-        windowVisible[0] = false;
-        ctrl.start("сырой текст", 2, null, null, trCfg, null, host);
-        pendingCallback[0].onResult("Сырой текст.", PostProcessor.TRANSLATION_FAILED);
-        assertTrue(ctrl.isRetryAvailable());
-        assertEquals(ImePostProcessingController.RETRY_TRANSLATION, ctrl.getRetryKind());
-        assertEquals(ImePostProcessingController.RECOVERY_STYLED_IN_FIELD, ctrl.getRecoveryKind());
-        assertEquals(ImeSheetController.SheetKind.FAILED, ctrl.resolveRecoverySheet(false));
-        assertTrue(log.contains("bgToast"));
-
-        // 6. Translation retry succeeds in place
-        log.clear();
-        windowVisible[0] = true;
-        ctrl.onRetryRequested(host);
-        assertTrue(log.contains("runTranslationOnly:Сырой текст."));
-        pendingCallback[0].onResult("Raw text.", null);
-        assertFalse(ctrl.isRetryAvailable());
-        assertTrue(log.contains("replace:Сырой текст.->Raw text."));
-        assertTrue(log.contains("success"));
-
-        // 7. Retry is aborted with MOVED if editor guard is invalid
-        log.clear();
-        ctrl.start("текст", 2, null, null, baseCfg, null, host);
-        pendingCallback[0].onResult(null, "network");
-        assertTrue(ctrl.isRetryAvailable());
-        assertEquals(ImeSheetController.SheetKind.ERROR, ctrl.resolveFailureSheet(false, false));
-        batchValid[0] = false;
-        log.clear();
-        ctrl.onRetryRequested(host);
-        assertFalse(ctrl.isRetryAvailable());
-        assertEquals(ImePostProcessingController.RECOVERY_FIELD_CHANGED, ctrl.getRecoveryKind());
-        assertEquals(ImeSheetController.SheetKind.MOVED, ctrl.resolveFailureSheet(false, false));
-        assertTrue(log.contains("clearGuard"));
-        assertTrue(log.contains("issue:MOVED"));
-
-        // 8. Retry in a password/sensitive editor clears retry without network call
-        batchValid[0] = true;
-        log.clear();
-        ctrl.start("секрет", 2, null, null, baseCfg, null, host);
-        pendingCallback[0].onResult(null, "network");
-        assertTrue(ctrl.isRetryAvailable());
-        sensitive[0] = true;
-        log.clear();
-        ctrl.onRetryRequested(host);
-        assertFalse(ctrl.isRetryAvailable());
-        assertEquals(ImePostProcessingController.RECOVERY_NONE, ctrl.getRecoveryKind());
-        assertFalse(log.stream().anyMatch(s -> s.startsWith("runProcessing")));
-
-        // 9. Retry when server/consent is no longer allowed presents NO_SERVER
-        sensitive[0] = false;
-        retryServerAllowed[0] = false;
-        ctrl.start("фраза", 2, null, null, baseCfg, null, host);
-        pendingCallback[0].onResult(null, "network");
-        log.clear();
-        ctrl.onRetryRequested(host);
-        assertFalse(ctrl.isRetryAvailable());
-        assertTrue(log.contains("issue:NO_SERVER"));
-
-        // 10. In-flight "disabled" error on in-place retry finishes cleanly without re-arming retry
-        retryServerAllowed[0] = true;
-        ctrl.start("фраза", 2, null, null, baseCfg, null, host);
-        pendingCallback[0].onResult(null, "network");
-        log.clear();
-        ctrl.onRetryRequested(host);
-        assertTrue(ctrl.isActive());
-        pendingCallback[0].onResult(null, "disabled");
-        assertFalse(ctrl.isActive());
-        assertFalse(ctrl.isRetryAvailable());
-        assertFalse(log.stream().anyMatch(s -> s.startsWith("failure:")));
-
-        // 11. resolveFailureSheet maps DEFERRED when pending commit is present
-        ctrl.setRecoveryKind(ImePostProcessingController.RECOVERY_DEFERRED);
-        assertEquals(ImeSheetController.SheetKind.DEFERRED, ctrl.resolveFailureSheet(false, true));
-        assertEquals(ImeSheetController.SheetKind.MOVED, ctrl.resolveFailureSheet(false, false));
-    }
-
-    private static PostProcessor.Config newTestPostConfig(boolean enabled, int timeoutMs, String targetLanguage) {
         try {
-            Constructor<PostProcessor.Config> ctor = PostProcessor.Config.class.getDeclaredConstructor(
-                    android.content.Context.class, boolean.class, String.class, String.class, String.class,
-                    String.class, int.class, ModelParams.class, long.class, long.class, long.class,
-                    String.class, String.class, boolean.class);
-            ctor.setAccessible(true);
-            return ctor.newInstance(
-                    null, enabled, "https://example.invalid/v1/chat/completions", "model", "key",
-                    "prompt", timeoutMs, null, 1L, 1L, targetLanguage.isEmpty() ? 0L : 1L,
-                    targetLanguage, "", true);
-        } catch (Exception e) {
-            throw new AssertionError("Failed to construct PostProcessor.Config for unit test", e);
+            ImePostProcessingController ctrl = new ImePostProcessingController(gateway);
+
+            // 1. Consent withdrawn delivers raw directly without opening a network request
+            consentWithdrawn[0] = true;
+            ctrl.start("привет мир", 1, null, null, baseCfg, null, host);
+            assertFalse(ctrl.isActive());
+            assertTrue(log.contains("deliver:привет мир"));
+            assertTrue(pendingWork.isEmpty());
+            assertEquals(0, transportCalls[0]);
+
+            // 2. Server failure delivers raw, arms RETRY_PROCESSING + RECOVERY_RAW_IN_FIELD; retry replaces in place
+            consentWithdrawn[0] = false;
+            log.clear();
+            nextStyleResult[0] = OpenAiCompatibleClient.Result.error("timeout");
+            ctrl.start("привет мир", 1, null, null, baseCfg, null, host);
+            assertTrue(ctrl.isActive());
+            pendingWork.remove(0).run();
+            assertFalse(ctrl.isActive());
+            assertTrue(ctrl.isRetryAvailable());
+            assertEquals(ImePostProcessingController.RETRY_PROCESSING, ctrl.getRetryKind());
+            assertEquals(ImePostProcessingController.RECOVERY_RAW_IN_FIELD, ctrl.getRecoveryKind());
+            assertEquals(ImeSheetController.SheetKind.ERROR, ctrl.resolveRecoverySheet(false));
+            assertTrue(log.contains("deliver:привет мир"));
+            assertTrue(log.contains("failure:false:err:timeout"));
+
+            log.clear();
+            nextStyleResult[0] = OpenAiCompatibleClient.Result.ok("Привет, мир!");
+            ctrl.onRetryRequested(host);
+            assertTrue(ctrl.isActive());
+            assertTrue(ctrl.isInPlace());
+            pendingWork.remove(0).run();
+            assertFalse(ctrl.isActive());
+            assertFalse(ctrl.isRetryAvailable());
+            assertEquals(ImePostProcessingController.RECOVERY_NONE, ctrl.getRecoveryKind());
+            assertTrue(log.contains("replace:привет мир->Привет, мир!"));
+            assertTrue(log.contains("success"));
+
+            // 3. Stale task from dictation 1 does NOT disturb an active dictation 2
+            log.clear();
+            ctrl.start("первый", 1, null, null, baseCfg, null, host);
+            Runnable staleJob = pendingWork.remove(0);
+            ctrl.resetForNewDictation();
+            seq[0] = 2;
+            nextStyleResult[0] = OpenAiCompatibleClient.Result.ok("Второй!");
+            ctrl.start("второй", 2, null, null, baseCfg, null, host);
+            Runnable secondJob = pendingWork.remove(0);
+            staleJob.run();
+            assertTrue("Cancelled stale job must not clear active flag of dictation 2", ctrl.isActive());
+            secondJob.run();
+            assertFalse(ctrl.isActive());
+            assertTrue(log.contains("deliver:Второй!"));
+            assertTrue(log.contains("success"));
+
+            // 4. Filler-only raw + filler response triggers noSpeech without retry
+            log.clear();
+            nextStyleResult[0] = OpenAiCompatibleClient.Result.ok("эээ");
+            ctrl.start("эээ ммм", 2, null, null, baseCfg, null, host);
+            pendingWork.remove(0).run();
+            assertTrue(log.contains("noSpeech"));
+            assertFalse(ctrl.isRetryAvailable());
+
+            // 5. Partial translation failure delivers styled, arms RETRY_TRANSLATION, respects background toast
+            log.clear();
+            windowVisible[0] = false;
+            nextStyleResult[0] = OpenAiCompatibleClient.Result.ok("Сырой текст.");
+            nextTransResult[0] = OpenAiCompatibleClient.Result.error("http 502", 502);
+            ctrl.start("сырой текст", 2, null, null, trCfg, null, host);
+            pendingWork.remove(0).run();
+            assertTrue(ctrl.isRetryAvailable());
+            assertEquals(ImePostProcessingController.RETRY_TRANSLATION, ctrl.getRetryKind());
+            assertEquals(ImePostProcessingController.RECOVERY_STYLED_IN_FIELD, ctrl.getRecoveryKind());
+            assertEquals(ImeSheetController.SheetKind.FAILED, ctrl.resolveRecoverySheet(false));
+            assertTrue(log.contains("bgToast"));
+
+            // 6. Translation retry succeeds in place
+            log.clear();
+            windowVisible[0] = true;
+            nextTransResult[0] = OpenAiCompatibleClient.Result.ok("Raw text.");
+            ctrl.onRetryRequested(host);
+            pendingWork.remove(0).run();
+            assertFalse(ctrl.isRetryAvailable());
+            assertTrue(log.contains("replace:Сырой текст.->Raw text."));
+            assertTrue(log.contains("success"));
+
+            // 7. Retry is aborted with MOVED if editor guard is invalid
+            log.clear();
+            nextStyleResult[0] = OpenAiCompatibleClient.Result.error("network");
+            ctrl.start("текст", 2, null, null, baseCfg, null, host);
+            pendingWork.remove(0).run();
+            assertTrue(ctrl.isRetryAvailable());
+            assertEquals(ImeSheetController.SheetKind.ERROR, ctrl.resolveFailureSheet(false, false));
+            batchValid[0] = false;
+            log.clear();
+            ctrl.onRetryRequested(host);
+            assertFalse(ctrl.isRetryAvailable());
+            assertEquals(ImePostProcessingController.RECOVERY_FIELD_CHANGED, ctrl.getRecoveryKind());
+            assertEquals(ImeSheetController.SheetKind.MOVED, ctrl.resolveFailureSheet(false, false));
+            assertTrue(log.contains("clearGuard"));
+            assertTrue(log.contains("issue:MOVED"));
+
+            // 8. Retry in a password/sensitive editor clears retry without network call
+            batchValid[0] = true;
+            log.clear();
+            ctrl.start("секрет", 2, null, null, baseCfg, null, host);
+            pendingWork.remove(0).run();
+            assertTrue(ctrl.isRetryAvailable());
+            sensitive[0] = true;
+            log.clear();
+            ctrl.onRetryRequested(host);
+            assertFalse(ctrl.isRetryAvailable());
+            assertEquals(ImePostProcessingController.RECOVERY_NONE, ctrl.getRecoveryKind());
+            assertTrue(pendingWork.isEmpty());
+
+            // 9. Retry when server/consent is no longer allowed presents NO_SERVER
+            sensitive[0] = false;
+            retryServerAllowed[0] = true;
+            ctrl.start("фраза", 2, null, null, baseCfg, null, host);
+            pendingWork.remove(0).run();
+            retryServerAllowed[0] = false;
+            log.clear();
+            ctrl.onRetryRequested(host);
+            assertFalse(ctrl.isRetryAvailable());
+            assertTrue(log.contains("issue:NO_SERVER"));
+
+            // 10. In-flight consent withdrawal on in-place retry finishes cleanly without re-arming retry
+            retryServerAllowed[0] = true;
+            ctrl.start("фраза", 2, null, null, baseCfg, null, host);
+            pendingWork.remove(0).run();
+            log.clear();
+            ctrl.onRetryRequested(host);
+            assertTrue(ctrl.isActive());
+            consentWithdrawn[0] = true;
+            pendingWork.remove(0).run();
+            assertFalse(ctrl.isActive());
+            assertFalse(ctrl.isRetryAvailable());
+            assertFalse(log.stream().anyMatch(s -> s.startsWith("failure:")));
+
+            // 11. resolveFailureSheet maps DEFERRED when pending commit is present
+            ctrl.setRecoveryKind(ImePostProcessingController.RECOVERY_DEFERRED);
+            assertEquals(ImeSheetController.SheetKind.DEFERRED, ctrl.resolveFailureSheet(false, true));
+            assertEquals(ImeSheetController.SheetKind.MOVED, ctrl.resolveFailureSheet(false, false));
+        } finally {
+            watchdog.shutdownNow();
         }
     }
 }

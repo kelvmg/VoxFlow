@@ -6,22 +6,79 @@ import android.view.TouchDelegate;
 import android.view.View;
 import android.view.ViewGroup;
 
+import androidx.annotation.NonNull;
+
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Lets several small controls share one parent for touch expansion.
- *
- * <p>{@link View#setTouchDelegate} accepts a single delegate per parent, so a
- * row of small icons cannot each install its own. This delegate holds a list of
- * rectangles and routes a touch to the first matching view, which keeps the
- * visible layout compact while the hit area stays 44 dp.
+ * Unified touch-target expansion module supporting both multi-target rows
+ * (via a shared {@link TouchDelegateGroup}) and single recycled-list targets
+ * (via {@link #expandSingleTarget} / {@link #clearSingleTarget}).
  *
  * <p>Rectangles are computed after layout and recomputed whenever the parent
- * changes size, because before the first layout every child reports an empty
- * bounds and every hit area would sit in the corner.
+ * changes size, so hit areas stay at least {@code 44-48dp} without inflating
+ * visible layout chrome.
  */
 public class TouchDelegateGroup extends TouchDelegate {
+
+    /**
+     * Expands a single {@code child}'s hit rectangle inside {@code parent} to at
+     * least {@code minDp x minDp}, recomputing cleanly on layout changes inside
+     * recycled list items.
+     */
+    public static void expandSingleTarget(@NonNull View parent, @NonNull View child, int minDp) {
+        if (child.getVisibility() != View.VISIBLE) {
+            parent.setTouchDelegate(null);
+            return;
+        }
+        parent.post(() -> applySingleTouchDelegate(parent, child, minDp));
+        Object existing = parent.getTag(R.id.tag_touch_delegate_listener);
+        if (existing instanceof View.OnLayoutChangeListener) {
+            parent.removeOnLayoutChangeListener((View.OnLayoutChangeListener) existing);
+        }
+        View.OnLayoutChangeListener listener = (v, l, t, r, b, ol, ot, or, ob) -> {
+            if (child.getVisibility() == View.VISIBLE) {
+                applySingleTouchDelegate(parent, child, minDp);
+            } else {
+                parent.setTouchDelegate(null);
+            }
+        };
+        parent.setTag(R.id.tag_touch_delegate_listener, listener);
+        parent.addOnLayoutChangeListener(listener);
+    }
+
+    public static void clearSingleTarget(@NonNull View parent) {
+        Object existing = parent.getTag(R.id.tag_touch_delegate_listener);
+        if (existing instanceof View.OnLayoutChangeListener) {
+            parent.removeOnLayoutChangeListener((View.OnLayoutChangeListener) existing);
+            parent.setTag(R.id.tag_touch_delegate_listener, null);
+        }
+        parent.setTouchDelegate(null);
+    }
+
+    private static void applySingleTouchDelegate(@NonNull View parent, @NonNull View child, int minDp) {
+        if (child.getVisibility() != View.VISIBLE || parent.getWidth() <= 0 || parent.getHeight() <= 0) {
+            parent.setTouchDelegate(null);
+            return;
+        }
+        Rect rect = new Rect();
+        child.getHitRect(rect);
+        View current = (child.getParent() instanceof View) ? (View) child.getParent() : null;
+        while (current != null && current != parent) {
+            rect.offset(current.getLeft(), current.getTop());
+            current = (current.getParent() instanceof View) ? (View) current.getParent() : null;
+        }
+        int minPx = Math.round(minDp * parent.getResources().getDisplayMetrics().density);
+        int extraW = Math.max(0, (minPx - rect.width() + 1) / 2);
+        int extraH = Math.max(0, (minPx - rect.height() + 1) / 2);
+        rect.inset(-extraW, -extraH);
+        rect.left = Math.max(0, rect.left);
+        rect.top = Math.max(0, rect.top);
+        rect.right = Math.min(parent.getWidth(), rect.right);
+        rect.bottom = Math.min(parent.getHeight(), rect.bottom);
+        parent.setTouchDelegate(new TouchDelegate(rect, child));
+    }
 
     private static final class Target {
         final ViewGroup parent;

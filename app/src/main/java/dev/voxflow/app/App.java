@@ -42,12 +42,12 @@ public class App extends Application {
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override
             public void onActivityCreated(@NonNull Activity activity, @Nullable Bundle savedInstanceState) {
-                SystemBarsHelper.syncSystemBarIcons(activity);
+                ActivityChrome.syncSystemBarIcons(activity);
             }
 
             @Override
             public void onActivityResumed(@NonNull Activity activity) {
-                SystemBarsHelper.syncSystemBarIcons(activity);
+                ActivityChrome.syncSystemBarIcons(activity);
             }
 
             @Override public void onActivityStarted(@NonNull Activity activity) {}

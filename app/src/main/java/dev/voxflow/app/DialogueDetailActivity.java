@@ -227,7 +227,8 @@ public class DialogueDetailActivity extends AppCompatActivity
 
     private void confirmSingleTurnRetry(DialogueTurn turn) {
         if (turn == null || entry == null || turn.localOnly || turn.hasTranslation() || singleRetryTask != null) return;
-        if (!PostProcessingSettings.isConfigured(this)) {
+        final AiExecutionGateway gateway = AiExecutionGateway.forApp(this);
+        if (!gateway.isConfigured()) {
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.ai_setup_needed_title)
                     .setMessage(R.string.ai_setup_needed_body_dialogue)
@@ -237,42 +238,38 @@ public class DialogueDetailActivity extends AppCompatActivity
                     .show();
             return;
         }
-        final String consentedRecipient = PostProcessingSettings.recipientKey(this);
-        final long currentRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
         final int expectedRevision = entry.revision;
-        String host = PostProcessingSettings.displayHost(this);
-        String model = PostProcessingSettings.getModel(this);
         String glossary = VariantStore.glossaryPrefix(this);
-        int glossaryCount = VariantStore.glossaryCount(this);
         // Zero conversation context for single-phrase retry from saved history;
-        // always asks explicit single-phrase confirmation even when live-dialogue consent exists.
-        String template = DialoguePrompt.buildTemplate(
-                turn.sourceLang, turn.targetLang, Collections.emptyList(), glossary, false);
-        final PostProcessor.Config consentedConfig = PostProcessor.Config.forDialogue(this, template);
-        String body = glossaryCount > 0
-                ? getString(R.string.dialogue_single_retry_body_glossary, host, model, glossaryCount)
-                : getString(R.string.dialogue_single_retry_body, host, model);
+        // DIALOGUE_SINGLE_SHOT always asks explicit confirmation even when live-dialogue consent exists.
+        final AiExecutionGateway.ConsentCheck check =
+                DialogueSession.prepareSingleShotRetry(gateway, turn, glossary);
+        if (check.isNotConfigured()) {
+            return;
+        }
+        String body = check.glossaryCount > 0
+                ? getString(R.string.dialogue_single_retry_body_glossary,
+                        check.displayHost, check.model, check.glossaryCount)
+                : getString(R.string.dialogue_single_retry_body, check.displayHost, check.model);
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.dialogue_single_retry_title)
                 .setMessage(body)
                 .setNegativeButton(R.string.variant_cancel, null)
                 .setPositiveButton(R.string.dialogue_single_retry_btn, (d, w) -> {
-                    if (!consentedRecipient.equals(PostProcessingSettings.recipientKey(this))
-                            || currentRevocationEpoch != PostProcessingSettings.getGlobalRevocationEpoch(this)) {
+                    PostProcessor.Config config = gateway.confirmAndAuthorize(check);
+                    if (config == null) {
                         Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
                         return;
                     }
-                    // Single-phrase approval stays one-shot and does NOT grant persistent
-                    // live-dialogue consent with conversation context.
-                    executeSingleTurnRetry(turn, consentedRecipient, expectedRevision, consentedConfig);
+                    executeSingleTurnRetry(gateway, turn, expectedRevision, config);
                 })
                 .show();
     }
 
-    private void executeSingleTurnRetry(DialogueTurn turn, String expectedRecipient,
+    private void executeSingleTurnRetry(AiExecutionGateway gateway, DialogueTurn turn,
                                         int expectedRevision, PostProcessor.Config config) {
         if (entry == null || singleRetryTask != null) return;
-        if (!expectedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+        if (gateway.isConsentWithdrawn(config)) {
             Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
             return;
         }
@@ -283,11 +280,11 @@ public class DialogueDetailActivity extends AppCompatActivity
 
         String quoted = DialoguePrompt.quoteUtterance(turn.originalText);
 
-        singleRetryTask = PostProcessor.run(quoted, config, true, (resultText, error) -> {
+        singleRetryTask = gateway.run(quoted, config, true, true, (resultText, error) -> {
             singleRetryTask = null;
             retryingTurnId = -1;
             if (isFinishing() || isDestroyed() || deleted || reqSeq != singleRetrySeq) return;
-            if (!expectedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+            if (gateway.isConsentWithdrawn(config)) {
                 renderTurns();
                 return;
             }

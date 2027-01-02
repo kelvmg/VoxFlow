@@ -106,8 +106,7 @@ public class RustInputMethodService extends InputMethodService {
     private String noticeText;
     private static final long SUCCESS_NOTICE_MS = 2000;
     private String committedText;
-    private final ImePostProcessingController postProc = new ImePostProcessingController(
-            ImePostProcessingController.createProductionRunner(this));
+    private final ImePostProcessingController postProc = ImePostProcessingController.forContext(this);
     private final ImePostProcessingController.Host postProcHost = new ImePostProcessingController.Host() {
         @Override public int currentDictationSeq() { return dictationSeq; }
         @Override public int currentInputSession() { return inputSession; }

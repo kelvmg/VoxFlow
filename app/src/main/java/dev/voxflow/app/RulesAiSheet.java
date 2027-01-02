@@ -69,8 +69,9 @@ public class RulesAiSheet extends BottomSheetDialogFragment {
                     + "Return ONLY the updated prompt text without markdown fences or commentary.\n\n"
                     + "Current rules:\n" + currentRules + "\n\n"
                     + "Requested change:\n\"\"\"\n" + PostProcessingLogic.PLACEHOLDER + "\n\"\"\"";
-            PostProcessor.Config cfg = PostProcessor.Config.forUserTest(requireContext(), prompt, false);
-            task = PostProcessor.run(wish, cfg, true, (text, error) -> {
+            AiExecutionGateway gateway = AiExecutionGateway.forApp(requireContext());
+            PostProcessor.Config cfg = gateway.buildExplicitTestConfig(prompt, false);
+            task = gateway.run(wish, cfg, true, true, (text, error) -> {
                 task = null;
                 if (!isAdded()) return;
                 runBtn.setEnabled(true);

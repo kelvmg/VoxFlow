@@ -110,8 +110,7 @@ public class ConnectionActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_connection);
-        LayoutWidthHelper.applyToFirstScrollContent(
-                findViewById(android.R.id.content), getResources().getConfiguration(), 16);
+        ActivityChrome.bindScrollContentWidth(this, 16);
 
         providerValue = findViewById(R.id.text_provider_value);
         endpointInput = findViewById(R.id.input_endpoint);
@@ -240,12 +239,6 @@ public class ConnectionActivity extends AppCompatActivity {
         });
         findViewById(R.id.btn_params).setOnClickListener(v -> editExtraParams());
         refreshStatus();
-    }
-
-    @Override
-    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
-        super.onConfigurationChanged(newConfig);
-        LayoutWidthHelper.applyToFirstScrollContent(findViewById(android.R.id.content), newConfig, 16);
     }
 
     private void onProviderSelected(int position) {

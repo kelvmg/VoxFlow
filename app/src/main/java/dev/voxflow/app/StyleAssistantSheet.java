@@ -143,8 +143,9 @@ public class StyleAssistantSheet extends BottomSheetDialogFragment {
                     + "numbers, names and negations). Use the same language as the user description. "
                     + "Return ONLY raw JSON without markdown fences.\n\n"
                     + "Description:\n\"\"\"\n" + PostProcessingLogic.PLACEHOLDER + "\n\"\"\"";
-            PostProcessor.Config cfg = PostProcessor.Config.forUserTest(requireContext(), prompt, false);
-            aiTask = PostProcessor.run(wish, cfg, true, (text, error) -> {
+            AiExecutionGateway gateway = AiExecutionGateway.forApp(requireContext());
+            PostProcessor.Config cfg = gateway.buildExplicitTestConfig(prompt, false);
+            aiTask = gateway.run(wish, cfg, true, true, (text, error) -> {
                 aiTask = null;
                 if (!isAdded()) return;
                 genBtn.setEnabled(true);

@@ -38,8 +38,7 @@ public class VariantEditActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_variant_edit);
-        LayoutWidthHelper.applyToFirstScrollContent(
-                findViewById(android.R.id.content), getResources().getConfiguration(), 16);
+        ActivityChrome.bindScrollContentWidth(this, 16);
 
         index = Math.max(0, Math.min(VariantStore.COUNT - 1,
                 getIntent().getIntExtra(EXTRA_INDEX, 0)));
@@ -201,11 +200,5 @@ public class VariantEditActivity extends AppCompatActivity {
         }
         VariantStore.save(this, index, name, icon, prompt, legacy);
         finish();
-    }
-
-    @Override
-    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
-        super.onConfigurationChanged(newConfig);
-        LayoutWidthHelper.applyToFirstScrollContent(findViewById(android.R.id.content), newConfig, 16);
     }
 }

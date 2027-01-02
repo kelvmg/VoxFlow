@@ -29,8 +29,6 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.List;
 
 /**
@@ -281,53 +279,92 @@ public class UxAuditStep1Test {
     }
 
     @Test
-    public void dialogueCancelClearsTurnTranslatingAndBlocksRetryDuringActiveRecording() throws Exception {
+    public void dialogueCancelClearsTurnTranslatingAndBlocksRetryDuringActiveRecording() {
         try (ActivityScenario<DialogueActivity> sc = ActivityScenario.launch(DialogueActivity.class)) {
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             sc.onActivity(act -> {
+                DialogueSession session = act.session();
+                act.addSyntheticTurnForTest(true, "Привет", "");
+                List<DialogueTurn> turns = session.getTurns();
+                DialogueTurn turn = turns.get(turns.size() - 1);
+
+                // In-memory gateway so the live Activity test exercises the real DialogueSession seam
+                // without reflection or network I/O.
+                java.util.concurrent.ScheduledExecutorService wd =
+                        java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
                 try {
-                    act.addSyntheticTurnForTest(true, "Привет", "");
-                    Field turnsField = DialogueActivity.class.getDeclaredField("turns");
-                    turnsField.setAccessible(true);
-                    @SuppressWarnings("unchecked")
-                    List<DialogueTurn> turns = (List<DialogueTurn>) turnsField.get(act);
-                    DialogueTurn turn = turns.get(turns.size() - 1);
+                    AiExecutionGateway.SettingsStore store = new AiExecutionGateway.SettingsStore() {
+                        @Override public boolean isConfigured() { return true; }
+                        @Override public String getEndpoint() { return "https://example.invalid/v1"; }
+                        @Override public String getModel() { return "m"; }
+                        @Override public String getDisplayHost() { return "example.invalid"; }
+                        @Override public String getRecipientKey() { return "example.invalid|m"; }
+                        @Override public String getApiKeyFor(String ep) { return ""; }
+                        @Override public int getTimeoutMs() { return 15_000; }
+                        @Override public ModelParams getModelParams(String ep, String m) { return new ModelParams(); }
+                        @Override public String getDefaultPrompt() { return "${output}"; }
+                        @Override public String getPromptForVariantIndex(int idx) { return "${output}"; }
+                        @Override public String getGlossaryPrefix() { return ""; }
+                        @Override public int getGlossaryCount() { return 0; }
+                        @Override public boolean isRevocationUnsettled() { return false; }
+                        @Override public long getGlobalRevocationEpoch() { return 1L; }
+                        @Override public long getConsentEpoch() { return 1L; }
+                        @Override public boolean isKeyboardProcessingEnabled() { return false; }
+                        @Override public boolean isTranslationFeatureEnabled() { return false; }
+                        @Override public long getTranslationEpoch() { return 1L; }
+                        @Override public String getSelectedTranslationLanguage() { return ""; }
+                        @Override public boolean hasScopeConsent(AiExecutionGateway.ConsentScope s, String r) { return true; }
+                        @Override public boolean recordScopeConsent(AiExecutionGateway.ConsentScope s, String r) { return true; }
+                    };
+                    AiExecutionGateway gw = new AiExecutionGateway(
+                            new AiExecutionGateway.Transport() {
+                                @Override public OpenAiCompatibleClient.Result complete(
+                                        String ep, String m, String k, String p, int t, ModelParams mp,
+                                        boolean r, boolean o, OpenAiCompatibleClient.ConnectionSink sink) {
+                                    return OpenAiCompatibleClient.Result.cancelled();
+                                }
+                                @Override public OpenAiCompatibleClient.Models listModels(
+                                        String ep, String k, int t, OpenAiCompatibleClient.ConnectionSink sink) {
+                                    return OpenAiCompatibleClient.Models.ok(java.util.Collections.emptyList());
+                                }
+                                @Override public void abortAsync(java.net.HttpURLConnection c) {}
+                            },
+                            store,
+                            r -> {},
+                            wd,
+                            Runnable::run,
+                            System::currentTimeMillis);
+                    AiExecutionGateway.ConsentCheck check = gw.prepareConsent(
+                            AiExecutionGateway.ConsentScope.DIALOGUE_LIVE, "${output}", 0, false);
+                    PostProcessor.Config cfg = gw.authorizeExisting(check);
+                    assertNotNull(cfg);
+                    DialogueSession.TranslationListener noop = new DialogueSession.TranslationListener() {
+                        @Override public void onStateChanged(boolean rerenderTurns) {}
+                        @Override public void onTranslationSuccess(DialogueTurn t, boolean shouldAutoSpeak) {}
+                        @Override public void onTranslationFailed(DialogueTurn t, String rawError, int timeoutMs) {}
+                        @Override public void onConsentAborted() {}
+                    };
 
                     // B-01: cancelActiveSession must clear turn.translating.
-                    turn.translating = true;
-                    Field fTranslating = DialogueActivity.class.getDeclaredField("translating");
-                    fTranslating.setAccessible(true);
-                    fTranslating.setBoolean(act, true);
-                    Field fTranslatingId = DialogueActivity.class.getDeclaredField("translatingTurnId");
-                    fTranslatingId.setAccessible(true);
-                    fTranslatingId.setInt(act, turn.id);
-
-                    Method cancelMethod = DialogueActivity.class.getDeclaredMethod("cancelActiveSession");
-                    cancelMethod.setAccessible(true);
-                    cancelMethod.invoke(act);
+                    assertTrue(session.beginTranslation(turn, gw, cfg, noop));
+                    assertTrue(turn.translating);
+                    assertTrue(session.isTranslating());
+                    act.cancelActiveSession();
                     assertFalse("cancelActiveSession must clear turn.translating", turn.translating);
+                    assertFalse(session.isTranslating());
 
                     // B-03: retry during active recording must not start translation or mutate activeSideA.
-                    Field fRecording = DialogueActivity.class.getDeclaredField("recording");
-                    fRecording.setAccessible(true);
-                    fRecording.setBoolean(act, true);
-                    Field fActiveSideA = DialogueActivity.class.getDeclaredField("activeSideA");
-                    fActiveSideA.setAccessible(true);
-                    fActiveSideA.setBoolean(act, false);
-
-                    Method execMethod = DialogueActivity.class.getDeclaredMethod(
-                            "executeTranslationForTurn",
-                            DialogueTurn.class, String.class, PostProcessor.Config.class, boolean.class);
-                    execMethod.setAccessible(true);
-                    execMethod.invoke(act, turn, PostProcessingSettings.recipientKey(act), null, false);
-
+                    assertTrue(session.beginRecording(false, false) > 0);
+                    assertFalse(session.isActiveSideA());
+                    assertFalse("Retry must be blocked while recording",
+                            session.beginTranslation(turn, gw, cfg, noop));
                     assertFalse("activeSideA must not be overwritten while recording",
-                            fActiveSideA.getBoolean(act));
+                            session.isActiveSideA());
                     assertFalse("translating must remain false while recording",
-                            fTranslating.getBoolean(act));
-                    fRecording.setBoolean(act, false);
-                } catch (Exception e) {
-                    throw new RuntimeException(e);
+                            session.isTranslating());
+                    act.cancelActiveSession();
+                } finally {
+                    wd.shutdownNow();
                 }
             });
         }

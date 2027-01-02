@@ -1,15 +1,10 @@
 package dev.voxflow.app;
 
-import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.drawable.GradientDrawable;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
-import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -35,7 +30,6 @@ import com.google.android.material.snackbar.Snackbar;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -74,18 +68,15 @@ public class DialogueActivity extends AppCompatActivity
     }
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final List<DialogueTurn> turns = new ArrayList<>();
+    private final DialogueSession session = new DialogueSession();
+    private final AudioFocusPauser audioFocusPauser = new AudioFocusPauser();
     private List<ModelCatalog.Entry> catalog = new ArrayList<>();
     private List<DialogueSettings.InstalledModel> installedModels = new ArrayList<>();
 
     private DialogueSettings.InstalledModel modelA;
     private DialogueSettings.InstalledModel modelB;
-    private String langA = DialogueSettings.DEFAULT_LANG_A;
-    private String langB = DialogueSettings.DEFAULT_LANG_B;
     private boolean faceToFace = false;
     private boolean isNight = false;
-    private boolean offlineOnly = false;
-    private int networkContextStartTurnId = 0;
 
     // Views (Chat mode)
     private View chatRoot;
@@ -163,47 +154,23 @@ public class DialogueActivity extends AppCompatActivity
     private TextView splitSublabelA;
     private ImageView splitBtnSpeakA;
 
-    // Android system TTS
+    // Android system TTS & UI display anchors
     private DialogueTts tts;
-    private int speakingTurnId = DialogueTts.TURN_NONE;
     private int splitTurnBId = DialogueTts.TURN_NONE;
     private int splitTurnAId = DialogueTts.TURN_NONE;
     private int lastDisplayedSplitTurnAId = DialogueTts.TURN_NONE;
     private int lastDisplayedSplitTurnBId = DialogueTts.TURN_NONE;
-
-    // Explicit save-to-journal state (dialogues stay ephemeral until saved)
-    private long savedEntryId = -1L;
-    private int loadedEntryRevision = 0;
-    private String savedTitle = "";
-    private String lastSavedSnapshot = "";
-
-    // Active capture & translation state
-    private int nextTurnId = 1;
-    private int captureSeq = 0;
-    private int activeCaptureId = -1;
-    private boolean recording = false;
-    private boolean streamingCapture = false;
-    private boolean awaitingTranscript = false;
-    private boolean translating = false;
-    private boolean activeSideA = true;
-    private String lastNativeStatus = "Ready";
     private long recordingStartedAt = 0L;
-    private DialogueTurn liveStreamingTurn;
-    private PostProcessor.Task activeTranslationTask;
-    private int translatingTurnId = -1;
-    private long dialogueSessionId = 1L;
-    private long translationRequestSeq = 0L;
-    private boolean sessionAutoSpeak = false;
-    private String consentedRecipientKey = "";
-    private long consentedRevocationEpoch = -1L;
-    private boolean resumedFromSavedEntry = false;
     private boolean pendingTtsReinit = false;
-    private AudioFocusRequest audioFocusRequest;
+
+    DialogueSession session() {
+        return session;
+    }
 
     private final Runnable timerTick = new Runnable() {
         @Override
         public void run() {
-            if (!recording) return;
+            if (!session.isRecording()) return;
             updateVisualState();
             mainHandler.postDelayed(this, 500L);
         }
@@ -225,51 +192,33 @@ public class DialogueActivity extends AppCompatActivity
 
         if (savedInstanceState != null) {
             ArrayList<Bundle> saved = savedInstanceState.getParcelableArrayList(STATE_TURNS);
-            turns.addAll(DialogueTurn.unpackList(saved));
-            nextTurnId = savedInstanceState.getInt(STATE_NEXT_TURN_ID, turns.size() + 1);
+            List<DialogueTurn> restoredTurns = DialogueTurn.unpackList(saved);
             faceToFace = savedInstanceState.getBoolean(STATE_FACE_TO_FACE, false);
-            savedEntryId = savedInstanceState.getLong(STATE_SAVED_ENTRY_ID, -1L);
-            loadedEntryRevision = savedInstanceState.getInt(STATE_LOADED_REV, 0);
-            savedTitle = savedInstanceState.getString(STATE_SAVED_TITLE, "");
-            lastSavedSnapshot = savedInstanceState.getString(STATE_SAVED_SNAPSHOT, "");
-            offlineOnly = savedInstanceState.getBoolean("offline_only", DialogueSettings.isOfflineOnly(this));
-            networkContextStartTurnId = savedInstanceState.getInt("net_ctx_start", 0);
-            sessionAutoSpeak = savedInstanceState.getBoolean("session_auto_speak", false);
-            consentedRecipientKey = savedInstanceState.getString("consented_recipient", "");
-            consentedRevocationEpoch = savedInstanceState.getLong("consented_revocation_epoch", -1L);
-            resumedFromSavedEntry = savedInstanceState.getBoolean("resumed_entry", false);
-            langA = savedInstanceState.getString("session_lang_a", DialogueSettings.getLangA(this));
-            langB = savedInstanceState.getString("session_lang_b", DialogueSettings.getLangB(this));
+            session.restoreState(
+                    restoredTurns,
+                    savedInstanceState.getInt(STATE_NEXT_TURN_ID, restoredTurns.size() + 1),
+                    savedInstanceState.getLong(STATE_SAVED_ENTRY_ID, -1L),
+                    savedInstanceState.getInt(STATE_LOADED_REV, 0),
+                    savedInstanceState.getString(STATE_SAVED_TITLE, ""),
+                    savedInstanceState.getString(STATE_SAVED_SNAPSHOT, ""),
+                    savedInstanceState.getBoolean("offline_only", DialogueSettings.isOfflineOnly(this)),
+                    savedInstanceState.getInt("net_ctx_start", 0),
+                    savedInstanceState.getBoolean("session_auto_speak", false),
+                    savedInstanceState.getString("consented_recipient", ""),
+                    savedInstanceState.getLong("consented_revocation_epoch", -1L),
+                    savedInstanceState.getBoolean("resumed_entry", false),
+                    savedInstanceState.getString("session_lang_a", DialogueSettings.getLangA(this)),
+                    savedInstanceState.getString("session_lang_b", DialogueSettings.getLangB(this)));
         } else {
             faceToFace = DialogueSettings.isFaceToFace(this);
-            offlineOnly = DialogueSettings.isOfflineOnly(this);
-            sessionAutoSpeak = false;
-            consentedRecipientKey = "";
-            consentedRevocationEpoch = -1L;
-            langA = DialogueSettings.getLangA(this);
-            langB = DialogueSettings.getLangB(this);
+            session.setOfflineOnly(DialogueSettings.isOfflineOnly(this));
+            session.setSessionAutoSpeak(false);
+            session.setLanguages(DialogueSettings.getLangA(this), DialogueSettings.getLangB(this));
             long resumeId = getIntent().getLongExtra(EXTRA_ENTRY_ID, -1L);
             if (resumeId > 0) {
                 JournalEntry existing = JournalStore.get(this).getById(resumeId);
                 if (existing != null && existing.isDialogue()) {
-                    resumedFromSavedEntry = true;
-                    savedEntryId = existing.id;
-                    loadedEntryRevision = existing.revision;
-                    savedTitle = existing.title;
-                    turns.addAll(existing.parseTurns());
-                    int maxId = 0;
-                    for (DialogueTurn t : turns) {
-                        if (t.id > maxId) maxId = t.id;
-                    }
-                    nextTurnId = maxId + 1;
-                    // Handoff.md §2: resumed history stays on device; network context starts with new turns.
-                    networkContextStartTurnId = nextTurnId;
-                    lastSavedSnapshot = JournalEntry.encodeTurns(turns);
-                    if (!existing.langA.isEmpty() && !existing.langB.isEmpty()) {
-                        // Session-local languages: do NOT overwrite global DialogueSettings on resume.
-                        langA = existing.langA;
-                        langB = existing.langB;
-                    }
+                    session.loadResumedEntry(existing);
                 }
             }
         }
@@ -304,7 +253,7 @@ public class DialogueActivity extends AppCompatActivity
     protected void onPause() {
         super.onPause();
         if (tts != null) tts.stop();
-        if (recording) {
+        if (session.isRecording()) {
             cancelActiveSession();
         }
     }
@@ -312,21 +261,21 @@ public class DialogueActivity extends AppCompatActivity
     @Override
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
-        outState.putParcelableArrayList(STATE_TURNS, DialogueTurn.packList(turns));
-        outState.putInt(STATE_NEXT_TURN_ID, nextTurnId);
+        outState.putParcelableArrayList(STATE_TURNS, DialogueTurn.packList(session.getTurns()));
+        outState.putInt(STATE_NEXT_TURN_ID, session.getNextTurnId());
         outState.putBoolean(STATE_FACE_TO_FACE, faceToFace);
-        outState.putLong(STATE_SAVED_ENTRY_ID, savedEntryId);
-        outState.putInt(STATE_LOADED_REV, loadedEntryRevision);
-        outState.putString(STATE_SAVED_TITLE, savedTitle);
-        outState.putString(STATE_SAVED_SNAPSHOT, lastSavedSnapshot);
-        outState.putBoolean("offline_only", offlineOnly);
-        outState.putInt("net_ctx_start", networkContextStartTurnId);
-        outState.putBoolean("session_auto_speak", sessionAutoSpeak);
-        outState.putString("consented_recipient", consentedRecipientKey);
-        outState.putLong("consented_revocation_epoch", consentedRevocationEpoch);
-        outState.putBoolean("resumed_entry", resumedFromSavedEntry);
-        outState.putString("session_lang_a", langA == null ? "" : langA);
-        outState.putString("session_lang_b", langB == null ? "" : langB);
+        outState.putLong(STATE_SAVED_ENTRY_ID, session.getSavedEntryId());
+        outState.putInt(STATE_LOADED_REV, session.getLoadedEntryRevision());
+        outState.putString(STATE_SAVED_TITLE, session.getSavedTitle());
+        outState.putString(STATE_SAVED_SNAPSHOT, session.getLastSavedSnapshot());
+        outState.putBoolean("offline_only", session.isOfflineOnly());
+        outState.putInt("net_ctx_start", session.getNetworkContextStartTurnId());
+        outState.putBoolean("session_auto_speak", session.isSessionAutoSpeak());
+        outState.putString("consented_recipient", session.getConsentedRecipientKey());
+        outState.putLong("consented_revocation_epoch", session.getConsentedRevocationEpoch());
+        outState.putBoolean("resumed_entry", session.isResumedFromSavedEntry());
+        outState.putString("session_lang_a", session.getLangA());
+        outState.putString("session_lang_b", session.getLangB());
     }
 
     @Override
@@ -336,10 +285,7 @@ public class DialogueActivity extends AppCompatActivity
             tts.shutdown();
             tts = null;
         }
-        if (activeTranslationTask != null) {
-            activeTranslationTask.cancel();
-            activeTranslationTask = null;
-        }
+        session.destroy();
         cancelRecording();
         cleanupNative(this);
         releaseAudioFocus();
@@ -410,7 +356,7 @@ public class DialogueActivity extends AppCompatActivity
         splitLangPairText = findViewById(R.id.txt_split_lang_pair);
         if (splitLangPairText != null) {
             splitLangPairText.setOnClickListener(v -> {
-                if (recording || awaitingTranscript) return;
+                if (session.isRecording() || session.isAwaitingTranscript()) return;
                 Haptics.keyTap(v);
                 String oldA = DialogueSettings.getLangA(this);
                 String oldB = DialogueSettings.getLangB(this);
@@ -473,43 +419,21 @@ public class DialogueActivity extends AppCompatActivity
     }
 
     private void reloadPreferencesAndModels(boolean fromModelSheet) {
-        String prevA = langA;
-        String prevB = langB;
-        if (fromModelSheet || !resumedFromSavedEntry || langA == null || langA.isEmpty() || langB == null || langB.isEmpty()) {
-            langA = DialogueSettings.getLangA(this);
-            langB = DialogueSettings.getLangB(this);
-        }
-        boolean pairChanged = prevA != null && prevB != null
-                && (!prevA.equals(langA) || !prevB.equals(langB));
-        if (pairChanged) {
-            // Changing languages resets network context boundary, consent, and stops TTS.
-            networkContextStartTurnId = nextTurnId;
-            consentedRecipientKey = "";
-            consentedRevocationEpoch = -1L;
-            if (tts != null) tts.stop();
-        }
-        String currentRecipient = PostProcessingSettings.recipientKey(this);
-        long currentRevocation = PostProcessingSettings.getGlobalRevocationEpoch(this);
-        if (!consentedRecipientKey.isEmpty()
-                && (!consentedRecipientKey.equals(currentRecipient)
-                || consentedRevocationEpoch != currentRevocation)) {
-            consentedRecipientKey = "";
-            consentedRevocationEpoch = -1L;
-            networkContextStartTurnId = nextTurnId;
-            if (activeTranslationTask != null) {
-                activeTranslationTask.cancel();
-                activeTranslationTask = null;
-                int cancelledTurnId = translatingTurnId;
-                translating = false;
-                translatingTurnId = -1;
-                DialogueTurn cancelledTurn = findTurnById(cancelledTurnId);
-                if (cancelledTurn != null) {
-                    cancelledTurn.translating = false;
-                }
-                renderTurns();
+        if (fromModelSheet || !session.isResumedFromSavedEntry()
+                || session.getLangA().isEmpty() || session.getLangB().isEmpty()) {
+            boolean pairChanged = session.applyLanguagePair(
+                    DialogueSettings.getLangA(this), DialogueSettings.getLangB(this));
+            if (pairChanged && tts != null) {
+                tts.stop();
             }
+        }
+        AiExecutionGateway gateway = AiExecutionGateway.forApp(this);
+        if (session.reconcileRecipient(gateway.currentRecipientKey(), gateway.currentGlobalRevocationEpoch())) {
+            renderTurns();
             if (tts != null) tts.stop();
         }
+        String langA = session.getLangA();
+        String langB = session.getLangB();
         installedModels = DialogueSettings.listInstalledModels(this, catalog);
         modelA = DialogueSettings.resolveModel(
                 installedModels, langA, DialogueSettings.getPreferredModelA(this));
@@ -528,16 +452,16 @@ public class DialogueActivity extends AppCompatActivity
     }
 
     private void toggleAutoSpeakMode(View anchor) {
-        sessionAutoSpeak = !sessionAutoSpeak;
+        boolean auto = session.toggleAutoSpeak();
         Haptics.keyTap(anchor);
-        if (!sessionAutoSpeak && tts != null) {
+        if (!auto && tts != null) {
             tts.stop();
         }
         updateAutoSpeakChips();
     }
 
     private void updateAutoSpeakChips() {
-        boolean auto = sessionAutoSpeak;
+        boolean auto = session.isSessionAutoSpeak();
         styleAutoSpeakChip(chipAutoSpeak, iconAutoSpeak, txtAutoSpeak, auto,
                 R.string.dialogue_speak_mode_auto, R.string.dialogue_speak_mode_manual);
         styleAutoSpeakChip(splitChipAutoSpeak, splitIconAutoSpeak, splitTxtAutoSpeak, auto,
@@ -567,7 +491,7 @@ public class DialogueActivity extends AppCompatActivity
     }
 
     private void enableOfflineOnlyMode() {
-        offlineOnly = true;
+        session.setOfflineOnly(true);
         DialogueSettings.setOfflineOnly(this, true);
         updateWarningBanner();
         renderTurns();
@@ -579,10 +503,8 @@ public class DialogueActivity extends AppCompatActivity
             startActivity(new Intent(this, ConnectionActivity.class));
             return;
         }
-        offlineOnly = false;
+        session.enableTranslationMode();
         DialogueSettings.setOfflineOnly(this, false);
-        // Server context must never include turns captured before explicit translation enablement.
-        networkContextStartTurnId = nextTurnId;
         updateWarningBanner();
         renderTurns();
         updateVisualState();
@@ -633,7 +555,7 @@ public class DialogueActivity extends AppCompatActivity
             return;
         }
         if (modelA == null || modelB == null) {
-            String missingLang = modelA == null ? langA : langB;
+            String missingLang = modelA == null ? session.getLangA() : session.getLangB();
             CharSequence title = getString(R.string.dialogue_missing_lang_banner_title,
                     DialogueSettings.buttonLabel(this, missingLang));
             CharSequence body = getString(R.string.dialogue_missing_lang_banner_body);
@@ -662,7 +584,7 @@ public class DialogueActivity extends AppCompatActivity
             syncSplitWarningState(true, title, body, action, onClick, false, false);
             return;
         }
-        if (offlineOnly) {
+        if (session.isOfflineOnly()) {
             warningCard.setVisibility(View.GONE);
             if (offlineBanner != null) offlineBanner.setVisibility(View.VISIBLE);
             updateEmptyStateView();
@@ -691,12 +613,12 @@ public class DialogueActivity extends AppCompatActivity
 
     private void updateEmptyStateView() {
         if (emptyState == null) return;
-        boolean showEmpty = turns.isEmpty() && !isWarningBlockingReady();
+        boolean showEmpty = session.isEmpty() && !isWarningBlockingReady();
         emptyState.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
         if (showEmpty && emptyTitle != null && emptyBody != null) {
-            emptyTitle.setText(offlineOnly
+            emptyTitle.setText(session.isOfflineOnly()
                     ? R.string.dialogue_offline_empty_title : R.string.dialogue_empty_title);
-            emptyBody.setText(offlineOnly
+            emptyBody.setText(session.isOfflineOnly()
                     ? R.string.dialogue_offline_empty_body : R.string.dialogue_empty_body);
         }
     }
@@ -720,15 +642,14 @@ public class DialogueActivity extends AppCompatActivity
     }
 
     private void openModelsSheet() {
-        if (recording || awaitingTranscript) return;
+        if (session.isRecording() || session.isAwaitingTranscript()) return;
         if (getSupportFragmentManager().findFragmentByTag(DialogueModelsSheet.TAG) == null) {
             new DialogueModelsSheet().show(getSupportFragmentManager(), DialogueModelsSheet.TAG);
         }
     }
 
     private boolean hasUnsavedChanges() {
-        if (turns.isEmpty()) return false;
-        return savedEntryId <= 0 || !lastSavedSnapshot.equals(JournalEntry.encodeTurns(turns));
+        return session.hasUnsavedChanges();
     }
 
     private void handleExitRequest() {
@@ -757,19 +678,23 @@ public class DialogueActivity extends AppCompatActivity
     }
 
     private boolean saveDialogueInternal(boolean forceNewCopy) {
-        if (turns.isEmpty()) {
+        if (session.isEmpty()) {
             Snackbar.make(chatRoot, R.string.dialogue_save_empty, Snackbar.LENGTH_SHORT).show();
             return false;
         }
-        boolean updating = savedEntryId > 0 && !forceNewCopy;
-        String title = savedTitle.isEmpty()
+        long currentSavedId = session.getSavedEntryId();
+        int currentRev = session.getLoadedEntryRevision();
+        String langA = session.getLangA();
+        String langB = session.getLangB();
+        boolean updating = currentSavedId > 0 && !forceNewCopy;
+        String title = session.getSavedTitle().isEmpty()
                 ? getString(R.string.dialogue_default_title,
                         DialogueSettings.shortCode(langA), DialogueSettings.shortCode(langB))
-                : savedTitle;
+                : session.getSavedTitle();
         JournalStore store = JournalStore.get(this);
-        JournalStore.SaveDialogueResult res = (updating && loadedEntryRevision > 0)
-                ? store.saveDialogueIfRevisionMatches(savedEntryId, loadedEntryRevision, title, langA, langB, turns)
-                : store.saveDialogueChecked(savedEntryId, title, langA, langB, turns, forceNewCopy);
+        JournalStore.SaveDialogueResult res = (updating && currentRev > 0)
+                ? store.saveDialogueIfRevisionMatches(currentSavedId, currentRev, title, langA, langB, session.getTurns())
+                : store.saveDialogueChecked(currentSavedId, title, langA, langB, session.getTurns(), forceNewCopy);
         if (res.status == JournalStore.SaveDialogueStatus.REVISION_CONFLICT) {
             new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.dialogue_revision_conflict_title)
@@ -794,15 +719,13 @@ public class DialogueActivity extends AppCompatActivity
             Snackbar.make(chatRoot, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
             return false;
         }
-        savedEntryId = res.entryId;
-        JournalEntry fresh = store.getById(savedEntryId);
-        loadedEntryRevision = fresh == null ? Math.max(1, loadedEntryRevision + 1) : fresh.revision;
-        savedTitle = title;
-        lastSavedSnapshot = JournalEntry.encodeTurns(turns);
+        JournalEntry fresh = store.getById(res.entryId);
+        int nextRev = fresh == null ? Math.max(1, currentRev + 1) : fresh.revision;
+        session.markSaved(res.entryId, nextRev, title);
         Haptics.keyTap(saveButton);
         updateSaveButton();
 
-        long openId = savedEntryId;
+        long openId = res.entryId;
         Snackbar.make(chatRoot,
                         updating ? R.string.dialogue_updated_toast : R.string.dialogue_saved_toast,
                         Snackbar.LENGTH_LONG)
@@ -817,7 +740,7 @@ public class DialogueActivity extends AppCompatActivity
 
     private void updateSaveButton() {
         if (saveButton == null) return;
-        if (turns.isEmpty()) {
+        if (session.isEmpty()) {
             saveButton.setImageResource(R.drawable.ic_bookmark);
             saveButton.setAlpha(0.38f);
             int muted = MaterialColors.getColor(saveButton,
@@ -826,8 +749,7 @@ public class DialogueActivity extends AppCompatActivity
             return;
         }
         saveButton.setAlpha(1f);
-        boolean upToDate = savedEntryId > 0 && lastSavedSnapshot.equals(JournalEntry.encodeTurns(turns));
-        if (upToDate) {
+        if (session.isSavedUpToDate()) {
             saveButton.setImageResource(R.drawable.ic_bookmark_filled);
             saveButton.setImageTintList(ColorStateList.valueOf(getColor(R.color.md_primary)));
         } else {
@@ -857,34 +779,25 @@ public class DialogueActivity extends AppCompatActivity
     }
 
     private void performClearDialogue() {
-        dialogueSessionId++;
-        cancelActiveSession();
-        turns.clear();
-        savedEntryId = -1L;
-        loadedEntryRevision = 0;
-        savedTitle = "";
-        lastSavedSnapshot = "";
-        resumedFromSavedEntry = false;
-        consentedRecipientKey = "";
-        consentedRevocationEpoch = -1L;
-        networkContextStartTurnId = nextTurnId;
-        sessionAutoSpeak = false;
+        if (tts != null) tts.stop();
+        session.clearAll();
+        mainHandler.removeCallbacks(timerTick);
+        cancelRecording();
+        releaseAudioFocus();
+        chatWaveform.reset();
+        splitWaveform.reset();
         updateAutoSpeakChips();
         renderTurns();
         updateSplitTexts();
+        updateVisualState();
     }
 
     private void onSpeakerPadTapped(boolean sideA) {
-        if (recording) {
-            if (sideA == activeSideA) {
-                stopActiveRecording();
-            } else {
-                // Tapping the opposite speaker switches cleanly by stopping current first.
-                stopActiveRecording();
-            }
+        if (session.isRecording()) {
+            stopActiveRecording();
             return;
         }
-        if (awaitingTranscript || translating) {
+        if (session.isAwaitingTranscript() || session.isTranslating()) {
             return;
         }
         if (!hasMicPermission()) {
@@ -893,7 +806,7 @@ public class DialogueActivity extends AppCompatActivity
         }
         DialogueSettings.InstalledModel targetModel = sideA ? modelA : modelB;
         if (targetModel == null) {
-            openModelsCatalogForLanguage(sideA ? langA : langB);
+            openModelsCatalogForLanguage(sideA ? session.getLangA() : session.getLangB());
             return;
         }
         startSpeakerRecording(sideA, targetModel);
@@ -919,39 +832,30 @@ public class DialogueActivity extends AppCompatActivity
             return;
         }
         if (tts != null) tts.stop();
-        if (activeTranslationTask != null) {
-            activeTranslationTask.cancel();
-            activeTranslationTask = null;
+        int captureId = session.beginRecording(sideA, model.streaming);
+        if (captureId < 0) {
+            MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.DIALOGUE_MIC);
+            return;
         }
-        activeSideA = sideA;
-        captureSeq++;
-        activeCaptureId = captureSeq;
-        recording = true;
-        awaitingTranscript = false;
-        translating = false;
-        liveStreamingTurn = null;
-        lastNativeStatus = "Listening...";
         recordingStartedAt = SystemClock.elapsedRealtime();
 
         requestAudioFocus();
         Haptics.recordStart(padSideA);
 
-        String sourceLang = sideA ? langA : langB;
+        String sourceLang = sideA ? session.getLangA() : session.getLangB();
         if (model.streaming) {
             File dir = StreamingSettings.modelDirectory(this);
             String runtime = StreamingSettings.runtimePath(this);
             if (dir == null || runtime == null) {
-                recording = false;
+                session.abortRecordingStart();
                 releaseAudioFocus();
                 Snackbar.make(chatRoot, R.string.home_model_missing, Snackbar.LENGTH_SHORT).show();
                 updateVisualState();
                 return;
             }
-            streamingCapture = true;
-            startStreamingRecording(activeCaptureId, dir.getAbsolutePath(), runtime);
+            startStreamingRecording(captureId, dir.getAbsolutePath(), runtime);
         } else {
-            streamingCapture = false;
-            startOfflineRecording(activeCaptureId, model.fileName, sourceLang);
+            startOfflineRecording(captureId, model.fileName, sourceLang);
         }
 
         mainHandler.removeCallbacks(timerTick);
@@ -960,53 +864,25 @@ public class DialogueActivity extends AppCompatActivity
     }
 
     private void stopActiveRecording() {
-        if (!recording) return;
-        recording = false;
+        if (!session.stopActiveRecording()) return;
         mainHandler.removeCallbacks(timerTick);
         Haptics.recordStop(padSideA);
-        awaitingTranscript = true;
         stopRecording();
         updateVisualState();
     }
 
     private boolean isOperationActive() {
-        return recording || awaitingTranscript || translating;
+        return session.isOperationActive();
     }
 
-    private void cancelActiveSession() {
+    void cancelActiveSession() {
         if (tts != null) tts.stop();
-        int cancelledTurnId = translatingTurnId;
-        captureSeq++;
-        translationRequestSeq++;
-        activeCaptureId = -1;
-        recording = false;
-        streamingCapture = false;
-        awaitingTranscript = false;
-        translating = false;
-        translatingTurnId = -1;
-        boolean turnsChanged = false;
-        if (cancelledTurnId > 0) {
-            DialogueTurn cancelledTurn = findTurnById(cancelledTurnId);
-            if (cancelledTurn != null && cancelledTurn.translating) {
-                cancelledTurn.translating = false;
-                turnsChanged = true;
-            }
-        }
-        if (liveStreamingTurn != null) {
-            turns.remove(liveStreamingTurn);
-            liveStreamingTurn = null;
-            turnsChanged = true;
-        }
+        boolean turnsChanged = session.cancelActiveSession();
         if (turnsChanged) {
             renderTurns();
             updateSplitTexts();
         }
-        lastNativeStatus = "Ready";
         mainHandler.removeCallbacks(timerTick);
-        if (activeTranslationTask != null) {
-            activeTranslationTask.cancel();
-            activeTranslationTask = null;
-        }
         cancelRecording();
         releaseAudioFocus();
         chatWaveform.reset();
@@ -1018,34 +894,27 @@ public class DialogueActivity extends AppCompatActivity
 
     public void onStatusUpdate(String status) {
         mainHandler.post(() -> {
-            lastNativeStatus = status == null ? "" : status;
+            session.setLastNativeStatus(status);
             updateVisualState();
         });
     }
 
     public void onCaptureStatus(int captureId, int statusCode, String detail) {
         mainHandler.post(() -> {
-            if (captureId != activeCaptureId) return;
-            lastNativeStatus = NativeCaptureStatus.toLegacyLabel(statusCode);
-            if (statusCode == NativeCaptureStatus.BUFFER_LIMIT_REACHED) {
-                if (recording && !streamingCapture) {
-                    stopActiveRecording();
-                }
+            DialogueSession.CaptureStatusOutcome outcome = session.onCaptureStatus(captureId, statusCode);
+            if (outcome.action == DialogueSession.CaptureStatusAction.IGNORED) return;
+            if (outcome.action == DialogueSession.CaptureStatusAction.AUTO_STOP_OFFLINE) {
+                stopActiveRecording();
                 return;
             }
-            if (NativeCaptureStatus.isError(statusCode)) {
-                boolean wasRecording = recording;
-                activeCaptureId = -1;
-                recording = false;
-                streamingCapture = false;
-                awaitingTranscript = false;
-                liveStreamingTurn = null;
+            if (outcome.action == DialogueSession.CaptureStatusAction.ERROR_NO_AUDIO
+                    || outcome.action == DialogueSession.CaptureStatusAction.ERROR_RECOGNIZE_FAILED) {
                 mainHandler.removeCallbacks(timerTick);
-                if (wasRecording) {
+                if (outcome.wasRecording) {
                     cancelRecording();
                 }
                 releaseAudioFocus();
-                int msgRes = statusCode == NativeCaptureStatus.ERROR_NO_AUDIO
+                int msgRes = outcome.action == DialogueSession.CaptureStatusAction.ERROR_NO_AUDIO
                         ? R.string.voice_no_speech : R.string.ime_recognize_failed;
                 Snackbar.make(faceToFace ? splitRoot : chatRoot, msgRes, Snackbar.LENGTH_SHORT).show();
             }
@@ -1055,7 +924,7 @@ public class DialogueActivity extends AppCompatActivity
 
     public void onAudioLevel(float level) {
         mainHandler.post(() -> {
-            if (!recording) return;
+            if (!session.isRecording()) return;
             chatWaveform.setLevel(level);
             splitWaveform.setLevel(level);
         });
@@ -1063,86 +932,82 @@ public class DialogueActivity extends AppCompatActivity
 
     public void onStreamingResult(String text, int captureId, boolean finalResult, boolean failed) {
         mainHandler.post(() -> {
-            if (captureId != activeCaptureId) return;
-            String trimmed = text == null ? "" : text.trim();
-            if (failed) {
-                activeCaptureId = -1;
-                recording = false;
-                streamingCapture = false;
-                awaitingTranscript = false;
-                liveStreamingTurn = null;
-                mainHandler.removeCallbacks(timerTick);
-                cancelRecording();
-                releaseAudioFocus();
-                Snackbar.make(faceToFace ? splitRoot : chatRoot,
-                        R.string.ime_recognize_failed, Snackbar.LENGTH_SHORT).show();
-                updateVisualState();
-                return;
-            }
-            if (!trimmed.isEmpty()) {
-                updateStreamingTurnInPlace(trimmed);
-            }
-            if (finalResult) {
-                recording = false;
-                streamingCapture = false;
-                awaitingTranscript = false;
-                releaseAudioFocus();
-                DialogueTurn finished = liveStreamingTurn;
-                liveStreamingTurn = null;
-                if (finished != null && !finished.originalText.trim().isEmpty()) {
-                    if (offlineOnly) {
-                        finished.localOnly = true;
-                        renderTurns();
-                        updateSplitTexts();
-                        updateVisualState();
-                    } else {
-                        startTranslationForTurn(finished);
+            DialogueSession.StreamingOutcome outcome =
+                    session.onStreamingResult(captureId, text, finalResult, failed);
+            switch (outcome.action) {
+                case IGNORED:
+                    return;
+                case FAILED:
+                    mainHandler.removeCallbacks(timerTick);
+                    cancelRecording();
+                    releaseAudioFocus();
+                    Snackbar.make(faceToFace ? splitRoot : chatRoot,
+                            R.string.ime_recognize_failed, Snackbar.LENGTH_SHORT).show();
+                    updateVisualState();
+                    return;
+                case DELTA_ADDED_NEW_TURN:
+                    renderTurns();
+                    updateSplitTexts();
+                    return;
+                case DELTA_UPDATED_IN_PLACE:
+                    if (outcome.turn != null) {
+                        syncLatestStreamingText(outcome.turn);
                     }
-                } else {
+                    updateSplitTexts();
+                    return;
+                case FINAL_EMPTY:
+                    releaseAudioFocus();
                     Snackbar.make(faceToFace ? splitRoot : chatRoot,
                             R.string.voice_no_speech, Snackbar.LENGTH_SHORT).show();
                     updateVisualState();
-                }
+                    return;
+                case FINAL_OFFLINE:
+                    releaseAudioFocus();
+                    renderTurns();
+                    updateSplitTexts();
+                    updateVisualState();
+                    return;
+                case FINAL_NEEDS_TRANSLATION:
+                    releaseAudioFocus();
+                    if (outcome.turn != null) {
+                        if (outcome.createdNewTurn) {
+                            renderTurns();
+                        } else {
+                            syncLatestStreamingText(outcome.turn);
+                        }
+                        updateSplitTexts();
+                        updateVisualState();
+                        startTranslationForTurn(outcome.turn);
+                    }
+                    return;
             }
         });
     }
 
     public void onTextTranscribed(String text, int captureId) {
         mainHandler.post(() -> {
-            if (captureId != activeCaptureId) return;
-            recording = false;
-            awaitingTranscript = false;
+            DialogueSession.TranscribedOutcome outcome = session.onOfflineTranscribed(captureId, text);
+            if (outcome.action == DialogueSession.TranscribedAction.IGNORED) return;
             releaseAudioFocus();
-            String trimmed = text == null ? "" : text.trim();
-            if (trimmed.isEmpty()) {
+            if (outcome.action == DialogueSession.TranscribedAction.EMPTY || outcome.turn == null) {
                 Snackbar.make(faceToFace ? splitRoot : chatRoot,
                         R.string.voice_no_speech, Snackbar.LENGTH_SHORT).show();
                 updateVisualState();
                 return;
             }
-            String src = activeSideA ? langA : langB;
-            String dst = activeSideA ? langB : langA;
-            DialogueTurn turn = new DialogueTurn(nextTurnId++, activeSideA, src, dst, trimmed);
-            if (offlineOnly) {
-                turn.localOnly = true;
-                turns.add(turn);
-                renderTurns();
-                updateSplitTexts();
-                updateVisualState();
-                return;
-            }
-            turns.add(turn);
             renderTurns();
             updateSplitTexts();
-            startTranslationForTurn(turn);
+            if (outcome.action == DialogueSession.TranscribedAction.OFFLINE) {
+                updateVisualState();
+            } else {
+                startTranslationForTurn(outcome.turn);
+            }
         });
     }
 
     public void onTranscriptionFinished(int captureId) {
         mainHandler.post(() -> {
-            if (captureId != activeCaptureId) return;
-            recording = false;
-            awaitingTranscript = false;
+            if (!session.onTranscriptionEmptyFinished(captureId)) return;
             releaseAudioFocus();
             Snackbar.make(faceToFace ? splitRoot : chatRoot,
                     R.string.voice_no_speech, Snackbar.LENGTH_SHORT).show();
@@ -1152,12 +1017,7 @@ public class DialogueActivity extends AppCompatActivity
 
     public void onCaptureError(int captureId) {
         mainHandler.post(() -> {
-            if (captureId != activeCaptureId) return;
-            activeCaptureId = -1;
-            recording = false;
-            streamingCapture = false;
-            awaitingTranscript = false;
-            liveStreamingTurn = null;
+            if (!session.onCaptureError(captureId)) return;
             mainHandler.removeCallbacks(timerTick);
             cancelRecording();
             releaseAudioFocus();
@@ -1170,7 +1030,8 @@ public class DialogueActivity extends AppCompatActivity
     // --- Translation via configured OpenAI-compatible server ----------------
 
     private void startTranslationForTurn(DialogueTurn turn) {
-        if (!PostProcessingSettings.isConfigured(this)) {
+        final AiExecutionGateway gateway = AiExecutionGateway.forApp(this);
+        if (!gateway.isConfigured()) {
             turn.translating = false;
             turn.translationError = getString(R.string.dialogue_no_server_title);
             renderTurns();
@@ -1178,175 +1039,132 @@ public class DialogueActivity extends AppCompatActivity
             updateVisualState();
             return;
         }
-        final boolean isPreBoundaryTurn = turn.id < networkContextStartTurnId;
-        final String currentRecipient = PostProcessingSettings.recipientKey(this);
         final String glossary = VariantStore.glossaryPrefix(this);
-        final int glossaryCount = VariantStore.glossaryCount(this);
 
-        final long currentRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
-        if (isPreBoundaryTurn) {
-            // Saved pre-boundary history turns are NEVER covered by new-phrase dialogue consent:
-            // always ask explicit single-phrase confirmation and send with zero conversation context.
-            String template = DialoguePrompt.buildTemplate(
-                    turn.sourceLang, turn.targetLang, Collections.emptyList(), glossary, false);
-            final PostProcessor.Config consentedConfig = PostProcessor.Config.forDialogue(this, template);
-            String host = PostProcessingSettings.displayHost(this);
-            String model = PostProcessingSettings.getModel(this);
-            String msg = glossaryCount > 0
-                    ? getString(R.string.dialogue_single_retry_body_glossary, host, model, glossaryCount)
-                    : getString(R.string.dialogue_single_retry_body, host, model);
-            new MaterialAlertDialogBuilder(this)
-                    .setTitle(R.string.dialogue_single_retry_title)
-                    .setMessage(msg)
-                    .setNegativeButton(R.string.variant_cancel, (d, w) -> {
-                        turn.translating = false;
-                        renderTurns();
-                        updateSplitTexts();
-                        updateVisualState();
-                    })
-                    .setPositiveButton(R.string.dialogue_single_retry_btn, (d, w) -> {
-                        if (!currentRecipient.equals(PostProcessingSettings.recipientKey(this))
-                                || currentRevocationEpoch != PostProcessingSettings.getGlobalRevocationEpoch(this)) {
-                            Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
-                            return;
-                        }
-                        // Single-phrase approval stays one-shot and does NOT grant persistent
-                        // live-dialogue consent with conversation context.
-                        executeTranslationForTurn(turn, currentRecipient, consentedConfig, false);
-                    })
-                    .show();
-            return;
-        }
-
-        if (!PostProcessingSettings.hasDialogueConsentFor(this, currentRecipient)) {
-            String host = PostProcessingSettings.displayHost(this);
-            String model = PostProcessingSettings.getModel(this);
-            String body = getString(R.string.dialogue_resume_consent_body, host, model);
-            if (glossaryCount > 0) {
-                body = body + "\n\n" + getString(R.string.processing_consent_glossary_count, glossaryCount);
-            }
-            new MaterialAlertDialogBuilder(this)
-                    .setTitle(getString(R.string.dialogue_resume_consent_title, host))
-                    .setMessage(body)
-                    .setNegativeButton(R.string.variant_cancel, (d, w) -> {
-                        turn.translating = false;
-                        turn.translationError = getString(R.string.ime_failed);
-                        renderTurns();
-                        updateSplitTexts();
-                        updateVisualState();
-                    })
-                    .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
-                        if (!currentRecipient.equals(PostProcessingSettings.recipientKey(this))
-                                || currentRevocationEpoch != PostProcessingSettings.getGlobalRevocationEpoch(this)) {
-                            Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
-                            return;
-                        }
-                        PostProcessingSettings.recordDialogueConsent(this, currentRecipient);
-                        consentedRecipientKey = currentRecipient;
-                        consentedRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
-                        executeTranslationForTurn(turn, currentRecipient, null, true);
-                    })
-                    .show();
-            return;
-        }
-        consentedRecipientKey = currentRecipient;
-        consentedRevocationEpoch = currentRevocationEpoch;
-        executeTranslationForTurn(turn, currentRecipient, null, true);
-    }
-
-    private void executeTranslationForTurn(DialogueTurn turn, String expectedRecipient,
-                                           PostProcessor.Config prebuiltConfig,
-                                           boolean includeContext) {
-        if (isOperationActive()) {
-            updateVisualState();
-            return;
-        }
-        if (!expectedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
-            Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
-            return;
-        }
-        if (activeTranslationTask != null) {
-            activeTranslationTask.cancel();
-            activeTranslationTask = null;
-        }
-        PostProcessor.Config config = prebuiltConfig;
-        if (config == null) {
-            List<DialoguePrompt.ContextLine> history = includeContext
-                    ? DialoguePrompt.selectNetworkContext(turns, turn.id, networkContextStartTurnId)
-                    : Collections.emptyList();
-            String glossary = VariantStore.glossaryPrefix(this);
-            String template = DialoguePrompt.buildTemplate(
-                    turn.sourceLang, turn.targetLang, history, glossary, includeContext);
-            config = PostProcessor.Config.forDialogue(this, template);
-        }
-        String quoted = DialoguePrompt.quoteUtterance(turn.originalText);
-
-        translating = true;
-        translatingTurnId = turn.id;
-        activeSideA = turn.fromSideA;
-        turn.translating = true;
-        turn.translationError = null;
-        renderTurns();
-        updateSplitTexts();
-        updateVisualState();
-
-        final int turnId = turn.id;
-        final long sessionId = dialogueSessionId;
-        final long reqSeq = ++translationRequestSeq;
-        final String sentSrc = turn.sourceLang;
-        final String sentDst = turn.targetLang;
-
-        final long sentRevocationEpoch = config.revocationEpoch;
-        activeTranslationTask = PostProcessor.run(quoted, config, true, (resultText, error) -> {
-            if (isFinishing() || isDestroyed()
-                    || sessionId != dialogueSessionId
-                    || reqSeq != translationRequestSeq
-                    || translatingTurnId != turnId) {
-                return;
-            }
-            activeTranslationTask = null;
-            translating = false;
-            translatingTurnId = -1;
-            if (!expectedRecipient.equals(PostProcessingSettings.recipientKey(this))
-                    || sentRevocationEpoch != PostProcessingSettings.getGlobalRevocationEpoch(this)) {
-                DialogueTurn target = findTurnById(turnId);
-                if (target != null) target.translating = false;
+        if (session.isPreBoundaryTurn(turn)) {
+            final AiExecutionGateway.ConsentCheck check =
+                    DialogueSession.prepareSingleShotRetry(gateway, turn, glossary);
+            if (check.isNotConfigured()) {
+                turn.translating = false;
+                turn.translationError = getString(R.string.dialogue_no_server_title);
                 renderTurns();
                 updateSplitTexts();
                 updateVisualState();
                 return;
             }
-            DialogueTurn target = findTurnById(turnId);
-            if (target == null || !sentSrc.equals(target.sourceLang) || !sentDst.equals(target.targetLang)) {
+            String msg = check.glossaryCount > 0
+                    ? getString(R.string.dialogue_single_retry_body_glossary,
+                            check.displayHost, check.model, check.glossaryCount)
+                    : getString(R.string.dialogue_single_retry_body, check.displayHost, check.model);
+            Runnable onDeclined = () -> {
+                turn.translating = false;
+                renderTurns();
+                updateSplitTexts();
                 updateVisualState();
-                return;
-            }
-            target.translating = false;
-            String cleaned = DialoguePrompt.cleanTranslation(resultText);
-            if (error == null && !cleaned.isEmpty()) {
-                target.translatedText = cleaned;
-                target.translationError = null;
-                if (tts != null && !recording && sessionAutoSpeak
-                        && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
-                    tts.speak(target.translatedText, target.targetLang, target.id);
-                }
-            } else {
-                String friendly = PostProcessingFailure.describe(
-                        this, error, PostProcessingSettings.getTimeoutMs(this));
-                target.translationError = friendly == null || friendly.trim().isEmpty()
-                        ? getString(R.string.ime_failed) : friendly;
-            }
+            };
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.dialogue_single_retry_title)
+                    .setMessage(msg)
+                    .setNegativeButton(R.string.variant_cancel, (d, w) -> onDeclined.run())
+                    .setOnCancelListener(d -> onDeclined.run())
+                    .setPositiveButton(R.string.dialogue_single_retry_btn, (d, w) -> {
+                        PostProcessor.Config config = gateway.confirmAndAuthorize(check);
+                        if (config == null) {
+                            Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                            onDeclined.run();
+                            return;
+                        }
+                        launchTranslation(gateway, turn, config);
+                    })
+                    .show();
+            return;
+        }
+
+        final AiExecutionGateway.ConsentCheck check =
+                session.prepareLiveTranslation(gateway, turn, glossary);
+        if (check.isNotConfigured()) {
+            turn.translating = false;
+            turn.translationError = getString(R.string.dialogue_no_server_title);
             renderTurns();
             updateSplitTexts();
             updateVisualState();
-        });
+            return;
+        }
+        if (check.needsConsent()) {
+            String body = getString(R.string.dialogue_resume_consent_body, check.displayHost, check.model);
+            if (check.glossaryCount > 0) {
+                body = body + "\n\n" + getString(R.string.processing_consent_glossary_count, check.glossaryCount);
+            }
+            Runnable onDeclined = () -> {
+                turn.translating = false;
+                turn.translationError = getString(R.string.ime_failed);
+                renderTurns();
+                updateSplitTexts();
+                updateVisualState();
+            };
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(getString(R.string.dialogue_resume_consent_title, check.displayHost))
+                    .setMessage(body)
+                    .setNegativeButton(R.string.variant_cancel, (d, w) -> onDeclined.run())
+                    .setOnCancelListener(d -> onDeclined.run())
+                    .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
+                        PostProcessor.Config config = gateway.confirmAndAuthorize(check);
+                        if (config == null) {
+                            Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                            onDeclined.run();
+                            return;
+                        }
+                        session.rememberConsentedRecipient(check.recipientKey, gateway.currentGlobalRevocationEpoch());
+                        launchTranslation(gateway, turn, config);
+                    })
+                    .show();
+            return;
+        }
+        PostProcessor.Config config = gateway.authorizeExisting(check);
+        if (config == null) {
+            Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+            return;
+        }
+        session.rememberConsentedRecipient(check.recipientKey, check.revocationEpoch);
+        launchTranslation(gateway, turn, config);
     }
 
-    private DialogueTurn findTurnById(int id) {
-        for (DialogueTurn t : turns) {
-            if (t.id == id) return t;
-        }
-        return null;
+    private void launchTranslation(AiExecutionGateway gateway, DialogueTurn turn,
+                                   PostProcessor.Config config) {
+        session.beginTranslation(turn, gateway, config, new DialogueSession.TranslationListener() {
+            @Override
+            public void onStateChanged(boolean rerenderTurns) {
+                if (isFinishing() || isDestroyed()) return;
+                if (rerenderTurns) {
+                    renderTurns();
+                    updateSplitTexts();
+                }
+                updateVisualState();
+            }
+
+            @Override
+            public void onTranslationSuccess(@NonNull DialogueTurn target, boolean shouldAutoSpeak) {
+                if (isFinishing() || isDestroyed()) return;
+                if (tts != null && shouldAutoSpeak
+                        && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
+                    tts.speak(target.translatedText, target.targetLang, target.id);
+                }
+            }
+
+            @Override
+            public void onTranslationFailed(@NonNull DialogueTurn target, String rawError, int timeoutMs) {
+                if (isFinishing() || isDestroyed()) return;
+                String friendly = PostProcessingFailure.describe(DialogueActivity.this, rawError, timeoutMs);
+                target.translationError = friendly == null || friendly.trim().isEmpty()
+                        ? getString(R.string.ime_failed) : friendly;
+            }
+
+            @Override
+            public void onConsentAborted() {
+                if (isFinishing() || isDestroyed()) return;
+                Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+            }
+        });
     }
 
     private void showDialogueOverflowMenu(View anchor) {
@@ -1374,30 +1192,33 @@ public class DialogueActivity extends AppCompatActivity
      * re-inflating historical bubbles on every partial recognition delta.
      */
     void updateStreamingTurnInPlace(String trimmed) {
-        if (liveStreamingTurn == null) {
-            String src = activeSideA ? langA : langB;
-            String dst = activeSideA ? langB : langA;
-            liveStreamingTurn = new DialogueTurn(nextTurnId++, activeSideA, src, dst, trimmed);
-            turns.add(liveStreamingTurn);
+        boolean createdNew = session.applyStreamingDeltaInPlace(trimmed);
+        DialogueTurn live = session.getLiveStreamingTurn();
+        if (createdNew || live == null) {
             renderTurns();
             updateSplitTexts();
             return;
         }
-        liveStreamingTurn.originalText = trimmed;
-        if (latestStage != null && latestTurnId == liveStreamingTurn.id && latestTranslated != null) {
-            latestTranslated.setText(trimmed);
+        syncLatestStreamingText(live);
+        updateSplitTexts();
+    }
+
+    private void syncLatestStreamingText(DialogueTurn live) {
+        if (latestStage != null && latestTurnId == live.id && latestTranslated != null) {
+            latestTranslated.setText(live.originalText);
             if (latestOriginal != null) {
                 latestOriginal.setVisibility(View.GONE);
             }
         } else {
             renderTurns();
         }
-        updateSplitTexts();
     }
 
     // --- UI Rendering & Visual Sync -----------------------------------------
 
     private void renderTurns() {
+        List<DialogueTurn> turns = session.getTurns();
+        int speakingTurnId = session.getSpeakingTurnId();
         turnsContainer.removeAllViews();
         updateEmptyStateView();
         int maxBubbleWidth = Math.round(getResources().getDisplayMetrics().widthPixels * 0.84f);
@@ -1551,27 +1372,21 @@ public class DialogueActivity extends AppCompatActivity
                     : getString(R.string.dialogue_split_offline_waiting_a);
         }
         return translationReady
-                ? getString(R.string.dialogue_split_waiting_b, DialogueSettings.buttonLabel(this, langA))
+                ? getString(R.string.dialogue_split_waiting_b, DialogueSettings.buttonLabel(this, session.getLangA()))
                 : getString(R.string.dialogue_split_offline_waiting_a);
     }
 
     private void updateSplitTexts() {
         if (splitTextBPrimary == null || splitTextAPrimary == null) return;
-        boolean translationAvailable = !offlineOnly && PostProcessingSettings.isConfigured(this)
+        boolean translationAvailable = !session.isOfflineOnly() && PostProcessingSettings.isConfigured(this)
                 && !installedModels.isEmpty() && modelA != null && modelB != null && hasMicPermission();
         int secondaryMuted = MaterialColors.getColor(splitTextBSecondary,
                 com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
         int warnInk = getColor(R.color.status_warn);
         boolean busy = isOperationActive();
 
-        DialogueTurn lastFromA = null;
-        DialogueTurn lastFromB = null;
-        for (int i = turns.size() - 1; i >= 0; i--) {
-            DialogueTurn t = turns.get(i);
-            if (lastFromA == null && t.fromSideA) lastFromA = t;
-            if (lastFromB == null && !t.fromSideA) lastFromB = t;
-            if (lastFromA != null && lastFromB != null) break;
-        }
+        DialogueTurn lastFromA = session.latestTurnForSide(true);
+        DialogueTurn lastFromB = session.latestTurnForSide(false);
         // Top half (partner B) shows what A said translated into B's language!
         int nextTurnBId = lastFromA != null ? lastFromA.id : DialogueTts.TURN_NONE;
         if (nextTurnBId != lastDisplayedSplitTurnBId) {
@@ -1585,7 +1400,7 @@ public class DialogueActivity extends AppCompatActivity
             splitTurnBId = DialogueTts.TURN_NONE;
             splitBtnSpeakB.setVisibility(View.GONE);
             if (splitBtnRetryB != null) splitBtnRetryB.setVisibility(View.GONE);
-            splitTextBPrimary.setText(localizedPartnerSplitPrompt(langB, translationAvailable));
+            splitTextBPrimary.setText(localizedPartnerSplitPrompt(session.getLangB(), translationAvailable));
             splitTextBSecondary.setText("");
             splitTextBSecondary.setVisibility(View.GONE);
         }
@@ -1609,7 +1424,7 @@ public class DialogueActivity extends AppCompatActivity
                 splitTextASecondary.setVisibility(View.GONE);
             } else {
                 splitTextAPrimary.setVisibility(View.VISIBLE);
-                splitTextAPrimary.setText(offlineOnly
+                splitTextAPrimary.setText(session.isOfflineOnly()
                         ? R.string.dialogue_split_offline_waiting_a
                         : R.string.dialogue_split_waiting_a);
                 splitTextASecondary.setText("");
@@ -1636,13 +1451,13 @@ public class DialogueActivity extends AppCompatActivity
                 splitTurnBId = turn.id;
                 if (latestSpeakBtn != null) {
                     applySpeakTint(latestSpeakBtn,
-                            latestTurnId != DialogueTts.TURN_NONE && speakingTurnId == latestTurnId, true);
+                            latestTurnId != DialogueTts.TURN_NONE && session.getSpeakingTurnId() == latestTurnId, true);
                 }
             } else {
                 splitTurnAId = turn.id;
             }
             speakBtn.setVisibility(View.VISIBLE);
-            applySpeakTint(speakBtn, speakingTurnId == turn.id, true);
+            applySpeakTint(speakBtn, session.getSpeakingTurnId() == turn.id, true);
             speakBtn.setOnClickListener(v -> onToggleSpeakTurn(
                     turn.translatedText, turn.targetLang, turn.id));
             if (retryBtn != null) retryBtn.setVisibility(View.GONE);
@@ -1687,24 +1502,16 @@ public class DialogueActivity extends AppCompatActivity
 
     /** Test helper for adding an untranslated / failed turn without mic or network. */
     void addSyntheticUntranslatedTurnForTest(boolean fromSideA, String original, String error) {
-        String src = fromSideA ? langA : langB;
-        String dst = fromSideA ? langB : langA;
-        DialogueTurn t = new DialogueTurn(nextTurnId++, fromSideA, src, dst, original);
-        t.translationError = error;
-        t.localOnly = (error == null);
-        turns.add(t);
+        session.addSyntheticTurn(fromSideA, original, "", error, error == null);
         renderTurns();
         updateSplitTexts();
         updateVisualState();
     }
 
     private void openLatestTurnFullscreen(boolean fromSideA) {
-        for (int i = turns.size() - 1; i >= 0; i--) {
-            DialogueTurn t = turns.get(i);
-            if (t.fromSideA == fromSideA) {
-                openFullscreen(t);
-                return;
-            }
+        DialogueTurn latest = session.latestTurnForSide(fromSideA);
+        if (latest != null) {
+            openFullscreen(latest);
         }
     }
 
@@ -1721,13 +1528,13 @@ public class DialogueActivity extends AppCompatActivity
 
     @Override
     public void onToggleSpeakTurn(String text, String langTag, int turnId) {
-        if (tts == null || recording) return;
+        if (tts == null || session.isRecording() || MicrophoneArbiter.isPlaybackBlockedByRecorder()) return;
         tts.toggleSpeak(text, langTag, turnId);
     }
 
     @Override
     public void onSpeakingTurnChanged(int turnId) {
-        speakingTurnId = turnId;
+        session.setSpeakingTurnId(turnId);
         refreshSpeakingIndicators();
     }
 
@@ -1763,6 +1570,7 @@ public class DialogueActivity extends AppCompatActivity
     }
 
     private void refreshSpeakingIndicators() {
+        int speakingTurnId = session.getSpeakingTurnId();
         for (int i = 0; i < turnsContainer.getChildCount(); i++) {
             ImageView btn = turnsContainer.getChildAt(i).findViewById(R.id.btn_turn_speak);
             if (btn != null && btn.getTag() instanceof Integer) {
@@ -1798,17 +1606,20 @@ public class DialogueActivity extends AppCompatActivity
 
     /** Test hook to populate synthetic turns cleanly without touching the microphone. */
     void addSyntheticTurnForTest(boolean fromSideA, String original, String translated) {
-        String src = fromSideA ? langA : langB;
-        String dst = fromSideA ? langB : langA;
-        DialogueTurn turn = new DialogueTurn(nextTurnId++, fromSideA, src, dst, original);
-        turn.translatedText = translated;
-        turns.add(turn);
+        session.addSyntheticTurn(fromSideA, original, translated, null, false);
         renderTurns();
         updateSplitTexts();
     }
 
     private void updateVisualState() {
-        boolean modelLoading = !streamingCapture
+        boolean recording = session.isRecording();
+        boolean translating = session.isTranslating();
+        boolean awaitingTranscript = session.isAwaitingTranscript();
+        boolean activeSideA = session.isActiveSideA();
+        String langA = session.getLangA();
+        String langB = session.getLangB();
+        String lastNativeStatus = session.getLastNativeStatus();
+        boolean modelLoading = !session.isStreamingCapture()
                 && lastNativeStatus != null
                 && lastNativeStatus.startsWith("Loading");
         WaveformView.WaveState waveState;
@@ -1956,23 +1767,12 @@ public class DialogueActivity extends AppCompatActivity
     }
 
     private void requestAudioFocus() {
-        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (am == null) return;
-        audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-                .setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build())
-                .build();
-        am.requestAudioFocus(audioFocusRequest);
+        audioFocusPauser.requestForCapture(this, null, false);
     }
 
     private void releaseAudioFocus() {
         MicrophoneArbiter.releaseMic(MicrophoneArbiter.Owner.DIALOGUE_MIC);
-        if (audioFocusRequest == null) return;
-        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (am != null) am.abandonAudioFocusRequest(audioFocusRequest);
-        audioFocusRequest = null;
+        audioFocusPauser.abandon(this);
     }
 
     // --- Native JNI methods (implemented in src/dialogue.rs) ----------------

@@ -387,7 +387,7 @@ public class HomeActivity extends AppCompatActivity
 
         View rootHeaderBar = findViewById(R.id.root_header_bar);
         View bottomNavBar = findViewById(R.id.bottom_nav_bar);
-        SystemBarsHelper.enableEdgeToEdge(
+        ActivityChrome.enableEdgeToEdge(
                 this,
                 homeRoot,
                 rootHeaderBar,
@@ -556,7 +556,7 @@ public class HomeActivity extends AppCompatActivity
         }
 
         int settingsBasePadDp = cfg.screenWidthDp < 360 ? 12 : 16;
-        LayoutWidthHelper.applyMaxContentWidth(pageSettings, cfg, settingsBasePadDp);
+        ActivityChrome.applyMaxContentWidth(pageSettings, cfg, settingsBasePadDp);
         int rowPad = Math.round(settingsBasePadDp * d);
         int[] settingsRows = {
                 R.id.row_settings_quickstart, R.id.row_keyboard, R.id.row_model,
@@ -986,8 +986,25 @@ public class HomeActivity extends AppCompatActivity
             int totalCount = recQuery.trim().isEmpty()
                     ? all.size()
                     : store.countByKind(JournalEntry.KIND_RECORDING);
+            List<VoxFlowJobQueue.JobSnapshot> activeJobs = VoxFlowJobQueue.listActiveSnapshots();
             List<JournalStore.BackgroundJob> interrupted =
                     store.listJobsByStatus(JournalStore.BackgroundJob.STATUS_INTERRUPTED);
+            java.util.Map<Long, JournalEntry> jobEntries = new java.util.HashMap<>();
+            for (JournalEntry e : all) {
+                jobEntries.put(e.id, e);
+            }
+            for (VoxFlowJobQueue.JobSnapshot snap : activeJobs) {
+                if (!jobEntries.containsKey(snap.entryId)) {
+                    JournalEntry e = store.getById(snap.entryId);
+                    if (e != null) jobEntries.put(e.id, e);
+                }
+            }
+            for (JournalStore.BackgroundJob job : interrupted) {
+                if (!jobEntries.containsKey(job.entryId)) {
+                    JournalEntry e = store.getById(job.entryId);
+                    if (e != null) jobEntries.put(e.id, e);
+                }
+            }
             boolean hasProfilesOrDiar = DiarizationModels.isInstalled(this)
                     || !store.listSpeakerProfiles().isEmpty();
 
@@ -998,7 +1015,7 @@ public class HomeActivity extends AppCompatActivity
                     lastFilteredCount = filtered.size();
                 }
 
-                renderActiveJobs(interrupted);
+                renderActiveJobs(activeJobs, interrupted, jobEntries);
 
                 listAudioPlayer.clearWaveView();
                 listRecordingsContainer.removeAllViews();
@@ -1043,9 +1060,10 @@ public class HomeActivity extends AppCompatActivity
         });
     }
 
-    private void renderActiveJobs(List<JournalStore.BackgroundJob> interrupted) {
-        List<VoxFlowJobQueue.JobSnapshot> active = VoxFlowJobQueue.listActiveSnapshots();
-        rowBuilder.renderActiveJobs(recJobsContainer, store, active, interrupted,
+    private void renderActiveJobs(List<VoxFlowJobQueue.JobSnapshot> active,
+                                  List<JournalStore.BackgroundJob> interrupted,
+                                  java.util.Map<Long, JournalEntry> jobEntries) {
+        rowBuilder.renderActiveJobs(recJobsContainer, jobEntries, active, interrupted,
                 new HomeFeedRowBuilder.JobCallbacks() {
                     @Override public void onCancelJob(String jobId) {
                         VoxFlowJobQueue.cancelJob(HomeActivity.this, jobId);

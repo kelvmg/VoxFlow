@@ -202,8 +202,9 @@ public class GlossaryBulkSheet extends BottomSheetDialogFragment {
                     + "brand names, abbreviations or domain terms in their exact canonical spelling, "
                     + "one term per line, with no numbering, no bullets and no explanations.\n\n"
                     + "Topic:\n\"\"\"\n" + PostProcessingLogic.PLACEHOLDER + "\n\"\"\"";
-            PostProcessor.Config cfg = PostProcessor.Config.forUserTest(requireContext(), prompt, false);
-            aiTask = PostProcessor.run(topic, cfg, true, (text, error) -> {
+            AiExecutionGateway gateway = AiExecutionGateway.forApp(requireContext());
+            PostProcessor.Config cfg = gateway.buildExplicitTestConfig(prompt, false);
+            aiTask = gateway.run(topic, cfg, true, true, (text, error) -> {
                 aiTask = null;
                 if (!isAdded()) return;
                 generateBtn.setEnabled(true);

@@ -354,7 +354,7 @@ public class ProcessingActivity extends AppCompatActivity {
 
     void applyResponsiveModeLayout(android.content.res.Configuration cfg) {
         if (cfg == null) return;
-        LayoutWidthHelper.applyToFirstScrollContent(findViewById(android.R.id.content), cfg, 16);
+        ActivityChrome.applyToFirstScrollContent(findViewById(android.R.id.content), cfg, 16);
         if (modeCardsContainer == null) return;
         boolean stackVertically = cfg.screenWidthDp < 360 || cfg.fontScale >= 1.25f;
         float density = getResources().getDisplayMetrics().density;

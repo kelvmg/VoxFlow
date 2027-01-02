@@ -113,7 +113,7 @@ public class UxAuditStep3Test {
             sc.onActivity(act -> {
                 float d = act.getResources().getDisplayMetrics().density;
                 LinearLayout cards = act.findViewById(R.id.mode_cards_container);
-                View scrollChild = LayoutWidthHelper.findFirstScrollContent(act.findViewById(android.R.id.content));
+                View scrollChild = ActivityChrome.findFirstScrollContent(act.findViewById(android.R.id.content));
                 assertNotNull(cards);
                 assertNotNull(scrollChild);
 
