@@ -151,9 +151,9 @@ public class RustInputMethodService extends InputMethodService {
         @Override public void onClipboardMutated() {
             if (clipboardStore != null) clipboardStore.refreshFromSystem();
         }
-        @Override public ImeDeleteSlideSession.DeleteWordResult deleteOneWord() {
+        @Override public ImeDeleteSlideSession.DeleteWordResult deleteOneWord(InputConnection ic, int session) {
             return deleteSlide.deleteOneWord(
-                    getCurrentInputConnection(), inputSession,
+                    ic, session,
                     RustInputMethodService.this::cancelBatchPostProcessingOnManualEdit);
         }
         @Override public void deleteBackward() {

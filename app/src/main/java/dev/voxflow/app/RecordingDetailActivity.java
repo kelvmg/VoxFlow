@@ -209,9 +209,15 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             }
 
             @Override
+            public void onDurationChanged(long durationMs) {
+                if (timelineView != null) {
+                    timelineView.setDurationMs(Math.max(1L, durationMs));
+                }
+            }
+
+            @Override
             public void onTimeDisplayChanged(long positionMs, long durationMs, boolean updateTimeline) {
                 if (updateTimeline && timelineView != null) {
-                    timelineView.setDurationMs(Math.max(1L, durationMs));
                     timelineView.setProgressMs(positionMs);
                 }
                 if (playerTimeView != null && durationMs > 0L) {
@@ -229,8 +235,11 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             }
 
             @Override
-            public void onPositionHighlightChanged(long positionMs, boolean playing, boolean allowAutoScroll) {
-                updateDockSpeakerPill(positionMs);
+            public void onPositionHighlightChanged(long positionMs, boolean playing,
+                                                   boolean allowAutoScroll, boolean updateSpeakerPill) {
+                if (updateSpeakerPill) {
+                    updateDockSpeakerPill(positionMs);
+                }
                 updateActiveTurnHighlight(positionMs, playing, allowAutoScroll);
             }
 
@@ -1411,6 +1420,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void showReassignTurnSpeakerSheet(TranscriptTurns.Turn turn) {
+        if (entry == null) return;
         RecordingSpeakerReassignSheet.show(
                 this,
                 new RecordingSpeakerReassignSheet.Host() {
@@ -2386,6 +2396,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void togglePlayback() {
+        if (!playback.isPrepared()) return;
         Haptics.keyTap(playToggleButton);
         playback.togglePlayback();
     }

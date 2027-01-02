@@ -18,16 +18,18 @@ import java.io.IOException;
  * auto-stop extracted from {@link RecordingDetailActivity}.
  */
 final class RecordingPlaybackController {
-    private static final String TAG = "RecordingDetail";
+    private static final String TAG = "VoxFlowRecordingDetail";
     private static final String PREF_PLAYER = "voxflow_recording_player";
     private static final String KEY_PLAYBACK_SPEED = "playback_speed";
     private static final float[] PLAYBACK_SPEEDS = {1.0f, 1.25f, 1.5f, 2.0f};
 
     interface Callbacks {
         long getFallbackDurationMs();
+        void onDurationChanged(long durationMs);
         void onTimeDisplayChanged(long positionMs, long durationMs, boolean updateTimeline);
         void onPlayingStateChanged(boolean playing);
-        void onPositionHighlightChanged(long positionMs, boolean playing, boolean allowAutoScroll);
+        void onPositionHighlightChanged(long positionMs, boolean playing,
+                                        boolean allowAutoScroll, boolean updateSpeakerPill);
         void onTimelinePrepared();
         void onSpeedLabelChanged(String label);
         void onPlaybackConflict(String message);
@@ -65,7 +67,7 @@ final class RecordingPlaybackController {
                 }
                 if (!userSeeking) {
                     callbacks.onTimeDisplayChanged(pos, dur, true);
-                    callbacks.onPositionHighlightChanged(pos, true, true);
+                    callbacks.onPositionHighlightChanged(pos, true, true, true);
                 }
                 mainHandler.postDelayed(this, 150L);
             }
@@ -118,7 +120,7 @@ final class RecordingPlaybackController {
     void onScrubProgress(long positionMs) {
         currentPositionMs = positionMs;
         callbacks.onTimeDisplayChanged(positionMs, getEffectiveDurationMs(), false);
-        callbacks.onPositionHighlightChanged(positionMs, isPlaying(), false);
+        callbacks.onPositionHighlightChanged(positionMs, isPlaying(), false, true);
     }
 
     void onScrubStop(long positionMs) {
@@ -128,7 +130,7 @@ final class RecordingPlaybackController {
             int target = (int) Math.min(Math.max(0L, positionMs), player.getDuration());
             player.seekTo(target);
         }
-        callbacks.onPositionHighlightChanged(positionMs, isPlaying(), false);
+        callbacks.onPositionHighlightChanged(positionMs, isPlaying(), false, true);
     }
 
     long seekSilently(long positionMs) {
@@ -151,6 +153,7 @@ final class RecordingPlaybackController {
             playerPrepared = true;
             int duration = Math.max(1, player.getDuration());
             currentPositionMs = 0L;
+            callbacks.onDurationChanged(duration);
             callbacks.onTimeDisplayChanged(0L, duration, true);
             player.setOnCompletionListener(mp -> {
                 clearPreviewAutoStop();
@@ -159,7 +162,7 @@ final class RecordingPlaybackController {
                 callbacks.onPlayingStateChanged(false);
                 currentPositionMs = 0L;
                 callbacks.onTimeDisplayChanged(0L, duration, true);
-                callbacks.onPositionHighlightChanged(0L, false, false);
+                callbacks.onPositionHighlightChanged(0L, false, false, true);
             });
             callbacks.onTimelinePrepared();
         } catch (IOException | RuntimeException e) {
@@ -199,7 +202,7 @@ final class RecordingPlaybackController {
                     clearPreviewAutoStop();
                     callbacks.onPlayingStateChanged(false);
                     callbacks.onAudioFocusDenied();
-                    callbacks.onPositionHighlightChanged(positionMs, false, scrollHighlight);
+                    callbacks.onPositionHighlightChanged(positionMs, false, scrollHighlight, true);
                     if (onAborted != null) {
                         onAborted.run();
                     }
@@ -234,7 +237,7 @@ final class RecordingPlaybackController {
             callbacks.onPlayingStateChanged(true);
         }
         applyPlaybackSpeedIfPlaying();
-        callbacks.onPositionHighlightChanged(target, true, false);
+        callbacks.onPositionHighlightChanged(target, true, false, true);
         mainHandler.removeCallbacks(playerTick);
         mainHandler.post(playerTick);
     }
@@ -258,7 +261,7 @@ final class RecordingPlaybackController {
             player.start();
             applyPlaybackSpeedIfPlaying();
             callbacks.onPlayingStateChanged(true);
-            callbacks.onPositionHighlightChanged(player.getCurrentPosition(), true, false);
+            callbacks.onPositionHighlightChanged(player.getCurrentPosition(), true, false, false);
             mainHandler.post(playerTick);
         }
     }
@@ -273,7 +276,7 @@ final class RecordingPlaybackController {
             player.seekTo((int) Math.min(target, player.getDuration()));
         }
         callbacks.onTimeDisplayChanged(target, total, true);
-        callbacks.onPositionHighlightChanged(target, isPlaying(), true);
+        callbacks.onPositionHighlightChanged(target, isPlaying(), true, true);
     }
 
     void seekAndPlay(long timeMs) {
@@ -284,7 +287,7 @@ final class RecordingPlaybackController {
         callbacks.onTimeDisplayChanged(clamped, total, true);
 
         if (player == null || !playerPrepared) {
-            callbacks.onPositionHighlightChanged(clamped, false, true);
+            callbacks.onPositionHighlightChanged(clamped, false, true, true);
             return;
         }
         if (MicrophoneArbiter.isPlaybackBlockedByRecorder()
@@ -292,7 +295,7 @@ final class RecordingPlaybackController {
             String msg = MicrophoneArbiter.conflictMessage(context,
                     MicrophoneArbiter.checkAvailability(MicrophoneArbiter.Owner.PLAYER));
             if (msg != null) callbacks.onPlaybackConflict(msg);
-            callbacks.onPositionHighlightChanged(clamped, false, true);
+            callbacks.onPositionHighlightChanged(clamped, false, true, true);
             return;
         }
         int target = (int) Math.min(clamped, player.getDuration());
@@ -305,7 +308,7 @@ final class RecordingPlaybackController {
             callbacks.onPlayingStateChanged(true);
         }
         applyPlaybackSpeedIfPlaying();
-        callbacks.onPositionHighlightChanged(target, true, true);
+        callbacks.onPositionHighlightChanged(target, true, true, true);
         mainHandler.removeCallbacks(playerTick);
         mainHandler.post(playerTick);
     }
@@ -322,7 +325,7 @@ final class RecordingPlaybackController {
             }
         }
         callbacks.onPlayingStateChanged(false);
-        callbacks.onPositionHighlightChanged(currentPositionMs, false, false);
+        callbacks.onPositionHighlightChanged(currentPositionMs, false, false, false);
     }
 
     void release() {

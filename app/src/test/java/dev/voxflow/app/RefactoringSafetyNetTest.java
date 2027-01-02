@@ -6,6 +6,7 @@ import android.view.inputmethod.InputConnection;
 
 import org.junit.Test;
 
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -14,17 +15,18 @@ import java.util.List;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Phase 3 characterization tests (Safety Net) written against the unmodified
- * production code prior to Batches 3, 4, and 6a refactoring.
- *
- * <p>Captures exact observable contracts for:
+ * Safety-net and regression tests for the behavior-preserving refactoring:
  * <ul>
- *   <li>{@link JournalStore} value types, pending-recovery serialization, and job state flags</li>
- *   <li>{@link RecordingDetailActivity} selective-export sanitization helpers</li>
- *   <li>{@link DeleteSlideController} and {@link EditorTarget} contracts relied upon by IME controllers</li>
+ *   <li>Initial Phase 3 characterization tests (added before Batches 3, 4, 6a):
+ *       {@link JournalStore} value types/pending-recovery JSON/job flags,
+ *       {@link RecordingDetailActivity} selective-export sanitization helpers,
+ *       {@link DeleteSlideController} and {@link EditorTarget} contracts.</li>
+ *   <li>Direct JVM controller tests (added in Batch 6a and post-review hardening):
+ *       {@link ImeVoiceBackspaceController} and {@link ImeEditActionExecutor}.</li>
  * </ul>
  */
 public class RefactoringSafetyNetTest {
@@ -265,6 +267,32 @@ public class RefactoringSafetyNetTest {
         ctrl.cancel(false);
         assertTrue(events.contains("slideReset"));
         assertFalse(events.contains("slideCancel"));
+
+        // 6. Bottom-bar lock aborts pending hold timeout, repeat tick, and accessible click
+        events.clear();
+        scheduled.clear();
+        ctrl.onDown(300f, 500f);
+        Runnable lockedHold = scheduled.remove(0);
+        locked[0] = true;
+        lockedHold.run();
+        assertFalse(events.contains("del"));
+        ctrl.onAccessibleClick();
+        assertFalse(events.contains("del"));
+        ctrl.onUp();
+
+        // 7. Losing inputActive during repeat cancels the repeat loop
+        locked[0] = false;
+        events.clear();
+        scheduled.clear();
+        ctrl.onDown(300f, 500f);
+        scheduled.remove(0).run(); // starts repeat, 1st delete
+        assertEquals(1, Collections.frequency(events, "del"));
+        active[0] = false;
+        scheduled.remove(0).run(); // repeat tick sees !isInputActive and cancels
+        assertEquals(1, Collections.frequency(events, "del"));
+        assertTrue(scheduled.isEmpty());
+        ctrl.onAccessibleClick();
+        assertEquals(1, Collections.frequency(events, "del"));
     }
 
     @Test
@@ -286,8 +314,8 @@ public class RefactoringSafetyNetTest {
             @Override public void prepareForManualEdit() { opsLog.add("prepare"); }
             @Override public InputConnection getInputConnection() { return null; }
             @Override public void onClipboardMutated() { opsLog.add("clipRefresh"); }
-            @Override public ImeDeleteSlideSession.DeleteWordResult deleteOneWord() {
-                opsLog.add("deleteOneWord");
+            @Override public ImeDeleteSlideSession.DeleteWordResult deleteOneWord(InputConnection ic, int s) {
+                opsLog.add("deleteOneWord:" + s);
                 return deleteWordResult[0];
             }
             @Override public void deleteBackward() { opsLog.add("deleteBackward"); }
@@ -314,27 +342,29 @@ public class RefactoringSafetyNetTest {
         ImeEditActionExecutor executor = new ImeEditActionExecutor();
 
         // 1. Stale session is completely ignored
-        executor.executeWithOps(ImeSheetController.EditAction.LEFT, false, 6, host, ops);
+        executor.executeWithOps(ImeSheetController.EditAction.LEFT, false, 6, host, null, ops);
         assertTrue(opsLog.isEmpty());
 
-        // 2. Empty selection skips COPY/CUT
-        executor.executeWithOps(ImeSheetController.EditAction.COPY, false, 7, host, ops);
+        // 2. Empty selection skips both COPY and CUT
+        executor.executeWithOps(ImeSheetController.EditAction.COPY, false, 7, host, null, ops);
+        executor.executeWithOps(ImeSheetController.EditAction.CUT, false, 7, host, null, ops);
         assertFalse(opsLog.contains("ctx:" + android.R.id.copy));
+        assertFalse(opsLog.contains("ctx:" + android.R.id.cut));
         assertFalse(opsLog.contains("clipRefresh"));
 
         // 3. Privacy mode blocks COPY/CUT/PASTE even when selection exists
         opsLog.clear();
         selectedText[0] = "secret";
         clipboardAllowed[0] = false;
-        executor.executeWithOps(ImeSheetController.EditAction.COPY, false, 7, host, ops);
-        executor.executeWithOps(ImeSheetController.EditAction.CUT, false, 7, host, ops);
-        executor.executeWithOps(ImeSheetController.EditAction.PASTE, false, 7, host, ops);
+        executor.executeWithOps(ImeSheetController.EditAction.COPY, false, 7, host, null, ops);
+        executor.executeWithOps(ImeSheetController.EditAction.CUT, false, 7, host, null, ops);
+        executor.executeWithOps(ImeSheetController.EditAction.PASTE, false, 7, host, null, ops);
         assertFalse(opsLog.stream().anyMatch(s -> s.startsWith("ctx:")));
 
         // 4. Allowed COPY refreshes clipboard
         opsLog.clear();
         clipboardAllowed[0] = true;
-        executor.executeWithOps(ImeSheetController.EditAction.COPY, false, 7, host, ops);
+        executor.executeWithOps(ImeSheetController.EditAction.COPY, false, 7, host, null, ops);
         assertTrue(opsLog.contains("ctx:" + android.R.id.copy));
         assertTrue(opsLog.contains("clipRefresh"));
 
@@ -342,27 +372,100 @@ public class RefactoringSafetyNetTest {
         opsLog.clear();
         selectedText[0] = "";
         currentSelection[0] = new int[] { 5, 5 };
-        executor.executeWithOps(ImeSheetController.EditAction.RIGHT, true, 7, host, ops);
+        executor.executeWithOps(ImeSheetController.EditAction.RIGHT, true, 7, host, null, ops);
         assertArrayEquals(new int[] { 5, 6 }, currentSelection[0]);
-        executor.executeWithOps(ImeSheetController.EditAction.RIGHT, true, 7, host, ops);
+        executor.executeWithOps(ImeSheetController.EditAction.RIGHT, true, 7, host, null, ops);
         assertArrayEquals(new int[] { 5, 7 }, currentSelection[0]);
 
         // 6. Vertical navigation uses Shift-bracketed DPAD key
         opsLog.clear();
-        executor.executeWithOps(ImeSheetController.EditAction.DOWN, true, 7, host, ops);
+        executor.executeWithOps(ImeSheetController.EditAction.DOWN, true, 7, host, null, ops);
         assertTrue(opsLog.contains("key:" + KeyEvent.KEYCODE_DPAD_DOWN + ":true"));
 
         // 7. DELETE_WORD falls back to deleteBackward ONLY on UNSUPPORTED, not ABORTED_MISMATCH
         opsLog.clear();
         deleteWordResult[0] = ImeDeleteSlideSession.DeleteWordResult.ABORTED_MISMATCH;
-        executor.executeWithOps(ImeSheetController.EditAction.DELETE_WORD, false, 7, host, ops);
-        assertTrue(opsLog.contains("deleteOneWord"));
+        executor.executeWithOps(ImeSheetController.EditAction.DELETE_WORD, false, 7, host, null, ops);
+        assertTrue(opsLog.contains("deleteOneWord:7"));
         assertFalse(opsLog.contains("deleteBackward"));
 
         opsLog.clear();
         deleteWordResult[0] = ImeDeleteSlideSession.DeleteWordResult.UNSUPPORTED;
-        executor.executeWithOps(ImeSheetController.EditAction.DELETE_WORD, false, 7, host, ops);
-        assertTrue(opsLog.contains("deleteOneWord"));
+        executor.executeWithOps(ImeSheetController.EditAction.DELETE_WORD, false, 7, host, null, ops);
+        assertTrue(opsLog.contains("deleteOneWord:7"));
         assertTrue(opsLog.contains("deleteBackward"));
+    }
+
+    @Test
+    public void editActionExecutorCapturesInputConnectionOnceAndAbortsOnSessionChangeDuringPrepare() {
+        InputConnection icFirst = (InputConnection) Proxy.newProxyInstance(
+                InputConnection.class.getClassLoader(),
+                new Class<?>[] { InputConnection.class },
+                (proxy, method, args) -> {
+                    Class<?> ret = method.getReturnType();
+                    if (ret == boolean.class) return false;
+                    if (ret == int.class) return 0;
+                    return null;
+                });
+        InputConnection icSecond = (InputConnection) Proxy.newProxyInstance(
+                InputConnection.class.getClassLoader(),
+                new Class<?>[] { InputConnection.class },
+                (proxy, method, args) -> {
+                    Class<?> ret = method.getReturnType();
+                    if (ret == boolean.class) return false;
+                    if (ret == int.class) return 0;
+                    return null;
+                });
+
+        final int[] session = { 12 };
+        final boolean[] active = { true };
+        final int[] icReadCount = { 0 };
+        final InputConnection[] currentIc = { icFirst };
+        final InputConnection[] capturedForDelete = { null };
+        final int[] capturedSessionForDelete = { -1 };
+        final boolean[] bumpSessionInPrepare = { false };
+        final boolean[] swapIcInPrepare = { true };
+
+        ImeEditActionExecutor.Host host = new ImeEditActionExecutor.Host() {
+            @Override public int currentSession() { return session[0]; }
+            @Override public boolean isInputActive() { return active[0]; }
+            @Override public boolean isClipboardAllowed() { return true; }
+            @Override public void prepareForManualEdit() {
+                if (swapIcInPrepare[0]) {
+                    currentIc[0] = icSecond;
+                }
+                if (bumpSessionInPrepare[0]) {
+                    session[0]++;
+                }
+            }
+            @Override public InputConnection getInputConnection() {
+                icReadCount[0]++;
+                return currentIc[0];
+            }
+            @Override public void onClipboardMutated() { }
+            @Override public ImeDeleteSlideSession.DeleteWordResult deleteOneWord(InputConnection ic, int s) {
+                capturedForDelete[0] = ic;
+                capturedSessionForDelete[0] = s;
+                return ImeDeleteSlideSession.DeleteWordResult.DELETED;
+            }
+            @Override public void deleteBackward() { }
+        };
+
+        ImeEditActionExecutor executor = new ImeEditActionExecutor();
+
+        // 1. Production execute() reads InputConnection once and passes that exact instance to deleteOneWord
+        executor.execute(ImeSheetController.EditAction.DELETE_WORD, false, 12, host);
+        assertEquals(1, icReadCount[0]);
+        assertSame(icFirst, capturedForDelete[0]);
+        assertEquals(12, capturedSessionForDelete[0]);
+
+        // 2. If editor session changes during prepareForManualEdit(), deleteOneWord is NOT invoked
+        capturedForDelete[0] = null;
+        capturedSessionForDelete[0] = -1;
+        currentIc[0] = icFirst;
+        bumpSessionInPrepare[0] = true;
+        executor.execute(ImeSheetController.EditAction.DELETE_WORD, false, 12, host);
+        assertEquals(null, capturedForDelete[0]);
+        assertEquals(-1, capturedSessionForDelete[0]);
     }
 }

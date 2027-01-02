@@ -20,7 +20,7 @@ final class ImeEditActionExecutor {
         void prepareForManualEdit();
         @Nullable InputConnection getInputConnection();
         void onClipboardMutated();
-        ImeDeleteSlideSession.DeleteWordResult deleteOneWord();
+        ImeDeleteSlideSession.DeleteWordResult deleteOneWord(@Nullable InputConnection ic, int session);
         void deleteBackward();
     }
 
@@ -49,7 +49,7 @@ final class ImeEditActionExecutor {
         if (expectedSession != host.currentSession() || !host.isInputActive()) return;
         InputConnection ic = host.getInputConnection();
         if (ic == null) return;
-        executeWithOps(action, selecting, expectedSession, host, wrap(ic));
+        executeWithOps(action, selecting, expectedSession, host, ic, wrap(ic));
     }
 
     /** Pure-Java testable entry point using injectable {@link NavOps}. */
@@ -57,10 +57,12 @@ final class ImeEditActionExecutor {
                         boolean selecting,
                         int expectedSession,
                         Host host,
+                        @Nullable InputConnection ic,
                         NavOps ops) {
         int session = host.currentSession();
         if (expectedSession != session || !host.isInputActive()) return;
         host.prepareForManualEdit();
+        if (expectedSession != host.currentSession() || !host.isInputActive()) return;
         if (!selecting || selectionSession != session) {
             selectionAnchor = -1;
             selectionSession = selecting ? session : -1;
@@ -109,7 +111,7 @@ final class ImeEditActionExecutor {
                 ops.performContextMenuAction(android.R.id.paste);
                 break;
             case DELETE_WORD: {
-                ImeDeleteSlideSession.DeleteWordResult res = host.deleteOneWord();
+                ImeDeleteSlideSession.DeleteWordResult res = host.deleteOneWord(ic, session);
                 if (res == ImeDeleteSlideSession.DeleteWordResult.UNSUPPORTED) {
                     host.deleteBackward();
                 }
