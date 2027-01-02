@@ -10,10 +10,9 @@ import androidx.annotation.Nullable;
  * State machine for IME server post-processing, translation retry, in-place
  * replacement retry, and recovery state extracted from {@link RustInputMethodService}.
  *
- * <p>All async network execution is routed through {@link Runner} and all IME
- * interactions through {@link Host}, allowing full JVM unit testing of consent
- * withdrawal, stale sequence suppression, filler-only fallback, retry guards,
- * and editor-moved transitions.
+ * <p>All network authorization and execution goes directly through
+ * {@link AiExecutionGateway}, eliminating intermediate pass-through wrappers
+ * while enabling direct JVM tests with injected gateway adapters.
  */
 final class ImePostProcessingController {
 
@@ -26,19 +25,6 @@ final class ImePostProcessingController {
     static final int RECOVERY_STYLED_IN_FIELD = 2;
     static final int RECOVERY_FIELD_CHANGED = 3;
     static final int RECOVERY_DEFERRED = 4;
-
-    interface Runner {
-        boolean isConsentWithdrawn(PostProcessor.Config config);
-        boolean isRetryServerAllowed(PostProcessor.Config base);
-        PostProcessor.Config forProcessingRetry(PostProcessor.Config base);
-        @Nullable PostProcessor.Config forTranslationRetry(PostProcessor.Config config);
-        PostProcessor.Task runProcessing(String rawText, PostProcessor.Config config,
-                                         boolean isRetry, PostProcessor.Callback callback);
-        PostProcessor.Task runOnce(String rawText, PostProcessor.Config config,
-                                   PostProcessor.Callback callback);
-        PostProcessor.Task runTranslationOnly(String styledText, PostProcessor.Config config,
-                                              PostProcessor.Callback callback);
-    }
 
     interface Host {
         int currentDictationSeq();
@@ -79,7 +65,7 @@ final class ImePostProcessingController {
         @Nullable InputConnection get();
     }
 
-    private final Runner runner;
+    private final AiExecutionGateway gateway;
 
     private boolean retryAvailable = false;
     private int retryKind = RETRY_NONE;
@@ -95,56 +81,12 @@ final class ImePostProcessingController {
     private boolean inPlace = false;
     @Nullable private StreamingComposition.CommittedText activeStreamingCommit = null;
 
-    ImePostProcessingController(Runner runner) {
-        this.runner = runner;
+    ImePostProcessingController(AiExecutionGateway gateway) {
+        this.gateway = gateway;
     }
 
-    static Runner createProductionRunner(Context context) {
-        return new Runner() {
-            @Override
-            public boolean isConsentWithdrawn(PostProcessor.Config config) {
-                return PostProcessor.isConsentWithdrawn(config);
-            }
-
-            @Override
-            public boolean isRetryServerAllowed(PostProcessor.Config base) {
-                return base != null
-                        && PostProcessingSettings.isConsentedProcessingActive(
-                                context, base.consentEpoch, base.recipientKey)
-                        && PostProcessingSettings.getGlobalRevocationEpoch(context) == base.revocationEpoch
-                        && PostProcessingSettings.isConfigured(context)
-                        && base.matchesCurrentServer();
-            }
-
-            @Override
-            public PostProcessor.Config forProcessingRetry(PostProcessor.Config base) {
-                return base.forRetry();
-            }
-
-            @Override
-            @Nullable
-            public PostProcessor.Config forTranslationRetry(PostProcessor.Config config) {
-                return config.forTranslationRetry();
-            }
-
-            @Override
-            public PostProcessor.Task runProcessing(String rawText, PostProcessor.Config config,
-                                                    boolean isRetry, PostProcessor.Callback callback) {
-                return PostProcessor.run(rawText, config, isRetry, callback);
-            }
-
-            @Override
-            public PostProcessor.Task runOnce(String rawText, PostProcessor.Config config,
-                                              PostProcessor.Callback callback) {
-                return PostProcessor.runOnce(rawText, config, callback);
-            }
-
-            @Override
-            public PostProcessor.Task runTranslationOnly(String styledText, PostProcessor.Config config,
-                                                         PostProcessor.Callback callback) {
-                return PostProcessor.runTranslationOnly(styledText, config, callback);
-            }
-        };
+    static ImePostProcessingController forContext(Context context) {
+        return new ImePostProcessingController(AiExecutionGateway.forApp(context));
     }
 
     boolean isActive() {
@@ -267,7 +209,7 @@ final class ImePostProcessingController {
                @Nullable String replaceInserted, PostProcessor.Config config,
                @Nullable StreamingComposition.CommittedText streamingText,
                Host host) {
-        if (!config.enabled || runner.isConsentWithdrawn(config)) {
+        if (!config.enabled || gateway.isConsentWithdrawn(config)) {
             active = false;
             clearRetry();
             host.clearNotice();
@@ -349,7 +291,7 @@ final class ImePostProcessingController {
                     host.showSuccessNotice();
                 } else {
                     if (host.editorStillSame(target, host.currentTargetInputSession())
-                            && runner.forTranslationRetry(config) != null) {
+                            && gateway.buildTranslationRetryConfig(config) != null) {
                         StreamingComposition.CommittedText updatedStreaming = streamingText != null
                                 ? streamingText.forUpdatedText(host.getCommittedText()) : null;
                         rememberTranslationRetry(cleaned, target, host.currentTargetInputSession(),
@@ -365,8 +307,8 @@ final class ImePostProcessingController {
             }
         };
         task = streamingText == null
-                ? runner.runProcessing(rawText, config, replaceInserted != null, callback)
-                : runner.runOnce(rawText, config, callback);
+                ? gateway.run(rawText, config, replaceInserted != null, true, callback)
+                : gateway.runOnce(rawText, config, callback);
     }
 
     private void retryProcessing(Host host) {
@@ -375,7 +317,7 @@ final class ImePostProcessingController {
         if (inserted == null) return;
 
         PostProcessor.Config base = retryConfig != null ? retryConfig : host.getDictationConfig();
-        if (base == null || !runner.isRetryServerAllowed(base)) {
+        if (base == null || !gateway.isKeyboardRetryAllowed(base)) {
             clearRetry();
             recoveryKind = RECOVERY_NONE;
             host.presentIssue(ImeSheetController.SheetKind.NO_SERVER, null);
@@ -384,7 +326,7 @@ final class ImePostProcessingController {
         String raw = retryRaw;
         EditorTarget target = retryTarget;
         StreamingComposition.CommittedText streamingText = retryStreamingText;
-        PostProcessor.Config retryCfg = runner.forProcessingRetry(base);
+        PostProcessor.Config retryCfg = gateway.buildProcessingRetryConfig(base);
         host.setDictationConfig(retryCfg);
         clearRetry();
         recoveryKind = RECOVERY_NONE;
@@ -399,7 +341,7 @@ final class ImePostProcessingController {
         String inserted = validateRetryTarget(host);
         if (inserted == null) return;
 
-        PostProcessor.Config trConfig = runner.forTranslationRetry(retryConfig);
+        PostProcessor.Config trConfig = gateway.buildTranslationRetryConfig(retryConfig);
         if (trConfig == null) {
             clearRetry();
             recoveryKind = RECOVERY_NONE;
@@ -418,7 +360,7 @@ final class ImePostProcessingController {
         host.clearNotice();
         host.updateUiState();
 
-        task = runner.runTranslationOnly(styled, trConfig, (translated, error) -> {
+        task = gateway.runTranslationOnly(styled, trConfig, (translated, error) -> {
             if (seq != host.currentDictationSeq()) return;
             task = null;
             active = false;
@@ -431,7 +373,7 @@ final class ImePostProcessingController {
             if (error != null || translated == null || translated.trim().isEmpty()) {
                 host.finishDictationUi();
                 if (host.editorStillSame(target, host.currentTargetInputSession())
-                        && runner.forTranslationRetry(trConfig) != null) {
+                        && gateway.buildTranslationRetryConfig(trConfig) != null) {
                     rememberTranslationRetry(styled, target, host.currentTargetInputSession(),
                             streamingText, trConfig);
                     recoveryKind = RECOVERY_STYLED_IN_FIELD;
@@ -439,7 +381,7 @@ final class ImePostProcessingController {
                 host.presentFailure(true, null);
                 return;
             }
-            if (runner.forTranslationRetry(trConfig) == null) {
+            if (gateway.buildTranslationRetryConfig(trConfig) == null) {
                 host.finishDictationUi();
                 return;
             }

@@ -92,9 +92,10 @@ public class ProcessingTestSheet extends BottomSheetDialogFragment {
                     com.google.android.material.R.attr.colorOnSurfaceVariant));
 
             long startedMs = SystemClock.elapsedRealtime();
-            PostProcessor.Config config = PostProcessor.Config.forUserTest(
-                    requireContext(), promptOverride, includeTranslation);
-            activeTask = PostProcessor.run(phrase, config, true, (text, error) -> {
+            AiExecutionGateway gateway = AiExecutionGateway.forApp(requireContext());
+            PostProcessor.Config config = gateway.buildExplicitTestConfig(
+                    promptOverride, includeTranslation);
+            activeTask = gateway.run(phrase, config, true, true, (text, error) -> {
                 activeTask = null;
                 if (!isAdded()) return;
                 long elapsedMs = Math.max(1L, SystemClock.elapsedRealtime() - startedMs);

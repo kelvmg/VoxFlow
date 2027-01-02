@@ -134,46 +134,76 @@ final class PostProcessingSettings {
         return hostOf(getEndpoint(context));
     }
 
-    static boolean hasProcessingConsent(Context context) {
+    static boolean isRevocationUnsettled() {
+        return revocationUnsettled;
+    }
+
+    private static String consentKeyFor(AiExecutionGateway.ConsentScope scope) {
+        if (scope == null) return "";
+        switch (scope) {
+            case KEYBOARD_STYLE:
+                return KEY_CONSENTED_PROCESSING_RECIPIENT;
+            case KEYBOARD_TRANSLATION:
+                return KEY_CONSENTED_TRANSLATION_RECIPIENT;
+            case DIALOGUE_LIVE:
+                return KEY_CONSENTED_DIALOGUE_RECIPIENT;
+            case NOTE_AI:
+                return KEY_NOTE_AI_CONFIRMED_TARGET;
+            case RECORDING_AI:
+                return KEY_RECORDING_AI_CONFIRMED_TARGET;
+            default:
+                return "";
+        }
+    }
+
+    static boolean hasScopeConsentFor(Context context,
+                                      AiExecutionGateway.ConsentScope scope,
+                                      String expectedRecipient) {
         if (revocationUnsettled) return false;
-        String key = recipientKey(context);
-        if (key.isEmpty()) return false;
-        return key.equals(prefs(context).getString(KEY_CONSENTED_PROCESSING_RECIPIENT, ""));
+        String prefKey = consentKeyFor(scope);
+        if (prefKey.isEmpty() || expectedRecipient == null || expectedRecipient.isEmpty()) {
+            return false;
+        }
+        return expectedRecipient.equals(recipientKey(context))
+                && expectedRecipient.equals(prefs(context).getString(prefKey, ""));
+    }
+
+    static boolean recordScopeConsentFor(Context context,
+                                         AiExecutionGateway.ConsentScope scope,
+                                         String expectedRecipient) {
+        if (revocationUnsettled) return false;
+        String prefKey = consentKeyFor(scope);
+        if (prefKey.isEmpty() || expectedRecipient == null || expectedRecipient.isEmpty()) {
+            return false;
+        }
+        if (!expectedRecipient.equals(recipientKey(context))) {
+            return false;
+        }
+        return prefs(context).edit().putString(prefKey, expectedRecipient).commit();
+    }
+
+    static boolean hasProcessingConsent(Context context) {
+        return hasScopeConsentFor(context, AiExecutionGateway.ConsentScope.KEYBOARD_STYLE, recipientKey(context));
     }
 
     static boolean hasProcessingConsentFor(Context context, String expectedRecipient) {
-        if (revocationUnsettled) return false;
-        if (expectedRecipient == null || expectedRecipient.isEmpty()) return false;
-        return expectedRecipient.equals(recipientKey(context))
-                && expectedRecipient.equals(prefs(context).getString(KEY_CONSENTED_PROCESSING_RECIPIENT, ""));
+        return hasScopeConsentFor(context, AiExecutionGateway.ConsentScope.KEYBOARD_STYLE, expectedRecipient);
     }
 
     static boolean hasTranslationConsent(Context context) {
-        if (revocationUnsettled) return false;
-        String key = recipientKey(context);
-        if (key.isEmpty()) return false;
-        return key.equals(prefs(context).getString(KEY_CONSENTED_TRANSLATION_RECIPIENT, ""));
+        return hasScopeConsentFor(context, AiExecutionGateway.ConsentScope.KEYBOARD_TRANSLATION, recipientKey(context));
     }
 
     static boolean hasTranslationConsentFor(Context context, String expectedRecipient) {
-        if (revocationUnsettled) return false;
-        if (expectedRecipient == null || expectedRecipient.isEmpty()) return false;
-        return expectedRecipient.equals(recipientKey(context))
-                && expectedRecipient.equals(prefs(context).getString(KEY_CONSENTED_TRANSLATION_RECIPIENT, ""));
+        return hasScopeConsentFor(context, AiExecutionGateway.ConsentScope.KEYBOARD_TRANSLATION, expectedRecipient);
     }
 
     static boolean hasDialogueConsent(Context context) {
-        if (revocationUnsettled) return false;
-        String key = recipientKey(context);
-        if (key.isEmpty()) return false;
-        return key.equals(prefs(context).getString(KEY_CONSENTED_DIALOGUE_RECIPIENT, ""));
+        return hasScopeConsentFor(context, AiExecutionGateway.ConsentScope.DIALOGUE_LIVE, recipientKey(context));
     }
 
     static boolean hasDialogueConsentFor(Context context, String expectedRecipient) {
-        if (revocationUnsettled) return false;
-        if (expectedRecipient == null || expectedRecipient.isEmpty()) return false;
-        return expectedRecipient.equals(recipientKey(context))
-                && expectedRecipient.equals(prefs(context).getString(KEY_CONSENTED_DIALOGUE_RECIPIENT, ""));
+        return hasScopeConsentFor(context, AiExecutionGateway.ConsentScope.DIALOGUE_LIVE, expectedRecipient);
     }
 
     static boolean isConsentedProcessingActive(Context context, long consentEpoch, String expectedRecipient) {
@@ -190,20 +220,15 @@ final class PostProcessingSettings {
     }
 
     static void recordProcessingConsent(Context context, String recipient) {
-        if (recipient == null || recipient.isEmpty()) return;
-        prefs(context).edit().putString(KEY_CONSENTED_PROCESSING_RECIPIENT, recipient).commit();
+        recordScopeConsentFor(context, AiExecutionGateway.ConsentScope.KEYBOARD_STYLE, recipient);
     }
 
     static void recordTranslationConsent(Context context, String recipient) {
-        if (recipient == null || recipient.isEmpty()) return;
-        prefs(context).edit().putString(KEY_CONSENTED_TRANSLATION_RECIPIENT, recipient).commit();
+        recordScopeConsentFor(context, AiExecutionGateway.ConsentScope.KEYBOARD_TRANSLATION, recipient);
     }
 
     static void recordDialogueConsent(Context context, String recipient) {
-        if (revocationUnsettled || recipient == null || recipient.isEmpty()) return;
-        if (recipient.equals(recipientKey(context))) {
-            prefs(context).edit().putString(KEY_CONSENTED_DIALOGUE_RECIPIENT, recipient).commit();
-        }
+        recordScopeConsentFor(context, AiExecutionGateway.ConsentScope.DIALOGUE_LIVE, recipient);
     }
 
     /** Unified transition to local-only mode (no server processing, no dictation translation). */
@@ -696,10 +721,7 @@ final class PostProcessingSettings {
     private static final String KEY_RECORDING_AI_CONFIRMED_TARGET = "recording_ai_confirmed_target";
 
     static String noteAiTargetKey(Context context) {
-        String host = hostOf(getEndpoint(context));
-        String model = getModel(context).trim();
-        if (host.isEmpty() || model.isEmpty()) return "";
-        return host + "|" + model;
+        return recipientKey(context);
     }
 
     static String noteAiDestinationSummary(Context context) {
@@ -711,60 +733,36 @@ final class PostProcessingSettings {
     }
 
     /**
-     * True only when the user already explicitly confirmed sending notes/recordings
+     * True only when the user already explicitly confirmed sending notes
      * to the exact current server host and model. Changing server, model, or
      * resetting consents clears this.
      */
     static boolean isNoteAiDestinationConfirmed(Context context) {
-        if (revocationUnsettled) return false;
-        String current = noteAiTargetKey(context);
-        if (current.isEmpty()) return false;
-        String confirmed = prefs(context).getString(KEY_NOTE_AI_CONFIRMED_TARGET, "");
-        return current.equals(confirmed);
+        return hasScopeConsentFor(context, AiExecutionGateway.ConsentScope.NOTE_AI, recipientKey(context));
     }
 
     static boolean isNoteAiDestinationConfirmedFor(Context context, String expectedRecipient) {
-        if (revocationUnsettled) return false;
-        if (expectedRecipient == null || expectedRecipient.isEmpty()) return false;
-        return expectedRecipient.equals(noteAiTargetKey(context))
-                && expectedRecipient.equals(prefs(context).getString(KEY_NOTE_AI_CONFIRMED_TARGET, ""));
+        return hasScopeConsentFor(context, AiExecutionGateway.ConsentScope.NOTE_AI, expectedRecipient);
     }
 
     static void confirmNoteAiDestination(Context context) {
-        if (revocationUnsettled) return;
-        String current = noteAiTargetKey(context);
-        if (!current.isEmpty()) {
-            prefs(context).edit().putString(KEY_NOTE_AI_CONFIRMED_TARGET, current).commit();
-        }
+        recordScopeConsentFor(context, AiExecutionGateway.ConsentScope.NOTE_AI, recipientKey(context));
     }
 
     static void confirmNoteAiDestinationFor(Context context, String expectedRecipient) {
-        if (revocationUnsettled || expectedRecipient == null || expectedRecipient.isEmpty()) return;
-        if (expectedRecipient.equals(noteAiTargetKey(context))) {
-            prefs(context).edit().putString(KEY_NOTE_AI_CONFIRMED_TARGET, expectedRecipient).commit();
-        }
+        recordScopeConsentFor(context, AiExecutionGateway.ConsentScope.NOTE_AI, expectedRecipient);
     }
 
     static boolean isRecordingAiDestinationConfirmed(Context context) {
-        if (revocationUnsettled) return false;
-        String current = noteAiTargetKey(context);
-        if (current.isEmpty()) return false;
-        String confirmed = prefs(context).getString(KEY_RECORDING_AI_CONFIRMED_TARGET, "");
-        return current.equals(confirmed);
+        return hasScopeConsentFor(context, AiExecutionGateway.ConsentScope.RECORDING_AI, recipientKey(context));
     }
 
     static boolean isRecordingAiDestinationConfirmedFor(Context context, String expectedRecipient) {
-        if (revocationUnsettled) return false;
-        if (expectedRecipient == null || expectedRecipient.isEmpty()) return false;
-        return expectedRecipient.equals(noteAiTargetKey(context))
-                && expectedRecipient.equals(prefs(context).getString(KEY_RECORDING_AI_CONFIRMED_TARGET, ""));
+        return hasScopeConsentFor(context, AiExecutionGateway.ConsentScope.RECORDING_AI, expectedRecipient);
     }
 
     static void confirmRecordingAiDestinationFor(Context context, String expectedRecipient) {
-        if (revocationUnsettled || expectedRecipient == null || expectedRecipient.isEmpty()) return;
-        if (expectedRecipient.equals(noteAiTargetKey(context))) {
-            prefs(context).edit().putString(KEY_RECORDING_AI_CONFIRMED_TARGET, expectedRecipient).commit();
-        }
+        recordScopeConsentFor(context, AiExecutionGateway.ConsentScope.RECORDING_AI, expectedRecipient);
     }
 
     static void clearNoteAiConfirmation(Context context) {

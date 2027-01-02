@@ -1746,22 +1746,29 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
         // One-time disclosure & consent for recordings per server host+model
         // (separate from note consent; cleared on server/model change or consent reset).
-        final String consentedRecipient = PostProcessingSettings.recipientKey(this);
-        final long currentRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
+        final AiExecutionGateway gateway = AiExecutionGateway.forApp(this);
         List<RecorderMark> marks = entry == null ? new ArrayList<>() : RecorderMark.decodeList(entry.marksJson);
         String promptTemplate = JournalAiTemplates.buildPromptTemplate(instruction, marks);
-        final PostProcessor.Config consentedConfig = PostProcessor.Config.forJournalAnalysis(this, promptTemplate);
-        if (PostProcessingSettings.isRecordingAiDestinationConfirmedFor(this, consentedRecipient)) {
-            executeAiSummaryConfirmed(templateLabel, sourceText, consentedRecipient, consentedConfig);
+        final AiExecutionGateway.ConsentCheck check = gateway.prepareConsent(
+                AiExecutionGateway.ConsentScope.RECORDING_AI, promptTemplate, 90_000, true);
+        if (check.isNotConfigured()) {
+            updateAiSetupBanner();
+            Snackbar.make(summaryInput, R.string.ai_setup_needed_title, Snackbar.LENGTH_SHORT).show();
             return;
         }
-        String host = PostProcessingSettings.displayHost(this);
-        String model = PostProcessingSettings.getModel(this);
-        int glossaryCount = VariantStore.glossaryCount(this);
+        if (check.isAuthorized()) {
+            PostProcessor.Config config = gateway.authorizeExisting(check);
+            if (config == null) {
+                Snackbar.make(summaryInput, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                return;
+            }
+            executeAiSummaryConfirmed(gateway, templateLabel, sourceText, config);
+            return;
+        }
         StringBuilder disclosure = new StringBuilder();
-        disclosure.append(host).append(" · ").append(model).append("\n\n");
-        disclosure.append(glossaryCount > 0
-                ? getString(R.string.recording_ai_disclosure_glossary, glossaryCount)
+        disclosure.append(check.destinationSummary()).append("\n\n");
+        disclosure.append(check.glossaryCount > 0
+                ? getString(R.string.recording_ai_disclosure_glossary, check.glossaryCount)
                 : getString(R.string.recording_ai_disclosure));
         if (!marks.isEmpty()) {
             disclosure.append(" (+").append(marks.size()).append(" ").append(getString(R.string.recorder_marks_header, marks.size())).append(")");
@@ -1773,21 +1780,20 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 .setMessage(disclosure.toString())
                 .setNegativeButton(R.string.variant_cancel, null)
                 .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
-                    if (!consentedRecipient.equals(PostProcessingSettings.recipientKey(this))
-                            || currentRevocationEpoch != PostProcessingSettings.getGlobalRevocationEpoch(this)) {
+                    PostProcessor.Config config = gateway.confirmAndAuthorize(check);
+                    if (config == null) {
                         Snackbar.make(summaryInput, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
                         return;
                     }
-                    PostProcessingSettings.confirmRecordingAiDestinationFor(this, consentedRecipient);
-                    executeAiSummaryConfirmed(templateLabel, sourceText, consentedRecipient, consentedConfig);
+                    executeAiSummaryConfirmed(gateway, templateLabel, sourceText, config);
                 })
                 .show();
     }
 
-    private void executeAiSummaryConfirmed(String templateLabel, String sourceText,
-                                           String expectedRecipient, PostProcessor.Config config) {
+    private void executeAiSummaryConfirmed(AiExecutionGateway gateway, String templateLabel,
+                                           String sourceText, PostProcessor.Config config) {
         if (aiTask != null || entry == null) return;
-        if (!expectedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+        if (gateway.isConsentWithdrawn(config)) {
             Snackbar.make(summaryInput, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
             return;
         }
@@ -1801,7 +1807,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         aiRunButton.setEnabled(false);
         if (summaryRegenerateCompact != null) summaryRegenerateCompact.setVisibility(View.GONE);
 
-        aiTask = PostProcessor.run(sourceText, config, true, (resultText, error) -> {
+        aiTask = gateway.run(sourceText, config, true, true, (resultText, error) -> {
             aiTask = null;
             if (isFinishing() || isDestroyed() || deleted || reqId != aiRequestSeq) return;
             aiProgressCard.setVisibility(View.GONE);
@@ -1809,10 +1815,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             aiRunButton.setEnabled(true);
             updateAiRunButtonLabel();
 
-            // Drop stale responses if entry was deleted or recipient changed in flight.
+            // Drop stale responses if entry was deleted or authorization changed in flight.
             JournalEntry live = store.getById(entryId);
-            if (live == null || live.isDeleted()
-                    || !expectedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+            if (live == null || live.isDeleted() || gateway.isConsentWithdrawn(config)) {
                 return;
             }
 

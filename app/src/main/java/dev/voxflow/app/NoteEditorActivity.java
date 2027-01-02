@@ -1288,31 +1288,38 @@ public class NoteEditorActivity extends AppCompatActivity {
 
     /** Asks explicit confirmation once per server host+model; cleared on server/model change or consent reset. */
     private void confirmSendWholeNoteAndRun(String templateLabel, String instruction, String body) {
-        final String consentedRecipient = PostProcessingSettings.recipientKey(this);
-        final long currentRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
+        final AiExecutionGateway gateway = AiExecutionGateway.forApp(this);
         String promptTemplate = JournalAiTemplates.buildPromptTemplate(instruction, Collections.emptyList());
-        final PostProcessor.Config consentedConfig = PostProcessor.Config.forJournalAnalysis(this, promptTemplate);
-        if (PostProcessingSettings.isNoteAiDestinationConfirmedFor(this, consentedRecipient)) {
-            runAiOnNote(templateLabel, instruction, body, consentedRecipient, consentedConfig);
+        final AiExecutionGateway.ConsentCheck check = gateway.prepareConsent(
+                AiExecutionGateway.ConsentScope.NOTE_AI, promptTemplate, 90_000, true);
+        if (check.isNotConfigured()) {
+            makeAnchoredSnackbar(R.string.ai_setup_needed_title, Snackbar.LENGTH_SHORT).show();
             return;
         }
-        String destination = PostProcessingSettings.displayHost(this) + " · " + PostProcessingSettings.getModel(this);
-        int glossaryCount = VariantStore.glossaryCount(this);
-        String disclosure = glossaryCount > 0
-                ? getString(R.string.note_ai_disclosure_glossary, glossaryCount)
+        if (check.isAuthorized()) {
+            PostProcessor.Config config = gateway.authorizeExisting(check);
+            if (config == null) {
+                makeAnchoredSnackbar(R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
+                return;
+            }
+            runAiOnNote(gateway, templateLabel, instruction, body, config);
+            return;
+        }
+        String disclosure = check.glossaryCount > 0
+                ? getString(R.string.note_ai_disclosure_glossary, check.glossaryCount)
                 : getString(R.string.note_ai_disclosure);
         new MaterialAlertDialogBuilder(this)
                 .setTitle(templateLabel)
-                .setMessage(destination + "\n\n" + disclosure + "\n\n" + getString(R.string.consent_remembered_hint))
+                .setMessage(check.destinationSummary() + "\n\n" + disclosure + "\n\n"
+                        + getString(R.string.consent_remembered_hint))
                 .setNegativeButton(R.string.variant_cancel, null)
                 .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
-                    if (!consentedRecipient.equals(PostProcessingSettings.recipientKey(this))
-                            || currentRevocationEpoch != PostProcessingSettings.getGlobalRevocationEpoch(this)) {
+                    PostProcessor.Config config = gateway.confirmAndAuthorize(check);
+                    if (config == null) {
                         makeAnchoredSnackbar(R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
                         return;
                     }
-                    PostProcessingSettings.confirmNoteAiDestinationFor(this, consentedRecipient);
-                    runAiOnNote(templateLabel, instruction, body, consentedRecipient, consentedConfig);
+                    runAiOnNote(gateway, templateLabel, instruction, body, config);
                 })
                 .show();
     }
@@ -1342,16 +1349,15 @@ public class NoteEditorActivity extends AppCompatActivity {
                 .show();
     }
 
-    private void runAiOnNote(String templateLabel, String instruction, String body,
-                             String consentedRecipient, PostProcessor.Config config) {
+    private void runAiOnNote(AiExecutionGateway gateway, String templateLabel, String instruction,
+                             String body, PostProcessor.Config config) {
         final String sentBody = body;
         final int sentRevision = baseRevision;
-        final String sentRecipient = consentedRecipient;
         final long sentEntryId = entryId;
         final String sentDraftUuid = draftUuid;
         final long reqId = ++aiRequestSeq;
 
-        if (!sentRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+        if (gateway.isConsentWithdrawn(config)) {
             makeAnchoredSnackbar(R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
             return;
         }
@@ -1359,16 +1365,16 @@ public class NoteEditorActivity extends AppCompatActivity {
         aiProgressCard.setVisibility(View.VISIBLE);
         aiWaveform.setWaveState(WaveformView.WaveState.POST_PROCESSING);
 
-        aiTask = PostProcessor.run(body, config, true, (resultText, error) -> {
+        aiTask = gateway.run(body, config, true, true, (resultText, error) -> {
             aiTask = null;
             if (isFinishing() || isDestroyed() || deleted || reqId != aiRequestSeq) return;
             aiProgressCard.setVisibility(View.GONE);
             aiWaveform.setWaveState(WaveformView.WaveState.IDLE);
 
-            // Drop late response if document identity or recipient changed in flight.
+            // Drop late response if document identity or authorization changed in flight.
             if (sentEntryId != entryId
                     || !sentDraftUuid.equals(draftUuid)
-                    || !sentRecipient.equals(PostProcessingSettings.recipientKey(this))) {
+                    || gateway.isConsentWithdrawn(config)) {
                 return;
             }
             if (error != null) {
