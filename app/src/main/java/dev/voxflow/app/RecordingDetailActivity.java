@@ -16,12 +16,17 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.widget.NestedScrollView;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
@@ -91,7 +96,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private Map<String, Integer> speakerColorSlots = Collections.emptyMap();
 
     private TextView titleView;
-    private ScrollView detailScroll;
+    private NestedScrollView detailScroll;
+    private NestedScrollView transcriptTextScroll;
     private View audioMetaRow;
     private View playerCard;
     private View dockSpeakerDot;
@@ -138,7 +144,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private EditText summaryInput;
     private TextView transcriptHintView;
     private TextView transcriptModeToggle;
-    private LinearLayout transcriptTurnsContainer;
+    private RecyclerView transcriptTurnsContainer;
     private TextView transcriptPreview;
     private EditText transcriptInput;
 
@@ -244,8 +250,10 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
         titleView = findViewById(R.id.txt_recording_title);
         detailScroll = findViewById(R.id.recording_detail_scroll);
+        transcriptTextScroll = findViewById(R.id.transcript_text_scroll);
         audioMetaRow = findViewById(R.id.row_audio_meta);
         playerCard = findViewById(R.id.card_recording_player);
+        setupEdgeToEdgeInsets();
         dockSpeakerDot = findViewById(R.id.view_dock_speaker_dot);
         dockSpeakerLabel = findViewById(R.id.txt_dock_speaker_label);
         timelineView = findViewById(R.id.timeline_recording);
@@ -324,7 +332,6 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         transcriptCards = new RecordingTranscriptCardsController(
                 this,
                 transcriptTurnsContainer,
-                detailScroll,
                 new RecordingTranscriptCardsController.Host() {
                     @Override public boolean isFinishing() { return RecordingDetailActivity.this.isFinishing(); }
                     @Override public boolean hasAudioFile() { return RecordingDetailActivity.this.hasAudioFile(); }
@@ -398,6 +405,14 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             }
             return false;
         });
+        if (transcriptTextScroll != null) {
+            transcriptTextScroll.setOnTouchListener((v, event) -> {
+                if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                    transcriptCards.markUserScrolled();
+                }
+                return false;
+            });
+        }
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finishWithAutoSave());
         titleView.setOnClickListener(v -> promptRename());
@@ -469,9 +484,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         } else if (entry != null && (!activeSearchQuery.isEmpty() || highlightMs >= 0L || autoplayMs >= 0L)) {
             switchTab(TAB_TEXT);
             if (autoplayMs >= 0L && hasAudioFile()) {
-                detailScroll.post(() -> seekAndPlay(autoplayMs));
+                titleView.post(() -> seekAndPlay(autoplayMs));
             } else if (highlightMs >= 0L) {
-                detailScroll.post(() -> seekSilentlyAndHighlight(highlightMs));
+                titleView.post(() -> seekSilentlyAndHighlight(highlightMs));
             }
         } else if (entry != null) {
             switchTab(!entry.summary.trim().isEmpty() ? TAB_SUMMARY : TAB_TEXT);
@@ -897,38 +912,39 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         if (activeTab != hit.tab && !switchTab(hit.tab)) {
             return false;
         }
-        detailScroll.post(() -> {
-            if (isFinishing() || detailScroll.getChildCount() == 0) return;
-            View scrollRoot = detailScroll.getChildAt(0);
+        titleView.post(() -> {
+            if (isFinishing()) return;
             if (hit.tab == TAB_TEXT) {
                 if (!editingTranscript && hit.itemIndex >= 0 && hit.itemIndex < transcriptCards.size()) {
-                    RecordingTranscriptCardsController.TurnCardHolder holder = transcriptCards.get(hit.itemIndex);
-                    if (hit.charOffset >= 0 && holder.bodyView != null) {
-                        scrollTextViewOffset(holder.bodyView, hit.charOffset, scrollRoot);
-                    } else {
-                        transcriptCards.scrollCardIntoViewIfNeeded(holder.root);
+                    transcriptCards.scrollTurnIntoViewIfNeeded(hit.itemIndex);
+                } else if (transcriptTextScroll != null && transcriptTextScroll.getChildCount() > 0) {
+                    View scrollRoot = transcriptTextScroll.getChildAt(0);
+                    if (editingTranscript && transcriptInput != null
+                            && transcriptInput.getVisibility() == View.VISIBLE) {
+                        scrollTextViewOffset(transcriptTextScroll, transcriptInput, hit.charOffset, scrollRoot);
+                    } else if (transcriptPreview != null && transcriptPreview.getVisibility() == View.VISIBLE) {
+                        scrollTextViewOffset(transcriptTextScroll, transcriptPreview, hit.charOffset, scrollRoot);
                     }
-                } else if (editingTranscript && transcriptInput != null
-                        && transcriptInput.getVisibility() == View.VISIBLE) {
-                    scrollTextViewOffset(transcriptInput, hit.charOffset, scrollRoot);
-                } else if (transcriptPreview != null && transcriptPreview.getVisibility() == View.VISIBLE) {
-                    scrollTextViewOffset(transcriptPreview, hit.charOffset, scrollRoot);
                 }
-            } else if (hit.tab == TAB_SUMMARY) {
-                if (editingSummary && summaryInput != null
-                        && summaryInput.getVisibility() == View.VISIBLE) {
-                    scrollTextViewOffset(summaryInput, hit.charOffset, scrollRoot);
-                } else if (summaryPreview != null && summaryPreview.getVisibility() == View.VISIBLE) {
-                    scrollTextViewOffset(summaryPreview, hit.charOffset, scrollRoot);
-                }
-            } else if (hit.tab == TAB_TASKS && recordingTasksContainer != null
-                    && hit.itemIndex >= 0 && hit.itemIndex < recordingTasksContainer.getChildCount()) {
-                View row = recordingTasksContainer.getChildAt(hit.itemIndex);
-                if (row instanceof LinearLayout && ((LinearLayout) row).getChildCount() > 1
-                        && ((LinearLayout) row).getChildAt(1) instanceof TextView) {
-                    scrollTextViewOffset((TextView) ((LinearLayout) row).getChildAt(1), hit.charOffset, scrollRoot);
-                } else {
-                    transcriptCards.scrollCardIntoViewIfNeeded(row);
+            } else if (detailScroll != null && detailScroll.getChildCount() > 0) {
+                View scrollRoot = detailScroll.getChildAt(0);
+                if (hit.tab == TAB_SUMMARY) {
+                    if (editingSummary && summaryInput != null
+                            && summaryInput.getVisibility() == View.VISIBLE) {
+                        scrollTextViewOffset(detailScroll, summaryInput, hit.charOffset, scrollRoot);
+                    } else if (summaryPreview != null && summaryPreview.getVisibility() == View.VISIBLE) {
+                        scrollTextViewOffset(detailScroll, summaryPreview, hit.charOffset, scrollRoot);
+                    }
+                } else if (hit.tab == TAB_TASKS && recordingTasksContainer != null
+                        && hit.itemIndex >= 0 && hit.itemIndex < recordingTasksContainer.getChildCount()) {
+                    View row = recordingTasksContainer.getChildAt(hit.itemIndex);
+                    if (row instanceof LinearLayout && ((LinearLayout) row).getChildCount() > 1
+                            && ((LinearLayout) row).getChildAt(1) instanceof TextView) {
+                        scrollTextViewOffset(detailScroll, (TextView) ((LinearLayout) row).getChildAt(1),
+                                hit.charOffset, scrollRoot);
+                    } else {
+                        RecordingTranscriptCardsController.scrollViewInNestedScroll(detailScroll, row, isFinishing());
+                    }
                 }
             }
         });
@@ -945,28 +961,28 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             switchTab(TAB_TEXT);
         }
         if (hasAudioFile()) {
-            detailScroll.post(() -> {
+            titleView.post(() -> {
                 if (isFinishing()) return;
                 seekAndPlay(timeMs);
                 int idx = TranscriptTurns.findActiveTurnIndex(parsedTurns, timeMs);
                 if (idx >= 0 && idx < transcriptCards.size()) {
-                    transcriptCards.scrollCardIntoViewIfNeeded(transcriptCards.get(idx).root);
+                    transcriptCards.scrollTurnIntoViewIfNeeded(idx);
                 }
             });
         } else {
-            detailScroll.post(() -> {
+            titleView.post(() -> {
                 if (isFinishing()) return;
                 seekSilentlyAndHighlight(timeMs);
                 int idx = TranscriptTurns.findActiveTurnIndex(parsedTurns, timeMs);
                 if (idx >= 0 && idx < transcriptCards.size()) {
-                    transcriptCards.scrollCardIntoViewIfNeeded(transcriptCards.get(idx).root);
+                    transcriptCards.scrollTurnIntoViewIfNeeded(idx);
                 }
             });
             Snackbar.make(titleView, R.string.recording_detail_audio_removed_banner, Snackbar.LENGTH_SHORT).show();
         }
     }
 
-    private void scrollTextViewOffset(TextView tv, int charOffset, View scrollRoot) {
+    private void scrollTextViewOffset(NestedScrollView scroll, TextView tv, int charOffset, View scrollRoot) {
         int y = 0;
         View cur = tv;
         while (cur != null && cur != scrollRoot) {
@@ -978,7 +994,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             int line = tv.getLayout().getLineForOffset(charOffset);
             y += tv.getLayout().getLineTop(line);
         }
-        detailScroll.smoothScrollTo(0, Math.max(0, y - 48));
+        scroll.smoothScrollTo(0, Math.max(0, y - 48));
     }
 
     private List<RecordingTasks.TaskItem> resolveEffectiveTasks(JournalEntry cur, String liveSummary) {
@@ -1084,6 +1100,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
         if (editingTranscript) {
             transcriptTurnsContainer.setVisibility(View.GONE);
+            if (transcriptTextScroll != null) transcriptTextScroll.setVisibility(View.VISIBLE);
             transcriptPreview.setVisibility(View.GONE);
             transcriptHintView.setVisibility(View.GONE);
             transcriptInput.setVisibility(View.VISIBLE);
@@ -1095,13 +1112,14 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             transcriptModeToggle.setText(R.string.md_mode_edit);
             if (!parsedTurns.isEmpty()) {
                 transcriptPreview.setVisibility(View.GONE);
+                if (transcriptTextScroll != null) transcriptTextScroll.setVisibility(View.GONE);
                 transcriptTurnsContainer.setVisibility(View.VISIBLE);
                 transcriptHintView.setVisibility(View.GONE);
                 renderTranscriptCards(recordingSpeakers);
             } else {
                 transcriptCards.clear();
-                transcriptTurnsContainer.removeAllViews();
                 transcriptTurnsContainer.setVisibility(View.GONE);
+                if (transcriptTextScroll != null) transcriptTextScroll.setVisibility(View.VISIBLE);
                 transcriptHintView.setVisibility(View.GONE);
                 transcriptPreview.setVisibility(View.VISIBLE);
                 if (!activeSearchQuery.isEmpty()) {
@@ -1415,12 +1433,72 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         }
 
         transcriptPane.setVisibility(tab == TAB_TEXT ? View.VISIBLE : View.GONE);
+        if (detailScroll != null) {
+            detailScroll.setVisibility(tab == TAB_TEXT ? View.GONE : View.VISIBLE);
+        }
         summaryPane.setVisibility(tab == TAB_SUMMARY ? View.VISIBLE : View.GONE);
         if (tasksPane != null) {
             tasksPane.setVisibility(tab == TAB_TASKS ? View.VISIBLE : View.GONE);
         }
         updateAiRunButtonLabel();
         return true;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void setupEdgeToEdgeInsets() {
+        View root = findViewById(R.id.recording_detail_root);
+        View topBar = findViewById(R.id.recording_detail_top_bar);
+        View coordinator = findViewById(R.id.recording_detail_coordinator);
+        if (root == null || topBar == null) return;
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        SystemBarsHelper.syncSystemBarIcons(this);
+
+        final int rootBaseLeft = root.getPaddingLeft();
+        final int rootBaseRight = root.getPaddingRight();
+        final int topBaseTop = topBar.getPaddingTop();
+        final int dockBaseBottom = playerCard != null ? playerCard.getPaddingBottom() : 0;
+        final int coordBaseBottom = coordinator != null ? coordinator.getPaddingBottom() : 0;
+
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            Insets topCutout = insets.getInsets(
+                    WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.displayCutout());
+            Insets sysBars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            Insets navBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+
+            v.setPadding(
+                    rootBaseLeft + sysBars.left,
+                    v.getPaddingTop(),
+                    rootBaseRight + sysBars.right,
+                    v.getPaddingBottom());
+            topBar.setPadding(
+                    topBar.getPaddingLeft(),
+                    topBaseTop + topCutout.top,
+                    topBar.getPaddingRight(),
+                    topBar.getPaddingBottom());
+
+            int bottomInset = Math.max(navBars.bottom, ime.bottom);
+            boolean dockVisible = playerCard != null && playerCard.getVisibility() == View.VISIBLE;
+            if (playerCard != null) {
+                playerCard.setPadding(
+                        playerCard.getPaddingLeft(),
+                        playerCard.getPaddingTop(),
+                        playerCard.getPaddingRight(),
+                        dockBaseBottom + (dockVisible ? bottomInset : 0));
+            }
+            if (coordinator != null) {
+                coordinator.setPadding(
+                        coordinator.getPaddingLeft(),
+                        coordinator.getPaddingTop(),
+                        coordinator.getPaddingRight(),
+                        coordBaseBottom + (dockVisible ? 0 : bottomInset));
+            }
+            return insets;
+        });
+        ViewCompat.requestApplyInsets(root);
     }
 
     private void showRecordingOverflowMenu(View anchor) {
@@ -1850,6 +1928,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             playerCard.setVisibility(View.GONE);
             audioRemovedBanner.setVisibility(View.VISIBLE);
         }
+        View root = findViewById(R.id.recording_detail_root);
+        if (root != null) ViewCompat.requestApplyInsets(root);
     }
 
     private void bindMarks() {

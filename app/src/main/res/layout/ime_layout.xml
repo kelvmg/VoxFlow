@@ -35,7 +35,7 @@
                 <LinearLayout
                     android:id="@+id/ime_status_group"
                     android:layout_width="wrap_content"
-                    android:layout_height="40dp"
+                    android:layout_height="match_parent"
                     android:minWidth="56dp"
                     android:layout_marginEnd="5dp"
                     android:orientation="horizontal"
@@ -71,8 +71,8 @@
 
                 <ImageView
                     android:id="@+id/ime_net_button"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="@dimen/ime_top_bar_height"
+                    android:layout_height="match_parent"
                     android:layout_marginStart="5dp"
                     android:padding="9dp"
                     android:src="@drawable/vf_local"
@@ -136,8 +136,8 @@
 
                 <ImageView
                     android:id="@+id/ime_action"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="@dimen/ime_top_bar_height"
+                    android:layout_height="match_parent"
                     android:padding="9dp"
                     android:src="@drawable/vf_close"
                     android:scaleType="fitCenter"
@@ -150,8 +150,8 @@
 
                 <ImageView
                     android:id="@+id/ime_tools"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="@dimen/ime_top_bar_height"
+                    android:layout_height="match_parent"
                     android:layout_marginEnd="4dp"
                     android:padding="9dp"
                     android:src="@drawable/vf_list"
@@ -164,8 +164,8 @@
 
                 <ImageView
                     android:id="@+id/ime_settings"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="@dimen/ime_top_bar_height"
+                    android:layout_height="match_parent"
                     android:padding="9dp"
                     android:src="@drawable/vf_settings"
                     android:scaleType="fitCenter"
@@ -212,8 +212,8 @@
 
                     <dev.voxflow.app.RecordPadView
                         android:id="@+id/ime_record_container"
-                        android:layout_width="88dp"
-                        android:layout_height="104dp"
+                        android:layout_width="@dimen/ime_record_pad_width"
+                        android:layout_height="@dimen/ime_record_pad_height"
                         android:foreground="@drawable/bg_ime_record_pad"
                         android:clickable="true"
                         android:focusable="true"

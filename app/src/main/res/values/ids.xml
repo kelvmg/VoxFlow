@@ -5,4 +5,5 @@
     <item name="ime_variant_2" type="id" />
     <item name="ime_variant_3" type="id" />
     <item name="ime_variant_4" type="id" />
+    <item name="tag_touch_delegate_listener" type="id" />
 </resources>

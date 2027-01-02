@@ -140,7 +140,8 @@ public class DialogueActivityTest {
                     activity.addSyntheticTurnForTest(true, "Привет", "你好"));
             onView(allOf(withId(R.id.turn_translated), withText("你好")))
                     .check(matches(isDisplayed()));
-            onView(withId(R.id.btn_dialogue_clear)).perform(click());
+            onView(withId(R.id.btn_dialogue_more)).perform(click());
+            onView(withText(R.string.dialogue_clear)).perform(click());
             onView(withText(R.string.dialogue_unsaved_discard)).perform(click());
             scenario.onActivity(activity -> {
                 android.view.ViewGroup container = activity.findViewById(R.id.dialogue_turns_container);

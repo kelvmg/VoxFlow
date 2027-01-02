@@ -6,12 +6,18 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.os.Bundle;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
+import android.widget.SeekBar;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.view.AccessibilityDelegateCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 
 import com.google.android.material.color.MaterialColors;
 
@@ -81,6 +87,8 @@ public class TimelineSeekBarView extends View {
         init(context);
     }
 
+    private static final long A11Y_STEP_MS = 10_000L;
+
     private void init(Context context) {
         density = context.getResources().getDisplayMetrics().density;
         defaultActiveColor = context.getColor(R.color.md_primary);
@@ -100,6 +108,75 @@ public class TimelineSeekBarView extends View {
         thumbStrokePaint.setStyle(Paint.Style.STROKE);
         thumbStrokePaint.setStrokeWidth(2f * density);
         thumbStrokePaint.setColor(thumbStrokeColor);
+
+        setFocusable(true);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        ViewCompat.setAccessibilityDelegate(this, new AccessibilityDelegateCompat() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(@NonNull View host,
+                                                          @NonNull AccessibilityNodeInfoCompat info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(SeekBar.class.getName());
+                info.setContentDescription(buildA11yDescription());
+                info.setRangeInfo(AccessibilityNodeInfoCompat.RangeInfoCompat.obtain(
+                        AccessibilityNodeInfoCompat.RangeInfoCompat.RANGE_TYPE_INT,
+                        0f,
+                        (float) durationMs,
+                        (float) progressMs));
+                if (isEnabled() && durationMs > 0L) {
+                    if (progressMs < durationMs) {
+                        info.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_FORWARD);
+                    }
+                    if (progressMs > 0L) {
+                        info.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_BACKWARD);
+                    }
+                    info.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SET_PROGRESS);
+                }
+            }
+
+            @Override
+            public boolean performAccessibilityAction(@NonNull View host, int action, @Nullable Bundle args) {
+                if (!isEnabled() || durationMs <= 0L) {
+                    return super.performAccessibilityAction(host, action, args);
+                }
+                if (action == AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD) {
+                    seekFromAccessibility(Math.min(durationMs, progressMs + A11Y_STEP_MS));
+                    return true;
+                }
+                if (action == AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD) {
+                    seekFromAccessibility(Math.max(0L, progressMs - A11Y_STEP_MS));
+                    return true;
+                }
+                if (action == AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SET_PROGRESS.getId()
+                        && args != null
+                        && args.containsKey(AccessibilityNodeInfoCompat.ACTION_ARGUMENT_PROGRESS_VALUE)) {
+                    float val = args.getFloat(AccessibilityNodeInfoCompat.ACTION_ARGUMENT_PROGRESS_VALUE);
+                    long target = Math.max(0L, Math.min(durationMs, Math.round(val)));
+                    seekFromAccessibility(target);
+                    return true;
+                }
+                return super.performAccessibilityAction(host, action, args);
+            }
+        });
+    }
+
+    private String buildA11yDescription() {
+        return getContext().getString(
+                R.string.timeline_seekbar_cd,
+                RecorderMark.formatTime(progressMs),
+                RecorderMark.formatTime(durationMs));
+    }
+
+    private void seekFromAccessibility(long targetMs) {
+        long clamped = Math.max(0L, Math.min(targetMs, durationMs));
+        progressMs = clamped;
+        invalidate();
+        if (listener != null) {
+            listener.onScrubStart();
+            listener.onScrubProgress(clamped);
+            listener.onScrubStop(clamped);
+        }
+        announceForAccessibility(buildA11yDescription());
     }
 
     public void setListener(@Nullable Listener listener) {
@@ -144,7 +221,7 @@ public class TimelineSeekBarView extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int desiredHeight = Math.round(32f * density);
+        int desiredHeight = Math.round(48f * density);
         int width = MeasureSpec.getSize(widthMeasureSpec);
         int height = resolveSize(desiredHeight, heightMeasureSpec);
         setMeasuredDimension(width, height);

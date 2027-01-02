@@ -74,13 +74,34 @@ public class DialogueDetailActivity extends AppCompatActivity
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         titleView.setOnClickListener(v -> promptRename());
-        findViewById(R.id.btn_dialogue_detail_rename).setOnClickListener(v -> promptRename());
-        findViewById(R.id.btn_dialogue_detail_copy).setOnClickListener(v -> copyAll());
         findViewById(R.id.btn_dialogue_detail_share).setOnClickListener(v -> shareAll());
-        findViewById(R.id.btn_dialogue_detail_delete).setOnClickListener(v -> confirmDelete());
+        findViewById(R.id.btn_dialogue_detail_more).setOnClickListener(this::showOverflowMenu);
         findViewById(R.id.btn_dialogue_detail_continue).setOnClickListener(v -> continueDialogue());
 
         tts = new DialogueTts(this, this);
+    }
+
+    private void showOverflowMenu(View anchor) {
+        android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
+        menu.getMenu().add(0, 1, 0, R.string.dialogue_detail_rename);
+        menu.getMenu().add(0, 2, 1, R.string.dialogue_detail_copy_all);
+        menu.getMenu().add(0, 3, 2, R.string.journal_delete);
+        menu.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == 1) {
+                promptRename();
+                return true;
+            }
+            if (item.getItemId() == 2) {
+                copyAll();
+                return true;
+            }
+            if (item.getItemId() == 3) {
+                confirmDelete();
+                return true;
+            }
+            return false;
+        });
+        menu.show();
     }
 
     @Override

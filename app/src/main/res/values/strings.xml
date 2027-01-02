@@ -1110,4 +1110,7 @@
     <string name="journal_copy">Copy</string>
     <string name="journal_copied">Copied</string>
     <string name="more_options">More options</string>
+    <string name="timeline_seekbar_cd">Audio timeline: %1$s of %2$s</string>
+    <string name="a11y_role_tab">Tab</string>
+    <string name="a11y_speaker_badge_cd">Change speaker: %1$s</string>
 </resources>

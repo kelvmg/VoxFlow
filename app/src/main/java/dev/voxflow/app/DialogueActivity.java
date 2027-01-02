@@ -427,18 +427,13 @@ public class DialogueActivity extends AppCompatActivity
         splitBtnSpeakA = findViewById(R.id.split_btn_speak_a);
 
         findViewById(R.id.btn_back).setOnClickListener(v -> handleExitRequest());
-        findViewById(R.id.btn_dialogue_history).setOnClickListener(v -> {
-            Intent intent = new Intent(this, JournalActivity.class);
-            intent.putExtra(JournalActivity.EXTRA_MODE, JournalEntry.KIND_DIALOGUE);
-            startActivity(intent);
-        });
         findViewById(R.id.btn_face_to_face).setOnClickListener(v -> toggleFaceToFace());
         findViewById(R.id.btn_exit_split).setOnClickListener(v -> toggleFaceToFace());
         findViewById(R.id.btn_dialogue_models).setOnClickListener(v -> openModelsSheet());
         chipAutoSpeak.setOnClickListener(this::toggleAutoSpeakMode);
         splitChipAutoSpeak.setOnClickListener(this::toggleAutoSpeakMode);
         saveButton.setOnClickListener(v -> saveDialogueToJournal());
-        findViewById(R.id.btn_dialogue_clear).setOnClickListener(v -> clearDialogue());
+        findViewById(R.id.btn_dialogue_more).setOnClickListener(this::showDialogueOverflowMenu);
         if (warningSecondary != null) {
             warningSecondary.setOnClickListener(v -> enableOfflineOnlyMode());
         }
@@ -1075,16 +1070,7 @@ public class DialogueActivity extends AppCompatActivity
                 return;
             }
             if (!trimmed.isEmpty()) {
-                if (liveStreamingTurn == null) {
-                    String src = activeSideA ? langA : langB;
-                    String dst = activeSideA ? langB : langA;
-                    liveStreamingTurn = new DialogueTurn(nextTurnId++, activeSideA, src, dst, trimmed);
-                    turns.add(liveStreamingTurn);
-                } else {
-                    liveStreamingTurn.originalText = trimmed;
-                }
-                renderTurns();
-                updateSplitTexts();
+                updateStreamingTurnInPlace(trimmed);
             }
             if (finalResult) {
                 recording = false;
@@ -1351,6 +1337,52 @@ public class DialogueActivity extends AppCompatActivity
             if (t.id == id) return t;
         }
         return null;
+    }
+
+    private void showDialogueOverflowMenu(View anchor) {
+        android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
+        menu.getMenu().add(0, 1, 0, R.string.dialogue_history_cd);
+        menu.getMenu().add(0, 2, 1, R.string.dialogue_clear);
+        menu.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == 1) {
+                Intent intent = new Intent(this, JournalActivity.class);
+                intent.putExtra(JournalActivity.EXTRA_MODE, JournalEntry.KIND_DIALOGUE);
+                startActivity(intent);
+                return true;
+            }
+            if (item.getItemId() == 2) {
+                clearDialogue();
+                return true;
+            }
+            return false;
+        });
+        menu.show();
+    }
+
+    /**
+     * Updates the active streaming turn text in-place without tearing down and
+     * re-inflating historical bubbles on every partial recognition delta.
+     */
+    void updateStreamingTurnInPlace(String trimmed) {
+        if (liveStreamingTurn == null) {
+            String src = activeSideA ? langA : langB;
+            String dst = activeSideA ? langB : langA;
+            liveStreamingTurn = new DialogueTurn(nextTurnId++, activeSideA, src, dst, trimmed);
+            turns.add(liveStreamingTurn);
+            renderTurns();
+            updateSplitTexts();
+            return;
+        }
+        liveStreamingTurn.originalText = trimmed;
+        if (latestStage != null && latestTurnId == liveStreamingTurn.id && latestTranslated != null) {
+            latestTranslated.setText(trimmed);
+            if (latestOriginal != null) {
+                latestOriginal.setVisibility(View.GONE);
+            }
+        } else {
+            renderTurns();
+        }
+        updateSplitTexts();
     }
 
     // --- UI Rendering & Visual Sync -----------------------------------------

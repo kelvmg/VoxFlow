@@ -1,0 +1,9 @@
+<resources>
+    <!-- Compact landscape IME height to preserve visible text field area
+         while keeping the portrait 244dp ergonomics untouched. -->
+    <dimen name="ime_panel_height">176dp</dimen>
+    <dimen name="ime_top_bar_height">36dp</dimen>
+    <dimen name="ime_bottom_bar_height">38dp</dimen>
+    <dimen name="ime_record_pad_width">84dp</dimen>
+    <dimen name="ime_record_pad_height">76dp</dimen>
+</resources>

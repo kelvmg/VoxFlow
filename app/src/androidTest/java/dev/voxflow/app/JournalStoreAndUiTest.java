@@ -234,7 +234,8 @@ public class JournalStoreAndUiTest {
         }
 
         try (ActivityScenario<DialogueActivity> dlg = ActivityScenario.launch(DialogueActivity.class)) {
-            onView(withId(R.id.btn_dialogue_history)).check(matches(isDisplayed()));
+            onView(withId(R.id.btn_dialogue_more)).perform(click());
+            onView(withText(R.string.dialogue_history_cd)).check(matches(isDisplayed()));
         }
     }
 

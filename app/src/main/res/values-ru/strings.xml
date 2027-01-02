@@ -1116,4 +1116,7 @@
     <string name="journal_copy">Скопировать</string>
     <string name="journal_copied">Скопировано</string>
     <string name="more_options">Ещё</string>
+    <string name="timeline_seekbar_cd">Дорожка аудио: %1$s из %2$s</string>
+    <string name="a11y_role_tab">Вкладка</string>
+    <string name="a11y_speaker_badge_cd">Сменить спикера: %1$s</string>
 </resources>

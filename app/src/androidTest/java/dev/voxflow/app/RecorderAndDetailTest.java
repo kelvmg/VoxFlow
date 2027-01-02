@@ -330,9 +330,14 @@ public class RecorderAndDetailTest {
 
             // Tap speaker badge on the second turn (02:19) to reassign ONLY that turn to Игорь
             sc.onActivity(activity -> {
-                android.widget.LinearLayout container = activity.findViewById(R.id.transcript_turns_container);
-                assertEquals(3, container.getChildCount());
-                container.getChildAt(1).findViewById(R.id.btn_turn_speaker).performClick();
+                androidx.recyclerview.widget.RecyclerView container =
+                        activity.findViewById(R.id.transcript_turns_container);
+                assertNotNull(container.getAdapter());
+                assertEquals(3, container.getAdapter().getItemCount());
+                androidx.recyclerview.widget.RecyclerView.ViewHolder vh =
+                        container.findViewHolderForAdapterPosition(1);
+                assertNotNull(vh);
+                vh.itemView.findViewById(R.id.btn_turn_speaker).performClick();
             });
 
             onView(withId(R.id.txt_reassign_title)).check(matches(withText(containsString("02:19"))));
@@ -376,16 +381,24 @@ public class RecorderAndDetailTest {
         try (ActivityScenario<RecordingDetailActivity> sc = ActivityScenario.launch(intent)) {
             // 1) Tap unrecognized "Спикер 2" on turn 1 -> scope defaults to All ("Все «Спикер 2» (2)") + remember voice
             sc.onActivity(activity -> {
-                android.widget.LinearLayout container = activity.findViewById(R.id.transcript_turns_container);
-                container.getChildAt(1).findViewById(R.id.btn_turn_speaker).performClick();
+                androidx.recyclerview.widget.RecyclerView container =
+                        activity.findViewById(R.id.transcript_turns_container);
+                androidx.recyclerview.widget.RecyclerView.ViewHolder vh =
+                        container.findViewHolderForAdapterPosition(1);
+                assertNotNull(vh);
+                vh.itemView.findViewById(R.id.btn_turn_speaker).performClick();
             });
             onView(withId(R.id.input_reassign_name)).perform(replaceText("Олег Тест"));
             onView(withId(R.id.btn_reassign_apply)).perform(click());
 
             // 2) Tap confirmed "Алексей" on turn 3 -> scope defaults to single turn ("Только 01:20") -> create brand-new "Дарья Тест"
             sc.onActivity(activity -> {
-                android.widget.LinearLayout container = activity.findViewById(R.id.transcript_turns_container);
-                container.getChildAt(3).findViewById(R.id.btn_turn_speaker).performClick();
+                androidx.recyclerview.widget.RecyclerView container =
+                        activity.findViewById(R.id.transcript_turns_container);
+                androidx.recyclerview.widget.RecyclerView.ViewHolder vh =
+                        container.findViewHolderForAdapterPosition(3);
+                assertNotNull(vh);
+                vh.itemView.findViewById(R.id.btn_turn_speaker).performClick();
             });
             onView(withId(R.id.input_reassign_name)).perform(replaceText("Дарья Тест"));
             onView(withId(R.id.btn_reassign_apply)).perform(click());
@@ -442,8 +455,12 @@ public class RecorderAndDetailTest {
         try (ActivityScenario<RecordingDetailActivity> sc = ActivityScenario.launch(intent)) {
             // Tap speaker badge on turn 0 -> unconfirmed auto-match defaults to scopeAll -> tap one-tap Reset button
             sc.onActivity(activity -> {
-                android.widget.LinearLayout container = activity.findViewById(R.id.transcript_turns_container);
-                container.getChildAt(0).findViewById(R.id.btn_turn_speaker).performClick();
+                androidx.recyclerview.widget.RecyclerView container =
+                        activity.findViewById(R.id.transcript_turns_container);
+                androidx.recyclerview.widget.RecyclerView.ViewHolder vh =
+                        container.findViewHolderForAdapterPosition(0);
+                assertNotNull(vh);
+                vh.itemView.findViewById(R.id.btn_turn_speaker).performClick();
             });
             onView(withId(R.id.btn_reassign_reset)).check(matches(isDisplayed())).perform(click());
         }

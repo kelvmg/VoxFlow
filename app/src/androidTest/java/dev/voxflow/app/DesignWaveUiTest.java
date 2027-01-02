@@ -7,6 +7,7 @@ import android.view.View;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.After;
 import org.junit.Before;
@@ -68,6 +69,10 @@ public class DesignWaveUiTest {
                 "", 0L, 12_000L, "GigaAM v4", "");
         createdIds.add(synthId);
         try (ActivityScenario<HomeActivity> scenario = ActivityScenario.launch(HomeActivity.class)) {
+            final HomeActivity[] homeHolder = new HomeActivity[1];
+            scenario.onActivity(a -> homeHolder[0] = a);
+            homeHolder[0].awaitPendingTabLoadForTest();
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             onView(withId(R.id.root_header_logo)).check(matches(isDisplayed()));
             onView(withId(R.id.root_header_title)).check(matches(isDisplayed()));
             onView(withId(R.id.btn_root_search)).check(matches(isDisplayed()));

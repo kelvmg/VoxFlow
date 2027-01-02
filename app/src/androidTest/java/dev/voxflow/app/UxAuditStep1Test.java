@@ -55,6 +55,9 @@ public class UxAuditStep1Test {
                 "Текст записи", "", 0L, 10_000L, "GigaAM v4", "", "");
         try (ActivityScenario<HomeActivity> sc = ActivityScenario.launch(
                 new Intent(context, HomeActivity.class).putExtra(HomeActivity.EXTRA_TAB, HomeActivity.TAB_RECORDINGS))) {
+            final HomeActivity[] holder = new HomeActivity[1];
+            sc.onActivity(act -> holder[0] = act);
+            holder[0].awaitPendingTabLoadForTest();
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             sc.onActivity(act -> {
                 // Predictive Back stays unblocked when search is closed.
@@ -215,6 +218,9 @@ public class UxAuditStep1Test {
     public void quickStartSheetIsWrappedInNestedScrollView() {
         try (ActivityScenario<HomeActivity> sc = ActivityScenario.launch(
                 new Intent(context, HomeActivity.class).putExtra(HomeActivity.EXTRA_TAB, HomeActivity.TAB_RECORDINGS))) {
+            final HomeActivity[] holder = new HomeActivity[1];
+            sc.onActivity(act -> holder[0] = act);
+            holder[0].awaitPendingTabLoadForTest();
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             sc.onActivity(act -> {
                 BottomSheetDialog dlg = QuickStartSheet.show(act, new QuickStartSheet.Callbacks() {

@@ -47,7 +47,9 @@ public class RecordingSettingsActivity extends AppCompatActivity {
             Haptics.setEnabled(this, checked);
             if (checked) Haptics.keyTap(button);
         });
-        findViewById(R.id.row_haptics).setOnClickListener(v -> hapticsSwitch.toggle());
+        View hapticsRow = findViewById(R.id.row_haptics);
+        hapticsRow.setOnClickListener(v -> hapticsSwitch.toggle());
+        TouchTargetHelper.bindSwitchRow(hapticsRow, hapticsSwitch);
 
         bindKeyboardPref(R.id.row_kb_ru11, R.id.switch_kb_ru11,
                 ImeKeyboardPrefs.isCompactRussian11(this),
@@ -160,7 +162,9 @@ public class RecordingSettingsActivity extends AppCompatActivity {
             onToggle.accept(checked);
             Haptics.keyTap(button);
         });
-        findViewById(rowId).setOnClickListener(v -> sw.toggle());
+        View row = findViewById(rowId);
+        row.setOnClickListener(v -> sw.toggle());
+        TouchTargetHelper.bindSwitchRow(row, sw);
     }
 
     private void bind(int rowId, int switchId, String fileName, boolean inverted) {
@@ -168,6 +172,8 @@ public class RecordingSettingsActivity extends AppCompatActivity {
         sw.setChecked(MarkerPrefs.isEnabled(this, fileName, inverted));
         sw.setOnCheckedChangeListener((button, checked) ->
                 MarkerPrefs.setEnabled(this, fileName, inverted, checked));
-        findViewById(rowId).setOnClickListener(v -> sw.toggle());
+        View row = findViewById(rowId);
+        row.setOnClickListener(v -> sw.toggle());
+        TouchTargetHelper.bindSwitchRow(row, sw);
     }
 }

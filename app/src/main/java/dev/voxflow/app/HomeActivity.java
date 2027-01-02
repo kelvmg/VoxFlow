@@ -30,10 +30,14 @@ import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.AccessibilityDelegateCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.snackbar.Snackbar;
@@ -43,6 +47,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * VoxFlow 0.40.1 main shell with a unified root header (Rhythm mark + title + collapsible
@@ -97,12 +104,23 @@ public class HomeActivity extends AppCompatActivity
             STATE_SEARCH_OPEN_REC, STATE_SEARCH_OPEN_NOTES, STATE_SEARCH_OPEN_DLG
     };
 
+    private static final long SEARCH_DEBOUNCE_MS = 150L;
+
     private int activeTab = TAB_RECORDINGS;
     private final HomeTabSearchState tabSearch = new HomeTabSearchState();
     private boolean suppressSearchWatcher = false;
     private long activeSpeakerProfileId = -1L;
     private String activeSpeakerName = "";
     private int lastFilteredCount = 0;
+    private final int[] cachedTabTotalCount = new int[3];
+    private final AtomicLong recordingsLoadGen = new AtomicLong(0L);
+    private final AtomicLong notesLoadGen = new AtomicLong(0L);
+    private final AtomicLong dialoguesLoadGen = new AtomicLong(0L);
+    final AtomicInteger recordingsRefreshCountForTest = new AtomicInteger(0);
+    final AtomicInteger notesRefreshCountForTest = new AtomicInteger(0);
+    final AtomicInteger dialoguesRefreshCountForTest = new AtomicInteger(0);
+    final AtomicInteger settingsRefreshCountForTest = new AtomicInteger(0);
+    private final Runnable searchDebounceRunnable = this::refreshActiveTab;
 
     // Inline list audio preview player
     private HomeListAudioPlayer listAudioPlayer;
@@ -317,7 +335,7 @@ public class HomeActivity extends AppCompatActivity
     @Override
     protected void onResume() {
         super.onResume();
-        refreshAll();
+        refreshActiveChromeAndTab();
         DeletionFinalizer.PendingUndoNotice notice = DeletionFinalizer.consumePendingUndoNotice();
         if (notice != null) {
             showUndoDeleteSnackbar(notice.entryId, notice.messageRes, notice.remainingMs());
@@ -326,6 +344,7 @@ public class HomeActivity extends AppCompatActivity
 
     @Override
     protected void onStop() {
+        mainHandler.removeCallbacks(searchDebounceRunnable);
         stopListPlayback();
         RecorderService.removeListener(this);
         VoxFlowJobQueue.removeListener(this);
@@ -335,9 +354,21 @@ public class HomeActivity extends AppCompatActivity
 
     @Override
     protected void onDestroy() {
+        mainHandler.removeCallbacks(searchDebounceRunnable);
         stopListPlayback();
         bgExecutor.shutdownNow();
         super.onDestroy();
+    }
+
+    /**
+     * Waits for queued background SQLite tab loads to finish posting to the main handler.
+     * Intended only for instrumentation tests (must NOT be called on the UI thread).
+     */
+    void awaitPendingTabLoadForTest() {
+        try {
+            bgExecutor.submit(() -> {}).get(3, TimeUnit.SECONDS);
+        } catch (Exception ignored) {
+        }
     }
 
     private void bindViews() {
@@ -353,6 +384,26 @@ public class HomeActivity extends AppCompatActivity
         btnRootSearchClear = findViewById(R.id.btn_root_search_clear);
 
         recordingBanner = findViewById(R.id.banner_home_recording);
+
+        View rootHeaderBar = findViewById(R.id.root_header_bar);
+        View bottomNavBar = findViewById(R.id.bottom_nav_bar);
+        SystemBarsHelper.enableEdgeToEdge(
+                this,
+                homeRoot,
+                rootHeaderBar,
+                new View[]{bottomNavBar},
+                false);
+        if (bottomNavBar != null) {
+            ViewCompat.setAccessibilityDelegate(bottomNavBar, new AccessibilityDelegateCompat() {
+                @Override
+                public void onInitializeAccessibilityNodeInfo(@NonNull View host,
+                                                              @NonNull AccessibilityNodeInfoCompat info) {
+                    super.onInitializeAccessibilityNodeInfo(host, info);
+                    info.setCollectionInfo(AccessibilityNodeInfoCompat.CollectionInfoCompat.obtain(
+                            1, 4, false));
+                }
+            });
+        }
         recordingBannerDot = findViewById(R.id.dot_home_recording_banner);
         recordingBannerText = findViewById(R.id.txt_home_recording_banner);
         recordingBannerReturn = findViewById(R.id.txt_home_recording_return);
@@ -500,6 +551,20 @@ public class HomeActivity extends AppCompatActivity
         findViewById(R.id.nav_tab_notes).setOnClickListener(v -> selectTab(TAB_NOTES, true));
         findViewById(R.id.nav_tab_dialogues).setOnClickListener(v -> selectTab(TAB_DIALOGUES, true));
         findViewById(R.id.nav_tab_settings).setOnClickListener(v -> selectTab(TAB_SETTINGS, true));
+        for (int i = 0; i < navTabs.length; i++) {
+            final int tabIdx = i;
+            ViewCompat.setAccessibilityDelegate(navTabs[i], new AccessibilityDelegateCompat() {
+                @Override
+                public void onInitializeAccessibilityNodeInfo(@NonNull View host,
+                                                              @NonNull AccessibilityNodeInfoCompat info) {
+                    super.onInitializeAccessibilityNodeInfo(host, info);
+                    info.setRoleDescription(getString(R.string.a11y_role_tab));
+                    info.setSelected(tabIdx == activeTab);
+                    info.setCollectionItemInfo(AccessibilityNodeInfoCompat.CollectionItemInfoCompat.obtain(
+                            0, 1, tabIdx, 1, false, tabIdx == activeTab));
+                }
+            });
+        }
 
         // Shared header search
         btnRootSearch.setOnClickListener(v -> {
@@ -531,7 +596,12 @@ public class HomeActivity extends AppCompatActivity
                 String q = s == null ? "" : s.toString();
                 setActiveTabQuery(q);
                 btnRootSearchClear.setVisibility(q.isEmpty() ? View.GONE : View.VISIBLE);
-                refreshActiveTab();
+                mainHandler.removeCallbacks(searchDebounceRunnable);
+                if (q.isEmpty()) {
+                    refreshActiveTab();
+                } else {
+                    mainHandler.postDelayed(searchDebounceRunnable, SEARCH_DEBOUNCE_MS);
+                }
             }
         });
 
@@ -634,6 +704,7 @@ public class HomeActivity extends AppCompatActivity
     }
 
     private void closeActiveSearch() {
+        mainHandler.removeCallbacks(searchDebounceRunnable);
         setActiveTabSearchOpen(false);
         setActiveTabQuery("");
         hideKeyboard(inputRootSearch);
@@ -658,17 +729,17 @@ public class HomeActivity extends AppCompatActivity
             case TAB_RECORDINGS:
                 titleRes = R.string.nav_recordings;
                 hintRes = R.string.journal_search_hint_recordings;
-                tabItemCount = store.countByKind(JournalEntry.KIND_RECORDING);
+                tabItemCount = cachedTabTotalCount[TAB_RECORDINGS];
                 break;
             case TAB_NOTES:
                 titleRes = R.string.nav_notes;
                 hintRes = R.string.journal_search_hint_notes;
-                tabItemCount = store.countByKind(JournalEntry.KIND_NOTE);
+                tabItemCount = cachedTabTotalCount[TAB_NOTES];
                 break;
             case TAB_DIALOGUES:
                 titleRes = R.string.nav_dialogues;
                 hintRes = R.string.journal_search_hint_dialogues;
-                tabItemCount = store.countByKind(JournalEntry.KIND_DIALOGUE);
+                tabItemCount = cachedTabTotalCount[TAB_DIALOGUES];
                 break;
             default:
                 titleRes = R.string.nav_settings;
@@ -774,14 +845,14 @@ public class HomeActivity extends AppCompatActivity
         }
     }
 
-    private void refreshAll() {
+    private void refreshActiveChromeAndTab() {
         updateRecordingBanner(RecorderService.isActive(), RecorderService.isPaused(), RecorderService.getElapsedMs());
         refreshQuickStartCards();
-        refreshRecordingsTab();
-        refreshNotesTab();
-        refreshDialoguesTab();
-        refreshSettingsTab();
-        syncRootHeader();
+        refreshActiveTab();
+    }
+
+    private void refreshAll() {
+        refreshActiveChromeAndTab();
     }
 
     private void refreshActiveTab() {
@@ -858,79 +929,94 @@ public class HomeActivity extends AppCompatActivity
     // --- Tab 0: Recordings ---
 
     private void refreshRecordingsTab() {
-        String recQuery = tabSearch.getQuery(TAB_RECORDINGS);
-        List<JournalEntry> all = store.list(JournalEntry.KIND_RECORDING, recQuery);
-        List<JournalEntry> filtered = new ArrayList<>();
-        for (JournalEntry e : all) {
-            if (activeSpeakerProfileId > 0 || !activeSpeakerName.isEmpty()) {
-                List<SpeakerMatcher.RecordingSpeaker> spks =
-                        SpeakerMatcher.decodeRecordingSpeakers(e.speakersJson);
-                if (!SpeakerMatcher.recordingHasSpeaker(spks, activeSpeakerProfileId, activeSpeakerName)) {
-                    continue;
-                }
-            }
-            filtered.add(e);
-        }
-        if (activeTab == TAB_RECORDINGS) {
-            lastFilteredCount = filtered.size();
-        }
+        recordingsRefreshCountForTest.incrementAndGet();
+        final long gen = recordingsLoadGen.incrementAndGet();
+        final String recQuery = tabSearch.getQuery(TAB_RECORDINGS);
+        final long spkProfileId = activeSpeakerProfileId;
+        final String spkName = activeSpeakerName;
+        final boolean hasSpeakerFilter = spkProfileId > 0 || !spkName.isEmpty();
 
-        boolean hasSpeakerFilter = activeSpeakerProfileId > 0 || !activeSpeakerName.isEmpty();
         recSpeakerFilterRow.setVisibility(hasSpeakerFilter ? View.VISIBLE : View.GONE);
         if (hasSpeakerFilter) {
-            recSpeakerFilterChip.setText(getString(R.string.diar_filter_active, activeSpeakerName));
+            recSpeakerFilterChip.setText(getString(R.string.diar_filter_active, spkName));
         }
-
-        renderActiveJobs();
         refreshQuickStartCards();
 
-        listAudioPlayer.clearWaveView();
-        listRecordingsContainer.removeAllViews();
-        boolean searching = tabSearch.hasNonBlankQuery(TAB_RECORDINGS) || hasSpeakerFilter;
-        if (filtered.isEmpty()) {
-            emptyRecordings.setVisibility(View.VISIBLE);
-            if (searching) {
-                emptyRecordingsTitle.setText(R.string.journal_empty_search_title);
-                emptyRecordingsBody.setText(R.string.journal_empty_search_body);
-                emptyRecordingsBody.setVisibility(View.VISIBLE);
-                btnRecSearchAll.setVisibility(View.VISIBLE);
-                btnEmptyRecVoices.setVisibility(View.GONE);
-            } else {
-                emptyRecordingsTitle.setText(R.string.journal_empty_recordings_title);
-                emptyRecordingsBody.setVisibility(View.GONE);
-                btnRecSearchAll.setVisibility(View.GONE);
-                boolean hasProfilesOrDiar = DiarizationModels.isInstalled(this)
-                        || !store.listSpeakerProfiles().isEmpty();
-                btnEmptyRecVoices.setVisibility(hasProfilesOrDiar ? View.VISIBLE : View.GONE);
-            }
-        } else {
-            emptyRecordings.setVisibility(View.GONE);
-            String lastBucket = "";
-            for (JournalEntry entry : filtered) {
-                String bucket = rowBuilder.dateGroupHeader(entry.updatedAt);
-                if (!bucket.equals(lastBucket)) {
-                    boolean first = lastBucket.isEmpty();
-                    lastBucket = bucket;
-                    listRecordingsContainer.addView(rowBuilder.makeDateGroupHeader(bucket, first));
+        bgExecutor.execute(() -> {
+            List<JournalEntry> all = store.list(JournalEntry.KIND_RECORDING, recQuery);
+            List<JournalEntry> filtered = new ArrayList<>(all.size());
+            for (JournalEntry e : all) {
+                if (hasSpeakerFilter) {
+                    List<SpeakerMatcher.RecordingSpeaker> spks =
+                            SpeakerMatcher.decodeRecordingSpeakers(e.speakersJson);
+                    if (!SpeakerMatcher.recordingHasSpeaker(spks, spkProfileId, spkName)) {
+                        continue;
+                    }
                 }
-                listRecordingsContainer.addView(rowBuilder.buildRecordingRow(
-                        entry,
-                        tabSearch.getQuery(TAB_RECORDINGS),
-                        listAudioPlayer,
-                        new HomeFeedRowBuilder.RecordingRowCallbacks() {
-                            @Override public void onTogglePlayback(JournalEntry e) { toggleListAudioPlayback(e); }
-                            @Override public void onOpenRecording(long id) { openRecording(id); }
-                            @Override public void onShowMenu(View anchor, JournalEntry e) { showRecordingMenu(anchor, e); }
-                        }));
+                filtered.add(e);
             }
-        }
-        if (activeTab == TAB_RECORDINGS) syncRootHeader();
+            int totalCount = recQuery.trim().isEmpty()
+                    ? all.size()
+                    : store.countByKind(JournalEntry.KIND_RECORDING);
+            List<JournalStore.BackgroundJob> interrupted =
+                    store.listJobsByStatus(JournalStore.BackgroundJob.STATUS_INTERRUPTED);
+            boolean hasProfilesOrDiar = DiarizationModels.isInstalled(this)
+                    || !store.listSpeakerProfiles().isEmpty();
+
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed() || gen != recordingsLoadGen.get()) return;
+                cachedTabTotalCount[TAB_RECORDINGS] = totalCount;
+                if (activeTab == TAB_RECORDINGS) {
+                    lastFilteredCount = filtered.size();
+                }
+
+                renderActiveJobs(interrupted);
+
+                listAudioPlayer.clearWaveView();
+                listRecordingsContainer.removeAllViews();
+                boolean searching = tabSearch.hasNonBlankQuery(TAB_RECORDINGS) || hasSpeakerFilter;
+                if (filtered.isEmpty()) {
+                    emptyRecordings.setVisibility(View.VISIBLE);
+                    if (searching) {
+                        emptyRecordingsTitle.setText(R.string.journal_empty_search_title);
+                        emptyRecordingsBody.setText(R.string.journal_empty_search_body);
+                        emptyRecordingsBody.setVisibility(View.VISIBLE);
+                        btnRecSearchAll.setVisibility(View.VISIBLE);
+                        btnEmptyRecVoices.setVisibility(View.GONE);
+                    } else {
+                        emptyRecordingsTitle.setText(R.string.journal_empty_recordings_title);
+                        emptyRecordingsBody.setVisibility(View.GONE);
+                        btnRecSearchAll.setVisibility(View.GONE);
+                        btnEmptyRecVoices.setVisibility(hasProfilesOrDiar ? View.VISIBLE : View.GONE);
+                    }
+                } else {
+                    emptyRecordings.setVisibility(View.GONE);
+                    String lastBucket = "";
+                    for (JournalEntry entry : filtered) {
+                        String bucket = rowBuilder.dateGroupHeader(entry.updatedAt);
+                        if (!bucket.equals(lastBucket)) {
+                            boolean first = lastBucket.isEmpty();
+                            lastBucket = bucket;
+                            listRecordingsContainer.addView(rowBuilder.makeDateGroupHeader(bucket, first));
+                        }
+                        listRecordingsContainer.addView(rowBuilder.buildRecordingRow(
+                                entry,
+                                recQuery,
+                                listAudioPlayer,
+                                new HomeFeedRowBuilder.RecordingRowCallbacks() {
+                                    @Override public void onTogglePlayback(JournalEntry e) { toggleListAudioPlayback(e); }
+                                    @Override public void onOpenRecording(long id) { openRecording(id); }
+                                    @Override public void onShowMenu(View anchor, JournalEntry e) { showRecordingMenu(anchor, e); }
+                                }));
+                    }
+                }
+                if (activeTab == TAB_RECORDINGS) syncRootHeader();
+            });
+        });
     }
 
-    private void renderActiveJobs() {
+    private void renderActiveJobs(List<JournalStore.BackgroundJob> interrupted) {
         List<VoxFlowJobQueue.JobSnapshot> active = VoxFlowJobQueue.listActiveSnapshots();
-        List<JournalStore.BackgroundJob> interrupted =
-                store.listJobsByStatus(JournalStore.BackgroundJob.STATUS_INTERRUPTED);
         rowBuilder.renderActiveJobs(recJobsContainer, store, active, interrupted,
                 new HomeFeedRowBuilder.JobCallbacks() {
                     @Override public void onCancelJob(String jobId) {
@@ -1025,57 +1111,71 @@ public class HomeActivity extends AppCompatActivity
     // --- Tab 1: Notes ---
 
     private void refreshNotesTab() {
-        List<JournalEntry> notes = store.list(JournalEntry.KIND_NOTE, tabSearch.getQuery(TAB_NOTES));
-        if (activeTab == TAB_NOTES) {
-            lastFilteredCount = notes.size();
-        }
+        notesRefreshCountForTest.incrementAndGet();
+        final long gen = notesLoadGen.incrementAndGet();
+        final String query = tabSearch.getQuery(TAB_NOTES);
 
-        // Unsaved new-note drafts recovery banner
-        notesDraftsContainer.removeAllViews();
-        List<JournalStore.NoteDraft> drafts = store.listUnsavedNewDrafts();
-        for (JournalStore.NoteDraft draft : drafts) {
-            if (draft.title.trim().isEmpty() && draft.body.trim().isEmpty()) continue;
-            notesDraftsContainer.addView(rowBuilder.buildDraftBannerCard(draft, () -> {
-                Intent i = new Intent(this, NoteEditorActivity.class);
-                i.putExtra(NoteEditorActivity.EXTRA_DRAFT_UUID, draft.draftUuid);
-                startActivity(i);
-            }));
-        }
+        bgExecutor.execute(() -> {
+            List<JournalEntry> notes = store.list(JournalEntry.KIND_NOTE, query);
+            int totalCount = query.trim().isEmpty()
+                    ? notes.size()
+                    : store.countByKind(JournalEntry.KIND_NOTE);
+            List<JournalStore.NoteDraft> drafts = store.listUnsavedNewDrafts();
 
-        listNotesContainer.removeAllViews();
-        boolean searching = tabSearch.hasNonBlankQuery(TAB_NOTES);
-        if (notes.isEmpty()) {
-            emptyNotes.setVisibility(View.VISIBLE);
-            emptyNotesTitle.setText(searching ? R.string.journal_empty_search_title : R.string.journal_empty_notes_title);
-            btnNotesSearchAll.setVisibility(searching ? View.VISIBLE : View.GONE);
-        } else {
-            emptyNotes.setVisibility(View.GONE);
-            String lastBucket = "";
-            LinearLayout groupCard = null;
-            for (JournalEntry entry : notes) {
-                String bucket = rowBuilder.dateGroupHeader(entry.updatedAt);
-                if (!bucket.equals(lastBucket)) {
-                    boolean first = lastBucket.isEmpty();
-                    lastBucket = bucket;
-                    listNotesContainer.addView(rowBuilder.makeDateGroupHeader(bucket, first));
-                    groupCard = rowBuilder.makeGroupCardContainer();
-                    listNotesContainer.addView(groupCard);
-                } else if (groupCard != null) {
-                    groupCard.addView(rowBuilder.makeInsetDivider());
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed() || gen != notesLoadGen.get()) return;
+                cachedTabTotalCount[TAB_NOTES] = totalCount;
+                if (activeTab == TAB_NOTES) {
+                    lastFilteredCount = notes.size();
                 }
-                if (groupCard != null) {
-                    groupCard.addView(rowBuilder.buildNoteGroupRow(entry, new HomeFeedRowBuilder.NoteRowCallbacks() {
-                        @Override public void onOpenNote(long id) {
-                            Intent i = new Intent(HomeActivity.this, NoteEditorActivity.class);
-                            i.putExtra(NoteEditorActivity.EXTRA_ENTRY_ID, id);
-                            startActivity(i);
-                        }
-                        @Override public void onShowMenu(View anchor, JournalEntry e) { showNoteMenu(anchor, e); }
+
+                // Unsaved new-note drafts recovery banner
+                notesDraftsContainer.removeAllViews();
+                for (JournalStore.NoteDraft draft : drafts) {
+                    if (draft.title.trim().isEmpty() && draft.body.trim().isEmpty()) continue;
+                    notesDraftsContainer.addView(rowBuilder.buildDraftBannerCard(draft, () -> {
+                        Intent i = new Intent(this, NoteEditorActivity.class);
+                        i.putExtra(NoteEditorActivity.EXTRA_DRAFT_UUID, draft.draftUuid);
+                        startActivity(i);
                     }));
                 }
-            }
-        }
-        if (activeTab == TAB_NOTES) syncRootHeader();
+
+                listNotesContainer.removeAllViews();
+                boolean searching = tabSearch.hasNonBlankQuery(TAB_NOTES);
+                if (notes.isEmpty()) {
+                    emptyNotes.setVisibility(View.VISIBLE);
+                    emptyNotesTitle.setText(searching ? R.string.journal_empty_search_title : R.string.journal_empty_notes_title);
+                    btnNotesSearchAll.setVisibility(searching ? View.VISIBLE : View.GONE);
+                } else {
+                    emptyNotes.setVisibility(View.GONE);
+                    String lastBucket = "";
+                    LinearLayout groupCard = null;
+                    for (JournalEntry entry : notes) {
+                        String bucket = rowBuilder.dateGroupHeader(entry.updatedAt);
+                        if (!bucket.equals(lastBucket)) {
+                            boolean first = lastBucket.isEmpty();
+                            lastBucket = bucket;
+                            listNotesContainer.addView(rowBuilder.makeDateGroupHeader(bucket, first));
+                            groupCard = rowBuilder.makeGroupCardContainer();
+                            listNotesContainer.addView(groupCard);
+                        } else if (groupCard != null) {
+                            groupCard.addView(rowBuilder.makeInsetDivider());
+                        }
+                        if (groupCard != null) {
+                            groupCard.addView(rowBuilder.buildNoteGroupRow(entry, new HomeFeedRowBuilder.NoteRowCallbacks() {
+                                @Override public void onOpenNote(long id) {
+                                    Intent i = new Intent(HomeActivity.this, NoteEditorActivity.class);
+                                    i.putExtra(NoteEditorActivity.EXTRA_ENTRY_ID, id);
+                                    startActivity(i);
+                                }
+                                @Override public void onShowMenu(View anchor, JournalEntry e) { showNoteMenu(anchor, e); }
+                            }));
+                        }
+                    }
+                }
+                if (activeTab == TAB_NOTES) syncRootHeader();
+            });
+        });
     }
 
     private void showNoteMenu(View anchor, JournalEntry entry) {
@@ -1099,52 +1199,66 @@ public class HomeActivity extends AppCompatActivity
     // --- Tab 2: Dialogues ---
 
     private void refreshDialoguesTab() {
-        List<JournalEntry> dialogues = store.list(JournalEntry.KIND_DIALOGUE, tabSearch.getQuery(TAB_DIALOGUES));
-        if (activeTab == TAB_DIALOGUES) {
-            lastFilteredCount = dialogues.size();
-        }
+        dialoguesRefreshCountForTest.incrementAndGet();
+        final long gen = dialoguesLoadGen.incrementAndGet();
+        final String query = tabSearch.getQuery(TAB_DIALOGUES);
 
-        listDialoguesContainer.removeAllViews();
-        boolean searching = tabSearch.hasNonBlankQuery(TAB_DIALOGUES);
-        if (dialogues.isEmpty()) {
-            emptyDialogues.setVisibility(View.VISIBLE);
-            if (searching) {
-                emptyDialoguesTitle.setText(R.string.journal_empty_search_title);
-                emptyDialoguesBody.setText(R.string.journal_empty_search_body);
-                btnDialoguesSearchAll.setVisibility(View.VISIBLE);
-            } else {
-                emptyDialoguesTitle.setText(R.string.journal_empty_dialogues_title);
-                emptyDialoguesBody.setText(R.string.journal_empty_dialogues_body);
-                btnDialoguesSearchAll.setVisibility(View.GONE);
-            }
-        } else {
-            emptyDialogues.setVisibility(View.GONE);
-            String lastBucket = "";
-            LinearLayout groupCard = null;
-            for (JournalEntry entry : dialogues) {
-                String bucket = rowBuilder.dateGroupHeader(entry.updatedAt);
-                if (!bucket.equals(lastBucket)) {
-                    boolean first = lastBucket.isEmpty();
-                    lastBucket = bucket;
-                    listDialoguesContainer.addView(rowBuilder.makeDateGroupHeader(bucket, first));
-                    groupCard = rowBuilder.makeGroupCardContainer();
-                    listDialoguesContainer.addView(groupCard);
-                } else if (groupCard != null) {
-                    groupCard.addView(rowBuilder.makeInsetDivider());
+        bgExecutor.execute(() -> {
+            List<JournalEntry> dialogues = store.list(JournalEntry.KIND_DIALOGUE, query);
+            int totalCount = query.trim().isEmpty()
+                    ? dialogues.size()
+                    : store.countByKind(JournalEntry.KIND_DIALOGUE);
+
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed() || gen != dialoguesLoadGen.get()) return;
+                cachedTabTotalCount[TAB_DIALOGUES] = totalCount;
+                if (activeTab == TAB_DIALOGUES) {
+                    lastFilteredCount = dialogues.size();
                 }
-                if (groupCard != null) {
-                    groupCard.addView(rowBuilder.buildDialogueGroupRow(entry, new HomeFeedRowBuilder.DialogueRowCallbacks() {
-                        @Override public void onOpenDialogue(long id) {
-                            Intent i = new Intent(HomeActivity.this, DialogueDetailActivity.class);
-                            i.putExtra(DialogueDetailActivity.EXTRA_ENTRY_ID, id);
-                            startActivity(i);
+
+                listDialoguesContainer.removeAllViews();
+                boolean searching = tabSearch.hasNonBlankQuery(TAB_DIALOGUES);
+                if (dialogues.isEmpty()) {
+                    emptyDialogues.setVisibility(View.VISIBLE);
+                    if (searching) {
+                        emptyDialoguesTitle.setText(R.string.journal_empty_search_title);
+                        emptyDialoguesBody.setText(R.string.journal_empty_search_body);
+                        btnDialoguesSearchAll.setVisibility(View.VISIBLE);
+                    } else {
+                        emptyDialoguesTitle.setText(R.string.journal_empty_dialogues_title);
+                        emptyDialoguesBody.setText(R.string.journal_empty_dialogues_body);
+                        btnDialoguesSearchAll.setVisibility(View.GONE);
+                    }
+                } else {
+                    emptyDialogues.setVisibility(View.GONE);
+                    String lastBucket = "";
+                    LinearLayout groupCard = null;
+                    for (JournalEntry entry : dialogues) {
+                        String bucket = rowBuilder.dateGroupHeader(entry.updatedAt);
+                        if (!bucket.equals(lastBucket)) {
+                            boolean first = lastBucket.isEmpty();
+                            lastBucket = bucket;
+                            listDialoguesContainer.addView(rowBuilder.makeDateGroupHeader(bucket, first));
+                            groupCard = rowBuilder.makeGroupCardContainer();
+                            listDialoguesContainer.addView(groupCard);
+                        } else if (groupCard != null) {
+                            groupCard.addView(rowBuilder.makeInsetDivider());
                         }
-                        @Override public void onShowMenu(View anchor, JournalEntry e) { showDialogueMenu(anchor, e); }
-                    }));
+                        if (groupCard != null) {
+                            groupCard.addView(rowBuilder.buildDialogueGroupRow(entry, new HomeFeedRowBuilder.DialogueRowCallbacks() {
+                                @Override public void onOpenDialogue(long id) {
+                                    Intent i = new Intent(HomeActivity.this, DialogueDetailActivity.class);
+                                    i.putExtra(DialogueDetailActivity.EXTRA_ENTRY_ID, id);
+                                    startActivity(i);
+                                }
+                                @Override public void onShowMenu(View anchor, JournalEntry e) { showDialogueMenu(anchor, e); }
+                            }));
+                        }
+                    }
                 }
-            }
-        }
-        if (activeTab == TAB_DIALOGUES) syncRootHeader();
+                if (activeTab == TAB_DIALOGUES) syncRootHeader();
+            });
+        });
     }
 
     private void showDialogueMenu(View anchor, JournalEntry entry) {
@@ -1234,6 +1348,7 @@ public class HomeActivity extends AppCompatActivity
     // --- Tab 3: Settings ---
 
     private void refreshSettingsTab() {
+        settingsRefreshCountForTest.incrementAndGet();
         boolean kbReady = isKeyboardEnabled() && isKeyboardSelected() && hasMicPermission();
         keyboardStatus.setText(kbReady ? getString(R.string.app_name) : getString(R.string.settings_setup_action));
 
