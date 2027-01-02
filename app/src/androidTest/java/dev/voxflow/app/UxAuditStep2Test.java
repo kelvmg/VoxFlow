@@ -100,7 +100,7 @@ public class UxAuditStep2Test {
                 // A-05: status bar icons match light/dark theme
                 WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(
                         act.getWindow(), act.getWindow().getDecorView());
-                assertEquals(!SystemBarsHelper.isNightMode(act),
+                assertEquals(!ActivityChrome.isNightMode(act),
                         controller.isAppearanceLightStatusBars());
             });
         } finally {

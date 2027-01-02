@@ -312,11 +312,11 @@ final class RecordingTranscriptCardsController {
                     Haptics.keyTap(v);
                     host.onReassignTurnSpeaker(turn);
                 });
-                TouchTargetHelper.expandTouchTarget(holder.itemView, holder.speakerBtn, 48);
+                TouchDelegateGroup.expandSingleTarget(holder.itemView, holder.speakerBtn, 48);
             } else {
                 holder.speakerBtn.setVisibility(View.GONE);
                 holder.speakerBtn.setOnClickListener(null);
-                TouchTargetHelper.clearTouchTarget(holder.itemView);
+                TouchDelegateGroup.clearSingleTarget(holder.itemView);
             }
 
             if (!searchQuery.isEmpty()) {

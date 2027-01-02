@@ -26,6 +26,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Builds the list rows, grouped cards, active/interrupted background job cards,
@@ -65,7 +66,7 @@ final class HomeFeedRowBuilder {
     }
 
     void renderActiveJobs(LinearLayout container,
-                          JournalStore store,
+                          Map<Long, JournalEntry> entriesById,
                           List<VoxFlowJobQueue.JobSnapshot> active,
                           List<JournalStore.BackgroundJob> interrupted,
                           JobCallbacks callbacks) {
@@ -77,7 +78,7 @@ final class HomeFeedRowBuilder {
                 com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158);
 
         for (VoxFlowJobQueue.JobSnapshot snap : active) {
-            JournalEntry entry = store.getById(snap.entryId);
+            JournalEntry entry = entriesById != null ? entriesById.get(snap.entryId) : null;
             if (entry == null) continue;
             LinearLayout card = makeCardLayout(d);
             LinearLayout top = new LinearLayout(context);
@@ -123,7 +124,7 @@ final class HomeFeedRowBuilder {
 
         for (JournalStore.BackgroundJob job : interrupted) {
             if (!JournalStore.BackgroundJob.KIND_TRANSCRIBE.equals(job.kind)) continue;
-            JournalEntry entry = store.getById(job.entryId);
+            JournalEntry entry = entriesById != null ? entriesById.get(job.entryId) : null;
             if (entry == null || !entry.hasAudio()) continue;
             LinearLayout card = makeCardLayout(d);
             card.setBackgroundResource(R.drawable.bg_banner_warn);

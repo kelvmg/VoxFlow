@@ -1444,61 +1444,13 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         return true;
     }
 
-    @SuppressWarnings("deprecation")
     private void setupEdgeToEdgeInsets() {
         View root = findViewById(R.id.recording_detail_root);
         View topBar = findViewById(R.id.recording_detail_top_bar);
         View coordinator = findViewById(R.id.recording_detail_coordinator);
         if (root == null || topBar == null) return;
-        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
-        getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
-        SystemBarsHelper.syncSystemBarIcons(this);
-
-        final int rootBaseLeft = root.getPaddingLeft();
-        final int rootBaseRight = root.getPaddingRight();
-        final int topBaseTop = topBar.getPaddingTop();
-        final int dockBaseBottom = playerCard != null ? playerCard.getPaddingBottom() : 0;
-        final int coordBaseBottom = coordinator != null ? coordinator.getPaddingBottom() : 0;
-
-        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
-            Insets topCutout = insets.getInsets(
-                    WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.displayCutout());
-            Insets sysBars = insets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            Insets navBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
-            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
-
-            v.setPadding(
-                    rootBaseLeft + sysBars.left,
-                    v.getPaddingTop(),
-                    rootBaseRight + sysBars.right,
-                    v.getPaddingBottom());
-            topBar.setPadding(
-                    topBar.getPaddingLeft(),
-                    topBaseTop + topCutout.top,
-                    topBar.getPaddingRight(),
-                    topBar.getPaddingBottom());
-
-            int bottomInset = Math.max(navBars.bottom, ime.bottom);
-            boolean dockVisible = playerCard != null && playerCard.getVisibility() == View.VISIBLE;
-            if (playerCard != null) {
-                playerCard.setPadding(
-                        playerCard.getPaddingLeft(),
-                        playerCard.getPaddingTop(),
-                        playerCard.getPaddingRight(),
-                        dockBaseBottom + (dockVisible ? bottomInset : 0));
-            }
-            if (coordinator != null) {
-                coordinator.setPadding(
-                        coordinator.getPaddingLeft(),
-                        coordinator.getPaddingTop(),
-                        coordinator.getPaddingRight(),
-                        coordBaseBottom + (dockVisible ? 0 : bottomInset));
-            }
-            return insets;
-        });
-        ViewCompat.requestApplyInsets(root);
+        ActivityChrome.enableEdgeToEdgeWithOptionalDock(
+                this, root, topBar, playerCard, coordinator, true);
     }
 
     private void showRecordingOverflowMenu(View anchor) {

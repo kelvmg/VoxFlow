@@ -135,7 +135,7 @@ public class CommonRulesActivity extends AppCompatActivity {
     private void bindSwitchRow(int rowId, MaterialSwitch sw) {
         View row = findViewById(rowId);
         row.setOnClickListener(v -> sw.toggle());
-        TouchTargetHelper.bindSwitchRow(row, sw);
+        ActivityChrome.bindSwitchRow(row, sw);
         sw.setOnCheckedChangeListener((btn, checked) -> {
             if (syncingSwitches) return;
             CommonRulesBuilder.Options opts = new CommonRulesBuilder.Options(
