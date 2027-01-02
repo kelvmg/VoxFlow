@@ -53,6 +53,12 @@ final class RecordingDocumentSession {
         void clearFinishedEntrySnapshot(long entryId);
     }
 
+    interface AiRunner {
+        PostProcessor.Task run(String text, PostProcessor.Config config,
+                               boolean forceEnable, boolean allowTranslation,
+                               PostProcessor.Callback callback);
+    }
+
     interface AiCallbacks {
         boolean isUiDestroyed();
         String getLiveSummaryEditorText();
@@ -246,6 +252,7 @@ final class RecordingDocumentSession {
     private final DocumentStore store;
     private final JobBridge jobs;
     private final AiExecutionGateway gateway;
+    private final AiRunner aiRunner;
 
     @Nullable private JournalEntry entry;
     private boolean deleted = false;
@@ -263,10 +270,19 @@ final class RecordingDocumentSession {
                              @NonNull DocumentStore store,
                              @NonNull JobBridge jobs,
                              @NonNull AiExecutionGateway gateway) {
+        this(entryId, store, jobs, gateway, gateway::run);
+    }
+
+    RecordingDocumentSession(long entryId,
+                             @NonNull DocumentStore store,
+                             @NonNull JobBridge jobs,
+                             @NonNull AiExecutionGateway gateway,
+                             @NonNull AiRunner aiRunner) {
         this.entryId = entryId;
         this.store = store;
         this.jobs = jobs;
         this.gateway = gateway;
+        this.aiRunner = aiRunner;
     }
 
     static RecordingDocumentSession createProduction(Context context, long entryId) {
@@ -446,18 +462,35 @@ final class RecordingDocumentSession {
 
     // ---- Background transcription job reconciliation ----
 
+    /**
+     * Pulls the authoritative latest snapshot from the queue/SQLite (e.g. on
+     * {@code onStart}/{@code onResume}). Unlike listener notifications, an
+     * authoritative queue snapshot always reconciles a stale {@code activeJobId}
+     * even if the job was superseded while the screen was stopped.
+     */
     JobUpdateResult syncJobSnapshot(String liveSummary) {
         VoxFlowJobQueue.JobSnapshot snap = jobs.getSnapshotForEntry(entryId);
         if (snap == null) return JobUpdateResult.ignored();
-        return handleJobSnapshot(snap, liveSummary);
+        return applyAuthoritativeJobSnapshot(snap, liveSummary);
     }
 
+    /**
+     * Handles an asynchronous listener push notification, ignoring late
+     * terminal events from superseded jobs while a newer job is active.
+     */
     JobUpdateResult handleJobSnapshot(@Nullable VoxFlowJobQueue.JobSnapshot snap, String liveSummary) {
         if (snap == null || snap.entryId != entryId) {
             return JobUpdateResult.ignored();
         }
-        // Ignore late terminal notifications from superseded jobs for this same entry.
         if (activeJobId != null && !activeJobId.equals(snap.jobId) && !snap.isActive()) {
+            return JobUpdateResult.ignored();
+        }
+        return applyAuthoritativeJobSnapshot(snap, liveSummary);
+    }
+
+    private JobUpdateResult applyAuthoritativeJobSnapshot(@Nullable VoxFlowJobQueue.JobSnapshot snap,
+                                                          String liveSummary) {
+        if (snap == null || snap.entryId != entryId) {
             return JobUpdateResult.ignored();
         }
 
@@ -518,14 +551,17 @@ final class RecordingDocumentSession {
     private String resolveRestoredPreRetranscribeTranscript() {
         String restored = preRetranscribeTranscript;
         preRetranscribeTranscript = null;
-        if (restored == null) {
-            JournalEntry live = store.getById(entryId);
-            if (live != null) restored = live.body;
-        }
         if (restored != null) {
-            lastPersistedTranscript = restored;
+            // Keep lastPersistedTranscript aligned with what is actually stored in SQLite
+            // so an unsaved manual draft restored after a failed pre-enqueue save stays dirty.
+            return restored;
         }
-        return restored;
+        JournalEntry live = store.getById(entryId);
+        if (live != null) {
+            lastPersistedTranscript = live.body;
+            return live.body;
+        }
+        return null;
     }
 
     // ---- Tasks & Summary Markdown sync ----
@@ -598,7 +634,8 @@ final class RecordingDocumentSession {
             long matchedProfileId,
             boolean applyToAllOfOldSpeaker,
             boolean rememberVoice) {
-        if (entry == null || newSpeakerName == null || newSpeakerName.trim().isEmpty()) return null;
+        if (entry == null || activeJobId != null
+                || newSpeakerName == null || newSpeakerName.trim().isEmpty()) return null;
         String cleanName = newSpeakerName.trim();
         boolean isGenericTarget = SpeakerMatcher.isGenericSpeakerName(cleanName);
         boolean effectiveRemember = rememberVoice && !isGenericTarget;
@@ -701,8 +738,12 @@ final class RecordingDocumentSession {
             }
         }
 
-        store.updateRecordingSpeakers(entryId, SpeakerMatcher.encodeRecordingSpeakers(speakers));
+        boolean speakersSaved = store.updateRecordingSpeakers(
+                entryId, SpeakerMatcher.encodeRecordingSpeakers(speakers));
         entry = store.getById(entryId);
+        if (!speakersSaved) {
+            return null;
+        }
         String tsLabel = turn.hasTimestamp() ? turn.timestampLabel : "#" + (turn.index + 1);
         return new SpeakerAssignmentResult(
                 updatedTranscript, canRenameAll, oldName, cleanName,
@@ -711,13 +752,15 @@ final class RecordingDocumentSession {
 
     boolean applySpeakerRename(String updatedTranscript,
                                List<SpeakerMatcher.RecordingSpeaker> updatedSpeakers) {
+        if (activeJobId != null) return false;
         if (!store.updateRecordingTranscript(entryId, null, updatedTranscript, null)) {
             return false;
         }
         lastPersistedTranscript = updatedTranscript;
-        store.updateRecordingSpeakers(entryId, SpeakerMatcher.encodeRecordingSpeakers(updatedSpeakers));
+        boolean speakersSaved = store.updateRecordingSpeakers(
+                entryId, SpeakerMatcher.encodeRecordingSpeakers(updatedSpeakers));
         entry = store.getById(entryId);
-        return true;
+        return speakersSaved;
     }
 
     @Nullable
@@ -726,7 +769,7 @@ final class RecordingDocumentSession {
                                              int pos,
                                              String currentTranscript,
                                              String defaultSpeakerPrefix) {
-        if (entry == null || pos < 0 || pos >= speakers.size()) return null;
+        if (entry == null || activeJobId != null || pos < 0 || pos >= speakers.size()) return null;
         SpeakerMatcher.RecordingSpeaker spk = speakers.get(pos);
         String oldName = spk.name;
         String genericLabel = SpeakerMatcher.nextAvailableGenericName(
@@ -745,8 +788,12 @@ final class RecordingDocumentSession {
         spk.matchConfidence = 0f;
 
         lastPersistedTranscript = updatedTranscript;
-        store.updateRecordingSpeakers(entryId, SpeakerMatcher.encodeRecordingSpeakers(speakers));
+        boolean speakersSaved = store.updateRecordingSpeakers(
+                entryId, SpeakerMatcher.encodeRecordingSpeakers(speakers));
         entry = store.getById(entryId);
+        if (!speakersSaved) {
+            return null;
+        }
         return new SpeakerResetResult(oldName, genericLabel, updatedTranscript);
     }
 
@@ -786,8 +833,7 @@ final class RecordingDocumentSession {
         if (aiTask != null) {
             return AiPrepareResult.simple(AiPrepareStatus.ALREADY_RUNNING);
         }
-        if (gateway.prepareConsent(AiExecutionGateway.ConsentScope.RECORDING_AI,
-                "", AI_SUMMARY_TIMEOUT_MS, true).isNotConfigured()) {
+        if (!gateway.isConfigured()) {
             return AiPrepareResult.simple(AiPrepareStatus.NOT_CONFIGURED);
         }
         String sourceText = liveTranscript == null ? "" : liveTranscript.trim();
@@ -837,7 +883,7 @@ final class RecordingDocumentSession {
         final String priorSummary = priorSummaryRaw == null ? "" : priorSummaryRaw.trim();
 
         callbacks.onAiStarted();
-        aiTask = gateway.run(sourceText, config, true, true, (resultText, error) -> {
+        aiTask = aiRunner.run(sourceText, config, true, true, (resultText, error) -> {
             if (reqId != aiRequestSeq) return;
             aiTask = null;
             if (callbacks.isUiDestroyed() || deleted) return;

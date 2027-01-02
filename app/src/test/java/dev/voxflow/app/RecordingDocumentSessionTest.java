@@ -50,6 +50,7 @@ public class RecordingDocumentSessionTest {
         @Nullable File audioFile;
         boolean transcriptWriteSucceeds = true;
         boolean summaryWriteSucceeds = true;
+        boolean speakerWriteSucceeds = true;
         boolean revisionMatchSucceeds = true;
         int transcriptWriteCalls = 0;
         int summaryWriteCalls = 0;
@@ -91,7 +92,7 @@ public class RecordingDocumentSessionTest {
         @Override
         public boolean updateRecordingSpeakers(long id, String speakersJson) {
             speakerWriteCalls++;
-            if (entry == null || entry.id != id) return false;
+            if (!speakerWriteSucceeds || entry == null || entry.id != id) return false;
             entry = new JournalEntry(
                     entry.id, entry.kind, entry.title, entry.body,
                     entry.summary, entry.summaryTemplate,
@@ -223,9 +224,12 @@ public class RecordingDocumentSessionTest {
                 @Override public long getTranslationEpoch() { return 1L; }
                 @Override public String getSelectedTranslationLanguage() { return ""; }
                 @Override public boolean hasScopeConsent(AiExecutionGateway.ConsentScope scope, String expectedRecipient) {
-                    return hasRecordingConsent && recipientKey.equals(expectedRecipient);
+                    return scope == AiExecutionGateway.ConsentScope.RECORDING_AI
+                            && hasRecordingConsent
+                            && recipientKey.equals(expectedRecipient);
                 }
                 @Override public boolean recordScopeConsent(AiExecutionGateway.ConsentScope scope, String expectedRecipient) {
+                    if (scope != AiExecutionGateway.ConsentScope.RECORDING_AI) return false;
                     hasRecordingConsent = true;
                     return true;
                 }
@@ -319,50 +323,88 @@ public class RecordingDocumentSessionTest {
         assertEquals("Summary edits must still persist while ASR job is active",
                 sumBefore + 1, h.store.summaryWriteCalls);
 
-        // 5. Soft-deleted recording skips all persistence
+        // 5. Soft-deleted recording skips BOTH transcript and summary persistence even when idle.
+        h.session.handleJobSnapshot(new VoxFlowJobQueue.JobSnapshot(
+                "job-running", 42L, JournalStore.BackgroundJob.STATUS_CANCELLED, 0, 0, "", ""),
+                "Новая правка сводки");
+        assertFalse(h.session.isTranscriptionRunning());
+        int trIdleBefore = h.store.transcriptWriteCalls;
+        int sumIdleBefore = h.store.summaryWriteCalls;
         h.session.setDeleted(true);
-        assertTrue(h.session.persistEditsIfChanged("x", "y"));
-        assertEquals(sumBefore + 1, h.store.summaryWriteCalls);
+        assertTrue(h.session.persistEditsIfChanged("новая расшифровка", "новая сводка"));
+        assertEquals(trIdleBefore, h.store.transcriptWriteCalls);
+        assertEquals(sumIdleBefore, h.store.summaryWriteCalls);
     }
 
     @Test
-    public void jobSnapshotReconciliationHandlesSupersededInterruptedCompletedCancelledAndFailed() {
+    public void jobSnapshotReconciliationHandlesSupersededSyncInterruptedCompletedCancelledAndFailed() {
         Harness h = new Harness(sampleEntry("Старый текст", "Старая сводка", "", ""));
 
         String jobId = h.session.enqueueTranscription(TEST_MODEL, "Старый текст", "Старая сводка");
         assertEquals("job-1", jobId);
         assertTrue(h.session.isTranscriptionRunning());
 
-        // Late terminal event from an older superseded job must be ignored while job-1 is active.
+        // Late terminal listener event from an older superseded job must be ignored while job-1 is active.
         RecordingDocumentSession.JobUpdateResult late = h.session.handleJobSnapshot(
                 new VoxFlowJobQueue.JobSnapshot("job-0", 42L, JournalStore.BackgroundJob.STATUS_CANCELLED, 0, 0, "", ""),
                 "Старая сводка");
         assertEquals(RecordingDocumentSession.JobOutcome.IGNORED, late.outcome);
         assertEquals("job-1", h.session.getActiveJobId());
 
+        // Explicit syncJobSnapshot() reconciles against authoritative queue state even when
+        // job-1 was superseded by a completed job-B while the listener was detached (F1).
+        h.store.updateRecordingTranscript(42L, null, "Текст от нового задания B", "GigaAM");
+        h.jobs.currentSnapshot = new VoxFlowJobQueue.JobSnapshot(
+                "job-B", 42L, JournalStore.BackgroundJob.STATUS_COMPLETED, 1, 1, "", "");
+        RecordingDocumentSession.JobUpdateResult synced = h.session.syncJobSnapshot("Старая сводка");
+        assertEquals(RecordingDocumentSession.JobOutcome.COMPLETED, synced.outcome);
+        assertFalse("Sync with completed job-B must clear stale activeJobId",
+                h.session.isTranscriptionRunning());
+        assertEquals("Текст от нового задания B", h.session.getEntry().body);
+
         // Interrupted status clears activeJobId so manual edits become saveable again.
+        h.session.enqueueTranscription(TEST_MODEL, "Текст от нового задания B", "Старая сводка");
         RecordingDocumentSession.JobUpdateResult interrupted = h.session.handleJobSnapshot(
-                new VoxFlowJobQueue.JobSnapshot("job-1", 42L, JournalStore.BackgroundJob.STATUS_INTERRUPTED, 0, 0, "", ""),
+                new VoxFlowJobQueue.JobSnapshot("job-2", 42L, JournalStore.BackgroundJob.STATUS_INTERRUPTED, 0, 0, "", ""),
                 "Старая сводка");
         assertEquals(RecordingDocumentSession.JobOutcome.INTERRUPTED, interrupted.outcome);
         assertFalse(h.session.isTranscriptionRunning());
-        assertEquals("job-1", h.session.getInterruptedJobId());
+        assertEquals("job-2", h.session.getInterruptedJobId());
 
-        // Cancelled job restores pre-retranscribe transcript and clears finished snapshot.
-        h.session.enqueueTranscription(TEST_MODEL, "Текст до повторной расшифровки", "Старая сводка");
+        // Cancelled job after a FAILED pre-enqueue save restores the unsaved draft AND keeps it dirty
+        // so subsequent persistEditsIfChanged() actually persists it to SQLite (F6).
+        h.store.transcriptWriteSucceeds = false;
+        h.session.enqueueTranscription(TEST_MODEL, "Несохранённая правка до повтора", "Старая сводка");
         RecordingDocumentSession.JobUpdateResult cancelled = h.session.handleJobSnapshot(
-                new VoxFlowJobQueue.JobSnapshot("job-2", 42L, JournalStore.BackgroundJob.STATUS_CANCELLED, 0, 0, "", ""),
+                new VoxFlowJobQueue.JobSnapshot("job-3", 42L, JournalStore.BackgroundJob.STATUS_CANCELLED, 0, 0, "", ""),
                 "Старая сводка");
         assertEquals(RecordingDocumentSession.JobOutcome.CANCELLED, cancelled.outcome);
-        assertEquals("Текст до повторной расшифровки", cancelled.restoredTranscript);
-        assertEquals(1, h.jobs.clearCalls);
+        assertEquals("Несохранённая правка до повтора", cancelled.restoredTranscript);
+        h.store.transcriptWriteSucceeds = true;
+        int trWritesBeforeRetrySave = h.store.transcriptWriteCalls;
+        assertTrue(h.session.persistEditsIfChanged(cancelled.restoredTranscript, "Старая сводка"));
+        assertEquals("Restored unsaved draft must remain dirty and write to SQLite on next save",
+                trWritesBeforeRetrySave + 1, h.store.transcriptWriteCalls);
+        assertEquals("Несохранённая правка до повтора", h.session.getEntry().body);
 
-        // Completed job preserves unsaved manual summary edit even when SQLite write fails!
-        h.session.enqueueTranscription(TEST_MODEL, "Текст до повторной расшифровки", "Старая сводка");
+        // Failed job restores pre-retranscribe transcript, propagates errorMessage, and clears snapshot.
+        h.session.enqueueTranscription(TEST_MODEL, "Несохранённая правка до повтора", "Старая сводка");
+        int clearsBeforeFail = h.jobs.clearCalls;
+        RecordingDocumentSession.JobUpdateResult failed = h.session.handleJobSnapshot(
+                new VoxFlowJobQueue.JobSnapshot("job-4", 42L, JournalStore.BackgroundJob.STATUS_FAILED,
+                        0, 0, "", "revision_conflict"),
+                "Старая сводка");
+        assertEquals(RecordingDocumentSession.JobOutcome.FAILED, failed.outcome);
+        assertEquals("revision_conflict", failed.errorMessage);
+        assertEquals("Несохранённая правка до повтора", failed.restoredTranscript);
+        assertEquals(clearsBeforeFail + 1, h.jobs.clearCalls);
+
+        // Completed job preserves unsaved manual summary edit even when SQLite write fails.
+        h.session.enqueueTranscription(TEST_MODEL, "Несохранённая правка до повтора", "Старая сводка");
         h.store.updateRecordingTranscript(42L, null, "Новая расшифровка от ASR", "GigaAM");
         h.store.summaryWriteSucceeds = false;
         RecordingDocumentSession.JobUpdateResult completed = h.session.handleJobSnapshot(
-                new VoxFlowJobQueue.JobSnapshot("job-3", 42L, JournalStore.BackgroundJob.STATUS_COMPLETED, 1, 1, "", ""),
+                new VoxFlowJobQueue.JobSnapshot("job-5", 42L, JournalStore.BackgroundJob.STATUS_COMPLETED, 1, 1, "", ""),
                 "Несохранённая правка сводки");
         assertEquals(RecordingDocumentSession.JobOutcome.COMPLETED, completed.outcome);
         assertTrue(completed.summarySaveFailed);
@@ -441,6 +483,43 @@ public class RecordingDocumentSessionTest {
         assertEquals("Анна", reset.oldName);
         assertTrue(reset.genericLabel.startsWith("Спикер "));
         assertFalse(reset.updatedTranscript.contains("**Анна:**"));
+        List<SpeakerMatcher.RecordingSpeaker> afterReset =
+                SpeakerMatcher.decodeRecordingSpeakers(h.session.getEntry().speakersJson);
+        SpeakerMatcher.RecordingSpeaker resetSpk = null;
+        for (SpeakerMatcher.RecordingSpeaker sp : afterReset) {
+            if (reset.genericLabel.equals(sp.name)) resetSpk = sp;
+        }
+        assertNotNull(resetSpk);
+        assertFalse("Reset speaker must not be confirmed", resetSpk.confirmed);
+        assertFalse("Reset speaker must not be autoMatched", resetSpk.autoMatched);
+        assertEquals("Reset speaker must unlink Voice DB profile", -1L, resetSpk.matchedProfileId);
+        assertEquals("", resetSpk.suggestedName);
+        assertEquals(0f, resetSpk.matchConfidence, 0.0001f);
+
+        // 5. Failed rename leaves stored speakersJson intact so re-decoding & retrying keeps text/speakers consistent (F2).
+        List<SpeakerMatcher.RecordingSpeaker> failedCopy =
+                SpeakerMatcher.decodeRecordingSpeakers(h.session.getEntry().speakersJson);
+        failedCopy.get(0).name = "Елена";
+        h.store.transcriptWriteSucceeds = false;
+        assertFalse(h.session.applySpeakerRename(
+                SpeakerMatcher.renameSpeakerInTranscript(reset.updatedTranscript, afterReset.get(0).name, "Елена"),
+                failedCopy));
+        List<SpeakerMatcher.RecordingSpeaker> reloadedAfterFail =
+                SpeakerMatcher.decodeRecordingSpeakers(h.session.getEntry().speakersJson);
+        assertEquals("Stored speaker metadata must stay unmutated after failed transcript write",
+                afterReset.get(0).name, reloadedAfterFail.get(0).name);
+        h.store.transcriptWriteSucceeds = true;
+        String origName = reloadedAfterFail.get(0).name;
+        reloadedAfterFail.get(0).name = "Елена";
+        String retryTranscript = SpeakerMatcher.renameSpeakerInTranscript(
+                reset.updatedTranscript, origName, "Елена");
+        assertTrue(h.session.applySpeakerRename(retryTranscript, reloadedAfterFail));
+        assertTrue(h.session.getEntry().body.contains("**Елена:**"));
+        assertTrue(h.session.getEntry().speakersJson.contains("Елена"));
+
+        // 6. Active background ASR job blocks speaker mutations (F7).
+        h.session.enqueueTranscription(TEST_MODEL, retryTranscript, "");
+        assertFalse(h.session.applySpeakerRename(retryTranscript, reloadedAfterFail));
     }
 
     @Test
@@ -504,33 +583,135 @@ public class RecordingDocumentSessionTest {
         h.drainGatewayWork();
         assertTrue(events.stream().anyMatch(e -> e.startsWith("confirmOverwrite:")));
 
-        // 6. Conflict detection when user edits summary while request is in flight
+        // 6. All three conflict conditions checked independently:
+        //    (a) live editor summary changed during wait
         events.clear();
         RecordingDocumentSession.AiPrepareResult prep3 =
                 h.session.prepareAiSummary("Сделай итоги", "Текст совещания", liveEditorSummary[0]);
         h.session.executeAiSummary("Встреча", "Текст совещания", liveEditorSummary[0], prep3.authorizedConfig, cb);
         liveEditorSummary[0] = "Пользователь вручную дописал итоги";
         h.drainGatewayWork();
-        assertTrue("Manual edit during AI wait must trigger conflict instead of overwrite",
+        assertTrue("Manual summary edit during AI wait must trigger conflict",
                 events.contains("conflict"));
         assertFalse(events.contains("applied"));
 
-        // 7. Cancel request #A + start request #B: late callback of #A must NOT clear #B's aiTask!
+        //    (b) DB revision changed during wait (e.g. rename) while summary text stayed identical
         events.clear();
-        RecordingDocumentSession.AiPrepareResult prepA =
+        RecordingDocumentSession.AiPrepareResult prepRev =
                 h.session.prepareAiSummary("Сделай итоги", "Текст совещания", liveEditorSummary[0]);
-        h.session.executeAiSummary("Встреча", "Текст совещания", liveEditorSummary[0], prepA.authorizedConfig, cb);
-        Runnable staleWorkA = h.gatewayWork.remove(0);
-        assertTrue(h.session.cancelAiSummary());
+        h.session.executeAiSummary("Встреча", "Текст совещания", liveEditorSummary[0], prepRev.authorizedConfig, cb);
+        h.store.updateTitle(42L, "Новое название");
+        h.drainGatewayWork();
+        assertTrue("DB revision change during AI wait must trigger conflict",
+                events.contains("conflict"));
 
-        RecordingDocumentSession.AiPrepareResult prepB =
+        //    (c) DB body changed during wait (e.g. background re-transcription)
+        events.clear();
+        RecordingDocumentSession.AiPrepareResult prepBody =
                 h.session.prepareAiSummary("Сделай итоги", "Текст совещания", liveEditorSummary[0]);
-        h.session.executeAiSummary("Встреча", "Текст совещания", liveEditorSummary[0], prepB.authorizedConfig, cb);
-        assertTrue(h.session.isAiRunning());
+        h.session.executeAiSummary("Встреча", "Текст совещания", liveEditorSummary[0], prepBody.authorizedConfig, cb);
+        h.store.updateRecordingTranscript(42L, null, "Другая расшифровка", "GigaAM");
+        h.drainGatewayWork();
+        assertTrue("Transcript body change during AI wait must trigger conflict",
+                events.contains("conflict"));
 
-        // Run stale work from cancelled request A while B is still pending
-        staleWorkA.run();
-        assertTrue("Stale cancelled callback must not clear newer aiTask", h.session.isAiRunning());
+        //    (d) Consent withdrawn in flight drops response silently without conflict or apply
+        events.clear();
+        RecordingDocumentSession.AiPrepareResult prepRevoke =
+                h.session.prepareAiSummary("Сделай итоги", "Другая расшифровка", liveEditorSummary[0]);
+        h.session.executeAiSummary("Встреча", "Другая расшифровка", liveEditorSummary[0], prepRevoke.authorizedConfig, cb);
+        h.globalRevocationEpoch = 2L;
+        h.drainGatewayWork();
+        assertFalse("Withdrawn consent in flight must never apply summary", events.contains("applied"));
+        assertFalse("Withdrawn consent in flight must never show conflict", events.contains("conflict"));
+        assertFalse("Withdrawn consent in flight must never ask overwrite",
+                events.stream().anyMatch(e -> e.startsWith("confirmOverwrite:")));
+
+        // 7. Cancel request #A + start request #B with direct callback capture (F3):
+        //    invoking the REAL production callback of A after B started must NOT clear B's aiTask!
+        h.globalRevocationEpoch = 1L;
+        List<PostProcessor.Callback> capturedCallbacks = new ArrayList<>();
+        AiExecutionGateway gwForRace = new AiExecutionGateway(
+                new AiExecutionGateway.Transport() {
+                    @Override public OpenAiCompatibleClient.Result complete(
+                            String e, String m, String k, String p, int t, ModelParams mp,
+                            boolean r, boolean o, OpenAiCompatibleClient.ConnectionSink s) {
+                        return OpenAiCompatibleClient.Result.ok("unused");
+                    }
+                    @Override public OpenAiCompatibleClient.Models listModels(
+                            String e, String k, int t, OpenAiCompatibleClient.ConnectionSink s) {
+                        return OpenAiCompatibleClient.Models.ok(Collections.emptyList());
+                    }
+                    @Override public void abortAsync(java.net.HttpURLConnection c) {}
+                },
+                new AiExecutionGateway.SettingsStore() {
+                    @Override public boolean isConfigured() { return true; }
+                    @Override public String getEndpoint() { return "https://example.invalid/v1/chat/completions"; }
+                    @Override public String getModel() { return "model"; }
+                    @Override public String getDisplayHost() { return "example.invalid"; }
+                    @Override public String getRecipientKey() { return "example.invalid|model"; }
+                    @Override public String getApiKeyFor(String e) { return "key"; }
+                    @Override public int getTimeoutMs() { return 15_000; }
+                    @Override public ModelParams getModelParams(String e, String m) { return new ModelParams(); }
+                    @Override public String getDefaultPrompt() { return "p ${output}"; }
+                    @Override public String getPromptForVariantIndex(int v) { return "p ${output}"; }
+                    @Override public String getGlossaryPrefix() { return ""; }
+                    @Override public int getGlossaryCount() { return 0; }
+                    @Override public boolean isRevocationUnsettled() { return false; }
+                    @Override public long getGlobalRevocationEpoch() { return 1L; }
+                    @Override public long getConsentEpoch() { return 1L; }
+                    @Override public boolean isKeyboardProcessingEnabled() { return true; }
+                    @Override public boolean isTranslationFeatureEnabled() { return false; }
+                    @Override public long getTranslationEpoch() { return 1L; }
+                    @Override public String getSelectedTranslationLanguage() { return ""; }
+                    @Override public boolean hasScopeConsent(AiExecutionGateway.ConsentScope sc, String rk) {
+                        return sc == AiExecutionGateway.ConsentScope.RECORDING_AI && "example.invalid|model".equals(rk);
+                    }
+                    @Override public boolean recordScopeConsent(AiExecutionGateway.ConsentScope sc, String rk) {
+                        return true;
+                    }
+                },
+                Runnable::run, watchdog, Runnable::run, System::currentTimeMillis);
+        FakeDocumentStore raceStore = new FakeDocumentStore(sampleEntry("Текст", "", "", ""));
+        RecordingDocumentSession raceSession = new RecordingDocumentSession(
+                42L, raceStore, new FakeJobBridge(), gwForRace,
+                (text, cfg, force, tr, callback) -> {
+                    capturedCallbacks.add(callback);
+                    return new PostProcessor.Task();
+                });
+        raceSession.reload();
+        List<String> raceEvents = new ArrayList<>();
+        RecordingDocumentSession.AiCallbacks raceCb = new RecordingDocumentSession.AiCallbacks() {
+            @Override public boolean isUiDestroyed() { return false; }
+            @Override public String getLiveSummaryEditorText() { return ""; }
+            @Override public void onAiStarted() { raceEvents.add("started"); }
+            @Override public void onAiFinishedUi() { raceEvents.add("finishedUi"); }
+            @Override public void onAiError(String error, int timeoutMs) { raceEvents.add("error"); }
+            @Override public void onAiConflict(String cur, String ai, String tpl) { raceEvents.add("conflict"); }
+            @Override public void onAiConfirmOverwrite(String p, String a, String t, int r) { raceEvents.add("confirm"); }
+            @Override public void onAiApplied(String synced) { raceEvents.add("applied:" + synced); }
+            @Override public void onAiSaveFailed() { raceEvents.add("saveFailed"); }
+            @Override public void onAiConsentAborted() { raceEvents.add("aborted"); }
+        };
+
+        RecordingDocumentSession.AiPrepareResult pA = raceSession.prepareAiSummary("Инструкция", "Текст", "");
+        raceSession.executeAiSummary("A", "Текст", "", pA.authorizedConfig, raceCb);
+        assertTrue(raceSession.cancelAiSummary());
+        RecordingDocumentSession.AiPrepareResult pB = raceSession.prepareAiSummary("Инструкция", "Текст", "");
+        raceSession.executeAiSummary("B", "Текст", "", pB.authorizedConfig, raceCb);
+        assertEquals(2, capturedCallbacks.size());
+        raceEvents.clear();
+
+        // Invoke production callback of cancelled request A while B is still in flight
+        capturedCallbacks.get(0).onResult("Устаревший ответ A", null);
+        assertTrue("Late production callback of cancelled A must NOT clear B's aiTask",
+                raceSession.isAiRunning());
+        assertTrue("Cancelled A must emit zero UI events", raceEvents.isEmpty());
+
+        // Now B completes cleanly
+        capturedCallbacks.get(1).onResult("Актуальный ответ B", null);
+        assertFalse(raceSession.isAiRunning());
+        assertTrue(raceEvents.contains("applied:Актуальный ответ B"));
 
         // 8. Revision mismatch on applyAiSummaryResult fails cleanly without updating lastPersistedSummary
         String beforeMismatch = h.session.getLastPersistedSummary();
@@ -596,5 +777,16 @@ public class RecordingDocumentSessionTest {
         assertFalse(withoutMarks.contains("[00:18]"));
         assertTrue(withoutMarks.contains("Проверим смету."));
         assertTrue(withoutMarks.contains("- [x] Отправить отчёт"));
+
+        // Active-tab export formats title + current tab body across all 3 tabs
+        assertEquals("Планёрка\n\n" + transcript,
+                h.session.composeActiveExportText("Планёрка", RecordingDocumentSession.TAB_TEXT,
+                        transcript, toggle.syncedSummary));
+        assertEquals("Планёрка\n\n" + toggle.syncedSummary,
+                h.session.composeActiveExportText("Планёрка", RecordingDocumentSession.TAB_SUMMARY,
+                        transcript, toggle.syncedSummary));
+        assertEquals("Планёрка\n\n- [x] [00:18] Отправить отчёт",
+                h.session.composeActiveExportText("Планёрка", RecordingDocumentSession.TAB_TASKS,
+                        transcript, toggle.syncedSummary));
     }
 }

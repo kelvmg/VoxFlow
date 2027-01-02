@@ -1687,7 +1687,10 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                     LinearLayout.LayoutParams.WRAP_CONTENT);
             lp.setMarginEnd(gap);
             chip.setLayoutParams(lp);
-            chip.setOnClickListener(v -> showRenameSpeakerDialog(speakers, spkPos));
+            chip.setOnClickListener(v -> {
+                if (doc.isTranscriptionRunning()) return;
+                showRenameSpeakerDialog(speakers, spkPos);
+            });
             speakersChips.addView(chip);
         }
     }
@@ -1711,6 +1714,9 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                     public void onSpeakerRenamed(String updatedTranscript,
                                                  List<SpeakerMatcher.RecordingSpeaker> updatedSpeakers) {
                         if (!doc.applySpeakerRename(updatedTranscript, updatedSpeakers)) {
+                            // Re-decode fresh speaker chips from stored entry so dialog mutations
+                            // cannot poison a subsequent retry after SQLite failure.
+                            bindSpeakers();
                             Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
                             return;
                         }
