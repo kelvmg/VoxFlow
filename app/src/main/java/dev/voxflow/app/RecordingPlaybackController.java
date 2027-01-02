@@ -133,6 +133,13 @@ final class RecordingPlaybackController {
         callbacks.onPositionHighlightChanged(positionMs, isPlaying(), false, true);
     }
 
+    void onScrubCancel(long originalPositionMs) {
+        userSeeking = false;
+        currentPositionMs = originalPositionMs;
+        callbacks.onTimeDisplayChanged(originalPositionMs, getEffectiveDurationMs(), true);
+        callbacks.onPositionHighlightChanged(originalPositionMs, isPlaying(), false, true);
+    }
+
     long seekSilently(long positionMs) {
         long total = getEffectiveDurationMs();
         long target = Math.max(0L, Math.min(positionMs, total));

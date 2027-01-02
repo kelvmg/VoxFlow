@@ -11,6 +11,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.widget.NestedScrollView;
 
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
@@ -147,7 +148,12 @@ final class QuickStartSheet {
         doneBtn.setOnClickListener(v -> dialog.dismiss());
         root.addView(doneBtn);
 
-        dialog.setContentView(root);
+        NestedScrollView scroll = new NestedScrollView(activity);
+        scroll.setFillViewport(true);
+        scroll.addView(root, new NestedScrollView.LayoutParams(
+                NestedScrollView.LayoutParams.MATCH_PARENT,
+                NestedScrollView.LayoutParams.WRAP_CONTENT));
+        dialog.setContentView(scroll);
         dialog.show();
         return dialog;
     }

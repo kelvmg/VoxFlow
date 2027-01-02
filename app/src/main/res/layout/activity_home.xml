@@ -173,16 +173,17 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
             android:layout_weight="1"
-            android:textColor="@color/wave_rec_start"
+            android:textColor="@color/md_on_error_container"
             android:textSize="14sp"
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/txt_home_recording_return"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:text="@string/home_recording_live_return"
-            android:textColor="?attr/colorOnSurface"
+            android:textColor="@color/md_on_error_container"
             android:textSize="13sp"
             android:textStyle="bold" />
     </LinearLayout>

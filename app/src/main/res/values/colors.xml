@@ -69,7 +69,7 @@
     <!-- Synchronized solid action pad tokens (Light theme). -->
     <color name="pad_loading_start">#DCE8C8</color>
     <color name="pad_loading_end">#CBE0AE</color>
-    <color name="pad_loading_arc">#65A30D</color>
+    <color name="pad_loading_arc">#3F6212</color>
     <color name="pad_loading_icon">#365314</color>
     <color name="pad_rec_start">#E11D48</color>
     <color name="pad_rec_end">#DB500B</color>
@@ -86,7 +86,7 @@
     <!-- Deterministic speaker timeline & card accent palette (Light theme). -->
     <color name="speaker_color_0">#5C7A00</color>
     <color name="speaker_color_1">#0284C7</color>
-    <color name="speaker_color_2">#D97706</color>
+    <color name="speaker_color_2">#B45309</color>
     <color name="speaker_color_3">#7C3AED</color>
     <color name="speaker_color_4">#DB2777</color>
     <color name="speaker_color_5">#0D9488</color>
@@ -100,4 +100,12 @@
     <color name="wave_bar_muted">#8A8E84</color>
     <color name="wave_track_bg">#D7DAD1</color>
     <color name="note_progress_track">#E2E4DC</color>
+
+    <!-- High-contrast CTA and AI accent pairs (WCAG AA >= 4.5:1, Light theme). -->
+    <color name="rec_cta_bg">@color/wave_rec_start</color>
+    <color name="rec_cta_fg">#FFFFFF</color>
+    <color name="rec_pause_cta_bg">@color/status_warn</color>
+    <color name="rec_pause_cta_fg">#FFFFFF</color>
+    <color name="ai_cta_bg">@color/wave_ai_start</color>
+    <color name="ai_cta_fg">#FFFFFF</color>
 </resources>

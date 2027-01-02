@@ -192,6 +192,7 @@ final class HomeFeedRowBuilder {
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         top.addView(title);
 
         ImageView chevron = new ImageView(context);
@@ -369,6 +370,7 @@ final class HomeFeedRowBuilder {
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         top.addView(title);
 
         TextView timeView = new TextView(context);
@@ -510,6 +512,7 @@ final class HomeFeedRowBuilder {
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         top.addView(title);
 
         TextView timeView = new TextView(context);

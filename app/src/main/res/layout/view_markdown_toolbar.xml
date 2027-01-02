@@ -10,113 +10,131 @@
     android:paddingEnd="10dp"
     android:paddingBottom="4dp">
 
-    <ImageButton
-        android:id="@+id/btn_md_undo"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:minWidth="48dp"
-        android:minHeight="48dp"
-        android:background="@drawable/bg_filter_chip"
-        android:contentDescription="@string/note_undo_cd"
-        android:padding="13dp"
-        android:scaleType="fitCenter"
-        android:src="@drawable/vf_left"
-        app:tint="?attr/colorOnSurface" />
-
-    <ImageButton
-        android:id="@+id/btn_md_redo"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_marginStart="4dp"
-        android:minWidth="48dp"
-        android:minHeight="48dp"
-        android:background="@drawable/bg_filter_chip"
-        android:contentDescription="@string/note_redo_cd"
-        android:padding="13dp"
-        android:scaleType="fitCenter"
-        android:src="@drawable/vf_right"
-        app:tint="?attr/colorOnSurface" />
-
-    <View
-        android:layout_width="1dp"
-        android:layout_height="22dp"
-        android:layout_marginHorizontal="6dp"
-        android:background="?attr/colorOutlineVariant" />
-
-    <TextView
-        android:id="@+id/btn_md_bold"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:minWidth="48dp"
-        android:minHeight="48dp"
-        android:background="@drawable/bg_filter_chip"
-        android:clickable="true"
-        android:focusable="true"
-        android:gravity="center"
-        android:text="@string/md_fmt_bold"
-        android:textColor="?attr/colorOnSurface"
-        android:textSize="15sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:id="@+id/btn_md_italic"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_marginStart="4dp"
-        android:minWidth="48dp"
-        android:minHeight="48dp"
-        android:background="@drawable/bg_filter_chip"
-        android:clickable="true"
-        android:focusable="true"
-        android:gravity="center"
-        android:text="@string/md_fmt_italic"
-        android:textColor="?attr/colorOnSurface"
-        android:textSize="15sp"
-        android:textStyle="italic" />
-
-    <TextView
-        android:id="@+id/btn_md_check"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_marginStart="4dp"
-        android:minWidth="48dp"
-        android:minHeight="48dp"
-        android:background="@drawable/bg_filter_chip"
-        android:clickable="true"
-        android:focusable="true"
-        android:gravity="center"
-        android:text="☑"
-        android:textColor="?attr/colorOnSurface"
-        android:textSize="16sp" />
-
-    <TextView
-        android:id="@+id/btn_md_bullet"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_marginStart="4dp"
-        android:minWidth="48dp"
-        android:minHeight="48dp"
-        android:background="@drawable/bg_filter_chip"
-        android:clickable="true"
-        android:focusable="true"
-        android:gravity="center"
-        android:text="•"
-        android:textColor="?attr/colorOnSurface"
-        android:textSize="18sp"
-        android:textStyle="bold" />
-
-    <View
+    <HorizontalScrollView
+        android:id="@+id/md_toolbar_scroll"
         android:layout_width="0dp"
-        android:layout_height="1dp"
-        android:layout_weight="1" />
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:fadingEdgeLength="16dp"
+        android:overScrollMode="never"
+        android:requiresFadingEdge="horizontal"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/btn_md_undo"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:background="@drawable/bg_filter_chip"
+                android:contentDescription="@string/note_undo_cd"
+                android:padding="13dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/vf_left"
+                app:tint="?attr/colorOnSurface" />
+
+            <ImageButton
+                android:id="@+id/btn_md_redo"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="4dp"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:background="@drawable/bg_filter_chip"
+                android:contentDescription="@string/note_redo_cd"
+                android:padding="13dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/vf_right"
+                app:tint="?attr/colorOnSurface" />
+
+            <View
+                android:layout_width="1dp"
+                android:layout_height="22dp"
+                android:layout_marginHorizontal="6dp"
+                android:background="?attr/colorOutlineVariant" />
+
+            <TextView
+                android:id="@+id/btn_md_bold"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:background="@drawable/bg_filter_chip"
+                android:clickable="true"
+                android:contentDescription="@string/md_fmt_bold_cd"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="@string/md_fmt_bold"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btn_md_italic"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="4dp"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:background="@drawable/bg_filter_chip"
+                android:clickable="true"
+                android:contentDescription="@string/md_fmt_italic_cd"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="@string/md_fmt_italic"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="15sp"
+                android:textStyle="italic" />
+
+            <TextView
+                android:id="@+id/btn_md_check"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="4dp"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:background="@drawable/bg_filter_chip"
+                android:clickable="true"
+                android:contentDescription="@string/md_fmt_check"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="☑"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/btn_md_bullet"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="4dp"
+                android:minWidth="48dp"
+                android:minHeight="48dp"
+                android:background="@drawable/bg_filter_chip"
+                android:clickable="true"
+                android:contentDescription="@string/md_fmt_bullet"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="•"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </HorizontalScrollView>
 
     <TextView
         android:id="@+id/btn_md_formats_aa"
         android:layout_width="wrap_content"
         android:layout_height="48dp"
-        android:layout_marginStart="4dp"
+        android:layout_marginStart="6dp"
         android:background="@drawable/bg_pill_lime"
         android:clickable="true"
+        android:contentDescription="@string/note_fmt_aa_cd"
         android:focusable="true"
         android:gravity="center"
         android:minWidth="52dp"

@@ -26,6 +26,7 @@ import android.widget.TextView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.lifecycle.Lifecycle;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
@@ -963,8 +964,13 @@ public class DialogueActivity extends AppCompatActivity
         updateVisualState();
     }
 
+    private boolean isOperationActive() {
+        return recording || awaitingTranscript || translating;
+    }
+
     private void cancelActiveSession() {
         if (tts != null) tts.stop();
+        int cancelledTurnId = translatingTurnId;
         captureSeq++;
         translationRequestSeq++;
         activeCaptureId = -1;
@@ -973,9 +979,20 @@ public class DialogueActivity extends AppCompatActivity
         awaitingTranscript = false;
         translating = false;
         translatingTurnId = -1;
+        boolean turnsChanged = false;
+        if (cancelledTurnId > 0) {
+            DialogueTurn cancelledTurn = findTurnById(cancelledTurnId);
+            if (cancelledTurn != null && cancelledTurn.translating) {
+                cancelledTurn.translating = false;
+                turnsChanged = true;
+            }
+        }
         if (liveStreamingTurn != null) {
             turns.remove(liveStreamingTurn);
             liveStreamingTurn = null;
+            turnsChanged = true;
+        }
+        if (turnsChanged) {
             renderTurns();
             updateSplitTexts();
         }
@@ -1244,6 +1261,10 @@ public class DialogueActivity extends AppCompatActivity
     private void executeTranslationForTurn(DialogueTurn turn, String expectedRecipient,
                                            PostProcessor.Config prebuiltConfig,
                                            boolean includeContext) {
+        if (isOperationActive()) {
+            updateVisualState();
+            return;
+        }
         if (!expectedRecipient.equals(PostProcessingSettings.recipientKey(this))) {
             Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
             return;
@@ -1309,7 +1330,8 @@ public class DialogueActivity extends AppCompatActivity
             if (error == null && !cleaned.isEmpty()) {
                 target.translatedText = cleaned;
                 target.translationError = null;
-                if (tts != null && !recording && sessionAutoSpeak) {
+                if (tts != null && !recording && sessionAutoSpeak
+                        && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
                     tts.speak(target.translatedText, target.targetLang, target.id);
                 }
             } else {
@@ -1384,10 +1406,17 @@ public class DialogueActivity extends AppCompatActivity
             }
 
             if (turn.translationError != null) {
+                boolean busy = isOperationActive();
                 errorView.setVisibility(View.VISIBLE);
                 errorView.setText(getString(R.string.dialogue_translation_error_short, turn.translationError));
                 retryBtn.setVisibility(View.VISIBLE);
-                retryBtn.setOnClickListener(v -> startTranslationForTurn(turn));
+                retryBtn.setEnabled(!busy);
+                retryBtn.setAlpha(busy ? 0.45f : 1.0f);
+                retryBtn.setOnClickListener(v -> {
+                    if (!isOperationActive()) {
+                        startTranslationForTurn(turn);
+                    }
+                });
             } else {
                 errorView.setVisibility(View.GONE);
                 retryBtn.setVisibility(View.GONE);
@@ -1425,9 +1454,16 @@ public class DialogueActivity extends AppCompatActivity
             }
 
             if (latest.translationError != null) {
+                boolean busy = isOperationActive();
                 latestErrorRow.setVisibility(View.VISIBLE);
                 latestErrorText.setText(getString(R.string.dialogue_translation_error_short, latest.translationError));
-                latestRetryBtn.setOnClickListener(v -> startTranslationForTurn(latest));
+                latestRetryBtn.setEnabled(!busy);
+                latestRetryBtn.setAlpha(busy ? 0.45f : 1.0f);
+                latestRetryBtn.setOnClickListener(v -> {
+                    if (!isOperationActive()) {
+                        startTranslationForTurn(latest);
+                    }
+                });
             } else {
                 latestErrorRow.setVisibility(View.GONE);
             }
@@ -1713,6 +1749,24 @@ public class DialogueActivity extends AppCompatActivity
 
         updateStatusPill(chatStatusPill, waveState, elapsedText);
         updateStatusPill(splitStatusPill, waveState, elapsedText);
+        syncRetryButtonsEnabled(!isOperationActive());
+    }
+
+    private void syncRetryButtonsEnabled(boolean enabled) {
+        float alpha = enabled ? 1.0f : 0.45f;
+        if (latestRetryBtn != null) {
+            latestRetryBtn.setEnabled(enabled);
+            latestRetryBtn.setAlpha(alpha);
+        }
+        if (turnsContainer != null) {
+            for (int i = 0; i < turnsContainer.getChildCount(); i++) {
+                View retry = turnsContainer.getChildAt(i).findViewById(R.id.btn_turn_retry);
+                if (retry != null) {
+                    retry.setEnabled(enabled);
+                    retry.setAlpha(alpha);
+                }
+            }
+        }
     }
 
     private static void bindSublabel(TextView view, String text) {
@@ -1769,11 +1823,11 @@ public class DialogueActivity extends AppCompatActivity
     // --- Mic permission & audio focus ---------------------------------------
 
     private boolean hasMicPermission() {
-        return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        return MicPermissionHelper.hasMicPermission(this);
     }
 
     private void requestMicPermission() {
-        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_MIC);
+        MicPermissionHelper.requestMicOrOpenSettings(this, REQUEST_MIC);
     }
 
     @Override
@@ -1783,6 +1837,9 @@ public class DialogueActivity extends AppCompatActivity
         if (requestCode == REQUEST_MIC) {
             updateWarningBanner();
             updateVisualState();
+            if (!hasMicPermission()) {
+                MicPermissionHelper.showDeniedSnackbar(this, faceToFace ? splitRoot : chatRoot);
+            }
         }
     }
 

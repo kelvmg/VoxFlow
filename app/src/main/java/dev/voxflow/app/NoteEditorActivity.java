@@ -1473,11 +1473,11 @@ public class NoteEditorActivity extends AppCompatActivity {
             saveCopyBtn.setOnClickListener(v -> {
                 String copyTitle = JournalEntry.deriveNoteTitle("", result, templateLabel);
                 long newId = store.insertNote(copyTitle, false, result);
-                sheet.dismiss();
                 if (newId > 0) {
+                    sheet.dismiss();
                     makeAnchoredSnackbar(R.string.note_saved, Snackbar.LENGTH_SHORT).show();
                 } else {
-                    showSaveFailureBanner();
+                    Snackbar.make(root, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
                 }
             });
             root.addView(saveCopyBtn);

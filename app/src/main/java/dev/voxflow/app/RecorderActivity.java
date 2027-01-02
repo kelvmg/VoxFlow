@@ -221,16 +221,13 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
     }
 
     private void requestAndStart() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            pendingStartAfterPermission = true;
-            List<String> perms = new ArrayList<>();
-            perms.add(Manifest.permission.RECORD_AUDIO);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        if (!MicPermissionHelper.hasMicPermission(this)) {
+            String extraNotif = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                     && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                    != PackageManager.PERMISSION_GRANTED) {
-                perms.add(Manifest.permission.POST_NOTIFICATIONS);
-            }
-            requestPermissions(perms.toArray(new String[0]), REQUEST_PERMISSIONS);
+                    != PackageManager.PERMISSION_GRANTED)
+                    ? Manifest.permission.POST_NOTIFICATIONS : null;
+            pendingStartAfterPermission = MicPermissionHelper.requestMicOrOpenSettings(
+                    this, REQUEST_PERMISSIONS, extraNotif);
             return;
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
@@ -263,10 +260,10 @@ public class RecorderActivity extends AppCompatActivity implements RecorderServi
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQUEST_PERMISSIONS && pendingStartAfterPermission) {
             pendingStartAfterPermission = false;
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            if (MicPermissionHelper.hasMicPermission(this)) {
                 startRecordingNow();
             } else {
-                Snackbar.make(startButton, R.string.recorder_mic_needed, Snackbar.LENGTH_SHORT).show();
+                MicPermissionHelper.showDeniedSnackbar(this, startButton);
             }
         }
     }

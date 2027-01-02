@@ -484,8 +484,8 @@
                         android:insetBottom="0dp"
                         android:paddingHorizontal="16dp"
                         android:text="@string/ai_setup_open"
-                        android:textColor="#FFFFFFFF"
-                        app:backgroundTint="@color/wave_ai_start"
+                        android:textColor="@color/ai_cta_fg"
+                        app:backgroundTint="@color/ai_cta_bg"
                         app:cornerRadius="999dp" />
                 </LinearLayout>
 
@@ -546,12 +546,12 @@
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="@string/ai_btn_generate"
-                    android:textColor="#FFFFFFFF"
-                    app:backgroundTint="@color/wave_ai_start"
+                    android:textColor="@color/ai_cta_fg"
+                    app:backgroundTint="@color/ai_cta_bg"
                     app:cornerRadius="12dp"
                     app:icon="@drawable/ic_sparkles"
                     app:iconGravity="textStart"
-                    app:iconTint="#FFFFFFFF" />
+                    app:iconTint="@color/ai_cta_fg" />
 
                 <LinearLayout
                     android:layout_width="match_parent"

@@ -436,6 +436,11 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             public void onScrubStop(long positionMs) {
                 playback.onScrubStop(positionMs);
             }
+
+            @Override
+            public void onScrubCancel(long originalPositionMs) {
+                playback.onScrubCancel(originalPositionMs);
+            }
         });
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -1519,6 +1524,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         int gap = Math.round(8 * d);
         int muted = MaterialColors.getColor(templateChipsContainer,
                 com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
+        int selectedFg = getColor(R.color.ai_cta_fg);
 
         for (JournalAiTemplates.Template tpl : JournalAiTemplates.BUILTIN) {
             TextView chip = new TextView(this);
@@ -1527,7 +1533,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             chip.setTextSize(12.5f);
             chip.setPadding(padH, padV, padH, padV);
             chip.setBackgroundResource(selected ? R.drawable.bg_pill_ai : R.drawable.bg_filter_chip);
-            chip.setTextColor(selected ? 0xFFFFFFFF : muted);
+            chip.setTextColor(selected ? selectedFg : muted);
             chip.setClickable(true);
             chip.setFocusable(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -1552,7 +1558,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         customChip.setTextSize(12.5f);
         customChip.setPadding(padH, padV, padH, padV);
         customChip.setBackgroundResource(customSelected ? R.drawable.bg_pill_ai : R.drawable.bg_filter_chip);
-        customChip.setTextColor(customSelected ? 0xFFFFFFFF : muted);
+        customChip.setTextColor(customSelected ? selectedFg : muted);
         customChip.setClickable(true);
         customChip.setFocusable(true);
         customChip.setOnClickListener(v -> promptCustomAiInstruction());

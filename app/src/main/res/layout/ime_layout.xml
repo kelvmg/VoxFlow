@@ -83,53 +83,56 @@
                     android:focusable="true"
                     android:contentDescription="@string/ime_mode_local_only" />
 
-                <View
+                <FrameLayout
                     android:layout_width="0dp"
-                    android:layout_height="0dp"
-                    android:layout_weight="1" />
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginEnd="4dp">
 
-                <LinearLayout
-                    android:id="@+id/ime_state_group"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:layout_marginEnd="6dp"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:visibility="gone">
+                    <LinearLayout
+                        android:id="@+id/ime_state_group"
+                        android:layout_width="match_parent"
+                        android:layout_height="32dp"
+                        android:layout_gravity="end|center_vertical"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:orientation="horizontal"
+                        android:gravity="end|center_vertical"
+                        android:visibility="gone">
 
-                    <View
-                        android:id="@+id/ime_timer_dot"
-                        android:layout_width="8dp"
-                        android:layout_height="8dp"
-                        android:layout_marginEnd="6dp"
-                        android:background="@drawable/bg_ime_record"
-                        android:backgroundTint="@color/wave_rec_start"
-                        android:visibility="gone" />
+                        <View
+                            android:id="@+id/ime_timer_dot"
+                            android:layout_width="8dp"
+                            android:layout_height="8dp"
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_ime_record"
+                            android:backgroundTint="@color/wave_rec_start"
+                            android:visibility="gone" />
 
-                    <ImageView
-                        android:id="@+id/ime_status_icon"
-                        android:layout_width="17dp"
-                        android:layout_height="17dp"
-                        android:layout_marginEnd="4dp"
-                        android:src="@drawable/vf_check"
-                        android:scaleType="fitCenter"
-                        android:tint="@color/ime_selected"
-                        android:importantForAccessibility="no"
-                        android:visibility="gone" />
+                        <ImageView
+                            android:id="@+id/ime_status_icon"
+                            android:layout_width="17dp"
+                            android:layout_height="17dp"
+                            android:layout_marginEnd="4dp"
+                            android:src="@drawable/vf_check"
+                            android:scaleType="fitCenter"
+                            android:tint="@color/ime_selected"
+                            android:importantForAccessibility="no"
+                            android:visibility="gone" />
 
-                    <TextView
-                        android:id="@+id/ime_status_text"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:maxLines="1"
-                        android:ellipsize="end"
-                        android:fontFeatureSettings="tnum"
-                        android:textSize="15sp"
-                        android:textColor="@color/ime_text"
-                        android:importantForAccessibility="no" />
-                </LinearLayout>
+                        <TextView
+                            android:id="@+id/ime_status_text"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:maxLines="1"
+                            android:ellipsize="end"
+                            android:fontFeatureSettings="tnum"
+                            android:textSize="15sp"
+                            android:textColor="@color/ime_text"
+                            android:importantForAccessibility="no" />
+                    </LinearLayout>
+                </FrameLayout>
 
                 <ImageView
                     android:id="@+id/ime_action"

@@ -654,6 +654,7 @@
     <string name="dictation_test_action">Test dictation</string>
     <string name="note_sections_btn">Sections</string>
     <string name="note_fmt_aa">Aa</string>
+    <string name="note_fmt_aa_cd">All text formats</string>
     <string name="note_undo_cd">Undo</string>
     <string name="note_redo_cd">Redo</string>
     <string name="dialogue_auto_speak_short">Auto</string>
@@ -827,7 +828,9 @@
     <string name="md_mode_done">Done</string>
     <string name="md_fmt_h2" translatable="false">H2</string>
     <string name="md_fmt_bold" translatable="false">B</string>
+    <string name="md_fmt_bold_cd">Bold</string>
     <string name="md_fmt_italic" translatable="false">I</string>
+    <string name="md_fmt_italic_cd">Italic</string>
     <string name="md_fmt_strike" translatable="false">S</string>
     <string name="md_fmt_bullet">List</string>
     <string name="md_fmt_check">Tasks</string>

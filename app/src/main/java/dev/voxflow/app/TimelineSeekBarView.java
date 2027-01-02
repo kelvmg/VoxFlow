@@ -27,6 +27,9 @@ public class TimelineSeekBarView extends View {
         void onScrubStart();
         void onScrubProgress(long positionMs);
         void onScrubStop(long positionMs);
+        default void onScrubCancel(long originalPositionMs) {
+            onScrubStop(originalPositionMs);
+        }
     }
 
     public static final class Segment {
@@ -52,6 +55,7 @@ public class TimelineSeekBarView extends View {
 
     private long durationMs = 1L;
     private long progressMs = 0L;
+    private long scrubStartMs = 0L;
     private boolean dragging = false;
     private Listener listener;
 
@@ -257,6 +261,7 @@ public class TimelineSeekBarView extends View {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 dragging = true;
+                scrubStartMs = progressMs;
                 if (getParent() != null) {
                     getParent().requestDisallowInterceptTouchEvent(true);
                 }
@@ -275,12 +280,19 @@ public class TimelineSeekBarView extends View {
                 }
                 return true;
             case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
                 dragging = false;
                 progressMs = targetMs;
                 invalidate();
                 if (listener != null) {
                     listener.onScrubStop(targetMs);
+                }
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                dragging = false;
+                progressMs = scrubStartMs;
+                invalidate();
+                if (listener != null) {
+                    listener.onScrubCancel(scrubStartMs);
                 }
                 return true;
             default:

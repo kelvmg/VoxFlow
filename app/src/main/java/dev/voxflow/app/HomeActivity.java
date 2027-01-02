@@ -123,6 +123,8 @@ public class HomeActivity extends AppCompatActivity
     private View recordingBanner;
     private View recordingBannerDot;
     private TextView recordingBannerText;
+    private TextView recordingBannerReturn;
+    private OnBackPressedCallback searchBackCallback;
 
     // Tab pages
     private View pageRecordings;
@@ -218,17 +220,17 @@ public class HomeActivity extends AppCompatActivity
                 });
         wireListeners();
 
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+        searchBackCallback = new OnBackPressedCallback(false) {
             @Override
             public void handleOnBackPressed() {
                 if (isActiveTabSearchOpen()) {
                     closeActiveSearch();
                 } else {
                     setEnabled(false);
-                    getOnBackPressedDispatcher().onBackPressed();
                 }
             }
-        });
+        };
+        getOnBackPressedDispatcher().addCallback(this, searchBackCallback);
 
         if (savedInstanceState != null) {
             activeTab = savedInstanceState.getInt(STATE_TAB, TAB_RECORDINGS);
@@ -353,6 +355,7 @@ public class HomeActivity extends AppCompatActivity
         recordingBanner = findViewById(R.id.banner_home_recording);
         recordingBannerDot = findViewById(R.id.dot_home_recording_banner);
         recordingBannerText = findViewById(R.id.txt_home_recording_banner);
+        recordingBannerReturn = findViewById(R.id.txt_home_recording_return);
 
         pageRecordings = findViewById(R.id.tab_page_recordings);
         pageNotes = findViewById(R.id.tab_page_notes);
@@ -706,6 +709,9 @@ public class HomeActivity extends AppCompatActivity
                     && (activeSpeakerProfileId > 0 || !activeSpeakerName.isEmpty());
             boolean showSearchBtn = activeTab != TAB_SETTINGS && (tabItemCount > 0 || hasSpeakerFilter);
             btnRootSearch.setVisibility(showSearchBtn ? View.VISIBLE : View.GONE);
+        }
+        if (searchBackCallback != null) {
+            searchBackCallback.setEnabled(open);
         }
     }
 
@@ -1319,7 +1325,11 @@ public class HomeActivity extends AppCompatActivity
                     time));
         }
         int accentColor = getColor(paused ? R.color.status_warn : R.color.wave_rec_start);
-        recordingBannerText.setTextColor(accentColor);
+        int textColor = getColor(paused ? R.color.ime_recovery_ink : R.color.md_on_error_container);
+        recordingBannerText.setTextColor(textColor);
+        if (recordingBannerReturn != null) {
+            recordingBannerReturn.setTextColor(textColor);
+        }
         if (recordingBannerDot.getBackground() != null) {
             recordingBannerDot.getBackground().mutate().setTint(accentColor);
         }
@@ -1341,8 +1351,8 @@ public class HomeActivity extends AppCompatActivity
         }
         btnTabRecord.setText(R.string.home_return_to_recording);
         btnTabRecord.setIconResource(R.drawable.vf_contour_record);
-        int bg = getColor(paused ? R.color.status_warn : R.color.wave_rec_start);
-        int fg = paused ? 0xFF1B1204 : 0xFFFFFFFF;
+        int bg = getColor(paused ? R.color.rec_pause_cta_bg : R.color.rec_cta_bg);
+        int fg = getColor(paused ? R.color.rec_pause_cta_fg : R.color.rec_cta_fg);
         btnTabRecord.setBackgroundTintList(android.content.res.ColorStateList.valueOf(bg));
         btnTabRecord.setTextColor(fg);
         btnTabRecord.setIconTint(android.content.res.ColorStateList.valueOf(fg));
@@ -1387,20 +1397,22 @@ public class HomeActivity extends AppCompatActivity
     }
 
     private void requestMic() {
-        if (!hasMicPermission()) {
-            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQUEST_MIC);
-        }
+        MicPermissionHelper.requestMicOrOpenSettings(this, REQUEST_MIC);
     }
 
     private boolean hasMicPermission() {
-        return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
-                == PackageManager.PERMISSION_GRANTED;
+        return MicPermissionHelper.hasMicPermission(this);
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQUEST_MIC) refreshAll();
+        if (requestCode == REQUEST_MIC) {
+            refreshAll();
+            if (!hasMicPermission()) {
+                MicPermissionHelper.showDeniedSnackbar(this, homeRoot);
+            }
+        }
     }
 
     private boolean isKeyboardEnabled() {

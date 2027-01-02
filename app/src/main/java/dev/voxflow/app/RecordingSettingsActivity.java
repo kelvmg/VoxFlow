@@ -1,11 +1,6 @@
 package dev.voxflow.app;
 
-import android.Manifest;
-import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.net.Uri;
 import android.os.Bundle;
-import android.provider.Settings;
 import android.view.View;
 import android.widget.CompoundButton;
 import android.widget.TextView;
@@ -26,7 +21,6 @@ public class RecordingSettingsActivity extends AppCompatActivity {
     private View micBanner;
     private TextView autoRecordValue;
     private TextView onHideValue;
-    private boolean askedMic;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -146,24 +140,16 @@ public class RecordingSettingsActivity extends AppCompatActivity {
     }
 
     private void refreshMicBanner() {
-        boolean granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                == PackageManager.PERMISSION_GRANTED;
+        boolean granted = MicPermissionHelper.hasMicPermission(this);
         micBanner.setVisibility(granted ? View.GONE : View.VISIBLE);
     }
 
     private void requestMicPermission() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+        if (MicPermissionHelper.hasMicPermission(this)) {
             refreshMicBanner();
             return;
         }
-        if (askedMic && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
-            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", getPackageName(), null));
-            startActivity(intent);
-            return;
-        }
-        askedMic = true;
-        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_MIC);
+        MicPermissionHelper.requestMicOrOpenSettings(this, REQUEST_MIC);
     }
 
     private void bindKeyboardPref(int rowId, int switchId, boolean initial,

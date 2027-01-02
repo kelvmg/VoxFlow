@@ -660,6 +660,7 @@
     <string name="dictation_test_action">Проверить диктовку</string>
     <string name="note_sections_btn">Разделы</string>
     <string name="note_fmt_aa">Aa</string>
+    <string name="note_fmt_aa_cd">Все форматы текста</string>
     <string name="note_undo_cd">Отменить</string>
     <string name="note_redo_cd">Повторить</string>
     <string name="dialogue_auto_speak_short">Авто</string>
@@ -835,6 +836,8 @@
     <!-- Markdown и папка .md на телефоне -->
     <string name="md_mode_edit">Править</string>
     <string name="md_mode_done">Готово</string>
+    <string name="md_fmt_bold_cd">Жирный</string>
+    <string name="md_fmt_italic_cd">Курсив</string>
     <string name="md_fmt_bullet">Список</string>
     <string name="md_fmt_check">Чеклист</string>
     <string name="md_fmt_quote">Цитата</string>

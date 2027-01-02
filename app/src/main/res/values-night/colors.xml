@@ -90,4 +90,12 @@
     <color name="wave_bar_muted">#747972</color>
     <color name="wave_track_bg">#33373E</color>
     <color name="note_progress_track">#2E333B</color>
+
+    <!-- High-contrast CTA and AI accent pairs (WCAG AA >= 5.5:1, Dark theme). -->
+    <color name="rec_cta_bg">@color/wave_rec_start</color>
+    <color name="rec_cta_fg">#14161A</color>
+    <color name="rec_pause_cta_bg">@color/status_warn</color>
+    <color name="rec_pause_cta_fg">#14161A</color>
+    <color name="ai_cta_bg">@color/wave_ai_start</color>
+    <color name="ai_cta_fg">#14161A</color>
 </resources>
