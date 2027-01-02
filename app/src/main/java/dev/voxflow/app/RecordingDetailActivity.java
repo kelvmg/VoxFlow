@@ -1741,7 +1741,10 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         RecordingDocumentSession.SpeakerResetResult res = doc.resetSpeakerToGeneric(
                 speakers, parsedTurns, pos, liveTranscriptText(),
                 getString(R.string.diar_speaker_default));
-        if (res == null) return;
+        if (res == null) {
+            bindSpeakers();
+            return;
+        }
         transcriptInput.setText(res.updatedTranscript);
         updateTranscriptDisplay();
         bindSpeakers();

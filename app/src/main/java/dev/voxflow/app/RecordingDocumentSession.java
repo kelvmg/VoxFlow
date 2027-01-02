@@ -36,6 +36,7 @@ final class RecordingDocumentSession {
         @Nullable File audioFileFor(JournalEntry entry);
         boolean updateRecordingTranscript(long id, @Nullable String title, String body, @Nullable String modelName);
         boolean updateRecordingSpeakers(long id, String speakersJson);
+        boolean updateRecordingTranscriptAndSpeakers(long id, String body, String speakersJson);
         boolean updateSummaryWithTasks(long id, String summary, @Nullable String summaryTemplate, String tasksJson);
         boolean updateSummaryWithTasksIfRevisionMatches(long id, int expectedRevision,
                                                         String summary, @Nullable String summaryTemplate,
@@ -261,6 +262,7 @@ final class RecordingDocumentSession {
 
     @Nullable private String activeJobId = null;
     @Nullable private String interruptedJobId = null;
+    @Nullable private String lastHandledTerminalJobId = null;
     @Nullable private String preRetranscribeTranscript = null;
 
     @Nullable private PostProcessor.Task aiTask = null;
@@ -301,6 +303,9 @@ final class RecordingDocumentSession {
             }
             @Override public boolean updateRecordingSpeakers(long id, String speakersJson) {
                 return JournalStore.get(appCtx).updateRecordingSpeakers(id, speakersJson);
+            }
+            @Override public boolean updateRecordingTranscriptAndSpeakers(long id, String body, String speakersJson) {
+                return JournalStore.get(appCtx).updateRecordingTranscriptAndSpeakers(id, body, speakersJson);
             }
             @Override public boolean updateSummaryWithTasks(long id, String summary,
                                                             @Nullable String summaryTemplate, String tasksJson) {
@@ -507,6 +512,13 @@ final class RecordingDocumentSession {
             return JobUpdateResult.interrupted(snap);
         }
 
+        // Deduplicate terminal processing per jobId so a synchronous syncJobSnapshot()
+        // followed by a queued listener delivery for the same FAILED/CANCELLED/COMPLETED
+        // job never runs twice or clobbers a restored unsaved draft.
+        if (snap.jobId != null && snap.jobId.equals(lastHandledTerminalJobId)) {
+            return JobUpdateResult.ignored();
+        }
+        lastHandledTerminalJobId = snap.jobId;
         activeJobId = null;
         interruptedJobId = null;
 
@@ -648,11 +660,6 @@ final class RecordingDocumentSession {
                 : TranscriptTurns.replaceTurnSpeaker(baseTranscript, turn.index, cleanName);
         if (updatedTranscript.equals(baseTranscript)) return null;
 
-        if (!store.updateRecordingTranscript(entryId, null, updatedTranscript, null)) {
-            return null;
-        }
-        lastPersistedTranscript = updatedTranscript;
-
         List<SpeakerMatcher.RecordingSpeaker> speakers =
                 SpeakerMatcher.decodeRecordingSpeakers(entry.speakersJson);
         String normOld = TranscriptTurns.normalizeSpeakerKey(oldName);
@@ -738,12 +745,12 @@ final class RecordingDocumentSession {
             }
         }
 
-        boolean speakersSaved = store.updateRecordingSpeakers(
-                entryId, SpeakerMatcher.encodeRecordingSpeakers(speakers));
-        entry = store.getById(entryId);
-        if (!speakersSaved) {
+        if (!store.updateRecordingTranscriptAndSpeakers(
+                entryId, updatedTranscript, SpeakerMatcher.encodeRecordingSpeakers(speakers))) {
             return null;
         }
+        lastPersistedTranscript = updatedTranscript;
+        entry = store.getById(entryId);
         String tsLabel = turn.hasTimestamp() ? turn.timestampLabel : "#" + (turn.index + 1);
         return new SpeakerAssignmentResult(
                 updatedTranscript, canRenameAll, oldName, cleanName,
@@ -753,14 +760,13 @@ final class RecordingDocumentSession {
     boolean applySpeakerRename(String updatedTranscript,
                                List<SpeakerMatcher.RecordingSpeaker> updatedSpeakers) {
         if (activeJobId != null) return false;
-        if (!store.updateRecordingTranscript(entryId, null, updatedTranscript, null)) {
+        if (!store.updateRecordingTranscriptAndSpeakers(
+                entryId, updatedTranscript, SpeakerMatcher.encodeRecordingSpeakers(updatedSpeakers))) {
             return false;
         }
         lastPersistedTranscript = updatedTranscript;
-        boolean speakersSaved = store.updateRecordingSpeakers(
-                entryId, SpeakerMatcher.encodeRecordingSpeakers(updatedSpeakers));
         entry = store.getById(entryId);
-        return speakersSaved;
+        return true;
     }
 
     @Nullable
@@ -770,30 +776,37 @@ final class RecordingDocumentSession {
                                              String currentTranscript,
                                              String defaultSpeakerPrefix) {
         if (entry == null || activeJobId != null || pos < 0 || pos >= speakers.size()) return null;
-        SpeakerMatcher.RecordingSpeaker spk = speakers.get(pos);
-        String oldName = spk.name;
+        SpeakerMatcher.RecordingSpeaker original = speakers.get(pos);
+        String oldName = original.name;
         String genericLabel = SpeakerMatcher.nextAvailableGenericName(
-                speakers, parsedTurns, defaultSpeakerPrefix, spk.index);
+                speakers, parsedTurns, defaultSpeakerPrefix, original.index);
 
         String base = currentTranscript == null ? "" : currentTranscript;
         String updatedTranscript = SpeakerMatcher.renameSpeakerInTranscript(base, oldName, genericLabel);
-        if (!store.updateRecordingTranscript(entryId, null, updatedTranscript, null)) {
-            return null;
-        }
-        spk.name = genericLabel;
-        spk.confirmed = false;
-        spk.autoMatched = false;
-        spk.matchedProfileId = -1L;
-        spk.suggestedName = "";
-        spk.matchConfidence = 0f;
 
-        lastPersistedTranscript = updatedTranscript;
-        boolean speakersSaved = store.updateRecordingSpeakers(
-                entryId, SpeakerMatcher.encodeRecordingSpeakers(speakers));
-        entry = store.getById(entryId);
-        if (!speakersSaved) {
+        // Build an isolated copy so a failed SQLite write never mutates the caller's list.
+        List<SpeakerMatcher.RecordingSpeaker> nextSpeakers = new ArrayList<>(speakers.size());
+        for (int i = 0; i < speakers.size(); i++) {
+            SpeakerMatcher.RecordingSpeaker s = speakers.get(i);
+            if (i == pos) {
+                SpeakerMatcher.RecordingSpeaker reset =
+                        new SpeakerMatcher.RecordingSpeaker(s.index, genericLabel, s.embedding);
+                reset.confirmed = false;
+                reset.autoMatched = false;
+                reset.matchedProfileId = -1L;
+                reset.suggestedName = "";
+                reset.matchConfidence = 0f;
+                nextSpeakers.add(reset);
+            } else {
+                nextSpeakers.add(s);
+            }
+        }
+        if (!store.updateRecordingTranscriptAndSpeakers(
+                entryId, updatedTranscript, SpeakerMatcher.encodeRecordingSpeakers(nextSpeakers))) {
             return null;
         }
+        lastPersistedTranscript = updatedTranscript;
+        entry = store.getById(entryId);
         return new SpeakerResetResult(oldName, genericLabel, updatedTranscript);
     }
 

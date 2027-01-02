@@ -106,6 +106,25 @@ public class RecordingDocumentSessionTest {
         }
 
         @Override
+        public boolean updateRecordingTranscriptAndSpeakers(long id, String body, String speakersJson) {
+            transcriptWriteCalls++;
+            speakerWriteCalls++;
+            if (!transcriptWriteSucceeds || !speakerWriteSucceeds || entry == null || entry.id != id) {
+                return false;
+            }
+            entry = new JournalEntry(
+                    entry.id, entry.kind, entry.title, body,
+                    entry.summary, entry.summaryTemplate,
+                    entry.audioPath, entry.audioSizeBytes, entry.durationMs,
+                    entry.langA, entry.langB, entry.modelName,
+                    entry.turnCount, entry.turnsJson, entry.marksJson, speakersJson,
+                    entry.createdAt, entry.updatedAt + 1,
+                    entry.revision + 1, entry.hasExplicitTitle,
+                    entry.deletedAt, entry.deleteDeadlineAt, entry.tasksJson, entry.peaksJson);
+            return true;
+        }
+
+        @Override
         public boolean updateSummaryWithTasks(long id, String summary,
                                               @Nullable String summaryTemplate, String tasksJson) {
             summaryWriteCalls++;
@@ -387,17 +406,29 @@ public class RecordingDocumentSessionTest {
                 trWritesBeforeRetrySave + 1, h.store.transcriptWriteCalls);
         assertEquals("Несохранённая правка до повтора", h.session.getEntry().body);
 
-        // Failed job restores pre-retranscribe transcript, propagates errorMessage, and clears snapshot.
-        h.session.enqueueTranscription(TEST_MODEL, "Несохранённая правка до повтора", "Старая сводка");
+        // Failed job delivered BOTH via synchronous syncJobSnapshot() AND delayed listener handleJobSnapshot()
+        // must be deduplicated so the second delivery does NOT overwrite the restored unsaved draft (R2-2).
+        h.store.transcriptWriteSucceeds = false;
+        h.session.enqueueTranscription(TEST_MODEL, "Несохранённый черновик при сбое upsert", "Старая сводка");
+        h.jobs.currentSnapshot = new VoxFlowJobQueue.JobSnapshot(
+                "job-4", 42L, JournalStore.BackgroundJob.STATUS_FAILED, 0, 0, "", "revision_conflict");
         int clearsBeforeFail = h.jobs.clearCalls;
-        RecordingDocumentSession.JobUpdateResult failed = h.session.handleJobSnapshot(
+        RecordingDocumentSession.JobUpdateResult failedSync = h.session.syncJobSnapshot("Старая сводка");
+        assertEquals(RecordingDocumentSession.JobOutcome.FAILED, failedSync.outcome);
+        assertEquals("revision_conflict", failedSync.errorMessage);
+        assertEquals("Несохранённый черновик при сбое upsert", failedSync.restoredTranscript);
+        assertEquals(clearsBeforeFail + 1, h.jobs.clearCalls);
+
+        // Delayed listener callback for the exact same FAILED job-4 must be ignored!
+        RecordingDocumentSession.JobUpdateResult dupFailed = h.session.handleJobSnapshot(
                 new VoxFlowJobQueue.JobSnapshot("job-4", 42L, JournalStore.BackgroundJob.STATUS_FAILED,
                         0, 0, "", "revision_conflict"),
                 "Старая сводка");
-        assertEquals(RecordingDocumentSession.JobOutcome.FAILED, failed.outcome);
-        assertEquals("revision_conflict", failed.errorMessage);
-        assertEquals("Несохранённая правка до повтора", failed.restoredTranscript);
-        assertEquals(clearsBeforeFail + 1, h.jobs.clearCalls);
+        assertEquals("Duplicate terminal notification for same jobId must be ignored",
+                RecordingDocumentSession.JobOutcome.IGNORED, dupFailed.outcome);
+        h.store.transcriptWriteSucceeds = true;
+        assertTrue(h.session.persistEditsIfChanged(failedSync.restoredTranscript, "Старая сводка"));
+        assertEquals("Несохранённый черновик при сбое upsert", h.session.getEntry().body);
 
         // Completed job preserves unsaved manual summary edit even when SQLite write fails.
         h.session.enqueueTranscription(TEST_MODEL, "Несохранённая правка до повтора", "Старая сводка");
@@ -496,30 +527,55 @@ public class RecordingDocumentSessionTest {
         assertEquals("", resetSpk.suggestedName);
         assertEquals(0f, resetSpk.matchConfidence, 0.0001f);
 
-        // 5. Failed rename leaves stored speakersJson intact so re-decoding & retrying keeps text/speakers consistent (F2).
+        // 5. Atomic write failure (speakerWriteSucceeds = false) leaves BOTH body and speakersJson
+        //    unchanged in DB AND leaves caller's speaker list unmutated; retry succeeds cleanly (R2-1).
+        String bodyBeforeFail = h.session.getEntry().body;
+        String speakersBeforeFail = h.session.getEntry().speakersJson;
+        List<SpeakerMatcher.RecordingSpeaker> resetCandidateList =
+                SpeakerMatcher.decodeRecordingSpeakers(speakersBeforeFail);
+        String originalFirstSpeaker = resetCandidateList.get(0).name;
+        h.store.speakerWriteSucceeds = false;
+        assertNull("Failed atomic write on resetSpeakerToGeneric must return null",
+                h.session.resetSpeakerToGeneric(
+                        resetCandidateList,
+                        TranscriptTurns.parse(reset.updatedTranscript, 120_000L),
+                        0, reset.updatedTranscript, "Спикер"));
+        assertEquals("Caller speaker list must not be mutated on failed reset",
+                originalFirstSpeaker, resetCandidateList.get(0).name);
+        assertEquals("DB transcript must stay unchanged on atomic write failure",
+                bodyBeforeFail, h.session.getEntry().body);
+        assertEquals("DB speakersJson must stay unchanged on atomic write failure",
+                speakersBeforeFail, h.session.getEntry().speakersJson);
+
         List<SpeakerMatcher.RecordingSpeaker> failedCopy =
-                SpeakerMatcher.decodeRecordingSpeakers(h.session.getEntry().speakersJson);
+                SpeakerMatcher.decodeRecordingSpeakers(speakersBeforeFail);
         failedCopy.get(0).name = "Елена";
-        h.store.transcriptWriteSucceeds = false;
         assertFalse(h.session.applySpeakerRename(
-                SpeakerMatcher.renameSpeakerInTranscript(reset.updatedTranscript, afterReset.get(0).name, "Елена"),
+                SpeakerMatcher.renameSpeakerInTranscript(reset.updatedTranscript, originalFirstSpeaker, "Елена"),
                 failedCopy));
+        assertEquals(bodyBeforeFail, h.session.getEntry().body);
+        assertEquals(speakersBeforeFail, h.session.getEntry().speakersJson);
+
+        h.store.speakerWriteSucceeds = true;
         List<SpeakerMatcher.RecordingSpeaker> reloadedAfterFail =
                 SpeakerMatcher.decodeRecordingSpeakers(h.session.getEntry().speakersJson);
-        assertEquals("Stored speaker metadata must stay unmutated after failed transcript write",
-                afterReset.get(0).name, reloadedAfterFail.get(0).name);
-        h.store.transcriptWriteSucceeds = true;
-        String origName = reloadedAfterFail.get(0).name;
+        assertEquals(originalFirstSpeaker, reloadedAfterFail.get(0).name);
         reloadedAfterFail.get(0).name = "Елена";
         String retryTranscript = SpeakerMatcher.renameSpeakerInTranscript(
-                reset.updatedTranscript, origName, "Елена");
+                reset.updatedTranscript, originalFirstSpeaker, "Елена");
         assertTrue(h.session.applySpeakerRename(retryTranscript, reloadedAfterFail));
         assertTrue(h.session.getEntry().body.contains("**Елена:**"));
         assertTrue(h.session.getEntry().speakersJson.contains("Елена"));
 
-        // 6. Active background ASR job blocks speaker mutations (F7).
+        // 6. Active background ASR job blocks ALL THREE speaker mutations (R2-1).
         h.session.enqueueTranscription(TEST_MODEL, retryTranscript, "");
-        assertFalse(h.session.applySpeakerRename(retryTranscript, reloadedAfterFail));
+        List<TranscriptTurns.Turn> lockedTurns = TranscriptTurns.parse(retryTranscript, 120_000L);
+        assertNull("Active ASR job must block applySpeakerAssignment",
+                h.session.applySpeakerAssignment(lockedTurns.get(0), retryTranscript, "Ольга", -1L, true, false));
+        assertFalse("Active ASR job must block applySpeakerRename",
+                h.session.applySpeakerRename(retryTranscript, reloadedAfterFail));
+        assertNull("Active ASR job must block resetSpeakerToGeneric",
+                h.session.resetSpeakerToGeneric(reloadedAfterFail, lockedTurns, 0, retryTranscript, "Спикер"));
     }
 
     @Test
@@ -605,14 +661,25 @@ public class RecordingDocumentSessionTest {
         assertTrue("DB revision change during AI wait must trigger conflict",
                 events.contains("conflict"));
 
-        //    (c) DB body changed during wait (e.g. background re-transcription)
+        //    (c) DB body changed during wait WHILE revision stayed identical (R2-3)
         events.clear();
         RecordingDocumentSession.AiPrepareResult prepBody =
                 h.session.prepareAiSummary("Сделай итоги", "Текст совещания", liveEditorSummary[0]);
         h.session.executeAiSummary("Встреча", "Текст совещания", liveEditorSummary[0], prepBody.authorizedConfig, cb);
-        h.store.updateRecordingTranscript(42L, null, "Другая расшифровка", "GigaAM");
+        JournalEntry curBeforeBodySwap = h.store.entry;
+        h.store.entry = new JournalEntry(
+                curBeforeBodySwap.id, curBeforeBodySwap.kind, curBeforeBodySwap.title,
+                "Другая расшифровка", curBeforeBodySwap.summary, curBeforeBodySwap.summaryTemplate,
+                curBeforeBodySwap.audioPath, curBeforeBodySwap.audioSizeBytes, curBeforeBodySwap.durationMs,
+                curBeforeBodySwap.langA, curBeforeBodySwap.langB, curBeforeBodySwap.modelName,
+                curBeforeBodySwap.turnCount, curBeforeBodySwap.turnsJson,
+                curBeforeBodySwap.marksJson, curBeforeBodySwap.speakersJson,
+                curBeforeBodySwap.createdAt, curBeforeBodySwap.updatedAt,
+                curBeforeBodySwap.revision, curBeforeBodySwap.hasExplicitTitle,
+                curBeforeBodySwap.deletedAt, curBeforeBodySwap.deleteDeadlineAt,
+                curBeforeBodySwap.tasksJson, curBeforeBodySwap.peaksJson);
         h.drainGatewayWork();
-        assertTrue("Transcript body change during AI wait must trigger conflict",
+        assertTrue("Transcript body change with unchanged revision must still trigger conflict",
                 events.contains("conflict"));
 
         //    (d) Consent withdrawn in flight drops response silently without conflict or apply
