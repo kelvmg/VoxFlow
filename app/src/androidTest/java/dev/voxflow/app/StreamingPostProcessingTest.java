@@ -339,27 +339,25 @@ public class StreamingPostProcessingTest {
             TranslationSettings.setEnabled(context, false);
             TranslationSettings.setEnabled(context, true);
 
-            java.lang.reflect.Method retry = RustInputMethodService.class.getDeclaredMethod("retryProcessing");
+            java.lang.reflect.Method retry = RustInputMethodService.class.getDeclaredMethod("onRetryRequested");
             retry.setAccessible(true);
             InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
                 TestIme service = new TestIme(context);
                 service.editor.commitText(RAW, 1);
                 set(service, "mainHandler", new Handler(Looper.getMainLooper()));
                 set(service, "inputActive", true);
-                set(service, "retrySession", 0);
                 set(service, "targetInputSession", 0);
-                set(service, "retryAvailable", true);
                 set(service, "committedText", RAW);
                 set(service, "committedGuard",
                         DictationRangeGuard.captureAfterCommit(0, service.editor, RAW, false));
-                set(service, "retryRaw", RAW);
                 set(service, "dictationConfig", original);
+                postProc(service).rememberRetry(RAW, null, 0, null, null);
                 try {
                     retry.invoke(service);
                 } catch (ReflectiveOperationException e) {
                     throw new AssertionError(e);
                 }
-                assertTrue((Boolean) get(service, "postProcessingActive"));
+                assertTrue(postProc(service).isActive());
                 PostProcessor.Config shown = (PostProcessor.Config) get(service, "dictationConfig");
                 assertEquals(TranslationSettings.ORIGINAL, shown.targetLanguage);
             });
@@ -598,7 +596,7 @@ public class StreamingPostProcessingTest {
             TestIme service = ime.get();
             instrumentation.runOnMainSync(() -> {
                 assertEquals(typed + RAW + " ", service.editor.getEditable().toString());
-                assertTrue((Boolean) get(service, "postProcessingActive"));
+                assertTrue(postProc(service).isActive());
             });
             String request = reply(server, status, body);
             assertTrue(request.contains(RAW));
@@ -607,16 +605,20 @@ public class StreamingPostProcessingTest {
             long deadline = SystemClock.uptimeMillis() + 5_000;
             do {
                 instrumentation.runOnMainSync(() ->
-                        pending.set((Boolean) get(service, "postProcessingActive")));
+                        pending.set(postProc(service).isActive()));
                 if (pending.get()) Thread.sleep(20);
             } while (pending.get() && SystemClock.uptimeMillis() < deadline);
             assertFalse(pending.get());
             instrumentation.runOnMainSync(() -> {
                 assertEquals(typed + finalText + " ", service.editor.getEditable().toString());
-                assertFalse((Boolean) get(service, "postProcessingActive"));
+                assertFalse(postProc(service).isActive());
             });
             assertNoRequest(server);
         }
+    }
+
+    private static ImePostProcessingController postProc(TestIme service) {
+        return (ImePostProcessingController) get(service, "postProc");
     }
 
     private static Field field(String name) throws ReflectiveOperationException {

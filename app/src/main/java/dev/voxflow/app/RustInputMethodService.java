@@ -2015,9 +2015,9 @@ public class RustInputMethodService extends InputMethodService {
                 if ((isRecording || awaitingTranscript || postProc.isActive())
                         && targetEditor != null && targetEditor.matches(attribute)) {
                     targetInputSession = inputSession;
-                    postProc.rebindActiveStreamingCommit(getCurrentInputConnection());
+                    postProc.rebindActiveStreamingCommit(this::getCurrentInputConnection);
                 }
-                postProc.rebindRetryOnRotation(attribute, inputSession, getCurrentInputConnection());
+                postProc.rebindRetryOnRotation(attribute, inputSession, this::getCurrentInputConnection);
                 if (pendingCommit != null && pendingCommit.matchesEditor(attribute)) {
                     pendingCommit.rebindSession(inputSession);
                 }

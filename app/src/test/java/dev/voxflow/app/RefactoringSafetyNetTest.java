@@ -488,18 +488,14 @@ public class RefactoringSafetyNetTest {
         final int[] inputSession = { 3 };
         final int[] targetSession = { 3 };
         final boolean[] sensitive = { false };
-        final boolean[] effectiveEnabled = { true };
         final boolean[] windowVisible = { true };
         final boolean[] consentWithdrawn = { false };
         final boolean[] retryServerAllowed = { true };
         final boolean[] batchValid = { true };
-        final boolean[] editorSame = { true };
         final String[] committedText = { null };
         final PostProcessor.Config[] dictationConfig = { null };
         final PostProcessor.Callback[] pendingCallback = { null };
         final PostProcessor.Task[] lastTask = { null };
-        final boolean[] deliverResult = { true };
-        final boolean[] replaceResult = { true };
 
         InputConnection dummyIc = (InputConnection) Proxy.newProxyInstance(
                 InputConnection.class.getClassLoader(),
@@ -549,25 +545,25 @@ public class RefactoringSafetyNetTest {
             @Override public int currentInputSession() { return inputSession[0]; }
             @Override public int currentTargetInputSession() { return targetSession[0]; }
             @Override public boolean isDictationSensitiveOrPassword() { return sensitive[0]; }
-            @Override public boolean isEffectiveProcessingEnabled() { return effectiveEnabled[0]; }
+            @Override public boolean isEffectiveProcessingEnabled() { return true; }
             @Override public boolean isWindowVisible() { return windowVisible[0]; }
             @Override public PostProcessor.Config getDictationConfig() { return dictationConfig[0]; }
             @Override public void setDictationConfig(PostProcessor.Config c) { dictationConfig[0] = c; }
             @Override public String getCommittedText() { return committedText[0]; }
             @Override public InputConnection getInputConnection() { return dummyIc; }
             @Override public boolean isCommittedBatchValid(InputConnection ic, int s) { return batchValid[0]; }
-            @Override public boolean editorStillSame(EditorTarget t, int s) { return editorSame[0]; }
+            @Override public boolean editorStillSame(EditorTarget t, int s) { return true; }
             @Override public boolean deliverDictationText(String text, int s, EditorTarget t, String rawFallback) {
                 log.add("deliver:" + text);
-                if (deliverResult[0]) committedText[0] = text;
-                return deliverResult[0];
+                committedText[0] = text;
+                return true;
             }
             @Override public boolean replaceDictationText(String text, int s, EditorTarget t,
                                                           String inserted,
                                                           StreamingComposition.CommittedText st) {
                 log.add("replace:" + inserted + "->" + text);
-                if (replaceResult[0]) committedText[0] = text;
-                return replaceResult[0];
+                committedText[0] = text;
+                return true;
             }
             @Override public void handleNoSpeech() { log.add("noSpeech"); }
             @Override public void finishDictationUi() { log.add("finishUi"); }
@@ -621,16 +617,23 @@ public class RefactoringSafetyNetTest {
         assertTrue(log.contains("replace:привет мир->Привет, мир!"));
         assertTrue(log.contains("success"));
 
-        // 3. Stale sequence callback is completely ignored
+        // 3. Stale callback from dictation 1 does NOT disturb an active dictation 2
         log.clear();
         ctrl.start("первый", 1, null, null, baseCfg, null, host);
         PostProcessor.Callback staleCb = pendingCallback[0];
+        PostProcessor.Task firstTask = lastTask[0];
+        ctrl.resetForNewDictation();
+        assertTrue(firstTask.isUserCancelled());
         seq[0] = 2;
+        ctrl.start("второй", 2, null, null, baseCfg, null, host);
+        PostProcessor.Callback secondCb = pendingCallback[0];
         staleCb.onResult("Устаревший", null);
-        assertTrue("Stale callback must not clear active flag of newer state", ctrl.isActive());
+        assertTrue("Stale callback must not clear active flag of dictation 2", ctrl.isActive());
         assertFalse(log.contains("deliver:Устаревший"));
-        ctrl.cancel();
-        assertTrue(lastTask[0].isUserCancelled());
+        secondCb.onResult("Второй!", null);
+        assertFalse(ctrl.isActive());
+        assertTrue(log.contains("deliver:Второй!"));
+        assertTrue(log.contains("success"));
 
         // 4. Filler-only raw + empty response triggers noSpeech without retry
         log.clear();
@@ -665,13 +668,55 @@ public class RefactoringSafetyNetTest {
         ctrl.start("текст", 2, null, null, baseCfg, null, host);
         pendingCallback[0].onResult(null, "network");
         assertTrue(ctrl.isRetryAvailable());
+        assertEquals(ImeSheetController.SheetKind.ERROR, ctrl.resolveFailureSheet(false, false));
         batchValid[0] = false;
         log.clear();
         ctrl.onRetryRequested(host);
         assertFalse(ctrl.isRetryAvailable());
         assertEquals(ImePostProcessingController.RECOVERY_FIELD_CHANGED, ctrl.getRecoveryKind());
+        assertEquals(ImeSheetController.SheetKind.MOVED, ctrl.resolveFailureSheet(false, false));
         assertTrue(log.contains("clearGuard"));
         assertTrue(log.contains("issue:MOVED"));
+
+        // 8. Retry in a password/sensitive editor clears retry without network call
+        batchValid[0] = true;
+        log.clear();
+        ctrl.start("секрет", 2, null, null, baseCfg, null, host);
+        pendingCallback[0].onResult(null, "network");
+        assertTrue(ctrl.isRetryAvailable());
+        sensitive[0] = true;
+        log.clear();
+        ctrl.onRetryRequested(host);
+        assertFalse(ctrl.isRetryAvailable());
+        assertEquals(ImePostProcessingController.RECOVERY_NONE, ctrl.getRecoveryKind());
+        assertFalse(log.stream().anyMatch(s -> s.startsWith("runProcessing")));
+
+        // 9. Retry when server/consent is no longer allowed presents NO_SERVER
+        sensitive[0] = false;
+        retryServerAllowed[0] = false;
+        ctrl.start("фраза", 2, null, null, baseCfg, null, host);
+        pendingCallback[0].onResult(null, "network");
+        log.clear();
+        ctrl.onRetryRequested(host);
+        assertFalse(ctrl.isRetryAvailable());
+        assertTrue(log.contains("issue:NO_SERVER"));
+
+        // 10. In-flight "disabled" error on in-place retry finishes cleanly without re-arming retry
+        retryServerAllowed[0] = true;
+        ctrl.start("фраза", 2, null, null, baseCfg, null, host);
+        pendingCallback[0].onResult(null, "network");
+        log.clear();
+        ctrl.onRetryRequested(host);
+        assertTrue(ctrl.isActive());
+        pendingCallback[0].onResult(null, "disabled");
+        assertFalse(ctrl.isActive());
+        assertFalse(ctrl.isRetryAvailable());
+        assertFalse(log.stream().anyMatch(s -> s.startsWith("failure:")));
+
+        // 11. resolveFailureSheet maps DEFERRED when pending commit is present
+        ctrl.setRecoveryKind(ImePostProcessingController.RECOVERY_DEFERRED);
+        assertEquals(ImeSheetController.SheetKind.DEFERRED, ctrl.resolveFailureSheet(false, true));
+        assertEquals(ImeSheetController.SheetKind.MOVED, ctrl.resolveFailureSheet(false, false));
     }
 
     private static PostProcessor.Config newTestPostConfig(boolean enabled, int timeoutMs, String targetLanguage) {

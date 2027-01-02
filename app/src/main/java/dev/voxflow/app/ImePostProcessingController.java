@@ -75,6 +75,10 @@ final class ImePostProcessingController {
         boolean isSameField(EditorTarget target, EditorInfo info, int session);
     }
 
+    interface ConnectionSupplier {
+        @Nullable InputConnection get();
+    }
+
     private final Runner runner;
 
     private boolean retryAvailable = false;
@@ -231,17 +235,17 @@ final class ImePostProcessingController {
         cancel();
     }
 
-    void rebindActiveStreamingCommit(@Nullable InputConnection ic) {
+    void rebindActiveStreamingCommit(ConnectionSupplier icSupplier) {
         if (activeStreamingCommit != null) {
-            activeStreamingCommit.rebind(ic);
+            activeStreamingCommit.rebind(icSupplier.get());
         }
     }
 
-    void rebindRetryOnRotation(EditorInfo attribute, int newSession, @Nullable InputConnection ic) {
+    void rebindRetryOnRotation(EditorInfo attribute, int newSession, ConnectionSupplier icSupplier) {
         if (retryAvailable && retryTarget != null && retryTarget.matches(attribute)) {
             retrySession = newSession;
             if (retryStreamingText != null) {
-                retryStreamingText.rebind(ic);
+                retryStreamingText.rebind(icSupplier.get());
             }
         }
     }
@@ -481,9 +485,9 @@ final class ImePostProcessingController {
         return inserted;
     }
 
-    private void rememberRetry(String raw, @Nullable EditorTarget target, int session,
-                               @Nullable StreamingComposition.CommittedText streamingText,
-                               PostProcessor.Config config) {
+    void rememberRetry(String raw, @Nullable EditorTarget target, int session,
+                       @Nullable StreamingComposition.CommittedText streamingText,
+                       @Nullable PostProcessor.Config config) {
         retryAvailable = true;
         retryKind = RETRY_PROCESSING;
         retryRaw = raw;
