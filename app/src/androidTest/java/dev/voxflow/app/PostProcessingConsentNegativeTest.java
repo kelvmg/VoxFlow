@@ -297,6 +297,13 @@ public class PostProcessingConsentNegativeTest {
             assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmedFor(ctx, recipient));
             assertFalse(PostProcessingSettings.isRecordingAiDestinationConfirmedFor(ctx, recipient));
 
+            // Legacy v0.31.0 note_ai_confirmed_target key must NEVER grant consent after upgrade.
+            PostProcessingSettings.prefs(ctx).edit()
+                    .putString("note_ai_confirmed_target", recipient)
+                    .commit();
+            assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmed(ctx));
+            assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmedFor(ctx, recipient));
+
             // Mismatched recipient must be rejected.
             PostProcessingSettings.recordDialogueConsent(ctx, "evil.invalid|model-a");
             PostProcessingSettings.confirmNoteAiDestinationFor(ctx, "evil.invalid|model-a");

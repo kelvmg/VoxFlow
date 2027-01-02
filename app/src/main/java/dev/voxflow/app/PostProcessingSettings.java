@@ -268,6 +268,7 @@ final class PostProcessingSettings {
                 .remove(KEY_CONSENTED_TRANSLATION_RECIPIENT)
                 .remove(KEY_CONSENTED_DIALOGUE_RECIPIENT)
                 .remove(KEY_NOTE_AI_CONFIRMED_TARGET)
+                .remove(KEY_LEGACY_NOTE_AI_CONFIRMED_TARGET)
                 .remove(KEY_RECORDING_AI_CONFIRMED_TARGET)
                 .putBoolean(KEY_ENABLED, false)
                 .putLong(KEY_CONSENT_EPOCH, nextConsentEpoch)
@@ -690,7 +691,8 @@ final class PostProcessingSettings {
         return DEFAULT_TIMEOUT_MS;
     }
 
-    private static final String KEY_NOTE_AI_CONFIRMED_TARGET = "note_ai_confirmed_target";
+    private static final String KEY_LEGACY_NOTE_AI_CONFIRMED_TARGET = "note_ai_confirmed_target";
+    private static final String KEY_NOTE_AI_CONFIRMED_TARGET = "note_ai_confirmed_target_v2";
     private static final String KEY_RECORDING_AI_CONFIRMED_TARGET = "recording_ai_confirmed_target";
 
     static String noteAiTargetKey(Context context) {
@@ -766,6 +768,9 @@ final class PostProcessingSettings {
     }
 
     static void clearNoteAiConfirmation(Context context) {
-        prefs(context).edit().remove(KEY_NOTE_AI_CONFIRMED_TARGET).commit();
+        prefs(context).edit()
+                .remove(KEY_NOTE_AI_CONFIRMED_TARGET)
+                .remove(KEY_LEGACY_NOTE_AI_CONFIRMED_TARGET)
+                .commit();
     }
 }

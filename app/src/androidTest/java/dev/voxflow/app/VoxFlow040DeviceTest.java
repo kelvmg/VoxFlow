@@ -215,7 +215,7 @@ public class VoxFlow040DeviceTest {
         String prevProcConsent = ppPrefs.getString("consented_processing_recipient", null);
         String prevTransConsent = ppPrefs.getString("consented_translation_recipient", null);
         String prevDialogueConsent = ppPrefs.getString("consented_dialogue_recipient", null);
-        String prevNoteAiConsent = ppPrefs.getString("note_ai_confirmed_target", null);
+        String prevNoteAiConsent = ppPrefs.getString("note_ai_confirmed_target_v2", null);
         String prevRecAiConsent = ppPrefs.getString("recording_ai_confirmed_target", null);
         boolean prevFaceToFace = DialogueSettings.isFaceToFace(context);
 
@@ -357,7 +357,7 @@ public class VoxFlow040DeviceTest {
                 }
                 if (prevNoteAiConsent != null && !prevNoteAiConsent.isEmpty()) {
                     PostProcessingSettings.confirmNoteAiDestinationFor(context, prevNoteAiConsent);
-                    if (!prevNoteAiConsent.equals(ppPrefs.getString("note_ai_confirmed_target", null))) {
+                    if (!prevNoteAiConsent.equals(ppPrefs.getString("note_ai_confirmed_target_v2", null))) {
                         cleanupProblems.append("note AI consent restore mismatch; ");
                     }
                 }
