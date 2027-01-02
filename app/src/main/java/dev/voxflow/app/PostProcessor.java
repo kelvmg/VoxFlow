@@ -144,8 +144,8 @@ final class PostProcessor {
         final boolean requiresKeyboardConsent;
         /** Optional per-app style/local rule captured at dictation start. */
         @Nullable final AppStyleRules.Rule appRule;
-        /** Single-use execution permit for {@link AiExecutionGateway.ConsentScope#DIALOGUE_SINGLE_SHOT}. */
-        @Nullable private final AtomicBoolean singleShotConsumed;
+        /** Single-use execution permit minted exclusively by {@link AiExecutionGateway}. */
+        @Nullable private final AiExecutionGateway.SingleShotPermit singleShotPermit;
 
         Config(@Nullable Context app, boolean enabled, String endpoint, String model,
                String apiKey, String prompt, int timeoutMs, @Nullable ModelParams params,
@@ -155,8 +155,7 @@ final class PostProcessor {
                @Nullable AppStyleRules.Rule appRule) {
             this(app, enabled, endpoint, model, apiKey, prompt, timeoutMs, params,
                     consentEpoch, revocationEpoch, translationEpoch, targetLanguage,
-                    glossaryPrefix, scope, appRule,
-                    scope == AiExecutionGateway.ConsentScope.DIALOGUE_SINGLE_SHOT);
+                    glossaryPrefix, scope, appRule, null);
         }
 
         Config(@Nullable Context app, boolean enabled, String endpoint, String model,
@@ -165,7 +164,7 @@ final class PostProcessor {
                String targetLanguage, String glossaryPrefix,
                AiExecutionGateway.ConsentScope scope,
                @Nullable AppStyleRules.Rule appRule,
-               boolean issueSingleShotPermit) {
+               @Nullable AiExecutionGateway.SingleShotPermit singleShotPermit) {
             this.app = app;
             this.enabled = enabled;
             this.consentEpoch = consentEpoch;
@@ -183,21 +182,15 @@ final class PostProcessor {
             this.scope = scope == null ? AiExecutionGateway.ConsentScope.SETTINGS_EXPLICIT : scope;
             this.requiresKeyboardConsent = this.scope.isKeyboard();
             this.appRule = appRule;
-            this.singleShotConsumed = issueSingleShotPermit ? new AtomicBoolean(false) : null;
+            this.singleShotPermit = singleShotPermit;
         }
 
         boolean hasSingleShotPermit() {
-            return singleShotConsumed != null;
+            return singleShotPermit != null;
         }
 
         boolean consumeSingleShotPermit() {
-            return singleShotConsumed != null && singleShotConsumed.compareAndSet(false, true);
-        }
-
-        Config withSingleShotPermit() {
-            return new Config(app, enabled, endpoint, model, apiKey, prompt, timeoutMs, params,
-                    consentEpoch, revocationEpoch, translationEpoch, targetLanguage,
-                    glossaryPrefix, scope, appRule, true);
+            return singleShotPermit != null && singleShotPermit.consumeOnce();
         }
 
         /** True when the capture holds enough to send a request. */
@@ -235,28 +228,6 @@ final class PostProcessor {
         static Config forUserTest(Context context, String promptOverride, boolean includeTranslation) {
             return AiExecutionGateway.forApp(context)
                     .buildExplicitTestConfig(promptOverride, includeTranslation);
-        }
-
-        /**
-         * Explicit one-shot dialogue translation config. Aborts on revocation or
-         * recipient change in flight.
-         */
-        static Config forDialogue(Context context, String promptTemplate) {
-            Context app = context.getApplicationContext();
-            String endpoint = PostProcessingSettings.getEndpoint(app);
-            String model = PostProcessingSettings.getModel(app);
-            long revocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(app);
-            return new Config(
-                    app,
-                    true,
-                    endpoint,
-                    model,
-                    PostProcessingSettings.getApiKeyFor(app, endpoint),
-                    promptTemplate,
-                    PostProcessingSettings.getTimeoutMs(app),
-                    ModelParams.load(app, endpoint, model),
-                    0L, revocationEpoch, 0L, TranslationSettings.ORIGINAL, "",
-                    AiExecutionGateway.ConsentScope.DIALOGUE_SINGLE_SHOT, null);
         }
 
         /**

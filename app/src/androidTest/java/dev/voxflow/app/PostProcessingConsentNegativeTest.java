@@ -263,10 +263,15 @@ public class PostProcessingConsentNegativeTest {
         CountDownLatch allowReply = new CountDownLatch(1);
         try (CountingServer server = new CountingServer(arrived, allowReply)) {
             Context ctx = isolatedContext(server, "synthetic-model");
-            PostProcessor.Config dlgCfg = PostProcessor.Config.forDialogue(ctx, "Translate: ${output}");
+            AiExecutionGateway gw = AiExecutionGateway.forApp(ctx);
+            AiExecutionGateway.ConsentCheck dlgCheck = gw.prepareConsent(
+                    AiExecutionGateway.ConsentScope.DIALOGUE_SINGLE_SHOT, "Translate: ${output}", 0, false);
+            assertTrue(dlgCheck.needsConsent());
+            PostProcessor.Config dlgCfg = gw.confirmAndAuthorize(dlgCheck);
+            assertNotNull(dlgCfg);
             AtomicInteger ttsCalls = new AtomicInteger(0);
             LinkedBlockingQueue<String[]> dlgOut = new LinkedBlockingQueue<>();
-            PostProcessor.run(SYNTHETIC_RAW, dlgCfg, true, (t, e) -> {
+            gw.run(SYNTHETIC_RAW, dlgCfg, true, true, (t, e) -> {
                 if (e == null && t != null) {
                     ttsCalls.incrementAndGet();
                 }

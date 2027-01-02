@@ -121,6 +121,23 @@ final class AiExecutionGateway {
         long nowMs();
     }
 
+    /**
+     * Opaque single-use execution permit minted exclusively by
+     * {@link #confirmAndAuthorize(ConsentCheck)} for
+     * {@link ConsentScope#DIALOGUE_SINGLE_SHOT}. No other class in the package
+     * can instantiate or clone a permit.
+     */
+    static final class SingleShotPermit {
+        private final java.util.concurrent.atomic.AtomicBoolean consumed =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+
+        private SingleShotPermit() {}
+
+        boolean consumeOnce() {
+            return consumed.compareAndSet(false, true);
+        }
+    }
+
     static final class ConsentCheck {
         enum Status {
             NOT_CONFIGURED,
@@ -136,6 +153,8 @@ final class AiExecutionGateway {
         final int glossaryCount;
         final long revocationEpoch;
         @Nullable private final PostProcessor.Config frozenConfig;
+        private final java.util.concurrent.atomic.AtomicBoolean confirmationConsumed =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
 
         private ConsentCheck(Status status,
                              ConsentScope scope,
@@ -349,7 +368,7 @@ final class AiExecutionGateway {
                 glossaryPrefix,
                 scope,
                 null,
-                false);
+                null);
 
         boolean authorized;
         if (scope == ConsentScope.DIALOGUE_SINGLE_SHOT) {
@@ -422,7 +441,16 @@ final class AiExecutionGateway {
             return check.frozenConfig;
         }
         if (check.scope == ConsentScope.DIALOGUE_SINGLE_SHOT) {
-            return check.frozenConfig.withSingleShotPermit();
+            if (!check.confirmationConsumed.compareAndSet(false, true)) {
+                return null;
+            }
+            PostProcessor.Config src = check.frozenConfig;
+            return new PostProcessor.Config(
+                    src.app, src.enabled, src.endpoint, src.model, src.apiKey,
+                    src.prompt, src.timeoutMs, src.params,
+                    src.consentEpoch, src.revocationEpoch, src.translationEpoch,
+                    src.targetLanguage, src.glossaryPrefix,
+                    src.scope, src.appRule, new SingleShotPermit());
         }
         return check.frozenConfig;
     }
@@ -673,7 +701,6 @@ final class AiExecutionGateway {
     PostProcessor.Task listModels(boolean requireConsent, PostProcessor.ModelsCallback callback) {
         String endpoint = store.getEndpoint();
         String expectedHost = PostProcessingSettings.hostOf(endpoint);
-        String apiKey = store.getApiKeyFor(endpoint);
         int timeoutMs = store.getTimeoutMs();
         long revEpoch = store.getGlobalRevocationEpoch();
         long consentEpoch = requireConsent ? store.getConsentEpoch() : 0L;
@@ -686,7 +713,7 @@ final class AiExecutionGateway {
         task.modelsRevocationEpoch = revEpoch;
         task.modelsExpectedHost = expectedHost;
         workerExecutor.execute(() -> executeListModels(
-                task, requireConsent, endpoint, expectedHost, apiKey, timeoutMs, revEpoch, callback));
+                task, requireConsent, endpoint, expectedHost, timeoutMs, revEpoch, callback));
         return task;
     }
 
@@ -827,7 +854,6 @@ final class AiExecutionGateway {
                                    boolean requireConsent,
                                    String endpoint,
                                    String expectedHost,
-                                   String apiKey,
                                    int timeoutMs,
                                    long revocationEpoch,
                                    PostProcessor.ModelsCallback callback) {
@@ -836,6 +862,13 @@ final class AiExecutionGateway {
             deliverModels(task, callback, null, "not configured");
             return;
         }
+        if (isModelListAuthorizationWithdrawn(requireConsent, task.consentEpoch, revocationEpoch, expectedHost)) {
+            deliverModels(task, callback, null, "disabled");
+            return;
+        }
+        // Decrypt API key on the worker thread for the pinned endpoint so the main thread
+        // never blocks on Android Keystore I/O.
+        String apiKey = store.getApiKeyFor(endpoint);
         if (isModelListAuthorizationWithdrawn(requireConsent, task.consentEpoch, revocationEpoch, expectedHost)) {
             deliverModels(task, callback, null, "disabled");
             return;

@@ -72,7 +72,12 @@ public class AiExecutionGatewayTest {
         @Override public String getRecipientKey() {
             return PostProcessingSettings.recipientKeyFor(endpoint, model);
         }
-        @Override public String getApiKeyFor(String ep) { return endpoint.equals(ep) ? apiKey : ""; }
+        int apiKeyReadCount = 0;
+
+        @Override public String getApiKeyFor(String ep) {
+            apiKeyReadCount++;
+            return endpoint.equals(ep) ? apiKey : "";
+        }
         @Override public int getTimeoutMs() { return timeoutMs; }
         @Override public ModelParams getModelParams(String ep, String m) { return modelParams.copy(); }
         @Override public String getDefaultPrompt() { return defaultPrompt; }
@@ -219,6 +224,8 @@ public class AiExecutionGatewayTest {
                 AiExecutionGateway.ConsentScope.DIALOGUE_SINGLE_SHOT, "T: ${output}", 0, false);
         PostProcessor.Config oneShotCfg = gateway.confirmAndAuthorize(singleWithParams);
         assertNotNull(oneShotCfg);
+        assertNull("Re-confirming the same single-shot ConsentCheck must fail closed",
+                gateway.confirmAndAuthorize(singleWithParams));
 
         completeHandler = (prompt, withReasoning, withOptional, sink) -> {
             if (withReasoning) {
@@ -248,11 +255,13 @@ public class AiExecutionGatewayTest {
         assertEquals("disabled", replayErr.get());
         assertEquals("Replay of single-shot Config must not hit transport", 2, completeCount.get());
 
-        // An unpermitted single-shot Config (issueSingleShotPermit = false) must also fail closed.
+        // Constructing a DIALOGUE_SINGLE_SHOT Config directly (bypassing confirmAndAuthorize)
+        // never receives a permit and must fail closed with 0 transport calls.
         PostProcessor.Config unpermitted = new PostProcessor.Config(
                 null, true, store.endpoint, store.model, store.apiKey, "T: ${output}", 15_000,
                 null, 0L, store.globalRevocationEpoch, 0L, "", "",
-                AiExecutionGateway.ConsentScope.DIALOGUE_SINGLE_SHOT, null, false);
+                AiExecutionGateway.ConsentScope.DIALOGUE_SINGLE_SHOT, null);
+        assertFalse(unpermitted.hasSingleShotPermit());
         assertTrue(gateway.isConsentWithdrawn(unpermitted));
         AtomicReference<String> unpermErr = new AtomicReference<>();
         gateway.run("фраза", unpermitted, true, true, (t, e) -> unpermErr.set(e));
@@ -449,6 +458,34 @@ public class AiExecutionGatewayTest {
         });
         assertNull(models.get());
         assertEquals("disabled", err.get());
+
+        // R2-02: listModels must NOT read the API key on the calling (main) thread;
+        // it must defer Keystore/key access to the worker thread after authorization checks.
+        List<Runnable> queued = new ArrayList<>();
+        store.apiKeyReadCount = 0;
+        AiExecutionGateway deferredGw = new AiExecutionGateway(
+                new AiExecutionGateway.Transport() {
+                    @Override public OpenAiCompatibleClient.Result complete(
+                            String ep, String m, String k, String p, int t, ModelParams mp,
+                            boolean r, boolean o, OpenAiCompatibleClient.ConnectionSink sink) {
+                        return OpenAiCompatibleClient.Result.cancelled();
+                    }
+                    @Override public OpenAiCompatibleClient.Models listModels(
+                            String ep, String k, int t, OpenAiCompatibleClient.ConnectionSink sink) {
+                        return OpenAiCompatibleClient.Models.ok(Arrays.asList("model-a"));
+                    }
+                    @Override public void abortAsync(HttpURLConnection c) {}
+                },
+                store,
+                queued::add,
+                watchdog,
+                Runnable::run,
+                fakeClock::get);
+        deferredGw.listModels(false, (m, e) -> {});
+        assertEquals("API key must not be decrypted on calling thread", 0, store.apiKeyReadCount);
+        assertEquals(1, queued.size());
+        queued.remove(0).run();
+        assertEquals("API key should be read once on worker thread", 1, store.apiKeyReadCount);
     }
 
     @Test
