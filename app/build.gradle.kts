@@ -15,8 +15,8 @@ android {
         applicationId = "dev.voxflow.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 94
-        versionName = "0.41.2"
+        versionCode = 95
+        versionName = "0.41.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += targetAbis
