@@ -295,18 +295,26 @@ public class PostProcessingConsentNegativeTest {
             assertFalse(PostProcessingSettings.hasDialogueConsent(ctx));
             assertFalse(PostProcessingSettings.hasDialogueConsentFor(ctx, recipient));
             assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmedFor(ctx, recipient));
+            assertFalse(PostProcessingSettings.isRecordingAiDestinationConfirmedFor(ctx, recipient));
 
             // Mismatched recipient must be rejected.
             PostProcessingSettings.recordDialogueConsent(ctx, "evil.invalid|model-a");
             PostProcessingSettings.confirmNoteAiDestinationFor(ctx, "evil.invalid|model-a");
+            PostProcessingSettings.confirmRecordingAiDestinationFor(ctx, "evil.invalid|model-a");
             assertFalse(PostProcessingSettings.hasDialogueConsent(ctx));
             assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmed(ctx));
+            assertFalse(PostProcessingSettings.isRecordingAiDestinationConfirmed(ctx));
 
-            // Recording for exact recipient persists.
-            PostProcessingSettings.recordDialogueConsent(ctx, recipient);
+            // Confirming Note AI must NOT silently authorize Recording AI (and vice versa).
             PostProcessingSettings.confirmNoteAiDestinationFor(ctx, recipient);
-            assertTrue(PostProcessingSettings.hasDialogueConsentFor(ctx, recipient));
             assertTrue(PostProcessingSettings.isNoteAiDestinationConfirmedFor(ctx, recipient));
+            assertFalse(PostProcessingSettings.isRecordingAiDestinationConfirmedFor(ctx, recipient));
+
+            // Recording remaining consents for exact recipient persists independently.
+            PostProcessingSettings.recordDialogueConsent(ctx, recipient);
+            PostProcessingSettings.confirmRecordingAiDestinationFor(ctx, recipient);
+            assertTrue(PostProcessingSettings.hasDialogueConsentFor(ctx, recipient));
+            assertTrue(PostProcessingSettings.isRecordingAiDestinationConfirmedFor(ctx, recipient));
 
             // Switching to Style mode keeps keyboard translation consent intact for instant re-enable.
             assertTrue(PostProcessingSettings.enableTranslationMode(ctx, recipient, TranslationSettings.ENGLISH));
@@ -314,34 +322,41 @@ public class PostProcessingConsentNegativeTest {
             assertTrue(PostProcessingSettings.hasProcessingConsentFor(ctx, recipient));
             assertTrue(PostProcessingSettings.hasTranslationConsentFor(ctx, recipient));
 
-            // Explicit reset clears ALL 4 consents atomically.
+            // Explicit reset clears ALL 5 consents atomically.
             PostProcessingSettings.RevocationReport report = PostProcessingSettings.revokeConsentsAndDisable(ctx);
             assertTrue(report.persisted);
-            assertEquals(4, report.clearedConsents);
+            assertEquals(5, report.clearedConsents);
             assertFalse(PostProcessingSettings.hasProcessingConsent(ctx));
             assertFalse(PostProcessingSettings.hasTranslationConsent(ctx));
             assertFalse(PostProcessingSettings.hasDialogueConsent(ctx));
             assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmed(ctx));
+            assertFalse(PostProcessingSettings.isRecordingAiDestinationConfirmed(ctx));
 
-            // Model change clears dialogue & note AI consents and returning does not restore them.
+            // Model change clears dialogue, note AI, and recording AI consents and returning does not restore them.
             PostProcessingSettings.recordDialogueConsent(ctx, recipient);
             PostProcessingSettings.confirmNoteAiDestinationFor(ctx, recipient);
+            PostProcessingSettings.confirmRecordingAiDestinationFor(ctx, recipient);
             PostProcessingSettings.setModel(ctx, "model-b");
             assertFalse(PostProcessingSettings.hasDialogueConsent(ctx));
             assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmed(ctx));
+            assertFalse(PostProcessingSettings.isRecordingAiDestinationConfirmed(ctx));
             PostProcessingSettings.setModel(ctx, "model-a");
             assertFalse(PostProcessingSettings.hasDialogueConsent(ctx));
             assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmed(ctx));
+            assertFalse(PostProcessingSettings.isRecordingAiDestinationConfirmed(ctx));
 
-            // Host change also clears dialogue & note AI consents and returning does not restore them.
+            // Host change also clears all consents and returning does not restore them.
             PostProcessingSettings.recordDialogueConsent(ctx, recipient);
             PostProcessingSettings.confirmNoteAiDestinationFor(ctx, recipient);
+            PostProcessingSettings.confirmRecordingAiDestinationFor(ctx, recipient);
             assertTrue(PostProcessingSettings.setEndpoint(ctx, "http://localhost:" + server.port()));
             assertFalse(PostProcessingSettings.hasDialogueConsent(ctx));
             assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmed(ctx));
+            assertFalse(PostProcessingSettings.isRecordingAiDestinationConfirmed(ctx));
             assertTrue(PostProcessingSettings.setEndpoint(ctx, origUrl));
             assertFalse(PostProcessingSettings.hasDialogueConsent(ctx));
             assertFalse(PostProcessingSettings.isNoteAiDestinationConfirmed(ctx));
+            assertFalse(PostProcessingSettings.isRecordingAiDestinationConfirmed(ctx));
         }
     }
 

@@ -1660,13 +1660,14 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         entry = store.getById(entryId);
         if (entry == null) return;
 
-        // One-time disclosure & consent per server host+model (cleared on server/model change or consent reset).
+        // One-time disclosure & consent for recordings per server host+model
+        // (separate from note consent; cleared on server/model change or consent reset).
         final String consentedRecipient = PostProcessingSettings.recipientKey(this);
         final long currentRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
         List<RecorderMark> marks = entry == null ? new ArrayList<>() : RecorderMark.decodeList(entry.marksJson);
         String promptTemplate = JournalAiTemplates.buildPromptTemplate(instruction, marks);
         final PostProcessor.Config consentedConfig = PostProcessor.Config.forJournalAnalysis(this, promptTemplate);
-        if (PostProcessingSettings.isNoteAiDestinationConfirmedFor(this, consentedRecipient)) {
+        if (PostProcessingSettings.isRecordingAiDestinationConfirmedFor(this, consentedRecipient)) {
             executeAiSummaryConfirmed(templateLabel, sourceText, consentedRecipient, consentedConfig);
             return;
         }
@@ -1676,11 +1677,12 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         StringBuilder disclosure = new StringBuilder();
         disclosure.append(host).append(" · ").append(model).append("\n\n");
         disclosure.append(glossaryCount > 0
-                ? getString(R.string.note_ai_disclosure_glossary, glossaryCount)
-                : getString(R.string.note_ai_disclosure));
+                ? getString(R.string.recording_ai_disclosure_glossary, glossaryCount)
+                : getString(R.string.recording_ai_disclosure));
         if (!marks.isEmpty()) {
             disclosure.append(" (+").append(marks.size()).append(" ").append(getString(R.string.recorder_marks_header, marks.size())).append(")");
         }
+        disclosure.append("\n\n").append(getString(R.string.consent_remembered_hint));
 
         new MaterialAlertDialogBuilder(this)
                 .setTitle(templateLabel)
@@ -1692,7 +1694,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                         Snackbar.make(summaryInput, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
                         return;
                     }
-                    PostProcessingSettings.confirmNoteAiDestinationFor(this, consentedRecipient);
+                    PostProcessingSettings.confirmRecordingAiDestinationFor(this, consentedRecipient);
                     executeAiSummaryConfirmed(templateLabel, sourceText, consentedRecipient, consentedConfig);
                 })
                 .show();

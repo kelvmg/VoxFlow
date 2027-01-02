@@ -1103,7 +1103,8 @@ public class RustInputMethodService extends InputMethodService {
                     ImeSheetController.ConsentMode.PROCESSING_AND_TRANSLATION, -1, language);
             return;
         }
-        if (!PostProcessingSettings.hasTranslationConsentFor(this, currentRecipient)) {
+        if (!PostProcessingSettings.hasTranslationConsentFor(this, currentRecipient)
+                || (!TranslationSettings.featureEnabled(this) && styleRouter.hasActiveAppRule())) {
             translationPanel.closeSilently();
             sheetController.showConsentSheet(triggerView,
                     ImeSheetController.ConsentMode.TRANSLATION_ONLY, -1, language);

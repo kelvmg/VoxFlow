@@ -1202,9 +1202,8 @@ public class DialogueActivity extends AppCompatActivity
                             Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
                             return;
                         }
-                        PostProcessingSettings.recordDialogueConsent(this, currentRecipient);
-                        consentedRecipientKey = currentRecipient;
-                        consentedRevocationEpoch = PostProcessingSettings.getGlobalRevocationEpoch(this);
+                        // Single-phrase approval stays one-shot and does NOT grant persistent
+                        // live-dialogue consent with conversation context.
                         executeTranslationForTurn(turn, currentRecipient, consentedConfig, false);
                     })
                     .show();

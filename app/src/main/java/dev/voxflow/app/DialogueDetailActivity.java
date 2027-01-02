@@ -244,7 +244,8 @@ public class DialogueDetailActivity extends AppCompatActivity
                         Snackbar.make(turnsContainer, R.string.ai_recipient_changed_abort, Snackbar.LENGTH_LONG).show();
                         return;
                     }
-                    PostProcessingSettings.recordDialogueConsent(this, consentedRecipient);
+                    // Single-phrase approval stays one-shot and does NOT grant persistent
+                    // live-dialogue consent with conversation context.
                     executeSingleTurnRetry(turn, consentedRecipient, expectedRevision, consentedConfig);
                 })
                 .show();

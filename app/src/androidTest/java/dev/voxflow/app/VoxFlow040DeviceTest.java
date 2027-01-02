@@ -216,6 +216,7 @@ public class VoxFlow040DeviceTest {
         String prevTransConsent = ppPrefs.getString("consented_translation_recipient", null);
         String prevDialogueConsent = ppPrefs.getString("consented_dialogue_recipient", null);
         String prevNoteAiConsent = ppPrefs.getString("note_ai_confirmed_target", null);
+        String prevRecAiConsent = ppPrefs.getString("recording_ai_confirmed_target", null);
         boolean prevFaceToFace = DialogueSettings.isFaceToFace(context);
 
         android.content.SharedPreferences mirrorPrefs =
@@ -350,9 +351,21 @@ public class VoxFlow040DeviceTest {
                 }
                 if (prevDialogueConsent != null && !prevDialogueConsent.isEmpty()) {
                     PostProcessingSettings.recordDialogueConsent(context, prevDialogueConsent);
+                    if (!prevDialogueConsent.equals(ppPrefs.getString("consented_dialogue_recipient", null))) {
+                        cleanupProblems.append("dialogue consent restore mismatch; ");
+                    }
                 }
                 if (prevNoteAiConsent != null && !prevNoteAiConsent.isEmpty()) {
                     PostProcessingSettings.confirmNoteAiDestinationFor(context, prevNoteAiConsent);
+                    if (!prevNoteAiConsent.equals(ppPrefs.getString("note_ai_confirmed_target", null))) {
+                        cleanupProblems.append("note AI consent restore mismatch; ");
+                    }
+                }
+                if (prevRecAiConsent != null && !prevRecAiConsent.isEmpty()) {
+                    PostProcessingSettings.confirmRecordingAiDestinationFor(context, prevRecAiConsent);
+                    if (!prevRecAiConsent.equals(ppPrefs.getString("recording_ai_confirmed_target", null))) {
+                        cleanupProblems.append("recording AI consent restore mismatch; ");
+                    }
                 }
                 if (prevProcessing) {
                     PostProcessingSettings.setEnabled(context, true);

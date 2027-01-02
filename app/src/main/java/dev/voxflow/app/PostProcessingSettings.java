@@ -200,7 +200,7 @@ final class PostProcessingSettings {
     }
 
     static void recordDialogueConsent(Context context, String recipient) {
-        if (recipient == null || recipient.isEmpty()) return;
+        if (revocationUnsettled || recipient == null || recipient.isEmpty()) return;
         if (recipient.equals(recipientKey(context))) {
             prefs(context).edit().putString(KEY_CONSENTED_DIALOGUE_RECIPIENT, recipient).commit();
         }
@@ -260,6 +260,7 @@ final class PostProcessingSettings {
         if (!p.getString(KEY_CONSENTED_TRANSLATION_RECIPIENT, "").isEmpty()) cleared++;
         if (!p.getString(KEY_CONSENTED_DIALOGUE_RECIPIENT, "").isEmpty()) cleared++;
         if (!p.getString(KEY_NOTE_AI_CONFIRMED_TARGET, "").isEmpty()) cleared++;
+        if (!p.getString(KEY_RECORDING_AI_CONFIRMED_TARGET, "").isEmpty()) cleared++;
         long nextConsentEpoch = p.getLong(KEY_CONSENT_EPOCH, 0L) + 1L;
         long nextRevocationEpoch = p.getLong(KEY_GLOBAL_REVOCATION_EPOCH, 0L) + 1L;
         boolean prefsOk = p.edit()
@@ -267,6 +268,7 @@ final class PostProcessingSettings {
                 .remove(KEY_CONSENTED_TRANSLATION_RECIPIENT)
                 .remove(KEY_CONSENTED_DIALOGUE_RECIPIENT)
                 .remove(KEY_NOTE_AI_CONFIRMED_TARGET)
+                .remove(KEY_RECORDING_AI_CONFIRMED_TARGET)
                 .putBoolean(KEY_ENABLED, false)
                 .putLong(KEY_CONSENT_EPOCH, nextConsentEpoch)
                 .putLong(KEY_GLOBAL_REVOCATION_EPOCH, nextRevocationEpoch)
@@ -689,6 +691,7 @@ final class PostProcessingSettings {
     }
 
     private static final String KEY_NOTE_AI_CONFIRMED_TARGET = "note_ai_confirmed_target";
+    private static final String KEY_RECORDING_AI_CONFIRMED_TARGET = "recording_ai_confirmed_target";
 
     static String noteAiTargetKey(Context context) {
         String host = hostOf(getEndpoint(context));
@@ -726,6 +729,7 @@ final class PostProcessingSettings {
     }
 
     static void confirmNoteAiDestination(Context context) {
+        if (revocationUnsettled) return;
         String current = noteAiTargetKey(context);
         if (!current.isEmpty()) {
             prefs(context).edit().putString(KEY_NOTE_AI_CONFIRMED_TARGET, current).commit();
@@ -733,9 +737,31 @@ final class PostProcessingSettings {
     }
 
     static void confirmNoteAiDestinationFor(Context context, String expectedRecipient) {
-        if (expectedRecipient == null || expectedRecipient.isEmpty()) return;
+        if (revocationUnsettled || expectedRecipient == null || expectedRecipient.isEmpty()) return;
         if (expectedRecipient.equals(noteAiTargetKey(context))) {
             prefs(context).edit().putString(KEY_NOTE_AI_CONFIRMED_TARGET, expectedRecipient).commit();
+        }
+    }
+
+    static boolean isRecordingAiDestinationConfirmed(Context context) {
+        if (revocationUnsettled) return false;
+        String current = noteAiTargetKey(context);
+        if (current.isEmpty()) return false;
+        String confirmed = prefs(context).getString(KEY_RECORDING_AI_CONFIRMED_TARGET, "");
+        return current.equals(confirmed);
+    }
+
+    static boolean isRecordingAiDestinationConfirmedFor(Context context, String expectedRecipient) {
+        if (revocationUnsettled) return false;
+        if (expectedRecipient == null || expectedRecipient.isEmpty()) return false;
+        return expectedRecipient.equals(noteAiTargetKey(context))
+                && expectedRecipient.equals(prefs(context).getString(KEY_RECORDING_AI_CONFIRMED_TARGET, ""));
+    }
+
+    static void confirmRecordingAiDestinationFor(Context context, String expectedRecipient) {
+        if (revocationUnsettled || expectedRecipient == null || expectedRecipient.isEmpty()) return;
+        if (expectedRecipient.equals(noteAiTargetKey(context))) {
+            prefs(context).edit().putString(KEY_RECORDING_AI_CONFIRMED_TARGET, expectedRecipient).commit();
         }
     }
 

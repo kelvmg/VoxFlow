@@ -1303,7 +1303,7 @@ public class NoteEditorActivity extends AppCompatActivity {
                 : getString(R.string.note_ai_disclosure);
         new MaterialAlertDialogBuilder(this)
                 .setTitle(templateLabel)
-                .setMessage(destination + "\n\n" + disclosure)
+                .setMessage(destination + "\n\n" + disclosure + "\n\n" + getString(R.string.consent_remembered_hint))
                 .setNegativeButton(R.string.variant_cancel, null)
                 .setPositiveButton(R.string.note_ai_send_btn, (d, w) -> {
                     if (!consentedRecipient.equals(PostProcessingSettings.recipientKey(this))
