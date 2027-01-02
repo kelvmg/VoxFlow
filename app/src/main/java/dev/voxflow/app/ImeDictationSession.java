@@ -202,6 +202,7 @@ final class ImeDictationSession {
     @Nullable private StreamingComposition streaming;
     @Nullable private AutofillId streamingFieldId;
     @Nullable private PendingStreamingResult nextStreamingResult;
+    @Nullable private Runnable draftConfirmTimer;
     private int lastConfigOrientation = Configuration.ORIENTATION_UNDEFINED;
     private int lastConfigScreenLayout = 0;
     private int lastConfigSmallestWidthDp = 0;
@@ -476,6 +477,7 @@ final class ImeDictationSession {
     void cancelStreaming(boolean restoreSelection) {
         clearStreamingRotationHold();
         clearBufferedStreaming();
+        cancelDraftConfirmation();
         nextStreamingResult = null;
         if (restoreSelection && streaming != null) streaming.restore();
         streaming = null;
@@ -664,6 +666,7 @@ final class ImeDictationSession {
                     && streaming.reconnect(editor.getInputConnection())) {
                 resumed = true;
                 clearStreamingRotationHold();
+                resumeDraftConfirmationIfNeeded();
             } else if ((inRotation || streamingRotationHold) && isEditor
                     && sameFieldForRotation(attribute)
                     && streaming.reconnectAfterRotation(editor.getInputConnection())) {
@@ -673,6 +676,7 @@ final class ImeDictationSession {
                 if (targetEditor == null) {
                     targetEditor = EditorTarget.from(attribute);
                 }
+                resumeDraftConfirmationIfNeeded();
             } else if ((inRotation || streamingRotationHold) && !isEditor) {
                 resumed = true;
             } else {
@@ -736,6 +740,7 @@ final class ImeDictationSession {
             clearStreamingRotationHold();
             targetInputSession = inputSession;
             streamingFieldId = readAutofillId(info);
+            resumeDraftConfirmationIfNeeded();
         }
     }
 
@@ -811,6 +816,7 @@ final class ImeDictationSession {
     void onDestroyAfterNativeCleanup() {
         releaseAudioFocus();
         sys.removeCallbacks(rotationHoldTimeout);
+        cancelDraftConfirmation();
         cancelNoticeTimer();
     }
 
@@ -1336,6 +1342,7 @@ final class ImeDictationSession {
 
     private void enterStreamingRotationHold(long timeoutMs) {
         streamingRotationHold = true;
+        cancelDraftConfirmation();
         if (nextStreamingResult != null && nextStreamingResult.captureId == dictationSeq) {
             bufferedStreamingText = nextStreamingResult.text;
             bufferedStreamingSeq = nextStreamingResult.captureId;
@@ -1344,6 +1351,19 @@ final class ImeDictationSession {
         nextStreamingResult = null;
         sys.removeCallbacks(rotationHoldTimeout);
         sys.postDelayed(rotationHoldTimeout, timeoutMs);
+    }
+
+    private void cancelDraftConfirmation() {
+        if (draftConfirmTimer != null) {
+            sys.removeCallbacks(draftConfirmTimer);
+            draftConfirmTimer = null;
+        }
+    }
+
+    private void resumeDraftConfirmationIfNeeded() {
+        if (streaming != null && !streamingRotationHold && streaming.awaitingEditor()) {
+            scheduleDraftConfirmation(streaming, EDITOR_CONFIRM_ATTEMPTS);
+        }
     }
 
     private void clearStreamingRotationHold() {
@@ -1367,8 +1387,10 @@ final class ImeDictationSession {
     }
 
     private void scheduleDraftConfirmation(StreamingComposition owner, int attemptsLeft) {
-        sys.postDelayed(() -> {
-            if (streaming != owner) return;
+        cancelDraftConfirmation();
+        Runnable task = () -> {
+            draftConfirmTimer = null;
+            if (streaming != owner || streamingRotationHold) return;
             if (owner.confirmDraft(attemptsLeft == 1)) {
                 PendingStreamingResult next = nextStreamingResult;
                 nextStreamingResult = null;
@@ -1381,7 +1403,9 @@ final class ImeDictationSession {
                 cancelStreaming(true);
                 showNotice(sys.message(UiMessage.STREAMING_EDITOR_UNAVAILABLE));
             }
-        }, EDITOR_CONFIRM_INTERVAL_MS);
+        };
+        draftConfirmTimer = task;
+        sys.postDelayed(task, EDITOR_CONFIRM_INTERVAL_MS);
     }
 
     private void clearPendingCommit() {

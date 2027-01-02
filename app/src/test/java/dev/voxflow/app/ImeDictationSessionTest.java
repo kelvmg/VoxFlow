@@ -165,9 +165,19 @@ public class ImeDictationSessionTest {
         @Nullable InputConnection currentIc = editorBuffer.asConnection();
         @Nullable EditorInfo currentInfo = textEditor("org.example.chat", 0, InputType.TYPE_CLASS_TEXT);
 
+        final class ScheduledTask {
+            final Runnable action;
+            final long dueAtMs;
+
+            ScheduledTask(Runnable action, long dueAtMs) {
+                this.action = action;
+                this.dueAtMs = dueAtMs;
+            }
+        }
+
         final List<String> nativeLog = new ArrayList<>();
         final List<String> uiLog = new ArrayList<>();
-        final List<Runnable> delayedQueue = new ArrayList<>();
+        final List<ScheduledTask> delayedQueue = new ArrayList<>();
         final List<Runnable> gatewayWork = new ArrayList<>();
 
         long nowUptimeMs = 10_000L;
@@ -230,8 +240,12 @@ public class ImeDictationSessionTest {
             ImeDictationSession.SystemAdapter sys = new ImeDictationSession.SystemAdapter() {
                 @Override public long uptimeMs() { return nowUptimeMs; }
                 @Override public void post(Runnable action) { action.run(); }
-                @Override public void postDelayed(Runnable action, long delayMs) { delayedQueue.add(action); }
-                @Override public void removeCallbacks(Runnable action) { delayedQueue.remove(action); }
+                @Override public void postDelayed(Runnable action, long delayMs) {
+                    delayedQueue.add(new ScheduledTask(action, nowUptimeMs + delayMs));
+                }
+                @Override public void removeCallbacks(Runnable action) {
+                    delayedQueue.removeIf(t -> t.action == action);
+                }
                 @Override public boolean hasMicPermission() { return hasMicPermission; }
                 @Override public boolean isStreamingEnabled() { return streamingEnabled; }
                 @Override public File streamingModelDirectory() { return streamingModelDir; }
@@ -373,9 +387,28 @@ public class ImeDictationSessionTest {
         }
 
         void fireDelayedTimers() {
-            List<Runnable> copy = new ArrayList<>(delayedQueue);
+            List<ScheduledTask> copy = new ArrayList<>(delayedQueue);
             delayedQueue.clear();
-            for (Runnable r : copy) r.run();
+            for (ScheduledTask t : copy) t.action.run();
+        }
+
+        void advanceTimeMs(long deltaMs) {
+            long targetTime = nowUptimeMs + deltaMs;
+            while (true) {
+                ScheduledTask earliest = null;
+                for (ScheduledTask t : delayedQueue) {
+                    if (t.dueAtMs <= targetTime && (earliest == null || t.dueAtMs < earliest.dueAtMs)) {
+                        earliest = t;
+                    }
+                }
+                if (earliest == null) {
+                    nowUptimeMs = targetTime;
+                    return;
+                }
+                delayedQueue.remove(earliest);
+                nowUptimeMs = Math.max(nowUptimeMs, earliest.dueAtMs);
+                earliest.action.run();
+            }
         }
     }
 
@@ -782,11 +815,18 @@ public class ImeDictationSessionTest {
                 h.session.isAwaitingTranscript());
 
         // 3. Screen rotates BEFORE confirmation completes -> pending final MUST migrate to
-        // rotation buffer instead of being dropped!
+        // rotation buffer and draft confirmation timer MUST be paused during rotation hold!
         h.session.onConfigurationChanged(Configuration.ORIENTATION_LANDSCAPE, 0, 411);
         h.session.onFinishInputView(false);
         h.session.onWindowHidden();
         h.session.onFinishInput();
+
+        // Advance 500 ms (longer than 6 * 50 ms draft confirmation retries, well within 2500 ms
+        // rotation grace): paused draft confirmation must NOT cancel streaming or drop buffer.
+        h.advanceTimeMs(500L);
+        assertTrue("Streaming must survive 500 ms rotation hold without draft timeout cancellation",
+                h.session.isStreamingActive());
+        assertTrue(h.session.isAwaitingTranscript());
 
         // 4. Activity recreates the same weak-id field in landscape (clearing uncommitted draft)
         h.editorBuffer = new FakeEditorBuffer("");
@@ -799,6 +839,10 @@ public class ImeDictationSessionTest {
         assertFalse("Migrated final result must complete streaming cleanly after rotation",
                 h.session.isStreamingActive());
         assertFalse(h.session.isAwaitingTranscript());
+        assertEquals("Привет мир ", h.editorBuffer.text.toString());
+
+        // Ensure no late timer fires a duplicate commit after completion.
+        h.advanceTimeMs(3000L);
         assertEquals("Привет мир ", h.editorBuffer.text.toString());
     }
 
