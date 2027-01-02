@@ -268,7 +268,7 @@ public class RefactoringSafetyNetTest {
         assertTrue(events.contains("slideReset"));
         assertFalse(events.contains("slideCancel"));
 
-        // 6. Bottom-bar lock aborts pending hold timeout, repeat tick, and accessible click
+        // 6. Bottom-bar lock aborts pending hold timeout, accessible click, and active repeat tick
         events.clear();
         scheduled.clear();
         ctrl.onDown(300f, 500f);
@@ -278,7 +278,18 @@ public class RefactoringSafetyNetTest {
         assertFalse(events.contains("del"));
         ctrl.onAccessibleClick();
         assertFalse(events.contains("del"));
-        ctrl.onUp();
+        ctrl.cancel(true);
+
+        locked[0] = false;
+        events.clear();
+        scheduled.clear();
+        ctrl.onDown(300f, 500f);
+        scheduled.remove(0).run(); // starts repeat, 1st delete
+        assertEquals(1, Collections.frequency(events, "del"));
+        locked[0] = true;
+        scheduled.remove(0).run(); // repeat tick sees isBottomBarLocked and cancels
+        assertEquals(1, Collections.frequency(events, "del"));
+        assertTrue(scheduled.isEmpty());
 
         // 7. Losing inputActive during repeat cancels the repeat loop
         locked[0] = false;
