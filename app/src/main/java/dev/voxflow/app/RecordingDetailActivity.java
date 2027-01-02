@@ -9,15 +9,11 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.util.Log;
-import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -57,23 +53,6 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private static final String TAG = "VoxFlowRecordingDetail";
 
     private static final long SEEK_STEP_MS = 10_000L;
-    private static final long AUTO_SCROLL_COOLDOWN_MS = 4_000L;
-
-    private static final class TurnCardHolder {
-        final TranscriptTurns.Turn turn;
-        final View root;
-        final TextView bodyView;
-        final TextView stateView;
-        final int speakerColor;
-
-        TurnCardHolder(TranscriptTurns.Turn turn, View root, TextView bodyView, TextView stateView, int speakerColor) {
-            this.turn = turn;
-            this.root = root;
-            this.bodyView = bodyView;
-            this.stateView = stateView;
-            this.speakerColor = speakerColor;
-        }
-    }
 
     private JournalStore store;
     private Markwon markwon;
@@ -108,12 +87,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
     private int[] speakerPalette;
     private List<TranscriptTurns.Turn> parsedTurns = new ArrayList<>();
-    private final List<TurnCardHolder> turnCards = new ArrayList<>();
+    private RecordingTranscriptCardsController transcriptCards;
     private Map<String, Integer> speakerColorSlots = Collections.emptyMap();
-    private int activeTurnIndex = -1;
-    private boolean activeTurnWasPlaying = false;
-    private int lastAutoScrolledTurnIndex = -1;
-    private long lastUserScrollMs = 0L;
 
     private TextView titleView;
     private ScrollView detailScroll;
@@ -346,6 +321,33 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         searchNextButton = findViewById(R.id.btn_recording_search_next);
         recordingSearchCountsView = findViewById(R.id.txt_recording_search_counts);
         recordingTasksContainer = findViewById(R.id.recording_tasks_container);
+        transcriptCards = new RecordingTranscriptCardsController(
+                this,
+                transcriptTurnsContainer,
+                detailScroll,
+                new RecordingTranscriptCardsController.Host() {
+                    @Override public boolean isFinishing() { return RecordingDetailActivity.this.isFinishing(); }
+                    @Override public boolean hasAudioFile() { return RecordingDetailActivity.this.hasAudioFile(); }
+                    @Override public boolean isPlayerPlaying() { return RecordingDetailActivity.this.isPlayerPlaying(); }
+                    @Override public long getCurrentPlaybackPositionMs() { return playback.getCurrentPositionMs(); }
+                    @Override public boolean isTextTabReadingMode() {
+                        return activeTab == TAB_TEXT && !editingTranscript;
+                    }
+                    @Override public int speakerColorFor(String speakerName) {
+                        return RecordingDetailActivity.this.speakerColorFor(speakerName);
+                    }
+                    @Override public GradientDrawable createColorDotDrawable(int color, float sizeDp) {
+                        return RecordingDetailActivity.this.createColorDotDrawable(color, sizeDp);
+                    }
+                    @Override public void onReassignTurnSpeaker(TranscriptTurns.Turn turn) {
+                        showReassignTurnSpeakerSheet(turn);
+                    }
+                    @Override public void onPausePlayback() { pausePlayback(); }
+                    @Override public void onSeekAndPlay(long timeMs) { seekAndPlay(timeMs); }
+                    @Override public void onTurnCopied() {
+                        Snackbar.make(titleView, R.string.turn_copied, Snackbar.LENGTH_SHORT).show();
+                    }
+                });
         speedButton.setText(formatSpeedLabel(playback.getPlaybackSpeed()));
 
         View searchToggleBtn = findViewById(R.id.btn_recording_search);
@@ -392,7 +394,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
 
         detailScroll.setOnTouchListener((v, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
-                lastUserScrollMs = SystemClock.uptimeMillis();
+                transcriptCards.markUserScrolled();
             }
             return false;
         });
@@ -474,7 +476,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     private void seekSilentlyAndHighlight(long positionMs) {
         long target = playback.seekSilently(positionMs);
         updateDockSpeakerPill(target);
-        lastUserScrollMs = 0L;
+        transcriptCards.resetUserScrollCooldown();
         updateActiveTurnHighlight(target, false, true);
     }
 
@@ -789,7 +791,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
         }
         String needle = activeSearchQuery.toLowerCase(java.util.Locale.ROOT);
         int trMatches = 0;
-        if (!editingTranscript && !parsedTurns.isEmpty() && !turnCards.isEmpty()) {
+        if (!editingTranscript && !parsedTurns.isEmpty() && !transcriptCards.isEmpty()) {
             for (int i = 0; i < parsedTurns.size(); i++) {
                 TranscriptTurns.Turn t = parsedTurns.get(i);
                 String timeHay = t.timestampLabel == null ? "" : t.timestampLabel.toLowerCase(java.util.Locale.ROOT);
@@ -894,12 +896,12 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             if (isFinishing() || detailScroll.getChildCount() == 0) return;
             View scrollRoot = detailScroll.getChildAt(0);
             if (hit.tab == TAB_TEXT) {
-                if (!editingTranscript && hit.itemIndex >= 0 && hit.itemIndex < turnCards.size()) {
-                    TurnCardHolder holder = turnCards.get(hit.itemIndex);
+                if (!editingTranscript && hit.itemIndex >= 0 && hit.itemIndex < transcriptCards.size()) {
+                    RecordingTranscriptCardsController.TurnCardHolder holder = transcriptCards.get(hit.itemIndex);
                     if (hit.charOffset >= 0 && holder.bodyView != null) {
                         scrollTextViewOffset(holder.bodyView, hit.charOffset, scrollRoot);
                     } else {
-                        scrollCardIntoViewIfNeeded(holder.root);
+                        transcriptCards.scrollCardIntoViewIfNeeded(holder.root);
                     }
                 } else if (editingTranscript && transcriptInput != null
                         && transcriptInput.getVisibility() == View.VISIBLE) {
@@ -921,7 +923,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                         && ((LinearLayout) row).getChildAt(1) instanceof TextView) {
                     scrollTextViewOffset((TextView) ((LinearLayout) row).getChildAt(1), hit.charOffset, scrollRoot);
                 } else {
-                    scrollCardIntoViewIfNeeded(row);
+                    transcriptCards.scrollCardIntoViewIfNeeded(row);
                 }
             }
         });
@@ -942,8 +944,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 if (isFinishing()) return;
                 seekAndPlay(timeMs);
                 int idx = TranscriptTurns.findActiveTurnIndex(parsedTurns, timeMs);
-                if (idx >= 0 && idx < turnCards.size()) {
-                    scrollCardIntoViewIfNeeded(turnCards.get(idx).root);
+                if (idx >= 0 && idx < transcriptCards.size()) {
+                    transcriptCards.scrollCardIntoViewIfNeeded(transcriptCards.get(idx).root);
                 }
             });
         } else {
@@ -951,8 +953,8 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 if (isFinishing()) return;
                 seekSilentlyAndHighlight(timeMs);
                 int idx = TranscriptTurns.findActiveTurnIndex(parsedTurns, timeMs);
-                if (idx >= 0 && idx < turnCards.size()) {
-                    scrollCardIntoViewIfNeeded(turnCards.get(idx).root);
+                if (idx >= 0 && idx < transcriptCards.size()) {
+                    transcriptCards.scrollCardIntoViewIfNeeded(transcriptCards.get(idx).root);
                 }
             });
             Snackbar.make(titleView, R.string.recording_detail_audio_removed_banner, Snackbar.LENGTH_SHORT).show();
@@ -1012,124 +1014,36 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
             }
         }
         recordingTasksContainer.setVisibility(View.VISIBLE);
-        recordingTasksContainer.removeAllViews();
-        float d = getResources().getDisplayMetrics().density;
-        int onSurface = MaterialColors.getColor(recordingTasksContainer,
-                com.google.android.material.R.attr.colorOnSurface, 0xFF14161A);
-        int muted = MaterialColors.getColor(recordingTasksContainer,
-                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF5E6158);
-        int highlightBg = getColor(R.color.md_primary_container);
-        int highlightInk = getColor(R.color.md_on_primary_container);
+        RecordingTasksViewRenderer.renderRows(
+                this,
+                recordingTasksContainer,
+                tasks,
+                activeSearchQuery,
+                isNarrowOrLargeFont(),
+                new RecordingTasksViewRenderer.Callbacks() {
+                    @Override
+                    public void onToggleTask(List<RecordingTasks.TaskItem> allTasks, RecordingTasks.TaskItem item) {
+                        List<RecordingTasks.TaskItem> updated = RecordingTasks.toggleById(allTasks, item.id);
+                        String encoded = RecordingTasks.encode(updated);
+                        String currentSummary = summaryInput.getText() == null
+                                ? (entry == null ? "" : entry.summary)
+                                : summaryInput.getText().toString();
+                        String syncedSummary = RecordingTasks.syncCheckmarksIntoMarkdown(currentSummary, updated);
+                        if (store.updateSummaryWithTasks(entryId, syncedSummary, null, encoded)) {
+                            summaryInput.setText(syncedSummary);
+                            lastPersistedSummary = syncedSummary;
+                            entry = store.getById(entryId);
+                            updateSummaryDisplay();
+                        } else {
+                            Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
+                        }
+                    }
 
-        boolean stackTimeBelow = isNarrowOrLargeFont();
-        recordingTasksContainer.setPadding(
-                recordingTasksContainer.getPaddingLeft(),
-                recordingTasksContainer.getPaddingTop(),
-                recordingTasksContainer.getPaddingRight(),
-                Math.round(16 * d));
-
-        for (RecordingTasks.TaskItem item : tasks) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(stackTimeBelow ? android.view.Gravity.TOP : android.view.Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(Math.round(48 * d));
-            row.setPadding(Math.round(12 * d), Math.round(8 * d), Math.round(12 * d), Math.round(8 * d));
-
-            TextView box = new TextView(this);
-            box.setText(item.done ? "\u2611" : "\u2610");
-            box.setTextSize(19f);
-            box.setTextColor(item.done ? getColor(R.color.md_primary) : onSurface);
-            box.setGravity(android.view.Gravity.CENTER);
-            box.setMinimumWidth(Math.round(36 * d));
-            box.setMinimumHeight(Math.round(36 * d));
-            box.setClickable(true);
-            box.setFocusable(true);
-            row.addView(box);
-
-            TextView label = new TextView(this);
-            String displayTaskText = item.timeMs >= 0
-                    ? cleanTaskText(item.text)
-                    : item.text;
-            label.setText(!activeSearchQuery.isEmpty()
-                    ? JournalSearchMatch.highlightMatch(displayTaskText, activeSearchQuery, highlightBg, highlightInk)
-                    : displayTaskText);
-            label.setTextColor(item.done ? muted : onSurface);
-            if (item.done) {
-                label.setPaintFlags(label.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
-            }
-            label.setTextSize(15f);
-
-            View.OnClickListener toggleAction = v -> {
-                Haptics.keyTap(v);
-                List<RecordingTasks.TaskItem> updated = RecordingTasks.toggleById(tasks, item.id);
-                String encoded = RecordingTasks.encode(updated);
-                String currentSummary = summaryInput.getText() == null
-                        ? (entry == null ? "" : entry.summary)
-                        : summaryInput.getText().toString();
-                String syncedSummary = RecordingTasks.syncCheckmarksIntoMarkdown(currentSummary, updated);
-                if (store.updateSummaryWithTasks(entryId, syncedSummary, null, encoded)) {
-                    summaryInput.setText(syncedSummary);
-                    lastPersistedSummary = syncedSummary;
-                    entry = store.getById(entryId);
-                    updateSummaryDisplay();
-                } else {
-                    Snackbar.make(titleView, R.string.note_save_failed_sqlite, Snackbar.LENGTH_LONG).show();
-                }
-            };
-            box.setOnClickListener(toggleAction);
-            label.setOnClickListener(toggleAction);
-
-            TextView timeChip = null;
-            if (item.timeMs >= 0) {
-                timeChip = new TextView(this);
-                timeChip.setText("\u25B6 " + RecorderMark.formatTime(item.timeMs));
-                timeChip.setTextSize(12f);
-                timeChip.setTextColor(getColor(R.color.md_on_primary_container));
-                timeChip.setBackgroundResource(R.drawable.bg_pill_lime);
-                timeChip.setPadding(Math.round(10 * d), Math.round(5 * d), Math.round(10 * d), Math.round(5 * d));
-                timeChip.setClickable(true);
-                timeChip.setFocusable(true);
-                timeChip.setOnClickListener(v -> {
-                    Haptics.keyTap(v);
-                    jumpToTimecode(item.timeMs);
+                    @Override
+                    public void onJumpToTimecode(long timeMs) {
+                        jumpToTimecode(timeMs);
+                    }
                 });
-            }
-
-            if (stackTimeBelow) {
-                LinearLayout col = new LinearLayout(this);
-                col.setOrientation(LinearLayout.VERTICAL);
-                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                clp.setMarginStart(Math.round(6 * d));
-                col.setLayoutParams(clp);
-                label.setLayoutParams(new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-                col.addView(label);
-                if (timeChip != null) {
-                    LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                    tp.topMargin = Math.round(6 * d);
-                    timeChip.setLayoutParams(tp);
-                    col.addView(timeChip);
-                }
-                row.addView(col);
-            } else {
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                lp.setMarginStart(Math.round(6 * d));
-                label.setLayoutParams(lp);
-                row.addView(label);
-                if (timeChip != null) {
-                    LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                    tp.setMarginStart(Math.round(8 * d));
-                    timeChip.setLayoutParams(tp);
-                    row.addView(timeChip);
-                }
-            }
-
-            recordingTasksContainer.addView(row);
-        }
     }
 
     private void toggleTranscriptEditMode() {
@@ -1180,7 +1094,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
                 transcriptHintView.setVisibility(View.GONE);
                 renderTranscriptCards(recordingSpeakers);
             } else {
-                turnCards.clear();
+                transcriptCards.clear();
                 transcriptTurnsContainer.removeAllViews();
                 transcriptTurnsContainer.setVisibility(View.GONE);
                 transcriptHintView.setVisibility(View.GONE);
@@ -1200,122 +1114,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void renderTranscriptCards(List<SpeakerMatcher.RecordingSpeaker> recordingSpeakers) {
-        transcriptTurnsContainer.removeAllViews();
-        turnCards.clear();
-        activeTurnIndex = -1;
-        activeTurnWasPlaying = false;
-        lastAutoScrolledTurnIndex = -1;
-
-        boolean hasAnySpeakers = !recordingSpeakers.isEmpty();
-        if (!hasAnySpeakers) {
-            for (TranscriptTurns.Turn t : parsedTurns) {
-                if (t.hasSpeaker()) {
-                    hasAnySpeakers = true;
-                    break;
-                }
-            }
-        }
-
-        LayoutInflater inflater = LayoutInflater.from(this);
-        float d = getResources().getDisplayMetrics().density;
-        int dotPad = Math.round(6 * d);
-        boolean audioAvailable = hasAudioFile();
-
-        for (TranscriptTurns.Turn turn : parsedTurns) {
-            View card = inflater.inflate(R.layout.item_transcript_turn, transcriptTurnsContainer, false);
-            View stripe = card.findViewById(R.id.view_turn_stripe);
-            TextView tsView = card.findViewById(R.id.txt_turn_timestamp);
-            TextView speakerBtn = card.findViewById(R.id.btn_turn_speaker);
-            TextView stateView = card.findViewById(R.id.txt_turn_state);
-            TextView bodyView = card.findViewById(R.id.txt_turn_body);
-
-            int color = speakerColorFor(turn.speakerName);
-            GradientDrawable stripeBg = new GradientDrawable();
-            stripeBg.setShape(GradientDrawable.RECTANGLE);
-            stripeBg.setCornerRadius(3f * d);
-            stripeBg.setColor(color);
-            stripe.setBackground(stripeBg);
-
-            if (turn.hasTimestamp()) {
-                tsView.setVisibility(View.VISIBLE);
-                tsView.setText(turn.timestampLabel);
-            } else {
-                tsView.setVisibility(View.GONE);
-            }
-
-            if (turn.hasSpeaker() || hasAnySpeakers) {
-                speakerBtn.setVisibility(View.VISIBLE);
-                String label = turn.hasSpeaker()
-                        ? turn.speakerName
-                        : getString(R.string.turn_speaker_assign_placeholder);
-                speakerBtn.setText(label + " \u25BE");
-                if (turn.hasSpeaker()) {
-                    speakerBtn.setCompoundDrawablesWithIntrinsicBounds(
-                            createColorDotDrawable(color, 7f), null, null, null);
-                    speakerBtn.setCompoundDrawablePadding(dotPad);
-                } else {
-                    speakerBtn.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
-                }
-                speakerBtn.setOnClickListener(v -> {
-                    Haptics.keyTap(v);
-                    showReassignTurnSpeakerSheet(turn);
-                });
-            } else {
-                speakerBtn.setVisibility(View.GONE);
-            }
-
-            stateView.setText(audioAvailable && turn.hasTimestamp() ? "\u25B6" : "");
-            if (!activeSearchQuery.isEmpty()) {
-                bodyView.setText(JournalSearchMatch.highlightMatch(
-                        turn.text,
-                        activeSearchQuery,
-                        getColor(R.color.md_primary_container),
-                        getColor(R.color.md_on_primary_container)));
-            } else {
-                bodyView.setText(turn.text);
-            }
-
-            card.setOnClickListener(v -> {
-                if (!turn.hasTimestamp() || !hasAudioFile()) return;
-                Haptics.keyTap(v);
-                if (turn.index == activeTurnIndex && isPlayerPlaying()) {
-                    pausePlayback();
-                } else {
-                    lastUserScrollMs = 0L;
-                    seekAndPlay(turn.startMs);
-                }
-            });
-
-            card.setOnLongClickListener(v -> {
-                Haptics.keyTap(v);
-                copySingleTurn(turn);
-                return true;
-            });
-
-            transcriptTurnsContainer.addView(card);
-            turnCards.add(new TurnCardHolder(turn, card, bodyView, stateView, color));
-        }
-
-        long pos = playback.getCurrentPositionMs();
-        if (pos > 0L || isPlayerPlaying()) {
-            updateActiveTurnHighlight(pos, isPlayerPlaying(), false);
-        }
-    }
-
-    private void copySingleTurn(TranscriptTurns.Turn turn) {
-        StringBuilder sb = new StringBuilder();
-        if (turn.hasTimestamp()) {
-            sb.append('[').append(turn.timestampLabel).append("] ");
-        }
-        if (turn.hasSpeaker()) {
-            sb.append(turn.speakerName).append(": ");
-        }
-        sb.append(turn.text);
-        ClipboardManager cm = getSystemService(ClipboardManager.class);
-        if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText("VoxFlow turn", sb.toString().trim()));
-            Snackbar.make(titleView, R.string.turn_copied, Snackbar.LENGTH_SHORT).show();
-        }
+        transcriptCards.renderCards(parsedTurns, recordingSpeakers, activeSearchQuery);
     }
 
     private void refreshTimelineSegments() {
@@ -1357,66 +1156,7 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void updateActiveTurnHighlight(long positionMs, boolean isPlaying, boolean allowAutoScroll) {
-        if (turnCards.isEmpty()) return;
-        int nextIndex = TranscriptTurns.findActiveTurnIndex(parsedTurns, positionMs);
-        if (nextIndex == activeTurnIndex && isPlaying == activeTurnWasPlaying) {
-            return;
-        }
-        int prevIndex = activeTurnIndex;
-        activeTurnIndex = nextIndex;
-        activeTurnWasPlaying = isPlaying;
-
-        int mutedColor = MaterialColors.getColor(
-                transcriptTurnsContainer, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF8A8C96);
-        int activeAccent = getColor(R.color.md_primary);
-        boolean audioAvailable = hasAudioFile();
-
-        if (prevIndex >= 0 && prevIndex < turnCards.size() && prevIndex != nextIndex) {
-            TurnCardHolder prev = turnCards.get(prevIndex);
-            android.util.TypedValue sel = new android.util.TypedValue();
-            if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, sel, true)) {
-                prev.root.setBackgroundResource(sel.resourceId);
-            } else {
-                prev.root.setBackground(null);
-            }
-            prev.stateView.setText(audioAvailable && prev.turn.hasTimestamp() ? "\u25B6" : "");
-            prev.stateView.setTextColor(mutedColor);
-        }
-
-        if (nextIndex >= 0 && nextIndex < turnCards.size()) {
-            TurnCardHolder cur = turnCards.get(nextIndex);
-            cur.root.setBackgroundResource(R.drawable.bg_turn_card_active);
-            if (audioAvailable) {
-                cur.stateView.setText(isPlaying ? R.string.turn_state_playing : R.string.turn_state_paused);
-                cur.stateView.setTextColor(activeAccent);
-            }
-            if (allowAutoScroll && activeTab == TAB_TEXT && !editingTranscript
-                    && nextIndex != lastAutoScrolledTurnIndex
-                    && (SystemClock.uptimeMillis() - lastUserScrollMs > AUTO_SCROLL_COOLDOWN_MS)) {
-                lastAutoScrolledTurnIndex = nextIndex;
-                scrollCardIntoViewIfNeeded(cur.root);
-            }
-        }
-    }
-
-    private void scrollCardIntoViewIfNeeded(View card) {
-        if (detailScroll == null || card == null) return;
-        detailScroll.post(() -> {
-            if (isFinishing()) return;
-            int[] cardLoc = new int[2];
-            int[] scrollLoc = new int[2];
-            card.getLocationInWindow(cardLoc);
-            detailScroll.getLocationInWindow(scrollLoc);
-            int relTop = cardLoc[1] - scrollLoc[1];
-            int relBottom = relTop + card.getHeight();
-            int viewportH = detailScroll.getHeight();
-            if (viewportH <= 0) return;
-            int margin = Math.round(24 * getResources().getDisplayMetrics().density);
-            if (relTop < margin || relBottom > viewportH - margin) {
-                int targetScrollY = Math.max(0, detailScroll.getScrollY() + relTop - viewportH / 4);
-                detailScroll.smoothScrollTo(0, targetScrollY);
-            }
-        });
+        transcriptCards.updateActiveHighlight(parsedTurns, positionMs, isPlaying, allowAutoScroll);
     }
 
     private void showReassignTurnSpeakerSheet(TranscriptTurns.Turn turn) {
@@ -2189,150 +1929,39 @@ public class RecordingDetailActivity extends AppCompatActivity implements VoxFlo
     }
 
     private void showRenameSpeakerDialog(List<SpeakerMatcher.RecordingSpeaker> speakers, int pos) {
-        if (entry == null || pos < 0 || pos >= speakers.size()) return;
-        SpeakerMatcher.RecordingSpeaker spk = speakers.get(pos);
-        float d = getResources().getDisplayMetrics().density;
-        int pad = Math.round(20 * d);
-        int onSurface = MaterialColors.getColor(titleView,
-                com.google.android.material.R.attr.colorOnSurface, 0xFFEAECEF);
-
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(pad, Math.round(10 * d), pad, 0);
-
-        EditText input = new EditText(this);
-        input.setSingleLine(true);
-        input.setHint(R.string.diar_rename_speaker_hint);
-        input.setText(spk.name);
-        input.setSelection(input.getText().length());
-        container.addView(input);
-
-        // Quick-pick suggestion chips from the voice database
-        List<SpeakerMatcher.SpeakerProfile> profiles = store.listSpeakerProfiles();
-        boolean hasSuggestion = spk.suggestedName != null && !spk.suggestedName.isEmpty();
-        if (hasSuggestion || !profiles.isEmpty()) {
-            HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
-            chipsScroll.setHorizontalScrollBarEnabled(false);
-            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            sLp.topMargin = Math.round(10 * d);
-
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            chipsScroll.addView(row);
-
-            if (hasSuggestion) {
-                int pct = Math.round(spk.matchConfidence * 100f);
-                TextView sugChip = new TextView(this);
-                sugChip.setText(getString(R.string.diar_suggest_chip, spk.suggestedName, pct));
-                sugChip.setTextSize(12.5f);
-                sugChip.setTextColor(getColor(R.color.md_on_primary_container));
-                sugChip.setBackgroundResource(R.drawable.bg_pill_lime);
-                sugChip.setPadding(Math.round(12 * d), Math.round(6 * d), Math.round(12 * d), Math.round(6 * d));
-                sugChip.setClickable(true);
-                sugChip.setFocusable(true);
-                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                cLp.setMarginEnd(Math.round(8 * d));
-                sugChip.setLayoutParams(cLp);
-                sugChip.setOnClickListener(v -> {
-                    Haptics.keyTap(v);
-                    input.setText(spk.suggestedName);
-                    input.setSelection(input.getText().length());
-                });
-                row.addView(sugChip);
-            }
-
-            for (SpeakerMatcher.SpeakerProfile p : profiles) {
-                if (hasSuggestion && p.name.equalsIgnoreCase(spk.suggestedName)) continue;
-                TextView pChip = new TextView(this);
-                pChip.setText(p.name);
-                pChip.setTextSize(12.5f);
-                pChip.setTextColor(onSurface);
-                pChip.setBackgroundResource(R.drawable.bg_filter_chip);
-                pChip.setPadding(Math.round(12 * d), Math.round(6 * d), Math.round(12 * d), Math.round(6 * d));
-                pChip.setClickable(true);
-                pChip.setFocusable(true);
-                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                cLp.setMarginEnd(Math.round(8 * d));
-                pChip.setLayoutParams(cLp);
-                pChip.setOnClickListener(v -> {
-                    Haptics.keyTap(v);
-                    input.setText(p.name);
-                    input.setSelection(input.getText().length());
-                });
-                row.addView(pChip);
-            }
-            container.addView(chipsScroll, sLp);
-        }
-
-        CheckBox rememberVoice = new CheckBox(this);
-        rememberVoice.setText(R.string.diar_remember_voice);
-        rememberVoice.setChecked(spk.embedding.length > 0);
-        rememberVoice.setVisibility(spk.embedding.length > 0 ? View.VISIBLE : View.GONE);
-        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cbLp.topMargin = Math.round(10 * d);
-        container.addView(rememberVoice, cbLp);
-
-        boolean canReset = spk.autoMatched || spk.confirmed || spk.matchedProfileId > 0L
-                || !SpeakerMatcher.isGenericSpeakerName(spk.name);
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.diar_rename_speaker_title)
-                .setView(container)
-                .setNegativeButton(R.string.variant_cancel, null)
-                .setPositiveButton(R.string.note_save, (d2, w) -> {
-                    String nextName = input.getText() == null ? "" : input.getText().toString().trim();
-                    if (nextName.isEmpty()) return;
-                    String oldName = spk.name;
-                    boolean wasConfirmed = spk.confirmed;
-                    long prevProfileId = spk.matchedProfileId;
-                    boolean genericTarget = SpeakerMatcher.isGenericSpeakerName(nextName);
-                    spk.name = nextName;
-                    spk.confirmed = !genericTarget;
-                    spk.autoMatched = false;
-                    if (genericTarget) {
-                        spk.matchedProfileId = -1L;
-                        spk.suggestedName = "";
-                        spk.matchConfidence = 0f;
+        RecordingSpeakerRenameDialog.show(
+                this,
+                titleView,
+                store,
+                entry,
+                speakers,
+                parsedTurns,
+                pos,
+                new RecordingSpeakerRenameDialog.Callbacks() {
+                    @Override
+                    public String getCurrentTranscript() {
+                        return transcriptInput.getText() == null
+                                ? "" : transcriptInput.getText().toString();
                     }
 
-                    if (rememberVoice.isChecked() && spk.embedding.length > 0 && !genericTarget) {
-                        boolean sameAlreadySaved = wasConfirmed && prevProfileId > 0
-                                && nextName.equalsIgnoreCase(oldName);
-                        if (!sameAlreadySaved) {
-                            long targetProfileId = nextName.equalsIgnoreCase(spk.suggestedName)
-                                    ? spk.matchedProfileId : -1L;
-                            long savedProfileId = store.upsertSpeakerProfile(targetProfileId, nextName, spk.embedding);
-                            if (savedProfileId > 0) {
-                                spk.matchedProfileId = savedProfileId;
-                            }
-                        }
+                    @Override
+                    public void onSpeakerRenamed(String updatedTranscript,
+                                                 List<SpeakerMatcher.RecordingSpeaker> updatedSpeakers) {
+                        transcriptInput.setText(updatedTranscript);
+                        lastPersistedTranscript = updatedTranscript;
+                        store.updateRecordingTranscript(entryId, null, updatedTranscript, null);
+                        store.updateRecordingSpeakers(entryId, SpeakerMatcher.encodeRecordingSpeakers(updatedSpeakers));
+                        entry = store.getById(entryId);
+                        updateTranscriptDisplay();
+                        bindSpeakers();
+                        Snackbar.make(titleView, R.string.diar_speaker_saved, Snackbar.LENGTH_SHORT).show();
                     }
 
-                    // Rename occurrences in the transcript and persist both transcript & speakersJson
-                    String currentTranscript = transcriptInput.getText() == null
-                            ? "" : transcriptInput.getText().toString();
-                    String updatedTranscript = SpeakerMatcher.renameSpeakerInTranscript(
-                            currentTranscript, oldName, nextName);
-                    transcriptInput.setText(updatedTranscript);
-                    lastPersistedTranscript = updatedTranscript;
-                    store.updateRecordingTranscript(entryId, null, updatedTranscript, null);
-                    store.updateRecordingSpeakers(entryId, SpeakerMatcher.encodeRecordingSpeakers(speakers));
-                    entry = store.getById(entryId);
-                    updateTranscriptDisplay();
-                    bindSpeakers();
-                    Snackbar.make(titleView, R.string.diar_speaker_saved, Snackbar.LENGTH_SHORT).show();
+                    @Override
+                    public void onResetSpeakerToGeneric(List<SpeakerMatcher.RecordingSpeaker> list, int index) {
+                        resetSpeakerToGeneric(list, index);
+                    }
                 });
-        if (canReset) {
-            String genericLabel = SpeakerMatcher.nextAvailableGenericName(
-                    speakers, parsedTurns, getString(R.string.diar_speaker_default), spk.index);
-            builder.setNeutralButton(
-                    getString(R.string.diar_reset_speaker_btn, genericLabel),
-                    (d2, w) -> resetSpeakerToGeneric(speakers, pos));
-        }
-        builder.show();
     }
 
     /**
