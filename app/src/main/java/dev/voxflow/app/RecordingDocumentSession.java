@@ -498,6 +498,13 @@ final class RecordingDocumentSession {
         if (snap == null || snap.entryId != entryId) {
             return JobUpdateResult.ignored();
         }
+        // Once a jobId reaches a terminal state (COMPLETED / CANCELLED / FAILED), ignore
+        // ANY subsequent snapshot for that same jobId — including late queued/running
+        // notifications or duplicate terminal deliveries — so a finished job can never
+        // re-lock the editor or overwrite a restored unsaved draft.
+        if (snap.jobId != null && snap.jobId.equals(lastHandledTerminalJobId)) {
+            return JobUpdateResult.ignored();
+        }
 
         if (snap.isActive()) {
             activeJobId = snap.jobId;
@@ -512,12 +519,6 @@ final class RecordingDocumentSession {
             return JobUpdateResult.interrupted(snap);
         }
 
-        // Deduplicate terminal processing per jobId so a synchronous syncJobSnapshot()
-        // followed by a queued listener delivery for the same FAILED/CANCELLED/COMPLETED
-        // job never runs twice or clobbers a restored unsaved draft.
-        if (snap.jobId != null && snap.jobId.equals(lastHandledTerminalJobId)) {
-            return JobUpdateResult.ignored();
-        }
         lastHandledTerminalJobId = snap.jobId;
         activeJobId = null;
         interruptedJobId = null;

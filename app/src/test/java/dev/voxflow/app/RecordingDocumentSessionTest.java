@@ -419,16 +419,26 @@ public class RecordingDocumentSessionTest {
         assertEquals("Несохранённый черновик при сбое upsert", failedSync.restoredTranscript);
         assertEquals(clearsBeforeFail + 1, h.jobs.clearCalls);
 
-        // Delayed listener callback for the exact same FAILED job-4 must be ignored!
+        // Late queued/running AND duplicate terminal listener callbacks for the exact same
+        // already-finished job-4 must ALL be ignored so editor never re-locks (R3-1).
+        RecordingDocumentSession.JobUpdateResult lateRunning = h.session.handleJobSnapshot(
+                new VoxFlowJobQueue.JobSnapshot("job-4", 42L, JournalStore.BackgroundJob.STATUS_RUNNING,
+                        1, 3, "stale", ""),
+                "Старая сводка");
+        assertEquals("Late RUNNING for already-terminal jobId must be ignored",
+                RecordingDocumentSession.JobOutcome.IGNORED, lateRunning.outcome);
+        assertFalse("Late RUNNING must not re-lock activeJobId", h.session.isTranscriptionRunning());
+
         RecordingDocumentSession.JobUpdateResult dupFailed = h.session.handleJobSnapshot(
                 new VoxFlowJobQueue.JobSnapshot("job-4", 42L, JournalStore.BackgroundJob.STATUS_FAILED,
                         0, 0, "", "revision_conflict"),
                 "Старая сводка");
         assertEquals("Duplicate terminal notification for same jobId must be ignored",
                 RecordingDocumentSession.JobOutcome.IGNORED, dupFailed.outcome);
+        assertFalse(h.session.isTranscriptionRunning());
         h.store.transcriptWriteSucceeds = true;
         assertTrue(h.session.persistEditsIfChanged(failedSync.restoredTranscript, "Старая сводка"));
-        assertEquals("Несохранённый черновик при сбое upsert", h.session.getEntry().body);
+        assertEquals("Несохранённый черновик при сбое upsert", h.store.entry.body);
 
         // Completed job preserves unsaved manual summary edit even when SQLite write fails.
         h.session.enqueueTranscription(TEST_MODEL, "Несохранённая правка до повтора", "Старая сводка");
@@ -529,8 +539,9 @@ public class RecordingDocumentSessionTest {
 
         // 5. Atomic write failure (speakerWriteSucceeds = false) leaves BOTH body and speakersJson
         //    unchanged in DB AND leaves caller's speaker list unmutated; retry succeeds cleanly (R2-1).
-        String bodyBeforeFail = h.session.getEntry().body;
-        String speakersBeforeFail = h.session.getEntry().speakersJson;
+        String bodyBeforeFail = h.store.entry.body;
+        String speakersBeforeFail = h.store.entry.speakersJson;
+        String persistedBeforeFail = h.session.getLastPersistedTranscript();
         List<SpeakerMatcher.RecordingSpeaker> resetCandidateList =
                 SpeakerMatcher.decodeRecordingSpeakers(speakersBeforeFail);
         String originalFirstSpeaker = resetCandidateList.get(0).name;
@@ -542,10 +553,12 @@ public class RecordingDocumentSessionTest {
                         0, reset.updatedTranscript, "Спикер"));
         assertEquals("Caller speaker list must not be mutated on failed reset",
                 originalFirstSpeaker, resetCandidateList.get(0).name);
-        assertEquals("DB transcript must stay unchanged on atomic write failure",
-                bodyBeforeFail, h.session.getEntry().body);
-        assertEquals("DB speakersJson must stay unchanged on atomic write failure",
-                speakersBeforeFail, h.session.getEntry().speakersJson);
+        assertEquals("Store body must stay unchanged on atomic write failure",
+                bodyBeforeFail, h.store.entry.body);
+        assertEquals("Store speakersJson must stay unchanged on atomic write failure",
+                speakersBeforeFail, h.store.entry.speakersJson);
+        assertEquals("lastPersistedTranscript must stay unchanged on atomic write failure",
+                persistedBeforeFail, h.session.getLastPersistedTranscript());
 
         List<SpeakerMatcher.RecordingSpeaker> failedCopy =
                 SpeakerMatcher.decodeRecordingSpeakers(speakersBeforeFail);
@@ -553,8 +566,9 @@ public class RecordingDocumentSessionTest {
         assertFalse(h.session.applySpeakerRename(
                 SpeakerMatcher.renameSpeakerInTranscript(reset.updatedTranscript, originalFirstSpeaker, "Елена"),
                 failedCopy));
-        assertEquals(bodyBeforeFail, h.session.getEntry().body);
-        assertEquals(speakersBeforeFail, h.session.getEntry().speakersJson);
+        assertEquals(bodyBeforeFail, h.store.entry.body);
+        assertEquals(speakersBeforeFail, h.store.entry.speakersJson);
+        assertEquals(persistedBeforeFail, h.session.getLastPersistedTranscript());
 
         h.store.speakerWriteSucceeds = true;
         List<SpeakerMatcher.RecordingSpeaker> reloadedAfterFail =
